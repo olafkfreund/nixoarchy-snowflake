@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 142
 spec: spec/2026-11-30-142-wa-group-reply.md
 coders:
