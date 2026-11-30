@@ -30,8 +30,9 @@ def drag_place(geoms, cursor, off, cur):
 
 
 def clamp_on(geom, x, y, w, h):
-    return (min(max(x, 0), max(0, geom[2] - w)),
-            min(max(y, 0), max(0, geom[3] - h)))
+    gx, gy, gw, gh = geom                         # layer mode passes (0, 0, w, h); window mode a global monitor (#137)
+    return (min(max(x, gx), max(gx, gx + gw - w)),
+            min(max(y, gy), max(gy, gy + gh - h)))
 
 
 def outer_clamp(geoms, cur, gx, gy, w, h, ball):
