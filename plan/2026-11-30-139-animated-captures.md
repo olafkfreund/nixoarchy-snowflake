@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 139
 spec: spec/2026-11-30-139-animated-captures.md
 coders:
