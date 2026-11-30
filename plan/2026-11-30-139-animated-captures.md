@@ -28,30 +28,43 @@ Decisions carried from the approved spec:
    message if `ffmpeg` is missing (beside the existing chromium/node check). Update the docstring command to
    `nix develop .#ci -c python3 docs/media/capture.py`.
    `docs/media/capture.mjs`: read the fourth argument `tmp`; add
-   `loop(name, h, ms)`: `mkdirSync(tmp/frames-<name>)`, screenshot (same clip as `shot`) in a loop until `ms` has
-   passed, then `execFileSync("ffmpeg", ["-v","error","-y","-framerate", String(n/secs), "-i", dir+"/%03d.png",
-   "-vf", "scale=240:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer",
-   "-loop","0", out+"/"+name+".gif"])`, then `rmSync(dir, {recursive:true})`.
+   `frames(name, h, ms)`: `mkdirSync(tmp/frames-<name>)`, screenshot (same clip as `shot`) in a loop until `ms` has
+   passed, writing `000.png`, `001.png`, … consecutively into that folder, and push `{name, dir, n, secs}` onto a
+   list. After the last still (`handset.png`), encode each listed loop once:
+   `execFileSync("ffmpeg", ["-v","error","-y","-framerate", String(n/secs), "-i", dir+"/%03d.png", "-vf",
+   "fps=12,scale=240:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer",
+   "-loop","0", out+"/"+name+".gif"])`. `-framerate n/secs` keeps the real duration; `fps=12` then drops frames
+   (keeping that duration) so the size has an upper bound. Encoding last means an ffmpeg failure cannot leave the
+   stills half refreshed. The frames stay in the throwaway home, which `capture.py` removes in `finally`.
    - Idle: after the character stills, `setCharacter('snowflake')`, wait 1.5 s, set
      `nextBlink=performance.now()+1e9; blinkAt=performance.now()+1000` (one blink about 1 s in, no others), then
-     `loop("idle", 320, 3000)`.
-   - Ringing: right after `shot("handset", 320)`, `loop("ringing", 320, 2200)`.
-   → verify: `nix develop .#ci -c python3 docs/media/capture.py` prints "wrote" for 8 PNGs and 2 GIFs;
-   `ls -l docs/media/*.gif` both under 500 KB; extract frames with ffmpeg into the scratchpad and view the first,
-   the blink frame and a mid shake frame; `git diff --stat docs/media/*.png` shows the stills only re-rendered
-   (view each changed still against `git show HEAD:<path>`).
-   Traps: never a GPU browser or the live desktop; frames stay in the throwaway home (removed in `finally`); no
-   network update request (`update_check: false` is already set).
+     `frames("idle", 320, 3000)`.
+   - Ringing: right after `shot("handset", 320)`, `frames("ringing", 320, 2200)`.
+   → verify: `nix develop .#ci -c python3 docs/media/capture.py` prints "wrote" for 8 PNGs and 2 GIFs.
+   `ls -l docs/media/*.gif`: both under 500 KB; if one is over, lower `fps=` to 8, then the width to 200, and run
+   again. Extract the **encoded GIFs'** frames (they are repo files, not throwaway data) with ffmpeg into the
+   session scratchpad, and view: an open–closed–open blink sequence around 1 s in `idle.gif`, and in
+   `ringing.gif` a frame with the receiver displaced against one at rest (not only the LCD changing).
+   `git diff --stat docs/media/*.png`: view each changed still against `git show HEAD:<path>`; same look.
+   Traps: never a GPU browser or the live desktop; no network update request (`update_check: false` is already set).
 2. **README** `README.md` **See him**: add a centred `<img src="docs/media/idle.gif" width="240" alt="…">` row with a
    one-line caption before the characters row; in the handset row replace `handset.png` with `ringing.gif`
-   (width 300, alt text says it rings).
-   → verify: `test -f` both GIFs; the README still names each image that exists.
+   (width 300, alt text says it rings). `handset.png` stays in the repo and is still made.
+   → verify: every `docs/media/*` path the README references exists (`test -f` each).
    Traps: the gallery stays short.
 
 ## Tests
 
 - The capture run and views above. No app code changes, so the unit tests and the plugin sandbox run are not
   required (README "Working on it").
+
+## Review
+
+Codex (gpt-6.2-astra) plan review, 2026-11-30: it confirmed the blink timing and the ffmpeg filter graph (ran it on
+synthetic frames). Five findings, all confirmed and folded into step 1 and 2: (1) frame names `000.png…` and the
+same folder passed to ffmpeg; (2) check the blink in the encoded GIF, not a numbered frame; (3) a size bound
+(`fps=12` drops frames, keeping duration) with the fallback carried into the step; (4) check a displaced receiver
+frame, not only LCD change; (5) encode after the last still, and the README check is "every referenced image exists".
 
 ## Rollback
 
