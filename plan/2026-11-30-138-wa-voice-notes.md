@@ -4,7 +4,7 @@ issue: 138
 spec: spec/2026-11-30-138-wa-voice-notes.md
 coders:
   1: claude   # manager: this task runs as a forked manager that cannot start a coder agent; the steps share one test file
-  2: claude   # manager: safety-critical gating (lock, call, meeting, wake pause), easier to keep in one head
+  2: claude   # manager: safety-critical gating (lock, call, meeting, wake and push-to-talk handoff), kept in one head
   3: claude   # manager: small page change bound to step 2's bus event
   4: claude   # manager: one Guide line
 reviewers:
@@ -14,64 +14,106 @@ reviewers:
 
 # Plan: play WhatsApp voice notes on Nixi
 
-Decisions from the approved spec:
+Decisions from the approved spec, as refined by the plan review (see Review):
 
-- A `wa_play` token is minted only for `kind == "audio"` messages in a direct `wa_thread`.
-- `wa_play` checks the token, the direct jid and `wa_play_ok` (WhatsApp on, same boot, unlocked, same card, no
-  meeting, no call) before and after the bridge download; the file goes to `<bridge run>/play` through `WA.fetch`
-  (name regex, `O_NOFOLLOW`, regular file), is capped at 16 MB, and is always deleted.
-- `WaVoice` plays one note: ffmpeg (`-t 600`) into `audio_player_cmd(24000)`, polls `wa_play_ok` every 0.2 s, kills
-  both on failure or stop, unlinks the file, publishes `wa_voice` `playing: false`.
-- While it plays, `Wake.should_run` is false; `/api/listen` stops it first; `wa_clear` stops it.
-- `/api/wa/play` and `/api/wa/stop` need the click key. Page: **Play** / **Stop** with the trusted-pointer check.
+- A `wa_play` token is minted only for `kind == "audio"` messages in a direct `wa_thread`, and it carries the card id
+  it was issued on.
+- `wa_play` needs that card to be the current **and visible** stage, a direct jid, and `wa_play_ok`: WhatsApp on, same
+  boot, `Ambient.locked` false, `Desk.locked() is False`, and none of `Ambient.meeting`, `phone_meeting_now()`,
+  `Ambient.phone_call`, `Phone.call_active`, `Hfp.any_call()`, `Call.visible()` (the same set `wa_show_pending` uses,
+  `app/server.py:8242`), and the mic not in use (`Listen.lock` free).
+- The file goes to `<bridge run>/play` through `WA.fetch(..., limit=16 MB)`: name regex, `O_NOFOLLOW`, regular file,
+  and a bounded copy (over the limit: nothing kept, source unlinked). Always deleted afterwards; leftovers swept at
+  start like `stage/`.
+- `WaVoice` owns playback with a generation number. Each accepted Play takes a new generation; Stop, `wa_clear`,
+  `/api/listen` and a newer Play bump it. A request launches audio only if its generation is still current, under
+  `WaVoice.lock`, after a last `wa_play_ok` check. ffmpeg (`-t 600`) pipes into `audio_player_cmd(24000)`; the
+  worker polls every 0.2 s and kills and reaps both children on stop or a failed check; `finally` unlinks the file
+  and publishes `wa_voice` with `playing: false` and its `id`.
+- The note can't reach Nixi: `Wake.should_run` is false while playing, and `Wake.check` drops any capture that
+  overlaps playback (`WaVoice.overlaps(started)`, next to the `FLOOR.floor_overlaps` check at `:5123`), so a
+  wake utterance already in progress is never transcribed. `/api/listen` takes `Listen.lock`, then stops playback and
+  waits for the worker to exit before it opens the mic; Play refuses while `Listen.lock` is held.
+- `/api/wa/play` and `/api/wa/stop` need the click key. Page: **Play** / **Stop** with the trusted-pointer check; the
+  play response and the bus event carry an `id`, and stale events are ignored.
 - `wa.play`, `wa.stop` in en, nb, pl. Guide line 243 updated.
 
 ## Steps
 
-1. `app/stages.py:509-513`: inside the media branch, when `msg.get("kind") == "audio"` and not
-   `stage.get("is_group")`, mint `toks[t] = ("wa_play", {"jid": jid, "id": msg["id"]})` and `shown["play"] = t`.
+1. `app/stages.py:509-514`: in the media branch, when `msg.get("kind") == "audio"` and not `stage.get("is_group")`,
+   mint `toks[t] = ("wa_play", {"jid": jid, "id": msg["id"], "card": stage.get("card")})` and `shown["play"] = t`.
    Test in `tests/test_whatsapp.py` next to `test_voice_note_card_has_download_without_filename` (`:415`): direct audio
    has `play`; a document has none; a group thread's audio has none.
    → verify: in `tests/`, `nix develop .. -c python3 -m unittest test_whatsapp`.
    Traps: none.
 
-2. `app/server.py`:
-   - after `wa_download` (`:8140-8162`): `wa_play_ok`, `wa_play`, `class WaVoice` as in the spec;
-     `wa_play_ok` = `wa_live(gen, card) and Desk.locked() is False and not Ambient.meeting and not Ambient.phone_call
-     and not Call.visible()`;
-   - `Wake.should_run` (`:5019-5020`): `or WaVoice.playing()` in the first refusal;
-   - `listen()` (`:11714`): `WaVoice.stop()` first;
+2. `app/whatsapp.py` `fetch` (`:195-240`): optional `limit`; with it, refuse when `fstat` size is over the limit and
+   copy at most `limit + 1` bytes, raising `ValueError` if more came (the existing `finally` unlinks the source, the
+   existing except removes the partial copy).
+   `app/server.py`:
+   - after `wa_download` (`:8140-8162`): `wa_play_ok(gen, card)`, `wa_play(token)`, `class WaVoice` as above;
+   - `Wake.should_run` (`:5019-5020`): `or WaVoice.playing()` in the first refusal; `Wake.check` (`:5123`):
+     `or WaVoice.overlaps(started)`;
+   - `listen()` (`:11714`): after `Listen.lock` is acquired, `WaVoice.stop(wait=True)`;
    - `wa_clear` (`:7878`): `WaVoice.stop()`;
-   - routes (`:10983`): add `/api/wa/play` (`wa_play(b.get("token"))`) and `/api/wa/stop` (`WaVoice.stop()`,
-     `{"ok": True}`) to the click-key list.
-   Tests (`tests/test_whatsapp.py`): `FakeWA.fetch` honours `dest_dir` (`:103-105`); `audio_player_cmd` and the
-   ffmpeg path patched so nothing plays; cases: a group jid, a stale boot, `Desk.locked` true, `Ambient.meeting`,
-   `Ambient.phone_call`, `Call.visible` each refuse and leave `dl/` and `play/` empty; a played note leaves `play/`
-   empty and `fake.dest` (Downloads) absent; `Wake.should_run()` is false while `WaVoice.playing()`; `stop()` ends the
-   thread; `/api/wa/play` without the click key is 403 (extend `test_click_endpoints_reject_missing_key`).
+   - `wa_start_cleanup` (`:8441`): also unlink every file in `play/`;
+   - routes (`:10983`): `/api/wa/play` (`wa_play(b.get("token"))`) and `/api/wa/stop` (`WaVoice.stop()`,
+     `{"ok": True}`) in the click-key list.
+   Tests (`tests/test_whatsapp.py`): `FakeWA.fetch` honours `dest_dir` and `limit` and `FakeWA.download` writes a new
+   name per call (`:98-105`); ffmpeg and the player are replaced by a harmless long-running command so nothing
+   plays. Cases: a group jid, a stale boot, a closed, replaced or hidden card, `Desk.locked`, `Ambient.meeting`,
+   `phone_meeting_now`, `Ambient.phone_call`, `Phone.call_active`, `Hfp.any_call`, `Call.visible`, a held
+   `Listen.lock` each refuse and leave `dl/` and `play/` empty; a lock during playback stops it; over 16 MB is
+   refused; delayed A then B plays only B; delayed A then Stop plays nothing; a played note leaves `play/` empty and
+   no Downloads folder; `Wake.should_run()` false and `Wake.overlaps` true while playing; a leftover in `play/` is
+   swept by `wa_start_cleanup`; both routes are 403 without the click key (extend
+   `test_click_endpoints_reject_missing_key`, `:428`).
    → verify: `nix develop .. -c python3 -m unittest test_whatsapp` and
    `nix develop .. -c python3 -m unittest test_agent_approvals test_whatsapp`.
    Traps: tests never import server under the real HOME (#176) and use `nixi_env`; no real audio device is opened.
+   Accepted limit: `Desk.locked()` can take up to its socket timeout, so a stop on lock may take about a second;
+   `Ambient.locked` is checked first.
 
-3. `app/static/index.html:3576-3587`: when `m.play`, a **Play** button (`pageLine('wa.play','Play')`) appended to
-   `ab` before Download, trusted pointer only; click posts `/api/wa/play {token:m.play}`, then shows
-   **Stop** (`wa.stop`) that posts `/api/wa/stop`; a `wa_voice` bus event with `playing:false` (wired where the page
-   handles bus events) or a failed post resets it. `app/lang/en.json`, `nb.json`, `pl.json`: `wa.play`, `wa.stop`.
-   `tests/stages_fit.mjs:734` fixture: one voice message with `play` and `download`.
-   → verify: in `tests/`, `nix develop ..#ci -c python3 -m unittest test_stages_fit` (or the file that runs
-   `stages_fit.mjs`), headless GPU-off Chromium only; the language test passes.
+3. `app/static/index.html:3576-3587`: when `m.play`, a **Play** button (`pageLine('wa.play','Play')`) in `ab` before
+   Download, trusted pointer only; click posts `/api/wa/play {token:m.play}` and, on `ok`, shows **Stop**
+   (`wa.stop`) bound to the returned `id`, which posts `/api/wa/stop`. In `onEvent` (beside `stage_close`,
+   `:3151-3155`), `t==='wa_voice'` with `playing:false` and the same `id` turns it back to **Play**; a failed post
+   does too. `app/lang/en.json`, `nb.json`, `pl.json`: `wa.play`, `wa.stop`.
+   `tests/stages_fit.mjs`: the voice row (`:738`) gets `play`; the direct case's expected buttons
+   (`:765-776`) become `Download,Play,Download`; the group case drops `play` from its voice row; trusted and
+   synthetic Play clicks through the existing POST recorder (`:839`).
+   → verify: in `tests/`, the test that runs `stages_fit.mjs` under `nix develop ..#ci`, headless GPU-off Chromium
+   only; the language tests pass.
    Traps: never a GPU browser (memory: no GPU Chrome).
 
-4. `docs/GUIDE.md:243`: replace the voice-note limit with: in a direct chat a voice message has **Play**; it plays
-   on this computer only, is not saved or transcribed, he doesn't listen while it plays, and it stops when you lock,
-   a call or meeting starts, or the card closes.
-   → verify: read the rendered line.
+4. `docs/GUIDE.md:243`: replace the voice-note limit with: in a direct chat a voice message has **Play**; it plays on
+   this computer only, is not saved or transcribed, he doesn't listen while it plays (push-to-talk stops it), and it
+   stops when you lock, a call or meeting starts, or the card closes.
+   → verify: read the line.
    Traps: none.
 
 ## Tests
 
 `test_whatsapp` alone and after `test_agent_approvals`; the stages fit test; the language tests. App code changes
 under `app/`: read README "Working on it" and run the plugin sandbox tests if it requires them.
+
+## Review
+
+Codex (gpt-6.2-astra) plan review, 2026-11-30, all findings checked against the code and folded in:
+
+- Wake utterance in progress continues into playback (`server.py:5055`): confirmed; `Wake.check` now drops
+  captures that overlap playback.
+- Push-to-talk and Play overlap: confirmed (`listen()` holds `Listen.lock`, `:11716-11736`); Play refuses while it
+  is held, `listen()` stops and waits for playback, generations stop a delayed Play.
+- Call and meeting checks too narrow: confirmed against `wa_show_pending` (`:8242`); the same set is used.
+- Token outlives its card / hidden card: confirmed (`wa_live(gen, None)` skips the card check, `STAGES.visible()`
+  exists); the token carries its card and Play needs it current and visible.
+- Stop and replacement ordering: confirmed; playback generations.
+- 16 MB check after an unbounded copy; no `play/` sweep: confirmed (`whatsapp.py:224-238`, `server.py:8441-8446`);
+  bounded copy and a startup sweep.
+- Stale `playing:false` events: confirmed; events carry an id.
+- Fixture assertions and line refs: confirmed; step 3 lists them; `/api/listen` dispatch is `:11116`, handler
+  `:11714`.
 
 ## Rollback
 
