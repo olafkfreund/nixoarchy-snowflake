@@ -623,6 +623,7 @@ class NixiWindow:
         self.save_t = None
         if not (self.bar or self.hover or self.hover_return):  # (a quick drop into the notch: the notch is not his spot)
             self._apply_zoom()                                # dropped: his size here, then the whole window on this screen (#137)
+            self._rewide()                                    # (the room for a card or panel, refitted on this screen even at the same zoom)
             g = self._mon_at(self.mx + self.wide_shift + BALL[0], self.my + self.top_shift + BALL[1])[1]
             x, y = screens.clamp_on((g.x, g.y, g.width, g.height), self.mx, self.my, self.cur_w, self.cur_h)
             if (x, y) != (self.mx, self.my):
@@ -779,11 +780,14 @@ class NixiWindow:
         self.win.queue_draw()
 
     def _mon_at(self, gx, gy):
-        for i, m in enumerate(self._monitors()):
-            g = m.get_geometry()
+        gs = [m.get_geometry() for m in self._monitors()]
+        for i, g in enumerate(gs):
             if g.x <= gx < g.x + g.width and g.y <= gy < g.y + g.height:
                 return i, g
-        return self.mon_i, self._geom()[1]
+        if self.layer or not gs:
+            return self.mon_i, self._geom()[1]
+        i = screens.nearest([(g.x, g.y, g.width, g.height) for g in gs], gx, gy)   # window mode never tracks mon_i (#137)
+        return i, gs[i]
 
     # ---- between screens: `monitor:next|prev|focused|<name>` (socket, key binds, voice) and "follow my focused screen"
     def _hmons(self):

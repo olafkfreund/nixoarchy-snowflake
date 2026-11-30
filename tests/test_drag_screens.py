@@ -25,6 +25,9 @@ class DragScreensTest(unittest.TestCase):
         self.assertEqual(screens.clamp_on((0, 0, 2560, 1440), 2600, 1500, 340, 460), (2220, 980))
         self.assertEqual(screens.clamp_on(OFFSET[1], 1900, 100, 340, 460), (1920, 200))        # a global monitor (#137)
         self.assertEqual(screens.clamp_on(OFFSET[1], 4400, 1700, 340, 460), (4140, 1180))
+        self.assertEqual(screens.nearest(OFFSET, 1930, 100), 0)        # the gap above the lower right monitor (#137)
+        self.assertEqual(screens.nearest(OFFSET, 4600, 900), 1)        # past the right monitor's outer edge
+        self.assertEqual(screens.nearest(OFFSET, -50, 2000), 0)
 
     def test_dock_shared_outer_and_offset_edges(self):
         self.assertIsNone(screens.dock_edge(SIDE, 0, (2555, 600)))

@@ -8,6 +8,12 @@ def mon_strict(geoms, x, y):
     return None
 
 
+def nearest(geoms, x, y):
+    """The monitor closest to a point that is on none of them (a gap, or past the outer edge)."""
+    return min(range(len(geoms)), key=lambda i: (max(geoms[i][0] - x, 0, x - geoms[i][0] - geoms[i][2] + 1) ** 2 +
+                                                 max(geoms[i][1] - y, 0, y - geoms[i][1] - geoms[i][3] + 1) ** 2))
+
+
 def dock_edge(geoms, cur, cursor, reach=40):
     x, y, w, h = geoms[cur]
     cx, cy = cursor

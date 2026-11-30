@@ -327,7 +327,7 @@ class RoomTest(unittest.TestCase):
         w.cur_w, w.cur_h = 340, 460
         w.save_t = None
         w._button_held = lambda: held[0]
-        w._save_xpos, w._apply_zoom, w._xmove = Mock(), Mock(), Mock()
+        w._save_xpos, w._apply_zoom, w._xmove, w._rewide = Mock(), Mock(), Mock(), Mock()
         w._mon_at = lambda x, y: (0, SimpleNamespace(x=0, y=0, width=1920, height=1080))
         return w, live
 
@@ -374,6 +374,29 @@ class RoomTest(unittest.TestCase):
                 else:
                     w._xmove.assert_not_called()
                 (w._save_xpos.assert_called_once if not state else w._save_xpos.assert_not_called)()
+
+    def test_settle_refits_before_the_clamp(self):
+        w, _ = self._settle_window([False])
+        log = []
+        w._apply_zoom = lambda: log.append("zoom")
+        w._rewide = lambda: (log.append("rewide"), setattr(w, "cur_h", 800))   # the card's room refitted on a short screen
+        w._mon_at = lambda x, y: (1, SimpleNamespace(x=1920, y=0, width=1280, height=800))
+        w.mx, w.my, w.cur_h = 2000, 300, 1000
+        w._settle_xpos()
+        self.assertEqual(log, ["zoom", "rewide"])
+        w._xmove.assert_called_once_with(2000, 0)
+
+    def test_window_mode_mon_at_falls_back_to_the_nearest_monitor(self):
+        ns = window_methods("_mon_at")
+        mons = [SimpleNamespace(x=0, y=0, width=1920, height=1080), SimpleNamespace(x=1920, y=200, width=2560, height=1440)]
+        for layer, expected in ((False, 1), (True, 0)):
+            with self.subTest(layer=layer):
+                w = ns["Window"]()
+                w.layer, w.mon_i = layer, 0
+                w._monitors = lambda: [SimpleNamespace(get_geometry=lambda g=g: g) for g in mons]
+                w._geom = lambda i=None: (None, mons[0])
+                self.assertEqual(w._mon_at(4600, 900), (expected, mons[expected]))   # past the right edge
+                self.assertEqual(w._mon_at(2000, 300), (1, mons[1]))
 
     def test_undock_save_polls_at_50ms(self):
         src = (ROOT / "app/window.py").read_text()
