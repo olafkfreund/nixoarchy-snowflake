@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 138
 intent: intent/2026-11-30-138-wa-voice-notes.md
 ---
