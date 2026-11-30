@@ -5160,6 +5160,15 @@ class Wake:
             return
         if m:
             rest = m.group(2).strip(" .,!?")
+            if rest and not follow:          # one breath: the wake pass had only the wake hint, so hear the request with the names (#136)
+                try:
+                    again = WAKE_RE.match(transcribe_pcm(pcm) or "")
+                except Exception as e:  # noqa: BLE001
+                    print(f"[nixi] wake word stt: {e}", file=sys.stderr)
+                    again = None
+                rest = again and again.group(2).strip(" .,!?") or rest
+                if cls.asleep:               # hidden during that extra pass
+                    return
             BUS.pub(t="wake", text=rest, path="wake", media=media)
         elif follow and cls.in_window(started):          # (cancelled while we were transcribing)
             said = (text or "").strip(" .,!?")
