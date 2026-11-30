@@ -20,6 +20,8 @@ type fakeWA struct {
 	logged, connected              bool
 	sendErr, logoutErr, connectErr error
 	sends, connects, qrCalls       int
+	to                             types.JID
+	text                           string
 	qr                             chan whatsmeow.QRChannelItem
 	data                           []byte
 }
@@ -31,8 +33,9 @@ func (f *fakeWA) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelItem, 
 	f.qrCalls++
 	return f.qr, nil
 }
-func (f *fakeWA) SendMessage(context.Context, types.JID, *waProto.Message, ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+func (f *fakeWA) SendMessage(_ context.Context, to types.JID, msg *waProto.Message, _ ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
 	f.sends++
+	f.to, f.text = to, msg.GetConversation()
 	return whatsmeow.SendResponse{ID: "sent-id"}, f.sendErr
 }
 func (f *fakeWA) Upload(ctx context.Context, _ []byte, _ whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
@@ -186,7 +189,7 @@ func TestAuthAndBoot(t *testing.T) {
 func TestSendAndStage(t *testing.T) {
 	b, f := testBridge(t)
 	ctx := context.Background()
-	for _, jid := range []string{"123@g.us", "status@broadcast", "123@newsletter"} {
+	for _, jid := range []string{"status@broadcast", "123@newsletter"} {
 		if r := b.send(ctx, jid, "hello", "", "", "report.pdf"); r.Result != "not_sent" {
 			t.Fatal(jid, r)
 		}
@@ -239,7 +242,21 @@ func TestSendAndStage(t *testing.T) {
 	if r := b.send(ctx, "123@s.whatsapp.net", "hello", "", "", "report.pdf"); r.Result != "not_sent" {
 		t.Fatal(r)
 	}
-	if f.sends != 2 {
+	f.logged = true
+	os.WriteFile(path, []byte("small"), 0600)
+	if r := b.send(ctx, "123@g.us", "", name, "", "report.pdf"); r.Result != "not_sent" {
+		t.Fatal("file to a group", r)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("refused group file deleted staged file")
+	}
+	if r := b.send(ctx, "123@g.us", "hi group", "", "", ""); r.Result != "sent" || f.to.String() != "123@g.us" || f.text != "hi group" {
+		t.Fatal("group text", r, f.to, f.text)
+	}
+	if chats, err := b.store.Chats("123@g.us", 1); err != nil || len(chats) != 1 || !chats[0].IsGroup {
+		t.Fatal("group chat row", chats, err)
+	}
+	if f.sends != 3 {
 		t.Fatal(f.sends)
 	}
 }
