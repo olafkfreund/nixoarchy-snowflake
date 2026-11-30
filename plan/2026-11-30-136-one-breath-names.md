@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 136
 spec: spec/2026-11-30-136-one-breath-names.md
 coders:
