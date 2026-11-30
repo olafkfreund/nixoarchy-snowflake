@@ -28,7 +28,9 @@ Decisions carried from the approved spec:
    message if `ffmpeg` is missing (beside the existing chromium/node check). Update the docstring command to
    `nix develop .#ci -c python3 docs/media/capture.py`.
    `docs/media/capture.mjs`: read the fourth argument `tmp`; add
-   `frames(name, h, ms)`: `mkdirSync(tmp/frames-<name>)`, screenshot (same clip as `shot`) in a loop until `ms` has
+   `frames(name, h, ms)`: `mkdirSync(tmp/frames-<name>)`, screenshot (same clip as `shot`, but `scale: 0.5`:
+   deviation found in the run, full-size frames came at 5–7 fps, half-size at 12–14 fps, and the GIF is 240 px
+   wide anyway) in a loop until `ms` has
    passed, writing `000.png`, `001.png`, … consecutively into that folder, and push `{name, dir, n, secs}` onto a
    list. After the last still (`handset.png`), encode each listed loop once:
    `execFileSync("ffmpeg", ["-v","error","-y","-framerate", String(n/secs), "-i", dir+"/%03d.png", "-vf",
