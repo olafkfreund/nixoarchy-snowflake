@@ -8044,6 +8044,7 @@ def wa_draft(token, kind="wa_draft", text=None):
     if not (group or jid.endswith(("@s.whatsapp.net", "@lid"))) or Desk.locked() is not False:
         return {"ok": False}
     name = got[1].get("name", "")
+    gen = WA_GEN
     if group:                     # the group's own name: a mention card carries the sender's, or none
         try:
             res = wa_call("chats", jid, 5)
@@ -8051,10 +8052,12 @@ def wa_draft(token, kind="wa_draft", text=None):
             res = []
         items = res if isinstance(res, list) else res.get("chats", [])
         name = next((str(r.get("name") or "") for r in items if isinstance(r, dict) and r.get("jid") == jid), "")
+        if not name:              # never a sendable draft to a group we can't name
+            return {"ok": False, "say": lang.t("wa.not_found")}
     trust = stage_trust()
     with WA_LOCK:
-        if not CFG.get("whatsapp_on") or not WA_GEN[1] or WA_INFLIGHT:
-            return {"ok": False}
+        if not CFG.get("whatsapp_on") or not WA_GEN[1] or WA_INFLIGHT or WA_GEN != gen or STAGES.get(token) != got:
+            return {"ok": False}   # (the chat or the bridge changed during the name lookup)
         old = WA_FILE
         WA_FILE = None
         draft = {"id": secrets.token_urlsafe(24), "jid": jid, "gen": WA_GEN, "boot": WA_GEN[1],

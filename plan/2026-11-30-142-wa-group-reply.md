@@ -46,7 +46,9 @@ Decisions from the approved spec:
      `WA_LOCK`, look up the group's own name with `wa_call("chats", jid, 5)` and take the row whose `jid` equals the
      JID exactly (the bridge's `/chats?q=` also matches on the JID, `read.go:32-38`); the token's `name` is not used
      for a group, because a group-mention card carries the sender's name, or "" with notification details off
-     (`app/server.py:8376,8394`). The draft page gets `"group": True` and that name (or "" when not found).
+     (`app/server.py:8376,8394`). The draft page gets `"group": True` and that name. No name found (or the lookup fails): refused
+     with "I couldn't find that WhatsApp chat." After the lookup, under `WA_LOCK`, the token must still be the
+     current stage's and `WA_GEN` unchanged, or the draft is refused.
      `/api/wa/file` calls `wa_draft` with `wa_file` and any `wa_reply` token, so the kind check is what keeps files
      away from groups.
    - `wa_quick`: after opening the hit's thread, take the action token only when the current stage is a `wa_thread`
@@ -100,6 +102,12 @@ Codex (gpt-6.2-astra) plan review, 2026-11-30, verdict NOT READY, four findings,
    records `to` and `text`; the group cases run with a valid file; the send count is updated.
 4. Refusing `wa_file` after opening the draft would test an expired token (`STAGES.get` reads only the current stage,
    `app/stages.py:663-667`). The file refusal now runs first.
+
+Codex (gpt-6.2-astra) diff review, 2026-11-30, verdict NOT READY, two findings, both confirmed and fixed in the same
+commit as this note:
+1. `wa_draft`'s group-name lookup is a bridge call; a chat switch or a bridge restart during it could still publish a
+   draft for the old group, stamped with the new generation. The token and `WA_GEN` are now rechecked under the lock.
+2. A group with no stored name gave a sendable "To the group" draft, against the intent's "by name". Now refused.
 
 ## Rollback
 

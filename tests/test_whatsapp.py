@@ -368,6 +368,22 @@ class WhatsAppServer(unittest.TestCase):
         self.assertEqual(self.s.wa_send(cur["draft"], "hi all", True)["result"], "sent")
         self.assertEqual(self.fake.calls[-1][:3], ("send", "9@g.us", "hi all"))
 
+    def test_group_draft_refused_without_a_name_or_after_a_change(self):
+        token = self.group_thread()["reply"]
+        self.fake.chat_rows = [{"jid": "9@g.us", "name": "", "is_group": True}]
+        self.assertFalse(self.s.wa_draft(token, "wa_draft")["ok"])
+        self.assertIsNone(self.s.WA_DRAFT)
+        real = self.fake.chats
+        def chats_then_switch(q="", limit=20):
+            self.fake.chat_rows = [{"jid": "9@g.us", "name": "Family Example", "is_group": True}]
+            res = real(q, limit)
+            self.s.STAGES.put({"v": 1, "kind": "wa_chats", "rows": []})    # the user opened another card meanwhile
+            return res
+        with mock.patch.object(self.fake, "chats", side_effect=chats_then_switch):
+            self.assertFalse(self.s.wa_draft(token, "wa_draft")["ok"])
+        self.assertIsNone(self.s.WA_DRAFT)
+        self.assertEqual(self.s.STAGES.current()["kind"], "wa_chats")
+
     def test_group_mention_draft_names_the_group_not_the_sender(self):
         self.fake.chat_rows = [{"jid": "9@g.us", "name": "Family Example", "is_group": True}]
         self.s.CFG["notify_details"] = False
