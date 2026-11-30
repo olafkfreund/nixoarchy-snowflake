@@ -71,6 +71,11 @@ target moved the focus → per-session rate key, idle leaves the target; (4) p62
 after deploy; (5) failed turns emit `StopFailure` → wired too; (6) `proj` is set after the branches → fall through,
 and the Stop test needs `cwd`.
 
+Codex (gpt-6.2-astra) diff review, 2026-11-30, three findings, all confirmed and fixed in the same commit as this
+note (deviations from step 1): a rate-limited `done`/`ask` now still publishes a quiet `idle` for that work (else a
+second Codex session's code stayed on); the CLI reads up to 8 MiB of hook JSON (a `Stop` with a long last reply passed
+64 KiB, failed to parse and became a "needs you" card); `_ATTN_LAST` drops entries older than 30 s on each call.
+
 ## Rollback
 
 Revert the Nixi PR and the nixos_config PR (hooks first: an old Nixi with the Stop hook shows "finished" each turn).

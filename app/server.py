@@ -1779,16 +1779,21 @@ def attention_accept(frm, text, now=None, target=None, hook=None):
     reason = re.sub(r"\s+", " ", next((ln for ln in reason.splitlines() if ln.strip()), "")).strip()   # its first line
     reason = "" if reason == "is waiting for you" or SECRET_LINE.search(reason) else reason[:90]        # (scrubbed whole, then cut)
     # one per agent and kind per 30 s; the working signal per session, and a turn end is never dropped (#149)
-    slot = (frm, "working", sid or project)
+    for k in [k for k, at in _ATTN_LAST.items() if now - at >= 30]:   # (per-session keys would pile up)
+        del _ATTN_LAST[k]
+    slot, shown = (frm, "working", sid or project), True
     if kind == "idle":
         _ATTN_LAST.pop(slot, None)
     else:
         key = slot if kind == "working" else (frm, kind)
-        if now - _ATTN_LAST.get(key, -1e9) < 30:
-            return False
-        _ATTN_LAST[key] = now
+        if key in _ATTN_LAST:
+            if kind == "working":
+                return False
+            kind, reason, shown = "idle", "", False                   # the card is limited, the end of that work is not
+        else:
+            _ATTN_LAST[key] = now
     BUS.pub(t="attention", **{"from": frm, "name": _ATTN_NAMES.get(frm) or frm.capitalize(), "kind": kind, "project": project, "text": reason, "sid": sid})
-    return True
+    return shown
 
 
 LOC_CACHE = {"at": -1e9, "v": None}

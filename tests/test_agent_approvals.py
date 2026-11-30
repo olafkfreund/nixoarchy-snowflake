@@ -363,6 +363,11 @@ class AgentApprovalsTest(unittest.TestCase):
         self.assertTrue(sa and sb and sa != sb and len(sa) == 12)
         self.assertEqual({e["sid"] for e in ev[2:]}, {sa})
         self.assertNotIn(A, str(ev))                                                                      # only a hash reaches the page
+        self.assertTrue(s.attention_accept("codex", "", now=200.0, hook={"type": "agent-turn-complete", "cwd": "/x/one"}))
+        self.assertFalse(s.attention_accept("codex", "", now=210.0, hook={"type": "agent-turn-complete", "cwd": "/x/two"}))
+        last = [e for e in self.events if e["t"] == "attention"][-1]
+        self.assertEqual((last["kind"], last["project"], last["text"]), ("idle", "two", ""))           # a limited card still ends that work
+        self.assertNotIn(("claude", "working", sb), s._ATTN_LAST)                                       # old slots are pruned
 
     def test_working_is_rate_limited(self):
         s = self.s
