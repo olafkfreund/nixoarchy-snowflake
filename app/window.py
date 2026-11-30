@@ -621,7 +621,12 @@ class NixiWindow:
         if self._button_held():
             return True
         self.save_t = None
-        if not self.bar:                                      # (a quick drop into the notch: the notch is not his spot)
+        if not (self.bar or self.hover or self.hover_return):  # (a quick drop into the notch: the notch is not his spot)
+            self._apply_zoom()                                # dropped: his size here, then the whole window on this screen (#137)
+            g = self._mon_at(self.mx + self.wide_shift + BALL[0], self.my + self.top_shift + BALL[1])[1]
+            x, y = screens.clamp_on((g.x, g.y, g.width, g.height), self.mx, self.my, self.cur_w, self.cur_h)
+            if (x, y) != (self.mx, self.my):
+                self._xmove(x, y)
             self._save_xpos()
         return False
 

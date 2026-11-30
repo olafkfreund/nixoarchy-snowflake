@@ -322,11 +322,13 @@ class RoomTest(unittest.TestCase):
             return i
         ns["GLib"] = SimpleNamespace(timeout_add=add, source_remove=lambda i: live.discard(i))
         w = ns["Window"]()
-        w.mx = w.my = 0
-        w.hover = w.bar = False
+        w.mx = w.my = w.wide_shift = w.top_shift = 0
+        w.hover = w.bar = w.hover_return = False
+        w.cur_w, w.cur_h = 340, 460
         w.save_t = None
         w._button_held = lambda: held[0]
-        w._save_xpos = Mock()
+        w._save_xpos, w._apply_zoom, w._xmove = Mock(), Mock(), Mock()
+        w._mon_at = lambda x, y: (0, SimpleNamespace(x=0, y=0, width=1920, height=1080))
         return w, live
 
     def test_settle_waits_for_release_with_one_timer(self):
@@ -352,6 +354,26 @@ class RoomTest(unittest.TestCase):
         w.bar = "top"                                         # a quick drop into the notch before the timer fired
         self.assertFalse(w._settle_xpos())
         w._save_xpos.assert_not_called()
+
+    def test_settle_clamps_a_window_mode_drop_on_its_screen(self):
+        right = SimpleNamespace(x=1920, y=200, width=1000, height=900)
+        for state, (mx, my), moved in ((None, (2700, 900), (2580, 640)), (None, (2000, 300), None),
+                                       ("bar", (2700, 900), None), ("hover", (2700, 900), None),
+                                       ("hover_return", (2700, 900), None)):
+            with self.subTest(state=state, at=(mx, my)):
+                w, _ = self._settle_window([False])
+                w.mx, w.my = mx, my
+                if state:
+                    setattr(w, state, "top" if state == "bar" else True)
+                w._mon_at = Mock(return_value=(1, right))
+                w._settle_xpos()
+                if moved:
+                    w._apply_zoom.assert_called_once()
+                    w._mon_at.assert_called_once_with(mx + 170, my + 165)    # the monitor under his ball
+                    w._xmove.assert_called_once_with(*moved)
+                else:
+                    w._xmove.assert_not_called()
+                (w._save_xpos.assert_called_once if not state else w._save_xpos.assert_not_called)()
 
     def test_undock_save_polls_at_50ms(self):
         src = (ROOT / "app/window.py").read_text()
