@@ -8164,7 +8164,7 @@ def wa_download(token):
     return {"ok": True, "path": str(path)}
 
 
-WA_PLAY_MAX = 16 * 1024 * 1024        # a voice note this big is not a voice note
+WA_PLAY_MAX = stages.PLAY_MAX         # a voice note this big is not a voice note
 
 
 def wa_play_ok(gen, card):
@@ -8202,11 +8202,14 @@ class WaVoice:
 
     @classmethod
     def stop(cls, wait=False):
+        """End the note. wait: True only once nothing plays any more."""
         with cls.lock:
             cls.gen += 1
             w = cls.worker
         if wait and w is not None and w is not threading.current_thread():
             w.join(5)
+            return not w.is_alive()
+        return True
 
     @classmethod
     def start(cls, mine, path, gen, card):
@@ -8215,7 +8218,7 @@ class WaVoice:
         if old is not None and old is not threading.current_thread():
             old.join(5)                       # (its gen is stale already: it is stopping)
         with cls.lock:
-            ok = mine == cls.gen and wa_play_ok(gen, card)
+            ok = mine == cls.gen and not (old and old.is_alive()) and wa_play_ok(gen, card)
             if ok:
                 cls.worker = threading.Thread(target=cls._run, args=(mine, path, gen, card), daemon=True)
                 cls.worker.start()
@@ -8224,23 +8227,26 @@ class WaVoice:
         return ok
 
     @staticmethod
-    def cmds(path):
-        """The decoder (at most 10 minutes of the note) and the player it pipes into, or None."""
+    def cmds():
+        """The decoder (at most 10 minutes of the note, read from stdin) and the player it pipes into, or None.
+        Only the pipe and plain audio containers: a playlist or reference file in the note can't open anything else."""
         ffmpeg, player = shutil.which("ffmpeg"), audio_player_cmd(24000)
         if not ffmpeg or not player:
             return None
-        return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-t", "600", "-i", str(path),
+        return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
+                "-format_whitelist", "ogg,mp3,mov,aac,wav,matroska,flac", "-t", "600", "-i", "pipe:0",
                 "-ac", "1", "-ar", "24000", "-f", "s16le", "pipe:1"], player
 
     @classmethod
     def _run(cls, mine, path, gen, card):
         procs = []
         try:
-            got = cls.cmds(path)
+            got = cls.cmds()
             if got:
                 decoder, player = got
-                dec = subprocess.Popen(decoder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                       preexec_fn=pdeathsig_preexec)
+                with open(path, "rb") as note:
+                    dec = subprocess.Popen(decoder, stdin=note, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                           preexec_fn=pdeathsig_preexec)
                 procs.append(dec)
                 procs.append(subprocess.Popen(player, stdin=dec.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                               preexec_fn=pdeathsig_preexec))
@@ -8269,7 +8275,7 @@ def wa_play(token):
     with WA_LOCK:
         gen = WA_GEN
     mine = WaVoice.take()                     # (this also stops a note already playing)
-    if not wa_play_ok(gen, card):
+    if not wa_play_ok(gen, card) or WaVoice.cmds() is None:      # (no ffmpeg or player: say so now, download nothing)
         return {"ok": False}
     try:
         item = wa_call("download", jid, msg_id)
@@ -11856,7 +11862,8 @@ class Handler(BaseHTTPRequestHandler):
             if not Listen.lock.acquire(timeout=2):
                 return self._json({"error": "mic busy"}, 409)
         try:
-            WaVoice.stop(wait=True)              # your voice wins: the note ends before the mic opens (#138)
+            if not WaVoice.stop(wait=True):      # your voice wins: the note ends before the mic opens (#138)
+                return self._json({"error": "mic busy"}, 409)
             ls = Listen.current = Listen("ptt" if mode == "ptt" else "auto")
             emit, alive = self._sse()
 
@@ -11884,6 +11891,7 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="mirror", **Mirror.snapshot())
             current = Call.current_event()
             emit(**(current or {"t": "call", "phase": "gone"}))   # (a reconnect also drops a handset whose call ended meanwhile)
+            emit(t="wa_voice", playing=WaVoice.playing(), snap=True)   # (a note that ended while the page was away)
             while alive[0]:
                 try:
                     ev = q.get(timeout=15)

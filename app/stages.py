@@ -24,6 +24,7 @@ from urllib.parse import quote_plus
 
 MARK = "<<stage"
 MODES = ("driving", "walking", "bicycling", "transit")
+PLAY_MAX = 16 * 1024 * 1024            # biggest WhatsApp voice note Nixi plays (#138); unknown sizes meet the fetch cap
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 SERVER_KINDS = ("weather", "calendar", "status")
 CAL_URL = "https://calendar.google.com"
@@ -512,7 +513,7 @@ class Store:
                             token = secrets.token_urlsafe(12)
                             toks[token] = ("wa_download", {"jid": jid, "id": msg["id"]})
                             shown["download"] = token
-                            if msg["kind"] == "audio" and not stage.get("is_group"):   # play here: direct chats only (#138)
+                            if msg["kind"] == "audio" and not stage.get("is_group") and (msg.get("size") or 0) <= PLAY_MAX:   # play here: direct chats only (#138)
                                 token = secrets.token_urlsafe(12)
                                 toks[token] = ("wa_play", {"jid": jid, "id": msg["id"], "card": stage.get("card")})
                                 shown["play"] = token

@@ -115,6 +115,23 @@ Codex (gpt-6.2-astra) plan review, 2026-11-30, all findings checked against the 
 - Fixture assertions and line refs: confirmed; step 3 lists them; `/api/listen` dispatch is `:11116`, handler
   `:11714`.
 
+Deviation in step 3: the `id` in the play response and the `wa_voice` event is the playback generation, not the
+message id, so playing the same note twice never confuses an old end event with the new play.
+
+Codex (gpt-6.2-astra) diff review, 2026-11-30, all six findings checked and fixed in the same commit as this note:
+
+- ffmpeg probed the note with every format and protocol (a playlist could open other files): confirmed; the note is
+  fed on stdin with `-protocol_whitelist pipe` and `-format_whitelist ogg,mp3,mov,aac,wav,matroska,flac`, and a
+  playlist is refused (checked by hand with ffmpeg).
+- `join(5)` could time out and the mic open over a live note: confirmed; `stop(wait=True)` reports whether playback
+  really ended, `/api/listen` answers "mic busy" when not, and a new Play refuses while the old worker lives.
+- The 16 MB cap applied only after the bridge downloaded the media: confirmed; no Play token is minted for a note whose
+  known size is over `stages.PLAY_MAX`; an unknown size still meets the bounded fetch.
+- No ffmpeg or player looked like a successful play: confirmed; `wa_play` refuses before downloading.
+- A failed Stop post reset the button: confirmed; it resets only when the server took the Stop.
+- A note ending while the event stream was away left Stop showing: confirmed; `/api/events` sends a `wa_voice`
+  snapshot on connect, as it does for the handset.
+
 ## Rollback
 
 Revert the PR. No config or data migration.

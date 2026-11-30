@@ -513,6 +513,28 @@ class WhatsAppServer(unittest.TestCase):
         self.assertTrue(self.s.WaVoice.overlaps(before))           # began before the note ended: it heard the note
         self.assertFalse(self.s.WaVoice.overlaps(time.monotonic() + 1))
 
+    def test_decoder_reads_only_the_note(self):
+        with mock.patch.object(self.s.shutil, "which", return_value="/bin/ffmpeg"), \
+             mock.patch.object(self.s, "audio_player_cmd", return_value=["paplay"]):
+            decoder, _ = self.s.WaVoice.cmds()
+        self.assertEqual(decoder[decoder.index("-protocol_whitelist") + 1], "pipe")
+        self.assertEqual(decoder[decoder.index("-i") + 1], "pipe:0")
+        self.assertIn("-format_whitelist", decoder)
+
+    def test_no_player_or_big_note_downloads_nothing(self):
+        token = self.voice()
+        with mock.patch.object(self.s.WaVoice, "cmds", return_value=None):
+            self.assertFalse(self.s.wa_play(token)["ok"])
+        self.assertFalse(getattr(self.fake, "downloads", 0))
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "big", "jid": "1@s.whatsapp.net",
+                                  "messages": [{"id": "v", "kind": "audio", "size": self.s.stages.PLAY_MAX + 1}]})
+        self.assertNotIn("play", page["messages"][0])
+
+    def test_stop_waits_until_nothing_plays(self):
+        self.assertTrue(self.s.wa_play(self.voice())["ok"])
+        self.assertTrue(self.s.WaVoice.stop(wait=True))
+        self.assertFalse(self.s.WaVoice.playing())
+
     def test_startup_sweeps_leftover_notes(self):
         play = Path(self.fake.run) / "play"
         play.mkdir(exist_ok=True)
