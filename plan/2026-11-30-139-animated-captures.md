@@ -68,6 +68,8 @@ same folder passed to ffmpeg; (2) check the blink in the encoded GIF, not a numb
 (`fps=12` drops frames, keeping duration) with the fallback carried into the step; (4) check a displaced receiver
 frame, not only LCD change; (5) encode after the last still, and the README check is "every referenced image exists".
 
+Codex diff review, 2026-11-30: no actionable defects (checked GIF sizes, durations, README links, script syntax).
+
 ## Rollback
 
 Revert the PR.
