@@ -338,7 +338,31 @@ class AgentApprovalsTest(unittest.TestCase):
             self.assertEqual(s.attention_parse(frm, {"hook_event_name": ev, "cwd": "/x/proj", "prompt": "secret words"}),
                              ("working", "proj", ""))
         self.assertEqual(s.attention_parse("agy", {"hook_event_name": "UserPromptSubmit"})[0], "ask" if False else s.attention_parse("agy", {"hook_event_name": "UserPromptSubmit"})[0])
-        self.assertNotEqual(s.attention_parse("claude", {"hook_event_name": "Stop"})[0], "working")
+        for ev in ("Stop", "StopFailure"):                    # a turn end: quiet, never "done" (#149)
+            self.assertEqual(s.attention_parse("claude", {"hook_event_name": ev, "cwd": "/x/proj"}), ("idle", "proj", ""))
+            self.assertEqual(s.attention_parse("claude", {"hook_event_name": ev}), ("idle", "", ""))
+
+    def test_turn_end_is_per_session_and_never_dropped(self):
+        s = self.s
+        s._ATTN_LAST.clear()
+        s._ATTN_TARGET.clear()
+        self.addCleanup(s._ATTN_LAST.clear)
+        self.addCleanup(s._ATTN_TARGET.clear)
+        a = lambda ev, sess: {"hook_event_name": ev, "cwd": "/x/proj", "session_id": sess}
+        A, B = "11111111-aaaa", "22222222-bbbb"
+        self.assertTrue(s.attention_accept("claude", "", now=100.0, hook=a("UserPromptSubmit", A), target={"pids": [1]}))
+        self.assertTrue(s.attention_accept("claude", "", now=105.0, hook=a("UserPromptSubmit", B)))   # another session, same project
+        before = s._ATTN_TARGET.get("claude")
+        self.assertTrue(s.attention_accept("claude", "", now=110.0, hook=a("Stop", A), target={"pids": [2]}))
+        self.assertTrue(s.attention_accept("claude", "", now=112.0, hook=a("Stop", A)))                # never rate-limited
+        self.assertEqual(s._ATTN_TARGET.get("claude"), before)                                          # a turn end leaves "open" alone
+        self.assertTrue(s.attention_accept("claude", "", now=115.0, hook=a("UserPromptSubmit", A)))    # its slot was cleared
+        ev = [e for e in self.events if e["t"] == "attention"]
+        self.assertEqual([e["kind"] for e in ev], ["working", "working", "idle", "idle", "working"])
+        sa, sb = ev[0]["sid"], ev[1]["sid"]
+        self.assertTrue(sa and sb and sa != sb and len(sa) == 12)
+        self.assertEqual({e["sid"] for e in ev[2:]}, {sa})
+        self.assertNotIn(A, str(ev))                                                                      # only a hash reaches the page
 
     def test_working_is_rate_limited(self):
         s = self.s

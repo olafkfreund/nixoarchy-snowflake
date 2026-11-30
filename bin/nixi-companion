@@ -64,7 +64,7 @@ try:
             if a:
                 words = sys.argv[3:-1]                    # (raw JSON is never the text, even when it does not parse)
             h = json.loads(a or (rd() if not sys.stdin.isatty() else ""))
-            hook = {k: cut(h[k]) for k in ("notification_type", "message", "type", "last-assistant-message", "hook_event_name", "cwd", "title", "prompt_response", "response", "error") if isinstance(h.get(k), str)}
+            hook = {k: cut(h[k]) for k in ("notification_type", "message", "type", "last-assistant-message", "hook_event_name", "cwd", "title", "prompt_response", "response", "error", "session_id") if isinstance(h.get(k), str)}
             if isinstance(h.get("fullyIdle"), bool):
                 hook["fullyIdle"] = h["fullyIdle"]
             wp = h.get("workspacePaths")
