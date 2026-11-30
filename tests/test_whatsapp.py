@@ -96,13 +96,16 @@ class FakeWA:
         return name
 
     def download(self, jid, id):
-        name = "1-0123456789abcdef.bin"
-        (Path(self.run) / "dl" / name).write_bytes(b"new")
+        self.downloads = getattr(self, "downloads", 0) + 1
+        name = f"{self.downloads}-0123456789abcdef.bin"
+        (Path(self.run) / "dl" / name).write_bytes(getattr(self, "payload", b"new"))
+        if getattr(self, "on_download", None):
+            self.on_download()
         return {"file": name, "name": "same.bin"}, self.boot
 
-    def fetch(self, file, dest_dir=None, name=None):
+    def fetch(self, file, dest_dir=None, name=None, limit=None):
         from whatsapp import WhatsApp
-        return WhatsApp(self.run).fetch(file, dest_dir=self.dest, name=name)
+        return WhatsApp(self.run).fetch(file, dest_dir=dest_dir or self.dest, name=name, limit=limit)
 
     def forget(self, boot):
         self.calls.append(("forget", boot))
@@ -423,6 +426,136 @@ class WhatsAppServer(unittest.TestCase):
         self.assertEqual(page["messages"][0]["kind"], "voice message")
         self.assertIn("download", page["messages"][0])
 
+    LONG = ([sys.executable, "-c", "import time; time.sleep(30)"], [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"])
+    SHORT = ([sys.executable, "-c", "pass"], LONG[1])
+
+    def voice(self, cmds=None, jid="1@s.whatsapp.net"):
+        """A visible direct thread with one voice note; nothing ever reaches a sound device."""
+        p = mock.patch.object(self.s.WaVoice, "cmds", return_value=cmds or self.LONG)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(self.s.WaVoice.stop, wait=True)
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "voice", "jid": jid,
+                                  "messages": [{"id": "v", "kind": "audio"}]})
+        self.s.STAGES.set_visible(True)
+        return page["messages"][0]["play"]
+
+    def left(self):
+        run = Path(self.fake.run)
+        return [p.name for d in ("dl", "play") if (run / d).exists() for p in (run / d).iterdir()]
+
+    def test_play_uses_run_folder_and_removes_the_note(self):
+        token = self.voice(self.SHORT)
+        self.assertTrue(self.s.wa_play(token)["ok"])
+        self.s.WaVoice.worker.join(5)
+        self.assertFalse(self.s.WaVoice.playing())
+        self.assertEqual(self.left(), [])
+        self.assertFalse(self.fake.dest.exists())          # never ~/Downloads
+
+    def test_play_refused_when_it_must_not_play(self):
+        cases = {
+            "locked": lambda: mock.patch.object(self.s.Desk, "locked", return_value=True),
+            "meeting": lambda: mock.patch.object(self.s.Ambient, "meeting", True),
+            "meeting mode": lambda: mock.patch.object(self.s, "phone_meeting_now", return_value=True),
+            "call": lambda: mock.patch.object(self.s.Ambient, "phone_call", True),
+            "flux call": lambda: mock.patch.object(type(self.s.Phone), "call_active", new_callable=mock.PropertyMock, return_value=True),
+            "hfp call": lambda: mock.patch.object(self.s.Hfp, "any_call", return_value=True),
+            "handset": lambda: mock.patch.object(self.s.Call, "visible", return_value=True),
+            "whatsapp off": lambda: mock.patch.dict(self.s.CFG, {"whatsapp_on": False}),
+        }
+        for name, patch in cases.items():
+            token = self.voice()
+            with patch():
+                self.assertFalse(self.s.wa_play(token)["ok"], name)
+            self.assertFalse(self.s.WaVoice.playing(), name)
+            self.assertEqual(self.left(), [], name)
+        token = self.voice()
+        with self.s.Listen.lock:
+            self.assertFalse(self.s.wa_play(token)["ok"])
+        token = self.voice()
+        self.s.STAGES.set_visible(False)
+        self.assertFalse(self.s.wa_play(token)["ok"])
+        token = self.voice()
+        self.s.STAGES.close()
+        self.assertFalse(self.s.wa_play(token)["ok"])
+        token = self.voice()
+        self.s.wa_clear("boot-1")
+        self.assertFalse(self.s.wa_play(token)["ok"])
+        self.assertFalse(self.s.wa_play(self.voice(jid="1@g.us"))["ok"])
+        with mock.patch.object(self.s, "WA_PLAY_MAX", 2):
+            self.assertFalse(self.s.wa_play(self.voice())["ok"])
+        self.assertFalse(self.s.WaVoice.playing())
+        self.assertEqual(self.left(), [])
+
+    def test_lock_during_playback_stops_it(self):
+        self.assertTrue(self.s.wa_play(self.voice())["ok"])
+        self.assertTrue(self.s.WaVoice.playing())
+        self.s.Ambient.locked = True
+        self.s.WaVoice.worker.join(5)
+        self.assertFalse(self.s.WaVoice.playing())
+        self.assertEqual(self.left(), [])
+
+    def test_newer_request_or_stop_wins_over_a_slow_download(self):
+        for newer in (self.s.WaVoice.take, self.s.WaVoice.stop):
+            token = self.voice()
+            self.fake.on_download = newer
+            self.assertFalse(self.s.wa_play(token)["ok"])
+            self.assertFalse(self.s.WaVoice.playing())
+            self.assertEqual(self.left(), [])
+        self.fake.on_download = None
+        self.assertTrue(self.s.wa_play(self.voice())["ok"])
+
+    def test_note_never_reaches_the_wake_listener(self):
+        before = time.monotonic()
+        self.assertTrue(self.s.wa_play(self.voice())["ok"])
+        self.assertFalse(self.s.Wake.should_run())
+        self.assertTrue(self.s.WaVoice.overlaps(before))
+        with mock.patch.object(self.s, "transcribe_pcm") as stt:
+            self.s.Wake.check(b"\0\0" * 16000, before)
+            stt.assert_not_called()
+        self.s.WaVoice.stop(wait=True)
+        self.assertFalse(self.s.WaVoice.playing())
+        self.assertTrue(self.s.WaVoice.overlaps(before))           # began before the note ended: it heard the note
+        self.assertFalse(self.s.WaVoice.overlaps(time.monotonic() + 1))
+
+    def test_decoder_reads_only_the_note(self):
+        with mock.patch.object(self.s.shutil, "which", return_value="/bin/ffmpeg"), \
+             mock.patch.object(self.s, "audio_player_cmd", return_value=["paplay"]):
+            decoder, _ = self.s.WaVoice.cmds()
+        self.assertEqual(decoder[decoder.index("-protocol_whitelist") + 1], "pipe")
+        self.assertEqual(decoder[decoder.index("-i") + 1], "pipe:0")
+        self.assertIn("-format_whitelist", decoder)
+
+    def test_no_player_or_big_note_downloads_nothing(self):
+        token = self.voice()
+        with mock.patch.object(self.s.WaVoice, "cmds", return_value=None):
+            self.assertFalse(self.s.wa_play(token)["ok"])
+        self.assertFalse(getattr(self.fake, "downloads", 0))
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "big", "jid": "1@s.whatsapp.net",
+                                  "messages": [{"id": "v", "kind": "audio", "size": self.s.stages.PLAY_MAX + 1}]})
+        self.assertNotIn("play", page["messages"][0])
+
+    def test_stop_waits_until_nothing_plays(self):
+        self.assertTrue(self.s.wa_play(self.voice())["ok"])
+        self.assertTrue(self.s.WaVoice.stop(wait=True))
+        self.assertFalse(self.s.WaVoice.playing())
+
+    def test_startup_sweeps_leftover_notes(self):
+        play = Path(self.fake.run) / "play"
+        play.mkdir(exist_ok=True)
+        (play / "1-0123456789abcdef.bin").write_bytes(b"x")
+        self.s.wa_start_cleanup()
+        self.assertEqual(list(play.iterdir()), [])
+
+    def test_play_only_for_direct_voice_notes(self):
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "voice", "jid": "1@s.whatsapp.net",
+                                  "messages": [{"id": "v", "kind": "audio"}, {"id": "d", "kind": "document"}]})
+        self.assertIn("play", page["messages"][0])
+        self.assertNotIn("play", page["messages"][1])
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "group", "jid": "1@g.us", "is_group": True,
+                                  "messages": [{"id": "v", "kind": "audio"}]})
+        self.assertNotIn("play", page["messages"][0])
+
     def test_click_endpoints_reject_missing_key(self):
         d = self.draft(file=True)
         srv = self.s.ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
@@ -430,7 +563,8 @@ class WhatsAppServer(unittest.TestCase):
         thread.start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        for path in ("/api/wa/send", "/api/wa/send-file", "/api/wa/download", "/api/wa/forget", "/api/wa/summary", "/api/wa/stage?draft=" + d):
+        for path in ("/api/wa/send", "/api/wa/send-file", "/api/wa/download", "/api/wa/forget", "/api/wa/summary",
+                     "/api/wa/play", "/api/wa/stop", "/api/wa/stage?draft=" + d):
             conn = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=3)
             body = b"abc" if "stage" in path else b"{}"
             conn.request("POST", path, body, {"X-Nixi-Token": self.s.TOKEN,

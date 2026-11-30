@@ -240,7 +240,10 @@ message raises a "New WhatsApp message: open?" card; a group message does so onl
 **Limits.**
 - Every send is your click on a draft or file card. The agent can't send, and nothing you say sends without that click.
 - You can send to direct chats only. Group chats are read and download only.
-- Voice notes show as "voice message". You can download them; he does not play them.
+- Voice notes show as "voice message", with **Download**. In a direct chat they also have **Play**: one click plays the
+  note on this computer, a second stops it. It is not saved or transcribed, and he doesn't listen while it plays
+  (push-to-talk stops it first). It won't play, and stops, when you lock the screen, a call or meeting starts, or the
+  card closes.
 - **Summarise** and **Suggest a reply** send at most the last 50 messages (8,000 characters) of the one open direct chat
   to Claude, with no tools and no session, never saved to session history. They need the Claude CLI.
 - WhatsApp cards are hidden from the agent's screen captures, and WhatsApp text never reaches the agent.

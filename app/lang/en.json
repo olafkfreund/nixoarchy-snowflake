@@ -192,6 +192,8 @@
     "wa.choose_file": "Choose file",
     "wa.open": "Open",
     "wa.download": "Download",
+    "wa.play": "Play",
+    "wa.stop": "Stop",
     "wa.pair": "Pair",
     "wa.unlink_forget": "Unlink and forget",
     "wa.may_have_been_sent": "May have been sent: check your phone.",

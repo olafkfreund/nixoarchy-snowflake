@@ -5017,7 +5017,7 @@ class Wake:
 
     @classmethod
     def should_run(cls):
-        if cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked():      # (in a meeting or a call the wake word is paused)
+        if cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked() or WaVoice.playing():      # (in a meeting, a call or a voice note the wake word is paused)
             return False
         if FLOOR.floor_overlaps(time.monotonic()):      # another voice has the floor: keep the mic closed
             return False
@@ -5120,7 +5120,7 @@ class Wake:
     def check(cls, pcm, started):
         # started after he finished talking, inside the follow-up window → it's a request, no "hey Nixi" needed
         follow = cls.in_window(started)
-        if FLOOR.floor_overlaps(started):        # the other voice spoke while this was recorded: not yours, not worth learning
+        if FLOOR.floor_overlaps(started) or WaVoice.overlaps(started):   # another voice or a voice note was heard: not yours
             return
         if not cls.speaking():                   # (while he talks the mic also hears him: don't tune to his voice)
             MicAuto.learn(pcm)
@@ -7893,6 +7893,7 @@ def wa_clear(boot=None):
         WA_DRAFT = WA_FILE = WA_THREAD = None
         WA_PENDING.clear()
         WA_READY = False
+    WaVoice.stop()
     if file:
         wa_stage_file(file["staged"])
     pair_open = (STAGES.current() or {}).get("kind") == "wa_pair"
@@ -8170,6 +8171,138 @@ def wa_download(token):
         if not wa_live(gen, card):
             return {"ok": False}
     return {"ok": True, "path": str(path)}
+
+
+WA_PLAY_MAX = stages.PLAY_MAX         # a voice note this big is not a voice note
+
+
+def wa_play_ok(gen, card):
+    """A voice note may play (#138): its card is on screen, the desk unlocked, no call or meeting, the mic not in use."""
+    with WA_LOCK:
+        live = bool(card) and wa_live(gen, card)
+    return (live and STAGES.visible() and not Listen.lock.locked() and not Ambient.meeting and not Ambient.phone_call
+            and not Phone.call_active and not Hfp.any_call() and not Call.visible() and not phone_meeting_now()
+            and Desk.locked() is False)
+
+
+class WaVoice:
+    """The one WhatsApp voice note playing on this desk (#138). Every Play, Stop, push-to-talk and WhatsApp-off takes a
+    new `gen`, so a slow request never starts over a newer one. The wake listener ignores the mic while one plays."""
+    lock = threading.Lock()
+    gen = 0
+    worker = None
+    ended = 0.0
+
+    @classmethod
+    def playing(cls):
+        w = cls.worker
+        return w is not None and w.is_alive()
+
+    @classmethod
+    def overlaps(cls, started):
+        """A capture that began before the last note ended heard the note: never transcribe it."""
+        return cls.playing() or cls.ended >= started
+
+    @classmethod
+    def take(cls):
+        with cls.lock:
+            cls.gen += 1
+            return cls.gen
+
+    @classmethod
+    def stop(cls, wait=False):
+        """End the note. wait: True only once nothing plays any more."""
+        with cls.lock:
+            cls.gen += 1
+            w = cls.worker
+        if wait and w is not None and w is not threading.current_thread():
+            w.join(5)
+            return not w.is_alive()
+        return True
+
+    @classmethod
+    def start(cls, mine, path, gen, card):
+        """Play `path` if request `mine` is still the newest and the note may play; the file is removed either way."""
+        old = cls.worker
+        if old is not None and old is not threading.current_thread():
+            old.join(5)                       # (its gen is stale already: it is stopping)
+        with cls.lock:
+            ok = mine == cls.gen and not (old and old.is_alive()) and wa_play_ok(gen, card)
+            if ok:
+                cls.worker = threading.Thread(target=cls._run, args=(mine, path, gen, card), daemon=True)
+                cls.worker.start()
+        if not ok:
+            path.unlink(missing_ok=True)
+        return ok
+
+    @staticmethod
+    def cmds():
+        """The decoder (at most 10 minutes of the note, read from stdin) and the player it pipes into, or None.
+        Only the pipe and plain audio containers: a playlist or reference file in the note can't open anything else."""
+        ffmpeg, player = shutil.which("ffmpeg"), audio_player_cmd(24000)
+        if not ffmpeg or not player:
+            return None
+        return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "pipe",
+                "-format_whitelist", "ogg,mp3,mov,aac,wav,matroska,flac", "-t", "600", "-i", "pipe:0",
+                "-ac", "1", "-ar", "24000", "-f", "s16le", "pipe:1"], player
+
+    @classmethod
+    def _run(cls, mine, path, gen, card):
+        procs = []
+        try:
+            got = cls.cmds()
+            if got:
+                decoder, player = got
+                with open(path, "rb") as note:
+                    dec = subprocess.Popen(decoder, stdin=note, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                           preexec_fn=pdeathsig_preexec)
+                procs.append(dec)
+                procs.append(subprocess.Popen(player, stdin=dec.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                              preexec_fn=pdeathsig_preexec))
+                dec.stdout.close()
+                deadline = time.monotonic() + 660
+                while procs[-1].poll() is None and mine == cls.gen and time.monotonic() < deadline and wa_play_ok(gen, card):
+                    time.sleep(0.2)
+        except OSError:
+            pass
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+            for p in procs:
+                p.wait()
+            path.unlink(missing_ok=True)
+            cls.ended = time.monotonic()
+            BUS.pub(t="wa_voice", playing=False, id=mine)          # the play's own id: a stale end never resets a newer Play
+
+
+def wa_play(token):
+    got = STAGES.get(token) if isinstance(token, str) else None
+    if not got or got[0] != "wa_play" or not str(got[1].get("jid", "")).endswith(("@s.whatsapp.net", "@lid")):
+        return {"ok": False}
+    jid, msg_id, card = got[1]["jid"], got[1]["id"], got[1].get("card")
+    with WA_LOCK:
+        gen = WA_GEN
+    mine = WaVoice.take()                     # (this also stops a note already playing)
+    if not wa_play_ok(gen, card) or WaVoice.cmds() is None:      # (no ffmpeg or player: say so now, download nothing)
+        return {"ok": False}
+    try:
+        item = wa_call("download", jid, msg_id)
+    except (whatsapp.BridgeError, whatsapp.NotSent):
+        return {"ok": False}
+    file = item.get("file", "")
+    if not re.fullmatch(r"[0-9]+-[0-9a-f]{16}\.[a-z0-9]{1,8}", file):
+        return {"ok": False}
+    if mine != WaVoice.gen or not wa_play_ok(gen, card):
+        (Path(WA.run) / "dl" / file).unlink(missing_ok=True)
+        return {"ok": False}
+    try:
+        path = WA.fetch(file, dest_dir=Path(WA.run) / "play", limit=WA_PLAY_MAX)   # never ~/Downloads
+    except (OSError, ValueError):
+        return {"ok": False}
+    if not WaVoice.start(mine, Path(path), gen, card):
+        return {"ok": False}
+    return {"ok": True, "id": mine}
 
 
 def wa_switch(on):
@@ -8451,6 +8584,11 @@ def wa_start_cleanup():
     try:
         for path in (Path(WA.run) / "stage").iterdir():
             wa_stage_file(path.name)
+    except OSError:
+        pass
+    try:
+        for path in (Path(WA.run) / "play").iterdir():   # a voice note left by a crash (#138)
+            path.unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -10989,7 +11127,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 403)
                 name = unquote(self.headers.get("X-Nixi-File-Name") or "")
                 return self._json(wa_stage(draft, self.rfile, size, name))
-            if p in ("/api/wa/send", "/api/wa/send-file", "/api/wa/download", "/api/wa/forget"):
+            if p in ("/api/wa/send", "/api/wa/send-file", "/api/wa/download", "/api/wa/forget", "/api/wa/play", "/api/wa/stop"):
                 if not click_ok(self.headers.get("X-Nixi-Click") or ""):
                     return self._json({"ok": False}, 403)
                 b = json.loads(self._body() or b"{}")
@@ -10997,6 +11135,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 400)
                 if p == "/api/wa/forget":
                     return self._json(wa_forget())
+                if p == "/api/wa/play":
+                    return self._json(wa_play(b.get("token")))
+                if p == "/api/wa/stop":
+                    WaVoice.stop()
+                    return self._json({"ok": True})
                 if p == "/api/wa/download":
                     return self._json(wa_download(b.get("token")))
                 return self._json(wa_send(b.get("draft"), b.get("text", ""), True, p.endswith("send-file")))
@@ -11728,6 +11871,8 @@ class Handler(BaseHTTPRequestHandler):
             if not Listen.lock.acquire(timeout=2):
                 return self._json({"error": "mic busy"}, 409)
         try:
+            if not WaVoice.stop(wait=True):      # your voice wins: the note ends before the mic opens (#138)
+                return self._json({"error": "mic busy"}, 409)
             ls = Listen.current = Listen("ptt" if mode == "ptt" else "auto")
             emit, alive = self._sse()
 
@@ -11755,6 +11900,7 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="mirror", **Mirror.snapshot())
             current = Call.current_event()
             emit(**(current or {"t": "call", "phase": "gone"}))   # (a reconnect also drops a handset whose call ended meanwhile)
+            emit(t="wa_voice", playing=WaVoice.playing(), snap=True)   # (a note that ended while the page was away)
             while alive[0]:
                 try:
                     ev = q.get(timeout=15)

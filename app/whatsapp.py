@@ -196,7 +196,7 @@ class WhatsApp:
         finally:
             os.close(directory)
 
-    def fetch(self, file, dest_dir=None, name=None):
+    def fetch(self, file, dest_dir=None, name=None, limit=None):
         if not re.fullmatch(r"[0-9]+-[0-9a-f]{16}\.[a-z0-9]{1,8}", file):
             raise ValueError("Invalid WhatsApp download name")
         directory = os.open(os.path.join(self.run, "dl"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -204,8 +204,11 @@ class WhatsApp:
             try:
                 source = os.open(file, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
                 with os.fdopen(source, "rb") as src:
-                    if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+                    st = os.fstat(src.fileno())
+                    if not stat.S_ISREG(st.st_mode):
                         raise ValueError("Invalid WhatsApp download")
+                    if limit is not None and st.st_size > limit:
+                        raise ValueError("WhatsApp download too large")
                     dest = Path(dest_dir) if dest_dir is not None else Path.home() / "Downloads" / "WhatsApp"
                     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
                     display = os.path.basename((name or "").replace("\\", "/"))
@@ -229,7 +232,13 @@ class WhatsApp:
                         raise FileExistsError("Too many WhatsApp downloads with the same name")
                     try:
                         with os.fdopen(fd, "wb") as out:
-                            shutil.copyfileobj(src, out)
+                            if limit is None:
+                                shutil.copyfileobj(src, out)
+                            else:
+                                data = src.read(limit + 1)        # bounded even if the file grew after fstat
+                                if len(data) > limit:
+                                    raise ValueError("WhatsApp download too large")
+                                out.write(data)
                     except BaseException:
                         os.unlink(path)
                         raise
