@@ -1,4 +1,4 @@
-"""Make the README pictures (#133) in a throwaway home with a headless, GPU-off Chromium.
+"""Make the README pictures (#133) and loops (#139) in a throwaway home with a headless, GPU-off Chromium.
 
     nix develop .#ci -c python3 docs/media/capture.py
 
@@ -41,8 +41,8 @@ def wait(url, secs=30):
 
 def main():
     browser = shutil.which("chromium") or shutil.which("chromium-browser")
-    if not browser or not shutil.which("node"):
-        sys.exit("needs chromium and node: nix develop .#ci -c python3 docs/media/capture.py")
+    if not browser or not shutil.which("node") or not shutil.which("ffmpeg"):
+        sys.exit("needs chromium, node and ffmpeg: nix develop .#ci -c python3 docs/media/capture.py")
     home = Path(tempfile.mkdtemp(prefix="nixi-capture-"))
     procs = []
     try:
@@ -67,7 +67,7 @@ def main():
                 break
             time.sleep(0.25)
         url = f"http://127.0.0.1:{port}/#t={json.loads(rt.read_text())['token']}"
-        subprocess.run(["node", str(Path(__file__).with_name("capture.mjs")), str(cdp), url, str(Path(__file__).parent)], check=True)
+        subprocess.run(["node", str(Path(__file__).with_name("capture.mjs")), str(cdp), url, str(Path(__file__).parent), str(home)], check=True)
     finally:
         for p in procs:
             p.terminate()

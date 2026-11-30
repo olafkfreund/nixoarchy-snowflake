@@ -20,6 +20,8 @@ Nixi's trust levels decide what the agent may do, not the companion. In **Guide*
 
 ## See him
 
+<p align="center"><img src="docs/media/idle.gif" width="240" alt="Nixi the snowflake floating and blinking"></p>
+
 <p align="center"><img src="docs/media/char-snowflake.png" width="120" alt="Snowflake"> <img src="docs/media/char-terminal.png" width="120" alt="Terminal"> <img src="docs/media/char-robot.png" width="120" alt="Robot"> <img src="docs/media/char-devil.png" width="120" alt="Devil"> <img src="docs/media/char-einstein.png" width="120" alt="Einstein"> <img src="docs/media/char-skull.png" width="120" alt="Skull"></p>
 
 <p align="center"><sub>Six characters: Snowflake, Terminal, Robot, Devil, Einstein and Skull, each with its own voice. <a href="docs/GUIDE.md#characters-and-their-voices">Characters</a></sub></p>
@@ -28,7 +30,7 @@ Nixi's trust levels decide what the agent may do, not the companion. In **Guide*
 
 <p align="center"><sub>Your WhatsApp chats beside him. Every send is your click. <a href="docs/GUIDE.md#whatsapp">WhatsApp</a></sub></p>
 
-<p align="center"><img src="docs/media/handset.png" width="300" alt="Nixi beside a retro handset showing an incoming call from Ada Lovelace"> <img src="docs/media/message.png" width="260" alt="A message shown through him"></p>
+<p align="center"><img src="docs/media/ringing.gif" width="300" alt="Nixi beside a retro handset that shakes while it rings with an incoming call from Ada Lovelace"> <img src="docs/media/message.png" width="260" alt="A message shown through him"></p>
 
 <p align="center"><sub>An incoming call on the retro handset, and a message through him. <a href="docs/GUIDE.md#take-calls-on-nixi">Calls</a></sub></p>
 
