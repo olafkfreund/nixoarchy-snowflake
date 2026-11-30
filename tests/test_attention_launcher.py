@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = REPO_ROOT / "bin" / "nixi-companion"
 FIX = REPO_ROOT / "tests" / "fixtures" / "hooks"
 ALLOWED = {"notification_type", "message", "type", "last-assistant-message", "hook_event_name", "cwd", "title",
-           "prompt_response", "response", "error", "fullyIdle"}
+           "prompt_response", "response", "error", "fullyIdle", "session_id"}   # session_id: the working code ends per session (#149)
 
 
 class LauncherTest(unittest.TestCase):

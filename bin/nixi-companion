@@ -34,16 +34,17 @@ if [ "${1:-}" = attention ]; then shift; FROM=agent
   "${NIXI_COMPANION_PYTHON:-python3}" -c 'import json,sys,os,select,time,urllib.request as u
 def rd():                                                # stdin, but never wait on it: up to 2 s, stop as soon as it is one JSON object
     buf, end = b"", time.time() + 2
-    while len(buf) < 65536 and select.select([0], [], [], max(0, end - time.time()))[0]:
-        c = os.read(0, 4096)
+    while len(buf) < 8 << 20 and select.select([0], [], [], max(0, end - time.time()))[0]:   # (a Stop can carry a long last reply)
+        c = os.read(0, 65536)
         if not c:
             break
         buf += c
-        try:
-            json.loads(buf)
-            break
-        except ValueError:
-            pass
+        if buf.rstrip().endswith(b"}"):
+            try:
+                json.loads(buf)
+                break
+            except ValueError:
+                pass
     return buf.decode("utf-8", "replace")
 def cut(v):                                              # 300 characters, at a word: a token over the cut is dropped, not left as a prefix
     if len(v) <= 300:
@@ -64,7 +65,7 @@ try:
             if a:
                 words = sys.argv[3:-1]                    # (raw JSON is never the text, even when it does not parse)
             h = json.loads(a or (rd() if not sys.stdin.isatty() else ""))
-            hook = {k: cut(h[k]) for k in ("notification_type", "message", "type", "last-assistant-message", "hook_event_name", "cwd", "title", "prompt_response", "response", "error") if isinstance(h.get(k), str)}
+            hook = {k: cut(h[k]) for k in ("notification_type", "message", "type", "last-assistant-message", "hook_event_name", "cwd", "title", "prompt_response", "response", "error", "session_id") if isinstance(h.get(k), str)}
             if isinstance(h.get("fullyIdle"), bool):
                 hook["fullyIdle"] = h["fullyIdle"]
             wp = h.get("workspacePaths")

@@ -1669,7 +1669,9 @@ def attention_parse(frm, hook):
         cwd = hook.get("cwd") if isinstance(hook.get("cwd"), str) else ""
         proj = os.path.basename(cwd.rstrip("/"))
         return "working", proj if re.fullmatch(r"[\w.@+-]{1,40}", proj) else "", ""
-    if frm == "claude":
+    if frm == "claude" and g("hook_event_name") in ("Stop", "StopFailure"):
+        kind, why = "idle", ""                                   # the turn ended: the code in his eyes goes, nothing else (#149)
+    elif frm == "claude":
         nt = g("notification_type")
         if nt == "auth_success":
             return None
@@ -1766,19 +1768,32 @@ def attention_accept(frm, text, now=None, target=None, hook=None):
     """Validate an agent's nudge, rate-limit it (one per agent and kind per 30 s) and publish it. True if shown."""
     frm = frm if isinstance(frm, str) and re.fullmatch(r"[a-z0-9-]{1,20}", frm) else "agent"
     now = time.monotonic() if now is None else now
-    if target is not None:
-        _ATTN_TARGET[frm] = attention_target(target)             # latest wins, even when rate-limited
     p = attention_parse(frm, hook if isinstance(hook, dict) else text)
+    if target is not None and (p is None or p[0] != "idle"):     # (a turn end elsewhere must not move "open" off an ask)
+        _ATTN_TARGET[frm] = attention_target(target)             # latest wins, even when rate-limited
     if p is None:
         return False
     kind, project, reason = p
+    sess = hook.get("session_id") if isinstance(hook, dict) else None
+    sid = hashlib.sha1(sess.encode()).hexdigest()[:12] if isinstance(sess, str) and re.fullmatch(r"[\w-]{8,64}", sess) else ""
     reason = re.sub(r"\s+", " ", next((ln for ln in reason.splitlines() if ln.strip()), "")).strip()   # its first line
     reason = "" if reason == "is waiting for you" or SECRET_LINE.search(reason) else reason[:90]        # (scrubbed whole, then cut)
-    if now - _ATTN_LAST.get((frm, kind), -1e9) < 30:
-        return False
-    _ATTN_LAST[(frm, kind)] = now
-    BUS.pub(t="attention", **{"from": frm, "name": _ATTN_NAMES.get(frm) or frm.capitalize(), "kind": kind, "project": project, "text": reason})
-    return True
+    # one per agent and kind per 30 s; the working signal per session, and a turn end is never dropped (#149)
+    for k in [k for k, at in _ATTN_LAST.items() if now - at >= 30]:   # (per-session keys would pile up)
+        del _ATTN_LAST[k]
+    slot, shown = (frm, "working", sid or project), True
+    if kind == "idle":
+        _ATTN_LAST.pop(slot, None)
+    else:
+        key = slot if kind == "working" else (frm, kind)
+        if key in _ATTN_LAST:
+            if kind == "working":
+                return False
+            kind, reason, shown = "idle", "", False                   # the card is limited, the end of that work is not
+        else:
+            _ATTN_LAST[key] = now
+    BUS.pub(t="attention", **{"from": frm, "name": _ATTN_NAMES.get(frm) or frm.capitalize(), "kind": kind, "project": project, "text": reason, "sid": sid})
+    return shown
 
 
 LOC_CACHE = {"at": -1e9, "v": None}
