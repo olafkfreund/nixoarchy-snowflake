@@ -764,9 +764,11 @@ const acts = () => ev("return __acts.slice()");
   await show(WA_FIX.wa_thread, w => 0);
   const thDirect = await ev(`const f=document.getElementById('stg'), t=f.textContent; return [f.classList.contains('wa'), t.includes('edited'), t.includes('deleted'), t.includes('voice message'), t.includes('Project notes'), [...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
   check(thDirect[0] && thDirect[1] && thDirect[2] && thDirect[3] && thDirect[4] && thDirect[5] === "Download,Play,Download" && thDirect[6] === "Reply,Send a file,Summarise,Suggest a reply", "wa_thread (direct): captions, edited, deleted, voice message, Download and 4 direct actions", JSON.stringify(thDirect));
-  await show({ ...WA_FIX.wa_thread, is_group: true, reply: undefined, file: undefined, summary: undefined, suggest: undefined, messages: WA_FIX.wa_thread.messages.map(({ play, ...m }) => m) }, w => 0);   // (the server mints no Play for groups)
-  const thGroup = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.acts .sb').length]`);
-  check(thGroup[0] === "Download,Download" && thGroup[1] === 0, "wa_thread (group): Download per file only", JSON.stringify(thGroup));
+  await show({ ...WA_FIX.wa_thread, is_group: true, file: undefined, summary: undefined, suggest: undefined, messages: WA_FIX.wa_thread.messages.map(({ play, ...m }) => m) }, w => 0);   // (the server mints Reply only for groups, no Play, #142)
+  const thGroup = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
+  check(thGroup[0] === "Download,Download" && thGroup[1] === "Reply", "wa_thread (group): Download per file and Reply only", JSON.stringify(thGroup));
+  await show({ ...WA_FIX.wa_draft, group: true, name: "Family Example" }, w => 0);
+  check(await ev("return document.querySelector('#stg .mcard .mln').textContent==='To the group: Family Example'"), "wa_draft (group): names the group");
 
   await ev(`window.__waPosts=[]; window.__waAns={ok:true,result:'sent',say:'Message sent.'}; const ofWa=window.fetch;
     window.fetch=async(u,o)=>{ const url=new URL(String(u),location.href), p=url.pathname;

@@ -3605,8 +3605,8 @@ function stageWaThread(ev,bd,acts,fn){
     tx.insertBefore(hx('div','wa-meta',[m.edited&&!m.deleted?pageLine('wa.edited','edited'):'',waTime(m.at),m.from_me?'\u2713\u2713':''].filter(Boolean).join(' ')),tx.firstChild);
     bd.appendChild(row); });
   bd.scrollTop=bd.scrollHeight;
+  if(ev.reply) acts.appendChild(stageBtn(pageLine('wa.reply','Reply'),()=>{ waPost('/api/wa/reply',{token:ev.reply}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); }));   // (a group gets Reply only, #142)
   if(!ev.is_group){
-    if(ev.reply) acts.appendChild(stageBtn(pageLine('wa.reply','Reply'),()=>{ waPost('/api/wa/reply',{token:ev.reply}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); }));
     if(ev.file) acts.appendChild(stageBtn(pageLine('wa.send_file','Send a file'),()=>{ waPost('/api/wa/file',{token:ev.file}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); }));
     const sumTok=ev.summary||ev.card, sugTok=ev.suggest||ev.card;
     for(const [label,tok,mode] of [[pageLine('wa.summarise','Summarise'),sumTok,'summary'],[pageLine('wa.suggest_reply','Suggest a reply'),sugTok,'suggest']]) if(tok){
@@ -3622,7 +3622,7 @@ function waSendOutcome(j,msg,btn){
 }
 function stageWaDraft(ev,bd,fn){
   const card=hx('div','mcard'), ta=hx('textarea'), msg=hx('div','mmsg'), act=hx('div','mact');
-  card.appendChild(hx('div','mln',ev.name||ev.recipient||'')); ta.rows=4; ta.value=ev.text||''; card.appendChild(ta);
+  card.appendChild(hx('div','mln',ev.group?pageLine('wa.to_group','To the group')+(ev.name?': '+ev.name:''):(ev.name||ev.recipient||''))); ta.rows=4; ta.value=ev.text||''; card.appendChild(ta);
   if(ev.error||ev.say||ev.result==='sent') msg.textContent=ev.error||ev.say||(ev.result==='sent'?pageLine('wa.sent','Message sent.'):'');
   const send=hx('button','sb',ev.send_label||pageLine('wa.send','Send')); send.type='button';
   send.disabled=ev.result==='sent'||ev.result==='unknown';
