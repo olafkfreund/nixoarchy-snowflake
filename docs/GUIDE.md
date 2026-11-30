@@ -638,6 +638,8 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `code_face` | `"you"` | Which way the terminal faces: `"you"` (readable) or `"him"` (you see the back, mirrored) |
 | `answer_stages` | `true` | A board or notebook beside him for commands and facts; off means captions only |
 | `peers_on` | `false` | Let plugins show your other machines' status (the **Other machines** switch in the Plugins tab) |
+| `phone_on` | `false` | Your phone on Nixi: calls, messages and notifications (Settings → **Phone**, see [Your phone](#your-phone)) |
+| `whatsapp_on` | `false` | WhatsApp on Nixi. Needs the nixi module option first (see [WhatsApp](#whatsapp)) |
 | `notify_done` | `true` | A desktop notification when a long task finishes while he is hidden |
 | `popup_done` | `false` | Pop back up when a long task finishes while he is hidden |
 | `proactive` | `false` | The **Desktop companion** master switch |
