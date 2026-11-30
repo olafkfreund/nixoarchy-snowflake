@@ -108,7 +108,7 @@ class HeardCountsTest(_ServerEnv):
         events = []
         with mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
              mock.patch.object(s.MicAuto, "learn"), mock.patch.object(s, "speech_seconds", return_value=1), \
-             mock.patch.object(s, "transcribe_pcm", side_effect=["hey nixi hello", "hey nixi hello", "hello there"]), \
+             mock.patch.object(s, "transcribe_pcm", side_effect=["hey nixi hello", "hey nixi hello", "hey nixi hello", "hello there"]), \
              mock.patch.object(s, "media_playing", side_effect=[True, False, None]), \
              mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
              mock.patch.object(W, "in_window", side_effect=[False, False, True, True]):
@@ -118,6 +118,56 @@ class HeardCountsTest(_ServerEnv):
         self.assertIn({"t": "wake", "text": "hello", "path": "wake", "media": "on"}, events)
         self.assertIn({"t": "barge", "listen": True, "text": "hello", "path": "barge", "media": "off"}, events)
         self.assertIn({"t": "wake", "text": "hello there", "follow": True, "path": "follow", "media": "unknown"}, events)
+
+    @staticmethod
+    def _passes(*results):
+        """transcribe_pcm results in order; a callable runs, an exception raises."""
+        left = list(results)
+
+        def stt(*a, **k):
+            r = left.pop(0)
+            if isinstance(r, BaseException):
+                raise r
+            return r(*a, **k) if callable(r) else r
+        return stt
+
+    def test_one_breath_request_is_heard_again_with_the_names(self):
+        """#136: the wake pass decides; a second pass with the normal hint gives the request, else the first pass."""
+        s, W = self.server, self.server.Wake
+
+        def asleep(*a, **k):
+            W.asleep = True
+            return "hey nixi ask nixarchy-microvm"
+
+        for second, want in (("hey nixi ask nixarchy-microvm", "ask nixarchy-microvm"),
+                             ("ask nixarchy-microvm", "ask nixarchy microvm"),       # wake word lost: first pass
+                             ("hey nixi", "ask nixarchy microvm"),                   # empty request: first pass
+                             (RuntimeError("cuda"), "ask nixarchy microvm"),         # failed: first pass
+                             (asleep, None)):                                        # hidden meanwhile: nothing
+            events = []
+            with self.subTest(second=second), mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
+                 mock.patch.object(s.MicAuto, "learn"), mock.patch.object(s, "speech_seconds", return_value=1), \
+                 mock.patch.object(s, "transcribe_pcm", side_effect=self._passes("hey nixi ask nixarchy microvm", second)) as stt, \
+                 mock.patch.object(s, "media_playing", return_value=False), \
+                 mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
+                 mock.patch.object(W, "in_window", return_value=False), mock.patch.object(W, "speaking", return_value=False), \
+                 mock.patch.object(W, "asleep", False), mock.patch.object(s.sys, "stderr", io.StringIO()):
+                W.check(b"\0" * 32000, time.monotonic())
+                self.assertEqual(stt.call_count, 2)
+                self.assertIn("hint", stt.call_args_list[0].kwargs)
+                self.assertEqual(stt.call_args_list[1].kwargs, {})
+                self.assertEqual(events, [] if want is None else [{"t": "wake", "text": want, "path": "wake", "media": "off"}])
+        for first, follow in (("hey nixi", False), ("hey nixi what time is it", True)):     # bare wake, or already the normal pass
+            events = []
+            with self.subTest(first=first), mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
+                 mock.patch.object(s.MicAuto, "learn"), mock.patch.object(s, "speech_seconds", return_value=1), \
+                 mock.patch.object(s, "transcribe_pcm", return_value=first) as stt, \
+                 mock.patch.object(s, "media_playing", return_value=False), \
+                 mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
+                 mock.patch.object(W, "in_window", return_value=follow), mock.patch.object(W, "speaking", return_value=False):
+                W.check(b"\0" * 32000, time.monotonic())
+                stt.assert_called_once()
+                self.assertEqual([e["t"] for e in events], ["wake"])
 
     def test_not_me_all_languages_full_phrase_speech_and_expiry(self):
         s, W, C = self.server, self.server.Wake, self.server.HeardCounts

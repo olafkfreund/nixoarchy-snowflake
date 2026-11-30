@@ -116,6 +116,7 @@ class WhatsAppServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.old_env = os.environ.copy()
+        live = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nixi-companion" / "config.json"  # as server.py
         cls.home = Path(tempfile.mkdtemp(prefix="nixi-wa-test-"))
         for k, part in (("HOME", ""), ("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state")):
             path = cls.home / part
@@ -125,10 +126,14 @@ class WhatsAppServer(unittest.TestCase):
         import server
         cls.s = server
         nixi_env.check_floor_path(server.FLOOR.path)
-        assert server.CONF_PATH.is_relative_to(cls.home)
+        # another test file may have imported server first, so its CONF_PATH is that file's temp home: never the real one (#176)
+        assert server.CONF_PATH.resolve() != live.resolve()
+        cls.conf = mock.patch.object(server, "CONF_PATH", cls.home / ".config/nixi-companion/config.json")  # wa_forget saves config
+        cls.conf.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.conf.stop()
         os.environ.clear()
         os.environ.update(cls.old_env)
         shutil.rmtree(cls.home)
