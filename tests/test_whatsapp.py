@@ -345,6 +345,66 @@ class WhatsAppServer(unittest.TestCase):
         self.assertTrue(self.s.STAGES.current()["is_group"])
         self.assertNotIn("reply", self.s.STAGES.current())
 
+    def group_thread(self, open_thread=None):
+        self.fake.chat_rows = [{"jid": "9@g.us", "name": "Family Example", "is_group": True}]
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_chats", "rows": [{"jid": "9@g.us", "name": "Family Example"}]})
+        self.assertTrue((open_thread or self.s.wa_thread)(page["rows"][0]["open"])["ok"])
+        return self.s.STAGES.current()
+
+    def test_group_thread_mints_text_reply_only(self):
+        cur = self.group_thread()
+        self.assertTrue(cur["is_group"])
+        self.assertIn("reply", cur)
+        for action in ("file", "summary", "suggest"):
+            self.assertNotIn(action, cur)
+
+    def test_group_reply_is_text_only_and_goes_to_the_group(self):
+        token = self.group_thread()["reply"]
+        self.assertFalse(self.s.wa_draft(token, "wa_file")["ok"])          # while the token is still live
+        self.assertIsNone(self.s.WA_DRAFT)
+        self.assertTrue(self.s.wa_draft(token, "wa_draft")["ok"])
+        cur = self.s.STAGES.current()
+        self.assertEqual((cur["kind"], cur.get("group"), cur["name"]), ("wa_draft", True, "Family Example"))
+        self.assertEqual(self.s.wa_send(cur["draft"], "hi all", True)["result"], "sent")
+        self.assertEqual(self.fake.calls[-1][:3], ("send", "9@g.us", "hi all"))
+
+    def test_group_draft_refused_without_a_name_or_after_a_change(self):
+        token = self.group_thread()["reply"]
+        self.fake.chat_rows = [{"jid": "9@g.us", "name": "", "is_group": True}]
+        self.assertFalse(self.s.wa_draft(token, "wa_draft")["ok"])
+        self.assertIsNone(self.s.WA_DRAFT)
+        real = self.fake.chats
+        def chats_then_switch(q="", limit=20):
+            self.fake.chat_rows = [{"jid": "9@g.us", "name": "Family Example", "is_group": True}]
+            res = real(q, limit)
+            self.s.STAGES.put({"v": 1, "kind": "wa_chats", "rows": []})    # the user opened another card meanwhile
+            return res
+        with mock.patch.object(self.fake, "chats", side_effect=chats_then_switch):
+            self.assertFalse(self.s.wa_draft(token, "wa_draft")["ok"])
+        self.assertIsNone(self.s.WA_DRAFT)
+        self.assertEqual(self.s.STAGES.current()["kind"], "wa_chats")
+
+    def test_group_mention_draft_names_the_group_not_the_sender(self):
+        self.fake.chat_rows = [{"jid": "9@g.us", "name": "Family Example", "is_group": True}]
+        self.s.CFG["notify_details"] = False
+        self.s.WA_PENDING.append((self.s.WA_GEN, "9@g.us", "Clara"))
+        self.assertTrue(self.s.wa_show_pending())
+        self.assertTrue(self.s.wa_thread(self.s.STAGES.current()["open"])["ok"])
+        self.assertTrue(self.s.wa_draft(self.s.STAGES.current()["reply"], "wa_draft")["ok"])
+        self.assertEqual(self.s.STAGES.current()["name"], "Family Example")
+
+    def test_quick_reply_refuses_a_card_swapped_in_meanwhile(self):
+        self.fake.chat_rows = [{"jid": "1@s.whatsapp.net", "name": "Anna", "is_group": False}]
+        self.fake.contact_rows = self.fake.chat_rows
+        real = self.s.wa_thread
+        def swap(token):
+            res = real(token)
+            self.group_thread(real)         # a group thread comes up before the draft
+            return res
+        with mock.patch.object(self.s, "wa_thread", side_effect=swap):
+            self.s.wa_quick({"do": "reply", "name": "Anna", "text": "Hi"})
+        self.assertIsNone(self.s.WA_DRAFT)
+
     def test_memory_refuses_whatsapp_text(self):
         self.assertIsNone(self.s.mem_add("Remember my WhatsApp chat with Anna"))
 

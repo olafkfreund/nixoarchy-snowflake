@@ -8040,19 +8040,31 @@ def wa_draft(token, kind="wa_draft", text=None):
     if not got or got[0] not in ("wa_reply", "wa_file") or kind not in ("wa_draft", "wa_file"):
         return {"ok": False}
     jid = got[1]["jid"]
-    if not jid.endswith(("@s.whatsapp.net", "@lid")) or Desk.locked() is not False:
+    group = kind == "wa_draft" and jid.endswith("@g.us")          # groups: text only (#142)
+    if not (group or jid.endswith(("@s.whatsapp.net", "@lid"))) or Desk.locked() is not False:
         return {"ok": False}
+    name = got[1].get("name", "")
+    gen = WA_GEN
+    if group:                     # the group's own name: a mention card carries the sender's, or none
+        try:
+            res = wa_call("chats", jid, 5)
+        except (whatsapp.BridgeError, whatsapp.NotSent, whatsapp.Unknown):
+            res = []
+        items = res if isinstance(res, list) else res.get("chats", [])
+        name = next((str(r.get("name") or "") for r in items if isinstance(r, dict) and r.get("jid") == jid), "")
+        if not name:              # never a sendable draft to a group we can't name
+            return {"ok": False, "say": lang.t("wa.not_found")}
     trust = stage_trust()
     with WA_LOCK:
-        if not CFG.get("whatsapp_on") or not WA_GEN[1] or WA_INFLIGHT:
-            return {"ok": False}
+        if not CFG.get("whatsapp_on") or not WA_GEN[1] or WA_INFLIGHT or WA_GEN != gen or STAGES.get(token) != got:
+            return {"ok": False}   # (the chat or the bridge changed during the name lookup)
         old = WA_FILE
         WA_FILE = None
         draft = {"id": secrets.token_urlsafe(24), "jid": jid, "gen": WA_GEN, "boot": WA_GEN[1],
                  "made": time.monotonic(), "kind": kind, "card": secrets.token_urlsafe(18)}
         WA_DRAFT = draft
         page = STAGES.put({"v": 1, "kind": kind, "card": draft["card"], "title": lang.t("wa.title"), "draft": draft["id"],
-                           "name": got[1].get("name", ""), "text": got[1].get("text", "") if text is None else text})
+                           "name": name, "text": got[1].get("text", "") if text is None else text, **({"group": True} if group else {})})
         BUS.pub(t="stage", **wa_event(page, trust))
     if old:
         wa_stage_file(old["staged"])
@@ -8477,7 +8489,10 @@ def wa_quick(r):
         return _wa_state_card("error")
     if do in ("open", "summary"):
         return {"say": lang.t("wa.thread_ready"), "mood": "curious"}
-    cur = STAGES.current() or {}
+    with WA_LOCK:                 # the thread just opened, not another card that came up meanwhile (#142)
+        cur = STAGES.current() or {}
+        if cur.get("kind") != "wa_thread" or (WA_THREAD or {}).get("jid") != hit.get("jid"):
+            return _wa_state_card("error")
     act_tok = cur.get("file" if do == "file" else "reply")
     if not act_tok or not wa_draft(act_tok, "wa_file" if do == "file" else "wa_draft", text if do == "reply" else None).get("ok"):
         return _wa_state_card("error")

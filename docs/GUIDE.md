@@ -234,12 +234,14 @@ until you turn it on, and the agent never sees the messages.
 | "send a file to Clara on whatsapp" | a card to choose the file and add a caption |
 | "summarise my whatsapp with Clara" | opens the chat; your click on **Summarise** sends it |
 
-In an open direct chat the card has **Reply**, **Send a file**, **Summarise** and **Suggest a reply**. A new direct
-message raises a "New WhatsApp message: open?" card; a group message does so only when it mentions you.
+In an open direct chat the card has **Reply**, **Send a file**, **Summarise** and **Suggest a reply**. In an open group
+chat it has **Reply** only, and the draft says "To the group: <name>". A new direct message raises a "New WhatsApp
+message: open?" card; a group message does so only when it mentions you.
 
 **Limits.**
 - Every send is your click on a draft or file card. The agent can't send, and nothing you say sends without that click.
-- You can send to direct chats only. Group chats are read and download only.
+- Text goes to direct chats and to groups. Group replies start only from **Reply** on the open group chat, never from
+  something you say. Files go to direct chats only.
 - Voice notes show as "voice message", with **Download**. In a direct chat they also have **Play**: one click plays the
   note on this computer, a second stops it. It is not saved or transcribed, and he doesn't listen while it plays
   (push-to-talk stops it first). It won't play, and stops, when you lock the screen, a call or meeting starts, or the

@@ -43,6 +43,11 @@ func direct(jid types.JID) bool {
 	return jid.User != "" && (jid.Server == types.DefaultUserServer || jid.Server == types.HiddenUserServer)
 }
 
+// group is a real group chat: text replies only (#142), never status broadcasts or channels.
+func group(jid types.JID) bool {
+	return jid.User != "" && jid.Server == types.GroupServer
+}
+
 func stagedFile(run, name string, max int64) ([]byte, error) {
 	if !stagedPattern.MatchString(name) {
 		return nil, errors.New("invalid staged name")
@@ -93,7 +98,7 @@ func safeName(name string) string {
 func (b *Bridge) send(ctx context.Context, raw, text, staged, caption, fileName string) sendResult {
 	no := sendResult{Result: "not_sent"}
 	jid, err := types.ParseJID(raw)
-	if err != nil || !direct(jid) || b.transport == nil || !b.transport.IsLoggedIn() || !b.transport.IsConnected() {
+	if err != nil || !(direct(jid) || (staged == "" && group(jid))) || b.transport == nil || !b.transport.IsLoggedIn() || !b.transport.IsConnected() {
 		return no
 	}
 	jid = b.normalJID(jid)
@@ -134,7 +139,7 @@ func (b *Bridge) send(ctx context.Context, raw, text, staged, caption, fileName 
 			m.Kind = "document"
 			m.FileName = fileName
 		}
-		_ = b.store.StoreChat(jid.String(), "", false, time.Now())
+		_ = b.store.StoreChat(jid.String(), "", group(jid), time.Now())
 		_ = b.store.StoreMessage(m)
 	}
 	return result
