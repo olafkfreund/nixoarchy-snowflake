@@ -3153,6 +3153,7 @@ function onEvent(ev){
     if(ev.kind==='headlines') pressUpdate(ev); else gaugeUpdate(ev); }
   else if(ev.t==='stage_status') stageStatus(ev);
   else if(ev.t==='stage_close') stageClosedByServer();
+  else if(ev.t==='wa_voice'){ waVoiceEnded=Math.max(waVoiceEnded,ev.id|0); if(waVoice&&waVoice.id===ev.id) waVoice.reset(); }
   else if(ev.t==='toast') tick(ev.text);
   else if(ev.t==='askpass'){ restore(20000,true); askPass(ev); }
   else if(ev.t==='askpass_done') pwGone(ev.id);
@@ -3558,6 +3559,7 @@ function waTime(t){
   if(now-d<7*day) return d.toLocaleDateString([],{weekday:'short'});
   return d.toLocaleDateString();
 }
+let waVoice=null, waVoiceEnded=0;   // the Play showing Stop, and the newest play id the server said has ended
 function stageWaThread(ev,bd,acts,fn){
   const msgs=(ev.messages||[]).slice(0,100);
   if(!msgs.length) bd.appendChild(hx('div','pt1',ev.empty||''));
@@ -3573,6 +3575,20 @@ function stageWaThread(ev,bd,acts,fn){
       const body=[m.text,m.caption&&m.caption!==m.text?m.caption:''].filter(Boolean).join('\n');
       if(body) tx.appendChild(hx('div','vm',body));
       if(m.download){
+        if(m.play){   // a voice note plays on this computer only (#138); a second click stops it
+          const pl=hx('button','sb',pageLine('wa.play','Play')); pl.type='button';
+          const reset=()=>{ if(waVoice&&waVoice.btn===pl) waVoice=null; pl.textContent=pageLine('wa.play','Play'); pl.disabled=false; };
+          pl.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
+            stgUse=performance.now();
+            if(waVoice&&waVoice.btn===pl){ waPost('/api/wa/stop',{}).catch(()=>{}); reset(); return; }
+            pl.disabled=true;
+            waPost('/api/wa/play',{token:m.play}).then(r=>r.json()).then(j=>{
+              if(!j||!j.ok||j.id<=waVoiceEnded){ reset(); if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('stage.failed',"I couldn't do that."); return; }
+              if(waVoice) waVoice.reset();
+              waVoice={id:j.id,btn:pl,reset}; pl.textContent=pageLine('wa.stop','Stop'); pl.disabled=false; })
+              .catch(()=>{ reset(); fn.textContent=pageLine('stage.failed',"I couldn't do that."); }); });
+          ab.appendChild(pl);
+        }
         const dl=hx('button','sb',ev.download_label||pageLine('wa.download','Download')); dl.type='button';
         dl.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
           dl.disabled=true; stgUse=performance.now();
@@ -3933,7 +3949,7 @@ function stageRestore(){ if(stgState!=='tab'||!stg) return; stgState='open'; if(
   stgTm.push(setTimeout(()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); sendRegion(true); stagePost(true); },90)); clearInterval(stgTimer); stgTimer=setInterval(stageTick,1000); }
 function stageTick(){ const now=performance.now(), hov=stgEl.matches(':hover');
   if(document.body.classList.contains('pnl')){ stgUse=stgQuiet=now; return; }
-  if(hov) stgUse=now;
+  if(hov||waVoice) stgUse=now;                // (a voice note playing keeps its card open: hiding it stops the note)
   if(playing||busy||hov||pendingAppr) stgQuiet=now;
   if(stg&&stg.kind==='headlines') pressAges();
   const ro=stg&&(stg.kind==='facts'||stg.kind==='weather');

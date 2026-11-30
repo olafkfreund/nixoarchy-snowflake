@@ -735,7 +735,7 @@ const acts = () => ev("return __acts.slice()");
       messages: [
         { from_me: false, sender_name: "Clara Example", at: "14:18", text: "Hello there", kind: "text", caption: "", file_name: "", size: 0, edited: true, deleted: false },
         { from_me: true, sender_name: "Me", at: "14:19", text: "", kind: "text", caption: "", file_name: "", size: 0, edited: false, deleted: true },
-        { from_me: false, sender_name: "Clara Example", at: "14:20", text: "", kind: "voice message", caption: "", file_name: "", size: 0, edited: false, deleted: false, download: "wdl1" },
+        { from_me: false, sender_name: "Clara Example", at: "14:20", text: "", kind: "voice message", caption: "", file_name: "", size: 0, edited: false, deleted: false, download: "wdl1", play: "wplay1" },
         { from_me: false, sender_name: "Clara Example", at: "14:21", text: "", kind: "document", caption: "Project notes", file_name: "notes.txt", size: 420, edited: false, deleted: false, download: "wdl2" },
       ] },
     "wa_draft": { t: "stage", v: 1, kind: "wa_draft", card: "wc_draft", title: "WhatsApp reply", draft: "wdraft1", name: "Clara Example", text: "On my way" },
@@ -763,8 +763,8 @@ const acts = () => ev("return __acts.slice()");
   // wa_thread: direct chat vs group chat content and buttons
   await show(WA_FIX.wa_thread, w => 0);
   const thDirect = await ev(`const f=document.getElementById('stg'), t=f.textContent; return [f.classList.contains('wa'), t.includes('edited'), t.includes('deleted'), t.includes('voice message'), t.includes('Project notes'), [...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
-  check(thDirect[0] && thDirect[1] && thDirect[2] && thDirect[3] && thDirect[4] && thDirect[5] === "Download,Download" && thDirect[6] === "Reply,Send a file,Summarise,Suggest a reply", "wa_thread (direct): captions, edited, deleted, voice message, Download and 4 direct actions", JSON.stringify(thDirect));
-  await show({ ...WA_FIX.wa_thread, is_group: true, reply: undefined, file: undefined, summary: undefined, suggest: undefined }, w => 0);
+  check(thDirect[0] && thDirect[1] && thDirect[2] && thDirect[3] && thDirect[4] && thDirect[5] === "Download,Play,Download" && thDirect[6] === "Reply,Send a file,Summarise,Suggest a reply", "wa_thread (direct): captions, edited, deleted, voice message, Download and 4 direct actions", JSON.stringify(thDirect));
+  await show({ ...WA_FIX.wa_thread, is_group: true, reply: undefined, file: undefined, summary: undefined, suggest: undefined, messages: WA_FIX.wa_thread.messages.map(({ play, ...m }) => m) }, w => 0);   // (the server mints no Play for groups)
   const thGroup = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.acts .sb').length]`);
   check(thGroup[0] === "Download,Download" && thGroup[1] === 0, "wa_thread (group): Download per file only", JSON.stringify(thGroup));
 
@@ -856,6 +856,30 @@ const acts = () => ev("return __acts.slice()");
     const after = await ev(`const f=document.getElementById('stg'); return [__waPosts.slice(), f.textContent.includes(${JSON.stringify(ans.say)}), document.querySelector(${JSON.stringify(sel)}).disabled]`);
     check(after[0].length === 1 && after[0][0].path === route && JSON.stringify(after[0][0].body) === JSON.stringify(expectedBody) && after[0][0].click === true && after[1] && after[2] === true, `${fn}: trusted click posts right body with CLICKKEY and shows say`, JSON.stringify(after));
   }
+
+  // wa_thread Play (#138): untrusted clicks never post; a trusted click posts its token with the click key and shows Stop;
+  // Stop posts /api/wa/stop; only the end event of this play's own id turns it back to Play
+  await ev("stg=null; waUploadState.clear(); return 1");
+  await show(WA_FIX.wa_thread, w => 0);
+  const waBtns = "return [...document.querySelectorAll('#stg .bd .sb')].map(b=>b.textContent).join()";
+  const playAt = () => ev("const b=[...document.querySelectorAll('#stg .bd .sb')].find(b=>b.textContent==='Play'||b.textContent==='Stop'); b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]");
+  await ev(`__waPosts.length=0; __waAns={ok:true,id:7}; const b=[...document.querySelectorAll('#stg .bd .sb')].find(b=>b.textContent==='Play');
+    b.click(); b.dispatchEvent(new PointerEvent('click',{bubbles:true,cancelable:true,pointerType:'mouse'})); return 1`);
+  check(await ev("return __waPosts.length===0"), "wa_thread (Play): untrusted clicks do not post");
+  let [px, py] = await playAt(); await mouseClick(px, py); await sleep(80);
+  const p1 = await ev(`return [__waPosts.slice(), (()=>{ ${waBtns} })()]`);
+  check(p1[0].length === 1 && p1[0][0].path === "/api/wa/play" && JSON.stringify(p1[0][0].body) === JSON.stringify({ token: "wplay1" }) && p1[0][0].click === true && p1[1] === "Download,Stop,Download",
+        "wa_thread (Play): trusted click posts the token with the click key and shows Stop", JSON.stringify(p1));
+  [px, py] = await playAt(); await mouseClick(px, py); await sleep(80);
+  const p2 = await ev(`return [__waPosts.slice(), (()=>{ ${waBtns} })()]`);
+  check(p2[0].length === 2 && p2[0][1].path === "/api/wa/stop" && p2[0][1].click === true && p2[1] === "Download,Play,Download", "wa_thread (Stop): trusted click posts stop and shows Play", JSON.stringify(p2));
+  await ev("__waAns={ok:true,id:9}; return 1");
+  [px, py] = await playAt(); await mouseClick(px, py); await sleep(80);
+  await ev("onEvent({t:'wa_voice',playing:false,id:8}); return 1");
+  const p3 = await ev(waBtns);
+  await ev("onEvent({t:'wa_voice',playing:false,id:9}); return 1");
+  const p4 = await ev(waBtns);
+  check(p3 === "Download,Stop,Download" && p4 === "Download,Play,Download", "wa_thread (Play): a stale end event is ignored, its own end shows Play", JSON.stringify([p3, p4]));
 
   // Settings: WhatsApp row visibility, Pair, and trusted click on Unlink and forget
   await ev("stageClose(); await new Promise(r=>setTimeout(r,320)); info.whatsapp_available=false; info.whatsapp_bridge=false; settings(true,'phone'); return 1");

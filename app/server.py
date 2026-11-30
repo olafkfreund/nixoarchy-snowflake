@@ -8209,7 +8209,7 @@ class WaVoice:
             w.join(5)
 
     @classmethod
-    def start(cls, mine, path, gen, card, msg_id):
+    def start(cls, mine, path, gen, card):
         """Play `path` if request `mine` is still the newest and the note may play; the file is removed either way."""
         old = cls.worker
         if old is not None and old is not threading.current_thread():
@@ -8217,7 +8217,7 @@ class WaVoice:
         with cls.lock:
             ok = mine == cls.gen and wa_play_ok(gen, card)
             if ok:
-                cls.worker = threading.Thread(target=cls._run, args=(mine, path, gen, card, msg_id), daemon=True)
+                cls.worker = threading.Thread(target=cls._run, args=(mine, path, gen, card), daemon=True)
                 cls.worker.start()
         if not ok:
             path.unlink(missing_ok=True)
@@ -8233,7 +8233,7 @@ class WaVoice:
                 "-ac", "1", "-ar", "24000", "-f", "s16le", "pipe:1"], player
 
     @classmethod
-    def _run(cls, mine, path, gen, card, msg_id):
+    def _run(cls, mine, path, gen, card):
         procs = []
         try:
             got = cls.cmds(path)
@@ -8258,7 +8258,7 @@ class WaVoice:
                 p.wait()
             path.unlink(missing_ok=True)
             cls.ended = time.monotonic()
-            BUS.pub(t="wa_voice", playing=False, id=msg_id)
+            BUS.pub(t="wa_voice", playing=False, id=mine)          # the play's own id: a stale end never resets a newer Play
 
 
 def wa_play(token):
@@ -8285,9 +8285,9 @@ def wa_play(token):
         path = WA.fetch(file, dest_dir=Path(WA.run) / "play", limit=WA_PLAY_MAX)   # never ~/Downloads
     except (OSError, ValueError):
         return {"ok": False}
-    if not WaVoice.start(mine, Path(path), gen, card, msg_id):
+    if not WaVoice.start(mine, Path(path), gen, card):
         return {"ok": False}
-    return {"ok": True, "id": msg_id}
+    return {"ok": True, "id": mine}
 
 
 def wa_switch(on):
