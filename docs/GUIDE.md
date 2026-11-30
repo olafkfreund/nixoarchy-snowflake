@@ -274,7 +274,7 @@ and anything that looks like a password or key is dropped from the reason.
 Put these in the agents' own settings. Nixi must be running; if it is not, the lines do nothing and the agent carries on.
 
 ```sh
-# ~/.claude/settings.json  Notification hook
+# ~/.claude/settings.json  Notification, Stop and StopFailure hooks (Stop ends the code in his eyes at each turn end)
 sh -c 'command -v nixi-companion >/dev/null || exit 0; exec nixi-companion attention --from claude --hook'
 # ~/.codex/config.toml  (Codex appends the JSON event as the last argument)
 notify = ["sh", "-c", "command -v nixi-companion >/dev/null && nixi-companion attention --from codex --hook \"$1\"; exit 0", "codex-notify"]
