@@ -60,6 +60,9 @@ now returns when asleep after the second pass, with a test. The older same race 
 Finding 2 (no test for a second pass of bare "hey nixi"; `assertIn` allows duplicates) confirmed; step 2 adds the case
 and exact event lists. The review confirmed the existing mocks other than `test_heard_counts.py:111` still line up.
 
+Codex (gpt-6.2-astra) diff review, 2026-11-30: no findings ("The first transcription still decides whether to
+wake… an unusable second result preserves the original request").
+
 ## Rollback
 
 Revert the PR.
