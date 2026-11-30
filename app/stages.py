@@ -498,8 +498,8 @@ class Store:
             jid = page.pop("jid", None)
             if jid:
                 for action in (("open",) if stage["kind"] == "wa_new" else ("reply", "file", "summary", "suggest")):
-                    if stage["kind"] == "wa_thread" and stage.get("is_group"):
-                        continue
+                    if stage["kind"] == "wa_thread" and stage.get("is_group") and not (action == "reply" and jid.endswith("@g.us")):
+                        continue   # a group gets a text Reply only, and only a real group (#142)
                     token = secrets.token_urlsafe(12)
                     toks[token] = ("wa_" + action, {"jid": jid, "name": stage.get("name", "")})
                     page[action] = token

@@ -50,7 +50,9 @@ Decisions from the approved spec:
      `/api/wa/file` calls `wa_draft` with `wa_file` and any `wa_reply` token, so the kind check is what keeps files
      away from groups.
    - `wa_quick`: after opening the hit's thread, take the action token only when the current stage is a `wa_thread`
-     whose `jid` is the hit's `jid`; otherwise the error card. A card swapped in meanwhile (a group thread) can't
+     and `WA_THREAD["jid"]` is the hit's `jid`, read together under `WA_LOCK`; otherwise the error card. (The
+     current page has its `jid` removed, so the opened thread is `WA_THREAD`, which `wa_thread` sets with the
+     stage under the same lock.) A card swapped in meanwhile (a group thread) can't
      take the dictated text.
    - `tests/test_whatsapp.py`:
      - a group thread page has `reply` and no `file`/`summary`/`suggest`; `test_broadcast_thread_cannot_open_draft`
