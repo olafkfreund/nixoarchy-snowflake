@@ -1235,10 +1235,10 @@ class NixiWindow:
         if not self.pmoving:
             self._dock_if_edge(edge)
         self.pmoving = False
+        self._apply_zoom()                               # first: the zoom reads the drop spot, the clamp gets the size he has here (#137)
         self._rewide()
         if self.layer:
             self._place(self.mx, self.my, True)          # the whole surface (cards, a panel moved while docked) inside its screen
-        self._apply_zoom()
         if not self.bar:                                 # docked: his blob spot (bar_home) stays where it was
             self._save_pos()
         return False

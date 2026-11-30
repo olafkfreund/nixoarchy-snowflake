@@ -370,6 +370,24 @@ class RoomTest(unittest.TestCase):
         self.assertEqual(w.save_t, pending)
         self.assertIn(pending, live)
 
+    def test_layer_drop_zooms_before_refit_and_clamp(self):
+        ns = window_methods("_drag_finished")
+        w = ns["Window"]()
+        w.mx, w.my, w.cur_w, w.cur_h = 1900, 300, 600, 460
+        w.layer, w.bar, w.pmoving, w.dpos = True, None, False, [0, 0]
+        log = []
+
+        def zoom():                                          # the destination's smaller page: a narrower window
+            log.append(("zoom", w.mx))
+            w.cur_w = 400
+        w._apply_zoom = zoom
+        w._dock_if_edge = lambda edge: log.append(("dock",))
+        w._rewide = lambda: log.append(("rewide",))
+        w._place = lambda x, y, clamp=False: log.append(("place", x, y, clamp, w.cur_w))
+        w._save_pos = lambda: log.append(("save",))
+        w._drag_finished()
+        self.assertEqual(log, [("dock",), ("zoom", 1900), ("rewide",), ("place", 1900, 300, True, 400), ("save",)])
+
     def test_layer_place_and_saved_base(self):
         ns = window_methods("_place", "_save_pos")
         w = ns["Window"]()
