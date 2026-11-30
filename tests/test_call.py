@@ -187,8 +187,8 @@ class Calls(unittest.TestCase):
         handler._sse = lambda: (emit, alive)
         with mock.patch.object(self.s.Ambient, "situation", return_value={}), mock.patch.object(self.s.Mirror, "snapshot", return_value={}):
             handler.events()
-        self.assertEqual([e["t"] for e in sent], ["hello", "situation", "mirror", "call"])
-        self.assertNotIn("flux_id", sent[-1])
+        self.assertEqual([e["t"] for e in sent], ["hello", "situation", "mirror", "call", "wa_voice"])   # (#138: a note's state on reconnect)
+        self.assertNotIn("flux_id", sent[3])
         with mock.patch.object(self.s.Desk, "locked", return_value=None):
             self.assertIsNone(self.s.Call.current_event())
 

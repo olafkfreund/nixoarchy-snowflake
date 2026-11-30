@@ -132,6 +132,10 @@ Codex (gpt-6.2-astra) diff review, 2026-11-30, all six findings checked and fixe
 - A note ending while the event stream was away left Stop showing: confirmed; `/api/events` sends a `wa_voice`
   snapshot on connect, as it does for the handset.
 
+CI on the PR, 2026-11-30: `tests/test_call.py` `test_sse_current_is_gated` lists the exact events a new page gets;
+the reconnect `wa_voice` event (diff review fix) is now in that list. The `flux_id` check still looks at the `call`
+event. Fixed by the manager in the same commit as this note.
+
 ## Rollback
 
 Revert the PR. No config or data migration.
