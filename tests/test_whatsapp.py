@@ -418,6 +418,15 @@ class WhatsAppServer(unittest.TestCase):
         self.assertEqual(page["messages"][0]["kind"], "voice message")
         self.assertIn("download", page["messages"][0])
 
+    def test_play_only_for_direct_voice_notes(self):
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "voice", "jid": "1@s.whatsapp.net",
+                                  "messages": [{"id": "v", "kind": "audio"}, {"id": "d", "kind": "document"}]})
+        self.assertIn("play", page["messages"][0])
+        self.assertNotIn("play", page["messages"][1])
+        page = self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "group", "jid": "1@g.us", "is_group": True,
+                                  "messages": [{"id": "v", "kind": "audio"}]})
+        self.assertNotIn("play", page["messages"][0])
+
     def test_click_endpoints_reject_missing_key(self):
         d = self.draft(file=True)
         srv = self.s.ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)

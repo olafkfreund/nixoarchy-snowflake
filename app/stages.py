@@ -512,6 +512,10 @@ class Store:
                             token = secrets.token_urlsafe(12)
                             toks[token] = ("wa_download", {"jid": jid, "id": msg["id"]})
                             shown["download"] = token
+                            if msg["kind"] == "audio" and not stage.get("is_group"):   # play here: direct chats only (#138)
+                                token = secrets.token_urlsafe(12)
+                                toks[token] = ("wa_play", {"jid": jid, "id": msg["id"], "card": stage.get("card")})
+                                shown["play"] = token
                         page["messages"].append(shown)
         elif stage["kind"] == "wa_summary":
             jid = page.pop("jid", None)
