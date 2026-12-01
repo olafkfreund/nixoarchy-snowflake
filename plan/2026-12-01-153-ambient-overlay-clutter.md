@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 153
 spec: spec/2026-12-01-153-ambient-overlay-clutter.md
 coders:
