@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 153
 intent: intent/2026-12-01-153-ambient-overlay-clutter.md
 ---
