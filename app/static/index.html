@@ -19,6 +19,18 @@ html{background:transparent}
 body{background:radial-gradient(70% 52% at 50% 36%,var(--panel2) 0%,#090909 78%);color:var(--text);
   font:14px/1.45 "Inter",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 body.still .tCursor,body.still .tAntenna,body.still .tTail,body.still .tHair,body.still .tJaw{animation-play-state:paused!important}   /* (!important: a reaction's animation shorthand would set it running again) */
+@media (prefers-reduced-motion:no-preference){
+  body.m-idle #body .moth-wing{transform-origin:45px -36px;animation:moth-twitch 6.4s ease-in-out infinite}
+  body.m-idle #body .moth-wing[data-side="-1"]{transform-origin:-45px -36px;--wing-turn:-3deg}
+  body.still #body .moth-wing{animation-play-state:paused}
+  #body .moth-antenna{transform-origin:29px -66px;transform:rotate(calc(-6deg * var(--signature,0)))}
+  #body .moth-antenna[data-side="-1"]{transform-origin:-29px -66px;transform:rotate(calc(6deg * var(--signature,0)))}
+  #body .diver-bubble{transform:translate(calc(4px * var(--signature,0)),calc(-33px * var(--signature,0)));opacity:clamp(0,calc(5 * min(var(--signature,0),1 - var(--signature,0))),1)}
+  #body .storm-seam{fill:rgb(249,calc(196 + 45 * var(--signature,0)),calc(105 + 90 * var(--signature,0)))}
+  #body .ghost-hem{transform:translateY(calc(-5px * var(--signature,0)))}
+  #body .ember-seam{fill:rgb(255,calc(154 + 43 * var(--signature,0)),calc(75 + 46 * var(--signature,0)));transition:fill .22s ease-out}
+}
+@keyframes moth-twitch{0%,86%,94%,100%{transform:rotate(0)}90%{transform:rotate(var(--wing-turn,3deg))}}
 @media (prefers-reduced-motion:reduce){.tCursor,.tAntenna,.tTail,.tHair,.tJaw{animation:none!important}}
 @media (prefers-reduced-motion:reduce){#code *{animation:none!important}}
 @keyframes cursor-blink{0%,49%{opacity:1}50%,100%{opacity:.12}}
@@ -1448,7 +1460,11 @@ function miniNixi(svg,L,clickable){
   const layer=k=>{ const g=sv('g',{'data-part':'body'},svg); if(character.nodes) drawNodes(g,character.nodes[k],PLUG_BOX); else g.innerHTML=art(character[k]); };
   layer('back');
   for(const s of [-1,1]){ const k=s<0?'L':'R';
-    sv('ellipse',{cx:s*EYE.cx,cy:EYE.cy,rx:EYE.rx,ry:EYE.ry,transform:`rotate(${-s*EYE.tilt*180/Math.PI} ${s*EYE.cx} ${EYE.cy})`,fill:L['white'+k],'data-part':'white'+k},svg);
+    const white={fill:L['white'+k],'data-part':'white'+k};
+    if(character.idleLid){
+      const d=toD(eyePts(1,{...MOODS.idle,top:character.idleLid},s).map(([x,y])=>[s*EYE.cx+x,EYE.cy+y]));
+      sv('path',{...white,d},svg);
+    } else sv('ellipse',{...white,cx:s*EYE.cx,cy:EYE.cy,rx:EYE.rx,ry:EYE.ry,transform:`rotate(${-s*EYE.tilt*180/Math.PI} ${s*EYE.cx} ${EYE.cy})`},svg);
     sv('ellipse',{cx:s*10.5,cy:-4,rx:clickable?4.2:3.2,ry:12.5,transform:`rotate(${-s*8} ${s*10.5} -4)`,fill:L['pup'+k],'data-part':'pup'+k},svg); }
   layer('front');
   const front=sv('g',{'data-part':clickable?'skin':''},svg);
@@ -1587,7 +1603,7 @@ const CHARACTERS={snowflake:{label:'Snowflake',ball:snowPath(),back:nixLambdas()
     fits:new Set(['none','halo','bow']),touch:null
   },
   ember:{
-    label:'Ember',
+    label:'Ember',idleLid:.12,
     paint:{ball:'emberCoal',rim:'#797782',grads:[
       ['emberCoal','linearGradient',{x1:-44,y1:-78,x2:50,y2:83},['#777680','#383844','#201e2a']]]},
     ball:'M-86 -23L-58 -67L-18 -77L14 -70L43 -82L75 -56L93 -6L77 43L42 76L0 85L-45 72L-80 52L-91 12Z',
@@ -2166,7 +2182,7 @@ const REACT={
   }
  }
 };
-let BODY=CHARACTERS.snowflake;
+let BODY=CHARACTERS.snowflake, bodyChangedAt=-Infinity, signatureAt=-Infinity, signature=0;
 const bodyFits=(c,f)=>c===CHARACTERS.snowflake||c.fits.has(f)||(f.startsWith('plug:')&&c.fits.has('plug'));   // 'plug': every plugin prop fits
 const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(L.skin))?L.skin:'none';
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
@@ -2248,7 +2264,10 @@ function setCharacter(id){
   const [dx,dy]=BODY.anchors.base;
   $('#shadow').setAttribute('cx',dx); $('#shadow').setAttribute('cy',108+dy); $('#shadow').setAttribute('rx',BODY.shadow);
   applyAnchors();
-  if(changed) renderCue();
+  if(changed){
+    bodyChangedAt=performance.now(); signatureAt=-Infinity; signature=0;
+    $('#body').style.removeProperty('--signature'); renderCue();
+  }
 }
 // Nixi at work: the code screen sits in his face (sized from faceBox), the keyboard under his body (pivot + base anchor)
 { const C=['#7ee787','#79c0ff','#d2a8ff','#ffa657','#ff7b72','#e3b341']; let rows='';   // the code inside his eyes while agents work: stamped once, scrolled by CSS
@@ -2655,7 +2674,11 @@ function frame(ts){
   if(!lowFx && rawDt>0 && rawDt<.25 && document.visibilityState==='visible'){ perfAcc+=rawDt; perfN++;
     if(perfN>=120){ if(perfAcc/perfN>.032){ lowFx=true; ['orbBack','orbFront','vring','workW'].forEach(k=>E[k].removeAttribute('filter')); console.log('[nixi] slow frames — glow off'); } perfAcc=0; perfN=0; } }
   const m=mood(ts), T=MOODS[m], A=AURA[m];
-  if(m!==prevMood){ onMood(m); prevMood=m; }
+  if(m!==prevMood){
+    if(!REDUCED.matches&&((BODY===CHARACTERS['porcelain-ghost']&&prevMood==='sleepy')||
+      (BODY===CHARACTERS['wax-seal']&&m==='surprised'))) signatureAt=ts;
+    onMood(m); prevMood=m;
+  }
   // idle routines (not while he's the cursor, or busy with anything)
   const hovering=document.body.classList.contains('hover');
   if(m!=='idle'||hovering||menuOn||SIT.fullscreen) FID=null;
@@ -2663,9 +2686,25 @@ function frame(ts){
     FID={name:n,t0:ts,dur:FIDGETS[n].dur}; lastFid=n; FIDGETS[n].start&&FIDGETS[n].start(FID); }
   let fx={};
   if(FID){ const p=(ts-FID.t0)/FID.dur; if(p>=1){ FID=null; nextFidAt=ts+4500+Math.random()*7000; } else fx=FIDGETS[FID.name].f(p,t,FID)||{}; }
+  let motion=0, seal=0;
+  if(REDUCED.matches) signatureAt=-Infinity;
+  else if(BODY===CHARACTERS.moth||BODY===CHARACTERS['pocket-storm']){
+    // The badge can outlast the face's response by almost a minute.
+    if(attnPend&&attnPend.at>=bodyChangedAt){ const age=ts-attnPend.at;
+      motion=bump(age,0,130)*(1-bump(age,210,700)); }
+  } else if(BODY===CHARACTERS['deep-sea-diver']){
+    if(FID?.name==='yawn'&&FID.t0>=bodyChangedAt) motion=bump((ts-FID.t0)/FID.dur,.35,.78);
+  } else if(BODY===CHARACTERS['porcelain-ghost']){
+    const p=bump(ts-signatureAt,0,520); motion=Math.sin(Math.PI*p)*(1-p);
+  } else if(BODY===CHARACTERS.ember) motion=+playing;
+  else if(BODY===CHARACTERS['wax-seal']){
+    const p=bump(ts-signatureAt,0,440); seal=-.033*Math.sin(2*Math.PI*p)*(1-p)**2;
+  }
+  motion=Math.round(motion*1000)/1000;
+  if(motion!==signature){ signature=motion; E.body.style.setProperty('--signature',motion); }
   const fe=fx.eye||{};
-  const hot=m==='idle'&&SIT.cpu_hot?.1:0;           // a busy machine: a slight squint
-  for(const key of EYE_KEYS){ const b=key==='top'?hot:0; S.L[key].to(val(T[key],0)+(fe[key]||0)+b,dt); S.R[key].to(val(T[key],1)+(fe[key]||0)+b,dt); }
+  const idleLid=m==='idle'?(BODY.idleLid||0)+(SIT.cpu_hot?.1:0):0;
+  for(const key of EYE_KEYS){ const b=key==='top'?idleLid:0; S.L[key].to(val(T[key],0)+(fe[key]||0)+b,dt); S.R[key].to(val(T[key],1)+(fe[key]||0)+b,dt); }
   const wn=REDUCED.matches?(G.wind.x=G.wind.v=0):G.wind.to(SIT.windy?SIT.lean:0,dt);   // wind: +1 from screen right
   G.sz.to(T.sz*(SIT.ram_low&&m==='idle'?1.06+Math.sin(t*1.1)*.015:1),dt); G.tilt.to(T.tilt+(fx.tilt||0)+(isTalk(m)?talk.tiltT:0)+4*wn,dt);
   // idle: now and then a little change of look — a blank dot stare, curious round eyes, a big-eyed "ooh", a head-tilt
@@ -2689,7 +2728,7 @@ function frame(ts){
   let jt=0;
   if(isTalk(m)) jt=-lvl*.03;
   if(fx.jt!=null) jt=fx.jt;
-  const sq=G.jelly.to(jt,dt), sx=1+sq, sy=1-sq*1.05;
+  const sq=G.jelly.to(jt,dt)+seal, sx=1+sq, sy=1-sq*1.05;
   const pump=1+micLvl*.04+Math.sin(t*1.3)*.004;
   lift=0;
   const rot=G.tilt.x+Math.sin(t*.5)*.5+G.gx.v*.012+(fx.rot||0);
@@ -2876,7 +2915,8 @@ function frame(ts){
       if(!k&&mirV<.002){ mirV=0; mirLast=''; MX.mk.setAttribute('opacity','0'); MX.mk.setAttribute('pointer-events','none'); MX.hov.setAttribute('opacity','0'); } } }
   if(AM||G.agent.x>.002){                 // the agent mark (nothing to write while it is gone)
     const v=G.agent.to(AM&&ts<AM.until&&!document.body.classList.contains('bar')&&!mirKind()?1:0,dt), ask=AM&&AM.kind==='ask', mk=AMX.mk, r=(t*.7)%1;
-    mk.setAttribute('pointer-events',AM&&AM.kind==='ask'&&ts<AM.until&&!mirKind()?'all':'none'); mk.setAttribute('opacity',clamp(v,0,1).toFixed(2)); mk.setAttribute('transform',`translate(8 -90) scale(${(1.35*(.6+.4*v)*(ask?1+.12*Math.max(0,Math.sin(t*8.8)):1)).toFixed(3)})`);
+    const moth=BODY===CHARACTERS.moth&&ask;
+    mk.setAttribute('pointer-events',AM&&AM.kind==='ask'&&ts<AM.until&&!mirKind()?'all':'none'); mk.setAttribute('opacity',clamp(v,0,1).toFixed(2)); mk.setAttribute('transform',`translate(${moth?'0 -85':'8 -90'}) scale(${((moth ? .84 : 1.35)*(.6+.4*v)*(ask?1+.12*Math.max(0,Math.sin(t*8.8)):1)).toFixed(3)})`);
     if(AM&&v>.002){ const f=AM.from;       // only the moving part of this agent, and the one indicator of this kind
       if(f==='claude') AMX.C.setAttribute('transform',`rotate(${(t*6%360).toFixed(1)})`);
       else if(f==='codex') AMX.U.setAttribute('opacity',t%1<.5?1:0);
