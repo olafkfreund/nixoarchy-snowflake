@@ -395,6 +395,12 @@ Settings → Look → **Character** picks who sits on your desk (`look.character
 | **Devil** | `devil` |
 | **Einstein** | `einstein` |
 | **Skull** | `skull` |
+| **Moth** | `moth` |
+| **Deep-Sea Diver** | `deep-sea-diver` |
+| **Pocket Storm** | `pocket-storm` |
+| **Porcelain Ghost** | `porcelain-ghost` |
+| **Ember** | `ember` |
+| **Wax Seal** | `wax-seal` |
 
 **Voices.** In Settings → Voice → **His voice**, pick the default preset (`voice`):
 

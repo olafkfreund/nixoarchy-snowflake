@@ -12,8 +12,10 @@ class LookCharacterTest(CharEnv):
             return self.server.look()["character"]
 
     def test_each_value_kept(self):
-        for c in ("snowflake", "terminal", "robot", "devil", "einstein", "skull"):
-            self.assertEqual(self.character(character=c), c)
+        for c in ("snowflake", "terminal", "robot", "devil", "einstein", "skull",
+                  "moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "ember", "wax-seal"):
+            with self.subTest(character=c):
+                self.assertEqual(self.character(character=c), c)
 
     def test_unknown_dropped(self):
         self.assertEqual(self.character(character="plug:x"), "snowflake")

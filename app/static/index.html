@@ -19,6 +19,18 @@ html{background:transparent}
 body{background:radial-gradient(70% 52% at 50% 36%,var(--panel2) 0%,#090909 78%);color:var(--text);
   font:14px/1.45 "Inter",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 body.still .tCursor,body.still .tAntenna,body.still .tTail,body.still .tHair,body.still .tJaw{animation-play-state:paused!important}   /* (!important: a reaction's animation shorthand would set it running again) */
+@media (prefers-reduced-motion:no-preference){
+  body.m-idle #body .moth-wing{transform-origin:45px -36px;animation:moth-twitch 6.4s ease-in-out infinite}
+  body.m-idle #body .moth-wing[data-side="-1"]{transform-origin:-45px -36px;--wing-turn:-3deg}
+  body.still #body .moth-wing{animation-play-state:paused}
+  #body .moth-antenna{transform-origin:29px -66px;transform:rotate(calc(-6deg * var(--signature,0)))}
+  #body .moth-antenna[data-side="-1"]{transform-origin:-29px -66px;transform:rotate(calc(6deg * var(--signature,0)))}
+  #body .diver-bubble{transform:translate(calc(4px * var(--signature,0)),calc(-33px * var(--signature,0)));opacity:clamp(0,calc(5 * min(var(--signature,0),1 - var(--signature,0))),1)}
+  #body .storm-seam{fill:rgb(249,calc(196 + 45 * var(--signature,0)),calc(105 + 90 * var(--signature,0)))}
+  #body .ghost-hem{transform:translateY(calc(-5px * var(--signature,0)))}
+  #body .ember-seam{fill:rgb(255,calc(154 + 43 * var(--signature,0)),calc(75 + 46 * var(--signature,0)));transition:fill .22s ease-out}
+}
+@keyframes moth-twitch{0%,86%,94%,100%{transform:rotate(0)}90%{transform:rotate(var(--wing-turn,3deg))}}
 @media (prefers-reduced-motion:reduce){.tCursor,.tAntenna,.tTail,.tHair,.tJaw{animation:none!important}}
 @media (prefers-reduced-motion:reduce){#code *{animation:none!important}}
 @keyframes cursor-blink{0%,49%{opacity:1}50%,100%{opacity:.12}}
@@ -1448,7 +1460,11 @@ function miniNixi(svg,L,clickable){
   const layer=k=>{ const g=sv('g',{'data-part':'body'},svg); if(character.nodes) drawNodes(g,character.nodes[k],PLUG_BOX); else g.innerHTML=art(character[k]); };
   layer('back');
   for(const s of [-1,1]){ const k=s<0?'L':'R';
-    sv('ellipse',{cx:s*EYE.cx,cy:EYE.cy,rx:EYE.rx,ry:EYE.ry,transform:`rotate(${-s*EYE.tilt*180/Math.PI} ${s*EYE.cx} ${EYE.cy})`,fill:L['white'+k],'data-part':'white'+k},svg);
+    const white={fill:L['white'+k],'data-part':'white'+k};
+    if(character.idleLid){
+      const d=toD(eyePts(1,{...MOODS.idle,top:character.idleLid},s).map(([x,y])=>[s*EYE.cx+x,EYE.cy+y]));
+      sv('path',{...white,d},svg);
+    } else sv('ellipse',{...white,cx:s*EYE.cx,cy:EYE.cy,rx:EYE.rx,ry:EYE.ry,transform:`rotate(${-s*EYE.tilt*180/Math.PI} ${s*EYE.cx} ${EYE.cy})`},svg);
     sv('ellipse',{cx:s*10.5,cy:-4,rx:clickable?4.2:3.2,ry:12.5,transform:`rotate(${-s*8} ${s*10.5} -4)`,fill:L['pup'+k],'data-part':'pup'+k},svg); }
   layer('front');
   const front=sv('g',{'data-part':clickable?'skin':''},svg);
@@ -1499,6 +1515,134 @@ const CHARACTERS={snowflake:{label:'Snowflake',ball:snowPath(),back:nixLambdas()
     front:'<path class="accent avoid" d="M0 40C-5 46 -11 47 -10 52C-9 56 -4 54 0 50C4 54 9 56 10 52C11 47 5 46 0 40Z" fill="#2f281f" stroke="#d9cfb6" stroke-width="2" stroke-linejoin="round"/><g class="tJaw" fill="#fdfaf2" stroke="#81745d" stroke-width="1.5" stroke-linejoin="round"><path class="avoid" d="M-36 61H-25V76Q-30 82 -36 77Z"/><path class="avoid" d="M-24 61H-13V78Q-18 83 -24 78Z"/><path class="avoid" d="M-12 61H-1V79Q-6 84 -12 79Z"/><path class="avoid" d="M1 61H12V79Q6 84 1 79Z"/><path class="avoid" d="M13 61H24V78Q18 83 13 78Z"/><path class="avoid" d="M25 61H36V76Q30 82 25 77Z"/></g>',
     gloss:false,faceBox:[-74,-66,148,128],anchors:{head:[0,-20],face:[0,0],neck:[0,10],base:[0,4],left:[0,0],right:[0,0]},
     cupX:106,band:'M-105 -30C-128 -140 128 -140 105 -30',pivot:84,shadow:64,fits:new Set(['none','halo','crown','bow','nightcap','beanie','party','scarf','tie','headphones','shades','glasses','chat','feed','plug']),touch:'tJaw'}};
+Object.assign(CHARACTERS,{
+  moth:{
+    label:'Moth',
+    paint:{ball:'mothCoal',rim:'#77717b',grads:[
+      ['mothCoal','radialGradient',{cx:-15,cy:-33,r:111},['#62606b','#393641','#25232c']],
+      ['mothWing','linearGradient',{x1:0,y1:-66,x2:0,y2:86},['#787180','#514854','#302a37']]]},
+    ball:'M0 -76C43 -76 66 -46 66 -6C66 37 43 66 0 73C-43 66 -66 37 -66 -6C-66 -46 -43 -76 0 -76Z',
+    back:`${[1,-1].map(s=>`<g class="moth-wing" data-side="${s}"><g transform="scale(${s} 1)">
+      <path d="M44 -47C58 -60 74 -65 86 -62Q92 -60 92 -51C92 -6 78 59 51 84C25 76 18 55 22 34Z"
+        fill="url(#mothWing)" stroke="var(--rim)" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M62 -37Q74 -47 87 -52C87 -21 78 14 62 42Q52 61 42 66Q39 57 39 49C54 28 64 -6 62 -37Z"
+        class="accent" fill="#f1e5ce" stroke="#403441" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M83 -15Q74 34 49 66" fill="none" stroke="#b9a790" stroke-width="2" stroke-linecap="round"/>
+    </g></g>`).join('')}
+    ${[1,-1].map(s=>`<g class="moth-antenna" data-side="${s}"><g transform="scale(${s} 1)">
+      <path d="M29 -66Q30 -84 42 -95" fill="none" stroke="#26222d" stroke-width="8" stroke-linecap="round"/>
+      <path d="M29 -66Q30 -84 42 -95" fill="none" stroke="#c9bba8" stroke-width="4" stroke-linecap="round"/>
+      <ellipse class="accent" cx="45" cy="-97" rx="7" ry="4.5" transform="rotate(-33 45 -97)" fill="#f1e5ce" stroke="#403441" stroke-width="2"/>
+    </g></g>`).join('')}
+    <path d="M0 -76C43 -76 66 -46 66 -6C66 37 43 66 0 73C-43 66 -66 37 -66 -6C-66 -46 -43 -76 0 -76Z" fill="url(#mothCoal)"/>
+    <path d="M-48 -51Q0 -80 48 -51Q26 -61 0 -59Q-26 -61 -48 -51Z" fill="#97909a" opacity=".55"/>
+    <path class="accent" d="M0 -47C-18 -65 -55 -52 -59 -17C-65 21 -49 47 -27 48Q-9 49 0 36Q9 49 27 48C49 47 65 21 59 -17C55 -52 18 -65 0 -47Z"
+      fill="#ded0bb" stroke="#332a37" stroke-width="2"/>
+    <path d="M-26 56Q0 68 26 56Q0 59 -26 56Z" fill="#a99d99"/>`,
+    front:'',gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,-5],face:[0,0],neck:[0,8],base:[0,2],left:[0,0],right:[0,0]},
+    cupX:106,band:'M-105 -30C-128 -140 128 -140 105 -30',pivot:84,shadow:62,
+    fits:new Set(['none','halo','scarf']),touch:null
+  },
+  'deep-sea-diver':{
+    label:'Deep-Sea Diver',
+    paint:{ball:'diverBrass',rim:'#63452f',grads:[
+      ['diverBrass','linearGradient',{x1:-59,y1:-83,x2:49,y2:84},['#f9d798','#b48248','#755035']],
+      ['diverGlass','radialGradient',{cx:-23,cy:-23,r:101},['#4b9696','#246466','#10393e']]]},
+    ball:'M-34 -79Q0 -90 34 -79C64 -69 87 -45 87 -14V19Q87 48 61 61L72 74Q76 81 67 86H-67Q-76 81 -72 74L-61 61Q-87 48 -87 19V-14C-87 -45 -64 -69 -34 -79Z',
+    back:`<path d="M-69 72Q0 59 69 72L73 79Q73 86 65 86H-65Q-73 86 -73 79Z" fill="#815534" stroke="var(--rim)" stroke-width="2"/>
+    <path d="M-63 73Q0 63 63 73" fill="none" stroke="#e1b779" stroke-width="3" stroke-linecap="round"/>
+    <path d="M-45 -66Q-26 -75 -6 -75M-57 -58L-52 -62M54 57l5 -4" fill="none" stroke="#f6dca7" stroke-width="2.5" stroke-linecap="round" opacity=".8"/>
+    <rect class="accent" x="-76" y="-62" width="152" height="122" rx="50" fill="#e1b779" stroke="#65412d" stroke-width="2.5"/>
+    <rect x="-67" y="-54" width="134" height="106" rx="42" fill="url(#diverGlass)" stroke="#203b36" stroke-width="2.5"/>
+    <path d="M-60 -18Q-54 -42 -27 -47M27 45Q50 42 57 26" fill="none" stroke="#a1d2c4" stroke-width="2.5" stroke-linecap="round" opacity=".75"/>
+    <g fill="#f3d49a" stroke="#65412d" stroke-width="2">
+      <circle class="accent" cy="-58" r="3"/><circle class="accent" cy="56" r="3"/>
+      <circle class="accent" cx="-71" cy="-2" r="3"/><circle class="accent" cx="71" cy="-2" r="3"/>
+    </g>`,
+    front:`<path class="avoid" d="M68 58L72 51Q77 46 82 51L85 54L78 61Z" fill="#b9864f" stroke="#63452f" stroke-width="2" stroke-linejoin="round"/>
+    <g class="diver-bubble" opacity="0" pointer-events="none">
+      <circle class="accent avoid" cx="81" cy="45" r="6" fill="#b9ede1" stroke="#244c55" stroke-width="2"/>
+      <path d="M78 44Q79 42 81 42" fill="none" stroke="#fffdf1" stroke-width="1.6" stroke-linecap="round"/>
+    </g>`,
+    gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,-4],face:[0,0],neck:[0,10],base:[0,4],left:[0,0],right:[0,0]},
+    cupX:103,band:'M-103 -30C-124 -146 124 -146 103 -30',pivot:86,shadow:66,
+    fits:new Set(['none','halo','glasses']),touch:null
+  },
+  'pocket-storm':{
+    label:'Pocket Storm',
+    paint:{ball:'stormSlate',rim:'#67738c',grads:[
+      ['stormSlate','linearGradient',{x1:0,y1:-70,x2:0,y2:78},['#93a2b6','#53637f','#282c45']]]},
+    ball:'M-92 20C-94 -3 -81 -23 -63 -28C-63 -53 -42 -68 -22 -63C-5 -81 31 -74 43 -54C66 -59 86 -42 87 -19C100 -5 97 23 84 37C82 58 60 70 39 66C24 85 -11 86 -32 72C-53 78 -76 65 -80 46Q-93 37 -92 20Z',
+    back:`<path d="M-83 22C-84 5 -77 -9 -61 -13C-53 -35 -26 -38 -12 -30C4 -52 35 -52 52 -32C70 -37 84 -20 83 3C90 15 83 30 67 34C66 49 40 57 24 49C9 61 -14 60 -26 51C-49 57 -70 46 -71 35Q-81 32 -83 22Z" fill="#353e58" opacity=".85"/>
+    <path class="accent" d="M-58 -12C-56 -44 -26 -55 0 -45C26 -56 56 -44 59 -12C64 17 50 44 32 46Q12 50 0 41Q-14 50 -32 46C-52 44 -64 17 -58 -12Z"
+      fill="#b9c5d5" stroke="#3a435d" stroke-width="2"/>
+    <path d="M-67 -29Q-56 -42 -43 -44M-14 -65Q12 -73 27 -62M56 -48Q71 -47 78 -30" fill="none" stroke="#d2dce7" stroke-width="2.4" stroke-linecap="round" opacity=".72"/>`,
+    front:`<path class="storm-seam accent avoid" d="M3 52L-15 66L-2 66L-5 76L16 60H3L8 52Z" fill="#f9c469" stroke="#392c38" stroke-width="2" stroke-linejoin="round"/>`,
+    gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,4],face:[0,0],neck:[0,10],base:[0,1],left:[0,0],right:[0,0]},
+    cupX:109,band:'M-109 -30C-128 -138 128 -138 109 -30',pivot:79,shadow:69,
+    fits:new Set(['none','halo','glasses']),touch:null
+  },
+  'porcelain-ghost':{
+    label:'Porcelain Ghost',
+    paint:{ball:'ghostIvory',rim:'#849db6',grads:[
+      ['ghostIvory','linearGradient',{x1:-34,y1:-74,x2:45,y2:90},['#fffdf3','#e9eaf0','#b8c9dc']]]},
+    ball:'M-77 38C-71 16 -76 -9 -68 -30C-60 -58 -37 -74 -2 -76C32 -78 58 -62 69 -34C77 -12 73 13 77 38',
+    back:`<g class="ghost-hem">
+      <path d="M-74 26Q0 15 75 28C78 43 82 58 91 68Q95 75 87 79C78 85 67 72 57 77C45 81 46 91 32 92C19 93 14 81 2 82C-10 82 -15 94 -29 91C-42 89 -42 79 -53 77C-65 75 -68 87 -81 83Q-97 78 -90 68C-82 57 -77 40 -74 26Z" fill="url(#ghostIvory)"/>
+      <path d="M-77 38C-80 52 -84 61 -90 68Q-97 78 -81 83C-68 87 -65 75 -53 77C-42 79 -42 89 -29 91C-15 94 -10 82 2 82C14 81 19 93 32 92C46 91 45 81 57 77C67 72 78 85 87 79Q95 75 91 68C82 58 79 47 77 38" fill="none" stroke="var(--rim)" stroke-width="2" stroke-linecap="round"/>
+      <path d="M-68 43Q-69 59 -77 70Q-70 70 -65 65Q-60 53 -62 43ZM-31 48Q-37 68 -29 83Q-24 84 -21 81Q-29 70 -27 50ZM33 49Q31 71 37 82Q41 80 43 77Q37 63 38 49Z" fill="#9eb3cb" opacity=".55"/>
+    </g>
+    <path d="M-57 -33C-48 -55 -24 -67 1 -67Q-33 -60 -49 -37Q-55 -29 -57 -33Z" fill="#fffefa"/>
+    <ellipse class="accent" cx="-27" cy="-4" rx="28" ry="45" transform="rotate(9 -27 -4)" fill="#25263a" stroke="#d3dbea" stroke-width="2"/>
+    <ellipse class="accent" cx="27" cy="-4" rx="28" ry="45" transform="rotate(-9 27 -4)" fill="#25263a" stroke="#d3dbea" stroke-width="2"/>`,
+    front:'',gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,0],face:[0,0],neck:[0,12],base:[0,4],left:[0,0],right:[0,0]},
+    cupX:103,band:'M-103 -30C-124 -140 124 -140 103 -30',pivot:91,shadow:60,
+    fits:new Set(['none','halo','bow']),touch:null
+  },
+  ember:{
+    label:'Ember',idleLid:.12,
+    paint:{ball:'emberCoal',rim:'#797782',grads:[
+      ['emberCoal','linearGradient',{x1:-44,y1:-78,x2:50,y2:83},['#777680','#383844','#201e2a']]]},
+    ball:'M-86 -23L-58 -67L-18 -77L14 -70L43 -82L75 -56L93 -6L77 43L42 76L0 85L-45 72L-80 52L-91 12Z',
+    back:`<path d="M-86 -23L-58 -67L-38 -44L-62 -7L-72 37L-80 52L-91 12Z" fill="#464650"/>
+    <path d="M-58 -67L-18 -77L14 -70L43 -82L60 -67L29 -51L-13 -54L-38 -44Z" fill="#88838a" opacity=".78"/>
+    <path d="M60 -67L75 -56L93 -6L77 43L60 47L72 5L63 -26L29 -51Z" fill="#2b2934"/>
+    <path d="M-80 52L-72 37L-40 58L-9 65L22 58L42 76L0 85L-45 72Z" fill="#23212c"/>
+    <path d="M-59 -27L-38 -47L21 -49L55 -36L66 -7L54 34L32 51L-31 52L-57 35L-64 7Z" fill="#282632"/>
+    <path d="M-56 -20Q-50 -39 -34 -43M33 -42Q53 -38 58 -18" fill="none" stroke="#9a9098" stroke-width="2" stroke-linecap="round" opacity=".6"/>`,
+    front:`<path class="ember-seam accent avoid" d="M87 10L71 26L69 38L56 41L51 55L33 60L25 72L14 80L42 76L46 66L58 61L64 48L78 43Z"
+      fill="#ff9a4b" stroke="#4d2828" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M27 74L42 63L54 58L61 44L73 40" fill="none" stroke="#ffdb91" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,-5],face:[0,0],neck:[0,11],base:[0,3],left:[0,0],right:[0,0]},
+    cupX:105,band:'M-105 -30C-128 -144 128 -144 105 -30',pivot:85,shadow:65,
+    fits:new Set(['none','halo','glasses']),touch:null
+  },
+  'wax-seal':{
+    label:'Wax Seal',
+    paint:{ball:'sealWax',rim:'#8e4e61',grads:[
+      ['sealWax','linearGradient',{x1:-50,y1:-80,x2:43,y2:85},['#c65c73','#92394f','#5f203b']],
+      ['sealStamp','radialGradient',{cx:-14,cy:7,r:90},['#ad4c65','#853751','#511c36']]]},
+    ball:'M-37 -77Q-20 -86 -5 -80Q9 -87 25 -80Q45 -84 57 -70Q75 -66 77 -50Q93 -37 88 -20Q99 -3 91 15Q96 30 83 45Q84 60 66 68Q54 84 36 80Q20 92 1 85Q-16 92 -32 83Q-51 86 -62 72Q-82 70 -83 50Q-95 39 -91 23Q-99 5 -90 -10Q-96 -30 -82 -42Q-82 -57 -65 -63Q-55 -78 -37 -77Z',
+    back:`<path d="M-80 -20C-81 -49 -46 -77 -16 -74Q-54 -64 -67 -41Q-73 -31 -80 -20Z" fill="#e28595" opacity=".8"/>
+    <path d="M41 75Q72 64 82 37C87 25 84 18 88 12Q91 32 82 44Q78 63 64 68Q55 77 41 75Z" fill="#512039" opacity=".9"/>
+    <g class="wax-seal-ring">
+      <ellipse cx="0" cy="0" rx="74" ry="69" fill="url(#sealStamp)" stroke="#502036" stroke-width="4"/>
+      <ellipse cx="0" cy="0" rx="70" ry="65" fill="none" stroke="#d77a91" stroke-width="2.5"/>
+      <path d="M-50 40Q-32 63 0 62Q32 63 50 40" fill="none" stroke="#eb9bad" stroke-width="2" stroke-linecap="round" opacity=".72"/>
+    </g>
+    <ellipse class="accent" cx="-27" cy="-4" rx="28" ry="45" transform="rotate(9 -27 -4)" fill="#471d32" stroke="#d18398" stroke-width="2"/>
+    <ellipse class="accent" cx="27" cy="-4" rx="28" ry="45" transform="rotate(-9 27 -4)" fill="#471d32" stroke="#d18398" stroke-width="2"/>`,
+    front:'',gloss:false,faceBox:[-74,-66,148,128],
+    anchors:{head:[0,-8],face:[0,0],neck:[0,11],base:[0,4],left:[0,0],right:[0,0]},
+    cupX:107,band:'M-107 -30C-128 -144 128 -144 107 -30',pivot:87,shadow:69,
+    fits:new Set(['none','halo','crown']),touch:null
+  }
+});
 for(const c of Object.values(CHARACTERS).filter(c=>c.paint)) for(const [name,kind,attrs,colors] of c.paint.grads){
   const g=sv(kind,{id:name,gradientUnits:'userSpaceOnUse',...attrs},$('#paintDefs'));
   [[0,colors[0]],[.55,colors[1]],[1,colors[2]]].forEach(([o,color])=>sv('stop',{offset:o,'stop-color':color},g)); }
@@ -2039,7 +2183,7 @@ const REACT={
   }
  }
 };
-let BODY=CHARACTERS.snowflake;
+let BODY=CHARACTERS.snowflake, bodyChangedAt=-Infinity, signatureAt=-Infinity, signature=0;
 const bodyFits=(c,f)=>c===CHARACTERS.snowflake||c.fits.has(f)||(f.startsWith('plug:')&&c.fits.has('plug'));   // 'plug': every plugin prop fits
 const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(L.skin))?L.skin:'none';
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
@@ -2121,7 +2265,10 @@ function setCharacter(id){
   const [dx,dy]=BODY.anchors.base;
   $('#shadow').setAttribute('cx',dx); $('#shadow').setAttribute('cy',108+dy); $('#shadow').setAttribute('rx',BODY.shadow);
   applyAnchors();
-  if(changed) renderCue();
+  if(changed){
+    bodyChangedAt=performance.now(); signatureAt=-Infinity; signature=0;
+    $('#body').style.removeProperty('--signature'); renderCue();
+  }
 }
 // Nixi at work: the code screen sits in his face (sized from faceBox), the keyboard under his body (pivot + base anchor)
 { const C=['#7ee787','#79c0ff','#d2a8ff','#ffa657','#ff7b72','#e3b341']; let rows='';   // the code inside his eyes while agents work: stamped once, scrolled by CSS
@@ -2528,7 +2675,11 @@ function frame(ts){
   if(!lowFx && rawDt>0 && rawDt<.25 && document.visibilityState==='visible'){ perfAcc+=rawDt; perfN++;
     if(perfN>=120){ if(perfAcc/perfN>.032){ lowFx=true; ['orbBack','orbFront','vring','workW'].forEach(k=>E[k].removeAttribute('filter')); console.log('[nixi] slow frames — glow off'); } perfAcc=0; perfN=0; } }
   const m=mood(ts), T=MOODS[m], A=AURA[m];
-  if(m!==prevMood){ onMood(m); prevMood=m; }
+  if(m!==prevMood){
+    if(!REDUCED.matches&&((BODY===CHARACTERS['porcelain-ghost']&&prevMood==='sleepy')||
+      (BODY===CHARACTERS['wax-seal']&&m==='surprised'))) signatureAt=ts;
+    onMood(m); prevMood=m;
+  }
   // idle routines (not while he's the cursor, or busy with anything)
   const hovering=document.body.classList.contains('hover');
   if(m!=='idle'||hovering||menuOn||SIT.fullscreen) FID=null;
@@ -2536,9 +2687,25 @@ function frame(ts){
     FID={name:n,t0:ts,dur:FIDGETS[n].dur}; lastFid=n; FIDGETS[n].start&&FIDGETS[n].start(FID); }
   let fx={};
   if(FID){ const p=(ts-FID.t0)/FID.dur; if(p>=1){ FID=null; nextFidAt=ts+4500+Math.random()*7000; } else fx=FIDGETS[FID.name].f(p,t,FID)||{}; }
+  let motion=0, seal=0;
+  if(REDUCED.matches) signatureAt=-Infinity;
+  else if(BODY===CHARACTERS.moth||BODY===CHARACTERS['pocket-storm']){
+    // The badge can outlast the face's response by almost a minute.
+    if(attnPend&&attnPend.at>=bodyChangedAt){ const age=ts-attnPend.at;
+      motion=bump(age,0,130)*(1-bump(age,210,700)); }
+  } else if(BODY===CHARACTERS['deep-sea-diver']){
+    if(FID?.name==='yawn'&&FID.t0>=bodyChangedAt) motion=bump((ts-FID.t0)/FID.dur,.35,.78);
+  } else if(BODY===CHARACTERS['porcelain-ghost']){
+    const p=bump(ts-signatureAt,0,520); motion=Math.sin(Math.PI*p)*(1-p);
+  } else if(BODY===CHARACTERS.ember) motion=+playing;
+  else if(BODY===CHARACTERS['wax-seal']){
+    const p=bump(ts-signatureAt,0,440); seal=-.033*Math.sin(2*Math.PI*p)*(1-p)**2;
+  }
+  motion=Math.round(motion*1000)/1000;
+  if(motion!==signature){ signature=motion; E.body.style.setProperty('--signature',motion); }
   const fe=fx.eye||{};
-  const hot=m==='idle'&&SIT.cpu_hot?.1:0;           // a busy machine: a slight squint
-  for(const key of EYE_KEYS){ const b=key==='top'?hot:0; S.L[key].to(val(T[key],0)+(fe[key]||0)+b,dt); S.R[key].to(val(T[key],1)+(fe[key]||0)+b,dt); }
+  const idleLid=m==='idle'?(BODY.idleLid||0)+(SIT.cpu_hot?.1:0):0;
+  for(const key of EYE_KEYS){ const b=key==='top'?idleLid:0; S.L[key].to(val(T[key],0)+(fe[key]||0)+b,dt); S.R[key].to(val(T[key],1)+(fe[key]||0)+b,dt); }
   const wn=REDUCED.matches?(G.wind.x=G.wind.v=0):G.wind.to(SIT.windy?SIT.lean:0,dt);   // wind: +1 from screen right
   G.sz.to(T.sz*(SIT.ram_low&&m==='idle'?1.06+Math.sin(t*1.1)*.015:1),dt); G.tilt.to(T.tilt+(fx.tilt||0)+(isTalk(m)?talk.tiltT:0)+4*wn,dt);
   // idle: now and then a little change of look — a blank dot stare, curious round eyes, a big-eyed "ooh", a head-tilt
@@ -2562,7 +2729,7 @@ function frame(ts){
   let jt=0;
   if(isTalk(m)) jt=-lvl*.03;
   if(fx.jt!=null) jt=fx.jt;
-  const sq=G.jelly.to(jt,dt), sx=1+sq, sy=1-sq*1.05;
+  const sq=G.jelly.to(jt,dt)+seal, sx=1+sq, sy=1-sq*1.05;
   const pump=1+micLvl*.04+Math.sin(t*1.3)*.004;
   lift=0;
   const rot=G.tilt.x+Math.sin(t*.5)*.5+G.gx.v*.012+(fx.rot||0);
@@ -2749,7 +2916,8 @@ function frame(ts){
       if(!k&&mirV<.002){ mirV=0; mirLast=''; MX.mk.setAttribute('opacity','0'); MX.mk.setAttribute('pointer-events','none'); MX.hov.setAttribute('opacity','0'); } } }
   if(AM||G.agent.x>.002){                 // the agent mark (nothing to write while it is gone)
     const v=G.agent.to(AM&&ts<AM.until&&!document.body.classList.contains('bar')&&!mirKind()?1:0,dt), ask=AM&&AM.kind==='ask', mk=AMX.mk, r=(t*.7)%1;
-    mk.setAttribute('pointer-events',AM&&AM.kind==='ask'&&ts<AM.until&&!mirKind()?'all':'none'); mk.setAttribute('opacity',clamp(v,0,1).toFixed(2)); mk.setAttribute('transform',`translate(8 -90) scale(${(1.35*(.6+.4*v)*(ask?1+.12*Math.max(0,Math.sin(t*8.8)):1)).toFixed(3)})`);
+    const moth=BODY===CHARACTERS.moth&&ask;
+    mk.setAttribute('pointer-events',AM&&AM.kind==='ask'&&ts<AM.until&&!mirKind()?'all':'none'); mk.setAttribute('opacity',clamp(v,0,1).toFixed(2)); mk.setAttribute('transform',`translate(${moth?'0 -85':'8 -90'}) scale(${((moth ? .84 : 1.35)*(.6+.4*v)*(ask?1+.12*Math.max(0,Math.sin(t*8.8)):1)).toFixed(3)})`);
     if(AM&&v>.002){ const f=AM.from;       // only the moving part of this agent, and the one indicator of this kind
       if(f==='claude') AMX.C.setAttribute('transform',`rotate(${(t*6%360).toFixed(1)})`);
       else if(f==='codex') AMX.U.setAttribute('opacity',t%1<.5?1:0);
