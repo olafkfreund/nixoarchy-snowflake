@@ -1514,7 +1514,8 @@ const CHARACTERS={snowflake:{label:'Snowflake',ball:snowPath(),back:nixLambdas()
     back:'<ellipse cx="-27.5" cy="-4.5" rx="26" ry="44" transform="rotate(9 -27.5 -4.5)" fill="#2f281f"/><ellipse cx="27.5" cy="-4.5" rx="26" ry="44" transform="rotate(-9 27.5 -4.5)" fill="#2f281f"/>',
     front:'<path class="accent avoid" d="M0 40C-5 46 -11 47 -10 52C-9 56 -4 54 0 50C4 54 9 56 10 52C11 47 5 46 0 40Z" fill="#2f281f" stroke="#d9cfb6" stroke-width="2" stroke-linejoin="round"/><g class="tJaw" fill="#fdfaf2" stroke="#81745d" stroke-width="1.5" stroke-linejoin="round"><path class="avoid" d="M-36 61H-25V76Q-30 82 -36 77Z"/><path class="avoid" d="M-24 61H-13V78Q-18 83 -24 78Z"/><path class="avoid" d="M-12 61H-1V79Q-6 84 -12 79Z"/><path class="avoid" d="M1 61H12V79Q6 84 1 79Z"/><path class="avoid" d="M13 61H24V78Q18 83 13 78Z"/><path class="avoid" d="M25 61H36V76Q30 82 25 77Z"/></g>',
     gloss:false,faceBox:[-74,-66,148,128],anchors:{head:[0,-20],face:[0,0],neck:[0,10],base:[0,4],left:[0,0],right:[0,0]},
-    cupX:106,band:'M-105 -30C-128 -140 128 -140 105 -30',pivot:84,shadow:64,fits:new Set(['none','halo','crown','bow','nightcap','beanie','party','scarf','tie','headphones','shades','glasses','chat','feed','plug']),touch:'tJaw'},
+    cupX:106,band:'M-105 -30C-128 -140 128 -140 105 -30',pivot:84,shadow:64,fits:new Set(['none','halo','crown','bow','nightcap','beanie','party','scarf','tie','headphones','shades','glasses','chat','feed','plug']),touch:'tJaw'}};
+Object.assign(CHARACTERS,{
   moth:{
     label:'Moth',
     paint:{ball:'mothCoal',rim:'#77717b',grads:[
@@ -1641,7 +1642,7 @@ const CHARACTERS={snowflake:{label:'Snowflake',ball:snowPath(),back:nixLambdas()
     cupX:107,band:'M-107 -30C-128 -144 128 -144 107 -30',pivot:87,shadow:69,
     fits:new Set(['none','halo','crown']),touch:null
   }
-};
+});
 for(const c of Object.values(CHARACTERS).filter(c=>c.paint)) for(const [name,kind,attrs,colors] of c.paint.grads){
   const g=sv(kind,{id:name,gradientUnits:'userSpaceOnUse',...attrs},$('#paintDefs'));
   [[0,colors[0]],[.55,colors[1]],[1,colors[2]]].forEach(([o,color])=>sv('stop',{offset:o,'stop-color':color},g)); }

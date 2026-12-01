@@ -63,4 +63,4 @@ Revert the implementation commits. Existing selections and voices keep working. 
 
 ## Deviations
 
-None yet.
+Moth's ask badge is centered higher and drawn slightly smaller to give its antennae room. It keeps the same attention behavior, including in reduced motion.

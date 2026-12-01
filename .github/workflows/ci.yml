@@ -32,7 +32,7 @@ jobs:
           git rev-parse --verify origin/main   # the character baseline needs it; fail here, not as a skip later
       - run: nix build -L .#packages.x86_64-linux.default
       - run: nix flake check -L
-      - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py
+      - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py
 
   fit-slow:
     runs-on: ubuntu-latest
@@ -50,4 +50,4 @@ jobs:
           env_bin="$(nix develop .#ci -c sh -c 'command -v env')"
           sudo mount --bind "$env_bin" /usr/bin/env
           git rev-parse --verify origin/main   # the character baseline needs it; fail here, not as a skip later
-      - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py test_accessories_fit.py
+      - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py test_accessories_fit.py test_new_character_fit.py

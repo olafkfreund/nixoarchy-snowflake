@@ -44,8 +44,7 @@ def _wait(url, secs=20):
     return False
 
 
-@unittest.skipUnless(shutil.which("node") and BROWSER, "needs node and chromium")
-class CharacterFit(unittest.TestCase):
+class CharacterBrowserFixture:
     @classmethod
     def setUpClass(cls):
         cls.procs, cls.dirs = [], []
@@ -101,6 +100,9 @@ class CharacterFit(unittest.TestCase):
         return subprocess.run(["node", str(REPO / "tests/character_fit.mjs"), str(self.cdp), self.url, *args],
                               capture_output=True, text=True, timeout=900)
 
+
+@unittest.skipUnless(shutil.which("node") and BROWSER, "needs node and chromium")
+class CharacterFit(CharacterBrowserFixture, unittest.TestCase):
     def pixels_match_origin_main(self, cid):
         if subprocess.run(["git", "rev-parse", "--verify", "-q", BASE_REF], cwd=REPO, capture_output=True).returncode:
             self.skipTest(f"no {BASE_REF} to compare with")

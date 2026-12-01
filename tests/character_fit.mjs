@@ -1,5 +1,6 @@
 // Characters (#178): the registry contract in the page (CHARACTERS, BODY, setCharacter), and what each character must hold to.
 //   node tests/character_fit.mjs <cdp-port> <page-url> char <id>          one character's cases (exit 77 = id not in CHARACTERS)
+//   node tests/character_fit.mjs <cdp-port> <page-url> new <id>           same contract plus native size and signature motion
 //   node tests/character_fit.mjs <cdp-port> <page-url> pixels <base-url> [id]  here vs the same character on origin/main
 // Needs a headless Chromium started with --disable-gpu (never a desktop browser: an animated page on a forced-GPU
 // Chrome hung an AMD GPU twice, #138). Exit 0 = pass.
@@ -114,15 +115,33 @@ if (mode === "plugpage") {
 }
 
 // ---------- the per-character cases ----------
-if (mode !== "char") { console.log("usage: character_fit.mjs <cdp> <url> char <id> | pixels <base-url>"); process.exit(2); }
+const newFace = mode === "new";
+if (mode !== "char" && !newFace) { console.log("usage: character_fit.mjs <cdp> <url> (char|new) <id> | pixels <base-url>"); process.exit(2); }
 const ID = arg;
+const page = new URL(url);
+if (newFace) page.searchParams.set("native", "1");
 const tab = await Tab.open();
 const ev = js => tab.ev(js);
-await tab.go(url);
+await tab.go(page.href);
 if (!(await ev(`return typeof CHARACTERS!=='undefined' && !!CHARACTERS[${JSON.stringify(ID)}]`))) {
   console.log(`no character "${ID}" in CHARACTERS`); await tab.close(); process.exit(77);
 }
-const prep = async () => { await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1"); };
+const boxHelpers = `window.uni=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b;
+  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;`;
+const prep = async () => {
+  await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
+  if (newFace) await ev(`${boxHelpers} window.__id=${JSON.stringify(ID)}; window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
+    if(!msg.startsWith('zoom:')) return;
+    const size=Number(msg.slice(5)); zoomMessages.push(size);
+    // Model an uncapped native window with 14 px card text, so page zoom is 1 and nk is the companion size.
+    nixiZoom({page:1,nk:size,size,cardPx:14,cardText:1,monW:1920});
+  }}}}; return 1`);
+};
+const reload = async () => {
+  if (newFace) { await tab.send("Page.reload"); await sleep(4500); }
+  else await tab.go(page.href);
+  await prep();
+};
 await prep();
 await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, character:__id}); return 1`);
 
@@ -130,8 +149,7 @@ await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, character:__id}
 await ev(`window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
     const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; });
     return [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))]; };
-  window.uni=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b;
-  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01; return 1`);
+  ${boxHelpers} return 1`);
 
 // 1. the registry entry has the whole contract
 {
@@ -179,7 +197,7 @@ await ev(`window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('
 
 if (process.env.CHARACTER_ONLY === "face") await done(tab);   // (a quick run of just the face box)
 // Cups may cover the case, ears and wings, but their ink must clear the face and marks.
-if (ID !== "snowflake") {
+if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphones')"))) {
   const r = await ev(`setCharacter(__id); idleSwapAt=nextFidAt=1e15; const on=()=>{ SIT.music=true; info.look_music=info.look_beat=true; }; on(); const hold=setInterval(on,60);   // (a refresh replaces info)
     await new Promise(r=>setTimeout(r,4800)); const out=[], [fx,fy,fw,fh]=BODY.faceBox;
     for(const gaze of [0,-14,14]) for(const lift of [0,1]){
@@ -234,23 +252,56 @@ if (ID !== "snowflake") {
 
 // 5. a saved character and its anchors survive a reload and a colour change (applyLook)
 {
-  const row = await ev(`await setLook({character:'snowflake'}); settings(true,'look'); await new Promise(r=>setTimeout(r,200)); const grid=()=>[...document.querySelectorAll('#characterGrid button')], pick=grid().find(b=>b.dataset.character===__id); pick.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,100)); const r=pick.getBoundingClientRect();
+  const open = `await setLook({character:'snowflake'}); settings(true,'look'); await new Promise(r=>setTimeout(r,250));`;
+  const grid = `const grid=()=>[...document.querySelectorAll('#characterGrid button')], tile=()=>grid().find(b=>b.dataset.character===__id);`;
+  if (newFace) {
+    await ev(open + grid + `const previous=tile().previousElementSibling; previous.scrollIntoView({block:'center'}); previous.focus(); return 1`);
+    for (const [key, virtual] of [["Tab", 9], ["Enter", 13]]) {
+      for (const type of ["keyDown", "keyUp"]) {
+        const text = key === "Enter" && type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {};
+        await tab.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: virtual, nativeVirtualKeyCode: virtual, ...text });
+      }
+      if (key === "Tab") check(await ev(grid + "return document.activeElement===tile()"), `${ID}: Tab reaches its gallery tile`);
+    }
+    await ev(grid + `for(let i=0;i<50;i++){ if(document.activeElement===tile()&&tile().getAttribute('aria-pressed')==='true') return 1;
+      await new Promise(r=>setTimeout(r,50)); } return 0`);
+  }
+  const row = await ev(`${newFace ? "" : open} ${grid} const pick=tile(); pick.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,100)); const r=pick.getBoundingClientRect();
     const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
     const drawn=grid().filter(b=>b.querySelector('svg path[data-part="body"]')?.getAttribute('d')===CHARACTERS[b.dataset.character].ball).length;
-    const reached=!!hit&&pick.contains(hit); pick.focus(); pick.click(); for(let i=0;i<20;i++){ await new Promise(r=>setTimeout(r,100)); await refresh(); if(info.look?.character===__id) break; }
+    const reached=!!hit&&pick.contains(hit); ${newFace ? "" : "pick.focus(); pick.click(); for(let i=0;i<20;i++){ await new Promise(r=>setTimeout(r,100)); await refresh(); if(info.look?.character===__id) break; }"}
     const now=grid().find(b=>b.dataset.character===__id);
     return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved:(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
   check(row.count===row.total && row.total>=4 && row.drawn===row.total && row.reached && row.live && row.saved===ID && row.pressed==="true" && row.focused, `${ID}: Character row previews, picks, saves and keeps focus`, JSON.stringify(row));
+  if (newFace) {
+    const gallery = await ev(grid + `return grid().filter(b=>['moth','deep-sea-diver','pocket-storm','porcelain-ghost','ember','wax-seal'].includes(b.dataset.character)).map(b=>b.textContent.trim())`);
+    check(gallery.join("|") === "Moth|Deep-Sea Diver|Pocket Storm|Porcelain Ghost|Ember|Wax Seal", `${ID}: six labeled gallery tiles in order`, gallery.join(", "));
+    await ev(`nextBlink=idleSwapAt=saccadeAt=1e15; gazeHook=()=>[0,0]; transientUntil=0; wake();
+      await setLook({whiteL:'#ffdeb0',whiteR:'#bdedfa',pupL:'#385412',pupR:'#603284',link:false,random:false,follow_theme:false}); return 1`);
+    await sleep(1200);
+    const eyes = await ev(grid + `const parts=['whiteL','whiteR','pupL','pupR'], nodes=parts.map(p=>tile().querySelector('[data-part="'+p+'"]'));
+      const live=[E.pL,E.pR,E.hlL,E.hlR], colors=els=>els.map(e=>getComputedStyle(e).fill);
+      const idle=MOODS.idle, top=BODY.idleLid, lid=top&&[0,1].every(i=>{
+        const s=i===0?-1:1, outline=v=>toD(eyePts(1,{...idle,top:v},s).map(([x,y])=>[s*EYE.cx+x,EYE.cy+y]));
+        return nodes[i].getAttribute('d')===outline(top)&&nodes[i].getAttribute('d')!==outline(0)&&
+          Math.abs((i===0?S.L:S.R).top.x-top)<.006&&Math.abs(live[i].getBBox().y-nodes[i].getBBox().y)<1;
+      });
+      return {live:colors(live),tile:colors(nodes),lid};`);
+    const expected = "rgb(255, 222, 176)|rgb(189, 237, 250)|rgb(56, 84, 18)|rgb(96, 50, 132)";
+    check(eyes.live.join("|")===expected && eyes.tile.join("|")===expected, `${ID}: custom sclera and pupils in live face and tile`, JSON.stringify(eyes));
+    if (ID === "ember") check(eyes.lid, `${ID}: same resting lid in live eyes and gallery`, JSON.stringify(eyes));
+  }
   await ev(`settings(false); return 1`);
   const wx = await ev(`await new Promise(r=>setTimeout(r,200)); return [document.querySelector('#wx').getAttribute('transform'), Math.max(CHARACTERS[__id].anchors.head[1],-3)];`);
   check(wx[0].endsWith(` ${wx[1]})`), `${ID}: the weather stays at his head, frame after frame`, String(wx));
-  const anc = `const c=CHARACTERS[__id], w=[...document.querySelectorAll('.anc')], bad=[]; if(BODY!==c) bad.push('BODY'); if(document.querySelector('#body>path.ball').getAttribute('d')!==c.ball) bad.push('d');
+  const anc = `const c=CHARACTERS[__id], w=[...document.querySelectorAll('#body .anc')], bad=[]; if(BODY!==c) bad.push('BODY'); if(document.querySelector('#body>path.ball').getAttribute('d')!==c.ball) bad.push('d');
     if(!w.length) bad.push('no .anc wrappers');
     for(const e of w){ const a=e.dataset.a, want=c.anchors[a]; if(!want){ bad.push('unknown anchor '+a); continue; }
       const m=(e.getAttribute('transform')||'').match(/-?[\\d.]+(?:e-?\\d+)?/g)||[0,0]; if(Math.abs(m[0]-want[0])>.01||Math.abs((m[1]||0)-want[1])>.01) bad.push(a+' '+m.join(' ')); }
     return bad;`;
-  await ev(`await post('/api/settings',{look:{character:__id}}); return 1`);
-  await tab.go(url); await prep();
+  if (!newFace) await ev(`await post('/api/settings',{look:{character:__id}}); return 1`);
+  await reload();
+  if (newFace) check(await ev("return info.look.character===__id&&BODY===CHARACTERS[__id]"), `${ID}: keyboard selection survives a full page reload`);
   await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, skin:'halo'}); return 1`);
   check((await ev(`${anc}`)).length === 0, `${ID}: saved character and its anchors kept after a reload`, (await ev(anc)).join(", "));
   await ev(`applyLook({...LOOK, body:'#aa3322', skin:'crown'}); return 1`);
@@ -308,7 +359,7 @@ if (ID === "snowflake" || ID === "robot") {
     check(rm.length > 0 && rm.every(n => n === "none"), `${ID}: no touch animation under reduced motion`, rm.join());
   } else check(await ev(`return document.querySelectorAll('#body [class*=tCursor],#body [class*=tAntenna],#body [class*=tTail],#body [class*=tHair],#body [class*=tJaw]').length===0`), `${ID}: no touch (null) draws none`);
   // body.still: not at startup, not 1 s after wake(), set after 60 s of nobody there (the clock faked through performance.now)
-  await tab.go(url); await prep();
+  await reload();
   const s0 = await ev(`return document.body.classList.contains('still')`);
   await ev(`wake(); lastUser=performance.now(); return 1`); await sleep(1100);
   const s1 = await ev(`return document.body.classList.contains('still')`);
@@ -328,35 +379,181 @@ if (ID === "snowflake" || ID === "robot") {
   check(r.bad.length === 0, `${ID}: fixed accents vs their outline are at least 3:1 (${r.n} checked)`, r.bad.join("; "));
 }
 
-// 9. the surface: every look / skin / prop in fits stays inside 340 × 460, at rest and through a bounce
+// 9. Native size controls and the six signatures, sampled in screen coordinates.
+if (newFace) {
+  await ev(`window.screenBox=e=>{ const r=e.getBoundingClientRect(); return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null; };
+    window.screenBody=()=>[...document.querySelectorAll('#body>path.ball,#body>.nix,#body>.bfront,#face')].map(screenBox).filter(Boolean).reduce(uni,null);
+    await post('/api/settings',{reactions:false}).then(r=>r.json()).then(j=>{info=j;});
+    muted=true; return 1`);
+  const selectors = {
+    moth: ".moth-antenna", "deep-sea-diver": ".diver-bubble", "pocket-storm": ".storm-seam",
+    "porcelain-ghost": ".ghost-hem", ember: ".ember-seam", "wax-seal": ".wax-seal-ring",
+  };
+  const sample = `window.motionFrame=(sel)=>{
+    const items=$$('#body '+sel), badge=AMX.mk, mark=AMX.C, ring=AMX.ring;
+    const [x,y]=E.body.getAttribute('transform').match(/scale\\(([^,]+),([^)]+)\\)/).slice(1).map(Number);
+    const ratio=x/y, squash=(ratio-1)/(1+1.05*ratio), bs=[screenBox(mark),screenBox(ring)];
+    const style=e=>getComputedStyle(e), matrix=e=>new DOMMatrix(style(e).transform==='none'?undefined:style(e).transform);
+    const sameScale=e=>{ const m=E.body.getScreenCTM().inverse().multiply(e.getScreenCTM());
+      return Math.abs(m.a-1)<.0001&&Math.abs(m.d-1)<.0001&&Math.abs(m.b)<.0001&&Math.abs(m.c)<.0001; };
+    return {mood:prevMood, body:screenBody(), signature:signature||0, styles:items.map(e=>[style(e).fill,matrix(e).b,matrix(e).f,+style(e).opacity]),
+      squash, spring:G.jelly.x, together:items.concat(E.pL,E.pR).every(sameScale),
+      badge:+badge.getAttribute('opacity'), badgeActive:badge.getAttribute('pointer-events')==='all'&&AM?.kind==='ask',
+      badgeClear:bs.every(b=>b&&[E.pL,E.pR,...items].map(screenBox).filter(Boolean).every(e=>!hit(b,e))),
+      badgeBox:bs.filter(Boolean).reduce(uni,null), pending:!!attnPend, reaction:!!RX};
+  }; return 1`;
+  await ev(sample);
+  const fitsWindow = b => b && b[0]>=3 && b[1]>=3 && b[2]<=337 && b[3]<=457;
+  const cssMedia = value => tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+  const ask = "info.reactions=false; onEvent({t:'attention',kind:'ask',from:'claude',name:'Claude',text:'needs a check'});";
+  const speak = on => `onEvent({t:'spk${on ? "" : "_done"}',id:1000000000,at:0,dur:5});`;
+  const setup = `const wait=ms=>new Promise(r=>setTimeout(r,ms)), f=()=>motionFrame(${JSON.stringify(selectors[ID])});
+    AM=null; G.agent.x=G.agent.v=0; AMX.mk.setAttribute('opacity','0'); attnPend=FID=null; transientUntil=0;
+    SIT.fullscreen=SIT.cpu_hot=false; wake(); nextFidAt=idleSwapAt=nextBlink=saccadeAt=1e15; await wait(650);`;
+  for (const size of [60, 100]) {
+    const point = await ev(`settings(true,'look'); await new Promise(r=>setTimeout(r,400));
+      const b=$('#sizeChips [data-size="${size}"]'); b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await tab.send("Input.dispatchMouseEvent", { type, ...point, button:"left", clickCount:1 });
+    }
+    const zoom = await ev(`for(let i=0;i<50&&zoomMessages.at(-1)!==${size}/100;i++) await new Promise(r=>setTimeout(r,50));
+      const selected=$('#sizeChips [data-size="${size}"]').getAttribute('aria-pressed');
+      const saved=(await (await fetch('/api/state',{headers:hdr()})).json()).size;
+      const tile=$('#characterGrid [data-character="'+__id+'"]');
+      tile.focus(); tile.scrollIntoView({block:'center'}); const r=tile.getBoundingClientRect();
+      const tileReachable=document.activeElement===tile&&tile.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      settings(false); await new Promise(r=>setTimeout(r,750));
+      return [selected,saved,zoomMessages.at(-1),getComputedStyle($('#stage')).transform,tileReachable];`);
+    check(zoom[0]==="true" && zoom[1]===size/100 && zoom[2]===size/100 && zoom[3]===`matrix(${size/100}, 0, 0, ${size/100}, 0, 0)`,
+      `${ID}: ${size}% size control saves and scales the native stage`, JSON.stringify(zoom));
+    check(zoom[4], `${ID}: gallery tile stays reachable at ${size}%`);
+    for (const reduced of [false, true]) {
+      await cssMedia(reduced ? "reduce" : "no-preference");
+      const label = `${ID} at ${size}%${reduced ? " with reduced motion" : ""}`;
+      let trigger;
+      if (ID === "moth" || ID === "pocket-storm") {
+        trigger = `const before=f(); ${ask}
+          const pulse=[]; const start=attnPend.at;
+          while(performance.now()-start<730){ pulse.push(f()); await new Promise(r=>requestAnimationFrame(r)); }
+          return {before,pulse,after:f()};`;
+      } else if (ID === "deep-sea-diver") {
+        trigger = `const before=f(); FID={name:'yawn',t0:performance.now(),dur:FIDGETS.yawn.dur};
+          await wait(900); const early=f(); await wait(750); const during=f(); await wait(1450);
+          return {before,early,during,after:f()};`;
+      } else if (ID === "porcelain-ghost") {
+        trigger = `const before=f(); lastActive-=80000; await wait(500); const sleepy=f();
+          wake(); await wait(180); const during=f(); await wait(500);
+          return {before,sleepy,during,after:f()};`;
+      } else if (ID === "ember") {
+        trigger = `const before=f(); ${speak(true)} await wait(420); const during=f();
+          ${speak(false)} await wait(420); return {before,during,after:f()};`;
+      } else {
+        trigger = `const before=f(); poke('surprised',600); const pulse=[], start=performance.now();
+          while(performance.now()-start<520){ pulse.push(f()); await new Promise(r=>requestAnimationFrame(r)); }
+          await wait(580); return {before,pulse,after:f()};`;
+      }
+      const frames = await ev(setup + trigger);
+      const { before, during, after, sleepy, early, pulse = [] } = frames;
+      const all = [before, early, sleepy, during, ...pulse, after].filter(Boolean);
+      const diagnostic = JSON.stringify({before:before.styles, during:during?.styles, after:after.styles,
+        peak:Math.max(...all.map(f=>f.signature))});
+      check(all.every(f=>fitsWindow(f.body)), `${label}: body stays in the viewport at rest and through its signature`,
+        JSON.stringify(all.find(f=>!fitsWindow(f.body))?.body));
+      const unchanged = (a,b) => JSON.stringify(a.styles)===JSON.stringify(b.styles);
+      const green = s => Number(s.match(/^rgb\(\d+, (\d+), /)?.[1]);
+      if (ID === "moth" || ID === "pocket-storm") {
+        const active = pulse.filter(f=>f.signature>.7);
+        const animated = ID === "moth" ? f=>f.styles.length===2&&f.styles.every((s,i)=>Math.abs(s[1])>.04&&Math.sign(s[1])===2*i-1)
+          : f=>green(f.styles[0][0])>green(before.styles[0][0])+20;
+        check(before.styles.length===(ID==="moth"?2:1) && before.signature===0 && after.signature===0 && unchanged(before,after) &&
+          (reduced ? pulse.every(f=>f.signature===0&&unchanged(before,f)) : active.some(animated)),
+          `${label}: fresh ask ${ID==="moth"?"perks both antennae":"brightens the seam"} only during its pulse`, diagnostic);
+        const visible = [...pulse,after].filter(f=>f.badge>=.25);
+        check(after.pending && after.badge>=.8 && visible.every(f=>f.badgeActive&&f.badgeClear&&fitsWindow(f.badgeBox)&&!f.reaction),
+          `${label}: ask badge stays visible, clear of eyes and moving art, with decorative reactions disabled`,
+          JSON.stringify({opacity:after.badge, pending:after.pending, blocked:visible.find(f=>!f.badgeClear)?.badgeBox}));
+        if (!reduced) {
+          const reset = await ev(setup + `${ask} await wait(160); const moving=f().signature;
+            setCharacter('snowflake'); setCharacter(__id); await wait(40);
+            return [moving,f().signature,f().pending];`);
+          check(reset[0]>.5 && reset[1]===0 && reset[2], `${label}: switching faces clears the old ask pulse`, JSON.stringify(reset));
+        }
+      } else if (ID === "deep-sea-diver") {
+        check(before.styles.length===1 && [before,early,after].every(f=>f.styles[0][3]===0) && during.mood==="idle" &&
+          (reduced ? unchanged(before,during) : during.styles[0][2]<-8&&during.styles[0][3]>.5), `${label}: a single bubble rises only on yawn`, diagnostic);
+      } else if (ID === "porcelain-ghost") {
+        check(before.styles.length===1 && sleepy.mood==="sleepy" && during.mood==="idle" && after.mood==="idle" &&
+          unchanged(before,sleepy) && unchanged(before,after) && (reduced ? unchanged(before,during) : during.styles[0][2]<-1),
+          `${label}: hem lifts once on waking and settles`, diagnostic);
+      } else if (ID === "ember") {
+        check(before.styles.length===1 && during.mood==="talking" && after.mood==="idle" && unchanged(before,after) &&
+          (reduced ? unchanged(before,during) : green(during.styles[0][0])>green(before.styles[0][0])+30),
+          `${label}: seam brightens only while speaking`, diagnostic);
+      } else {
+        const extra = f=>f.squash-f.spring, surprises=pulse.filter(f=>f.mood==="surprised");
+        check(before.styles.length===1 && surprises.some(f=>f.spring<-.01) && all.every(f=>f.together) &&
+          Math.abs(extra(before))<.001 && Math.abs(extra(after))<.001 && Math.abs(after.squash)<.01 &&
+          (reduced ? pulse.every(f=>Math.abs(extra(f))<.001) :
+            surprises.some(f=>extra(f)<-.01) && surprises.some(f=>extra(f)>.002)),
+          `${label}: eyes and body share the ordinary squash and Wax Seal springs back`,
+          JSON.stringify({extra:[Math.min(...all.map(extra)),Math.max(...all.map(extra))],after:after.squash}));
+      }
+      if (ID === "moth") {
+        const wings = await ev(setup + `const wings=$$('#body .moth-wing'), css=wings.map(e=>getComputedStyle(e).animationName);
+          const take=ms=>{ for(const e of wings) for(const a of e.getAnimations()) a.currentTime=ms;
+            return [wings.map(e=>getComputedStyle(e).transform),screenBody()]; };
+          const [rest]=take(5300), [peak,box]=take(5760), [end]=take(6200);
+          document.body.classList.add('still'); const paused=wings.map(e=>getComputedStyle(e).animationPlayState); document.body.classList.remove('still');
+          const tile=$('#characterGrid [data-character="moth"]');
+          return {css,rest,peak,end,box,paused,gallery:tile?[...tile.querySelectorAll('.moth-wing')].map(e=>getComputedStyle(e).animationName):[]};`);
+        check(wings.css.length===2 && wings.gallery.join()==="none,none" && fitsWindow(wings.box) && wings.rest.join()===wings.end.join() &&
+          (reduced ? wings.css.every(n=>n==="none")&&wings.peak.join()===wings.rest.join() :
+            wings.css.every(n=>n==="moth-twitch")&&wings.paused.every(p=>p==="paused")&&wings.peak.every((v,i)=>v!==wings.rest[i])),
+          `${label}: idle wing twitch is brief, live-only and pauses when still`, JSON.stringify(wings));
+      }
+    }
+  }
+  await cssMedia("no-preference");
+  await ev(setup + "return 1");
+}
+
+// 10. the surface: every look / skin / prop in fits stays inside 340 × 460, at rest and through a bounce
 {
   await ev(`window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     window.wxSet=async o=>{ clearInterval(window.__hold);
       const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:false,windy:false,lean:0,party:false,meeting:false,cold:o.cold||0});
         Object.assign(info,{look_weather:true,look_party:true,look_meeting:true}); lowFx=false; nextFidAt=1e15; };
       hold(); window.__hold=setInterval(hold,50);
-      const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:false,party:false,meeting:false,night:0,cold2:(o.cold||0)>=2}; if(o.kind) want[o.kind]=true;
+      const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:false,party:false,meeting:false,night:0,cold2:(o.cold||0)>=2};
+      if(${newFace}) want.cold1=(o.cold||0)>=1;
+      if(o.kind) want[o.kind]=true;
       for(let i=0;i<400;i++){ if(Object.keys(want).every(k=>sitOn[k]===!!want[k])){ await wxSleep(1200); return 1; } await wxSleep(50); }
       throw new Error('looks did not settle '+JSON.stringify(sitOn)); }; return 1`);
   const fits = new Set(await ev(`setCharacter(__id); return [...BODY.fits]`));
   const cases = [];
   const clear = "clearInterval(__hold); for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; SIT.weather='';";
   const LOOKS = { tie: ["meeting", "SIT_P.tie", null], headphones: ["music", "SIT_P.hb", "SIT_P.hf"], shades: ["fullscreen", "SIT_P.sh", null], glasses: ["coding", "SIT_P.lensL", "SIT_P.lensR"], nightcap: ["night", "SIT_P.nc", null], party: ["party", "SIT_P.ph", null] };
-  for (const [fit, [sit, el, also]] of Object.entries(LOOKS)) if (fits.has(fit)) cases.push({ name: fit, wait: 4800, el, also,
+  for (const [fit, [sit, el, also]] of Object.entries(LOOKS)) if (fits.has(fit)) cases.push({ fit, name: fit, wait: 4800, el, also,
     on: `${clear} await new Promise(r=>setTimeout(r,8500)); __hold=setInterval(()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; SIT.${sit}=true; info.look_${sit}=true; info.look_beat=true; beat=1; beatAt=performance.now(); },60);` });
-  for (const skin of ["halo", "crown", "sprout", "bow"]) if (fits.has(skin)) cases.push({ name: `skin ${skin}`, wait: 1500, el: "document.getElementById('accFront')", also: "document.getElementById('accBack')",
+  for (const skin of ["halo", "crown", "sprout", "bow"]) if (fits.has(skin)) cases.push({ fit: skin, name: `skin ${skin}`, wait: 1500, el: "document.getElementById('accFront')", also: "document.getElementById('accBack')",
     on: `${clear} applyLook({...LOOK, skin:'${skin}'});` + (skin === "halo" ? "const h=SKIN_PARTS.halo, set=h.setAttribute.bind(h); window.__haloPins=0;\n      h.setAttribute=(k,v)=>{ if(k==='transform'){ window.__haloPins++; v='translate(0,'+(-HALO_FLOAT)+')'; } return set(k,v); };\n      h.setAttribute('transform','');" : ""),
     ...(skin === "halo" ? { guard: "const h=SKIN_PARTS.halo; if(!h) return [false,'no halo drawn']; const attr=h.getAttribute('transform'), style=h.style.transform, pins=window.__haloPins; const ok=h.isConnected&&!style&&attr==='translate(0,'+(-HALO_FLOAT)+')'&&pins>1; return [ok,'transform='+attr+', style='+style+', pins='+pins];" } : {}),
     after: "applyLook({...LOOK, skin:'none'});" });
-  for (const [fit, o, el, also] of [["scarf", { cold: 1 }, "SIT_P.sc", null], ["beanie", { cold: 2 }, "SIT_P.bn", null]]) if (fits.has(fit)) cases.push({ name: fit, wait: 4000, el, also, on: `await wxSet(${JSON.stringify(o)});` });
-  for (const cat of ["chat", "feed"]) if (fits.has(cat)) cases.push({ name: cat, wait: 1500, el: `SIT_P.${cat}.g`, on: `${clear} propOn={cat:'${cat === "chat" ? "chat" : "video"}',t0:performance.now(),until:performance.now()+60000,n:3};`, after: "propOn=null;" });
+  for (const [fit, o, el, also] of [["scarf", { cold: 1 }, "SIT_P.sc", null], ["beanie", { cold: 2 }, "SIT_P.bn", null]]) if (fits.has(fit)) cases.push({ fit, name: fit, wait: 4000, el, also, on: `await wxSet(${JSON.stringify(o)});` });
+  for (const cat of ["chat", "feed"]) if (fits.has(cat)) cases.push({ fit: cat, name: cat, wait: 1500, el: `SIT_P.${cat}.g`, on: `${clear} propOn={cat:'${cat === "chat" ? "chat" : "video"}',t0:performance.now(),until:performance.now()+60000,n:3};`, after: "propOn=null;" });
+  if (newFace) {
+    const untested = [...fits].filter(f=>f!=="none"&&!cases.some(c=>c.fit===f));
+    check(fits.has("none") && untested.length===0, `${ID}: every advertised accessory has a fit case`, untested.join(", "));
+  }
   for (const [n, o] of [["rain", { kind: "rain" }], ["clear day", { kind: "clear" }], ["cloudy", { kind: "cloudy" }]]) cases.push({ name: `weather ${n}`, noBounce: true, wait: 100, el: "({getBoundingClientRect:()=>window.__wxU})", after: "WXT=null;",
     on: `await wxSet(${JSON.stringify(o)}); let u=null;
       for(const t of [0,3.5,7,10.5,13.9]){ WXT=t; await raf2(); await wxSleep(60);
         for(const g of document.getElementById('wx').children){ if(g.tagName!=='g'||g.getAttribute('display')==='none') continue; const r=g.getBoundingClientRect(); if(!r.width||!r.height) continue;
           u=u?{left:Math.min(u.left,r.left),top:Math.min(u.top,r.top),right:Math.max(u.right,r.right),bottom:Math.max(u.bottom,r.bottom)}:{left:r.left,top:r.top,right:r.right,bottom:r.bottom}; } }
       window.__wxU=u?{...u,width:u.right-u.left,height:u.bottom-u.top}:{left:0,top:0,right:0,bottom:0,width:0,height:0};` });
-  const box = e => `(()=>{ const e=${e}; if(!e) return null; const r=e.getBoundingClientRect(); return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null; })()`;
+  const visible = newFace ? "for(let n=e;n instanceof Element&&n.id!=='body';n=n.parentElement){ const s=getComputedStyle(n); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<.15) return null; }" : "";
+  const box = e => `(()=>{ const e=${e}; if(!e) return null; ${visible} const r=e.getBoundingClientRect(); return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null; })()`;
   const headphoneInk = `if(+SIT_P.hf.getAttribute('opacity')<.9) return [null,null];   // (not drawn: never a pass)
     const bounds=(pts,pad=0)=>[Math.min(...pts.map(p=>p.x))-pad,Math.min(...pts.map(p=>p.y))-pad,Math.max(...pts.map(p=>p.x))+pad,Math.max(...pts.map(p=>p.y))+pad];
     const path=SIT_P.bd.querySelector('path'), pm=path.getScreenCTM(), len=path.getTotalLength();
@@ -367,11 +564,28 @@ if (ID === "snowflake" || ID === "robot") {
     await ev(c.on + " return 1"); await sleep(c.wait);
     let worst = null; const grow = b => { for (const r of b) if (r) worst = worst ? [Math.min(worst[0], r[0]), Math.min(worst[1], r[1]), Math.max(worst[2], r[2]), Math.max(worst[3], r[3])] : r; };
     const sample = c.name === "headphones" ? headphoneInk : `const a=${box(c.el)}, b=${c.also ? box(c.also) : "null"}; return [a,b];`;
-    for (let i = 0; i < 6; i++) { grow(await ev(sample)); await sleep(120); }
+    const atRest = [];
+    for (let i = 0; i < 6; i++) {
+      const boxes = await ev(sample);
+      grow(boxes);
+      if (newFace) atRest.push(...boxes);
+      await sleep(120);
+    }
     if (!c.noBounce) {
-      const during = (start, ms) => ev(`${start}; const out=[]; const t0=performance.now(); while(performance.now()-t0<${ms}){ const s=(()=>{${sample}})(); out.push(...s); await new Promise(r=>requestAnimationFrame(r)); } return out;`);
-      grow(await during("poke('happy',1500)", 1400)); await sleep(1200);
-      grow(await during("FID={name:'roll',t0:performance.now(),dur:FIDGETS.roll.dur}; FIDGETS.roll.start&&FIDGETS.roll.start(FID)", 2600)); await ev("FID=null; return 1");
+      const during = (start, ms, active) => ev(`${start}; const out=[]; const t0=performance.now();
+        while(performance.now()-t0<${ms}){ if(${newFace ? active : "true"}) out.push(...(()=>{${sample}})());
+          await new Promise(r=>requestAnimationFrame(r)); } return out;`);
+      const bounce = await during("poke('happy',1500)", 1400, "prevMood==='happy'");
+      grow(bounce); await sleep(1200);
+      const endMood = newFace ? "transientUntil=0; wake(); " : "";
+      const roll = await during(endMood + "FID={name:'roll',t0:performance.now(),dur:FIDGETS.roll.dur}; FIDGETS.roll.start&&FIDGETS.roll.start(FID)", 2600,
+        "FID?.name==='roll'&&performance.now()-FID.t0>100");
+      grow(roll); await ev("FID=null; return 1");
+      if (newFace) {
+        const drawn = boxes => c.fit==="glasses" ? [0,1].every(side=>boxes.some((b,i)=>b&&i%2===side)) : boxes.some(Boolean);
+        const visibility = [atRest,bounce,roll].map(drawn);
+        check(visibility.every(Boolean), `${ID}: ${c.name} is drawn at rest, in a bounce and in a roll`, visibility.join(", "));
+      }
     }
     const ok = worst && worst[0] >= 3 && worst[1] >= 3 && worst[2] <= 337 && worst[3] <= 457;
     check(!!ok, `${ID}: ${c.name} fits 340 × 460`, worst ? worst.map(v => v.toFixed(0)).join(",") : "not drawn");
