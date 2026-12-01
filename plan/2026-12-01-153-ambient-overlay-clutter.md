@@ -3,8 +3,9 @@ status: draft
 issue: 153
 spec: spec/2026-12-01-153-ambient-overlay-clutter.md
 coders:
-  1: codex # Make the small renderer change where weather and badge state meet.
-  2: codex # Extend the existing headless regression harness.
+  1: codex # Adjust the existing rain renderer.
+  2: codex # Tie the badge position to the same renderer state.
+  3: codex # Extend the existing headless regression harness.
 reviewers:
   - agy # Review the draft and independently review the Codex diff for geometry and state transitions.
 files:
@@ -20,7 +21,7 @@ Keep the Skull, centered halo, and meeting tie. With rain and the halo on the Sk
 
 ## Steps
 
-1. In `app/static/index.html` near lines 2417, 2458, and 2738, derive the compact state from the active ambient focus, effective Skull character, worn halo, and settled rain. Feed that state into the existing weather frame and reduced-motion cache key. Use one rain cloud at about 0.60 scale and a center near x = −91, constrain its existing sway to the left lane, and compute the drops under the compact cloud so the full footprint stays in the viewport. Keep the existing weather eligibility, weather fades, and heavy rain coloring. Skip extra clouds only in this compact presentation alongside the existing low-effects and active-mark rules. Verify with the bounds, heavy rain, and reduced-motion checks in step 2.
+1. In `app/static/index.html` near lines 2417, 2458, and 2738, derive the compact state from the active ambient focus, effective Skull character, worn halo, and settled rain. Feed that state into the existing weather frame and reduced-motion cache key. Use one rain cloud at about 0.60 scale and a center near x = −91, constrain its existing sway to the left lane, and compute the drops under the compact cloud so the full footprint stays in the viewport. Keep the existing weather eligibility, weather fades, and heavy rain coloring. Skip extra clouds only in this compact presentation alongside the existing low-effects and active-mark rules. Verify with the bounds, heavy rain, and reduced-motion checks in step 3.
 2. In the same file near lines 938, 2738, and 3011, update the existing cue group's SVG transform from the same active state. Use its existing x = 8, y = −110 position by default and a trial x = 62, y = −110 when a calendar cue is visible in the compact state. Write the transform only when it changes. Leave its hit shape, listener, and priority untouched. Verify with the calendar hit and restoration checks in step 3.
 3. In `tests/weather_fit.mjs` near the weather fixture at line 22 and the existing rain and reduced-motion checks near lines 72 and 90, extend the fixture to hold the meeting state and set the Skull, halo, and calendar cue. Drive the real layout. Sample visible bounds for the cloud and drops, halo, calendar hit circle, and tie at rest and while the weather and character move. Require positive-area bounds inside the viewport and separation between the cloud, halo, and badge. Use a browser pointer click at the badge center and assert that the existing calendar chip shows the fixture event. Check that clearing rain or removing the halo restores the ordinary badge position, that heavy rain uses one compact cloud, and that the compact layout holds still with reduced motion. Reuse the fixture's stepped weather clock and keep fidgets disabled so samples are repeatable. The weather and the face live under different transform groups, so compare viewport rectangles and allow for SVG strokes. Verify that the new test catches the original layout.
 
