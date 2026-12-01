@@ -263,14 +263,19 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
       }
       if (key === "Tab") check(await ev(grid + "return document.activeElement===tile()"), `${ID}: Tab reaches its gallery tile`);
     }
-    await ev(grid + `for(let i=0;i<50;i++){ if(document.activeElement===tile()&&tile().getAttribute('aria-pressed')==='true') return 1;
-      await new Promise(r=>setTimeout(r,50)); } return 0`);
   }
-  const row = await ev(`${newFace ? "" : open} ${grid} const pick=tile(); pick.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,100)); const r=pick.getBoundingClientRect();
-    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-    const drawn=grid().filter(b=>b.querySelector('svg path[data-part="body"]')?.getAttribute('d')===CHARACTERS[b.dataset.character].ball).length;
-    const reached=!!hit&&pick.contains(hit); ${newFace ? "" : "pick.focus(); pick.click(); for(let i=0;i<20;i++){ await new Promise(r=>setTimeout(r,100)); await refresh(); if(info.look?.character===__id) break; }"}
+  const row = await ev(`${newFace ? "" : open} ${grid} ${newFace ? "" : "tile().focus(); tile().click();"}
+    let reached=false;
+    for(let i=0;i<50;i++){
+      const selected=tile();
+      if(document.activeElement===selected&&selected.getAttribute('aria-pressed')==='true'){
+        selected.scrollIntoView({block:'center',behavior:'instant'}); const r=selected.getBoundingClientRect();
+        reached=selected.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        if(reached) break;
+      }
+      await new Promise(r=>setTimeout(r,50)); }
     const now=grid().find(b=>b.dataset.character===__id);
+    const drawn=grid().filter(b=>b.querySelector('svg path[data-part="body"]')?.getAttribute('d')===CHARACTERS[b.dataset.character].ball).length;
     return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved:(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
   check(row.count===row.total && row.total>=4 && row.drawn===row.total && row.reached && row.live && row.saved===ID && row.pressed==="true" && row.focused, `${ID}: Character row previews, picks, saves and keeps focus`, JSON.stringify(row));
   if (newFace) {
