@@ -2455,22 +2455,21 @@ const WX=drawMarks();
 let WXT=null, wxReducedKey='', wxWasReduced=false, wxHeavy=null;
 const wxGroups=[WX.rain.g,WX.snow.g,WX.sun.g,WX.moon.g,WX.partly.g,WX.cloudy.g,WX.wind.g,...WX.ex];
 const wxOpacity=new Map(wxGroups.map(g=>[g,0]));
-function wxStep(t,dt){
-  if(document.body.classList.contains('bar')||document.body.classList.contains('hover')||document.body.classList.contains('calm')||document.body.classList.contains('goohide')) return;
+function wxStep(t,dt,compact){
   const ambient=document.body.dataset.focus==='ambient', kind=ambient?['snow','rain','clear','partly','cloudy'].find(k=>sitOn[k])||'':'', still=REDUCED.matches;
   const hat=wxHat(), slot=hat?'hat':'head', night=!SIT.day;
-  const key=[ambient,kind,slot,SIT.day,SIT.heavy,lowFx,sitOn.windy,SIT.lean,wxOn].join(':');
+  const key=[ambient,kind,slot,SIT.day,SIT.heavy,lowFx,sitOn.windy,SIT.lean,wxOn,compact].join(':');
   if(still&&wxWasReduced&&key===wxReducedKey) return;
   wxWasReduced=still; wxReducedKey=key; t=typeof WXT==='number'?WXT:t;
-  const windy=ambient&&sitOn.windy, dir=windy&&SIT.lean?-SIT.lean:1, extra=kind==='rain'&&SIT.heavy&&!lowFx&&!wxOn;   // (a mark is up: the small extra clouds would land on it, with or without a hat)
-  const scale=hat?.95:.92, cloudY=hat?-106:-108;
+  const windy=ambient&&sitOn.windy, dir=windy&&SIT.lean?-SIT.lean:1, extra=kind==='rain'&&SIT.heavy&&!lowFx&&!wxOn&&!compact;   // (a mark is up: the small extra clouds would land on it, with or without a hat)
+  const scale=compact?.60:hat?.95:.92, cloudY=hat?-106:-108;
   const cloudX=(phase=0,speed=1,L=63.5,R=56.5,s=scale)=>{
     if(still) return {x:hat?-76:0,fade:1};
     if(!windy||hat) return {x:(hat?-76:0)+8*Math.sin(t*2*Math.PI/25+phase),fade:1};
     const p=((t*speed/14+phase)%1+1)%1, lo=-147+L*s, hi=147-R*s;
     return {x:dir>0?lo+(hi-lo)*p:hi-(hi-lo)*p,fade:Math.min(1,p/.15,(1-p)/.15)};
   };
-  const pos=cloudX();
+  const pos=compact?{x:-91+(still?0:4*Math.sin(t*2*Math.PI/25)),fade:1}:cloudX();
   const targets=new Map([[WX.rain.g,kind==='rain'?pos.fade:0],[WX.snow.g,kind==='snow'?pos.fade:0],
     [WX.sun.g,kind==='clear'&&!night?1:0],[WX.moon.g,kind==='clear'&&night?1:0],
     [WX.partly.g,kind==='partly'?1:0],[WX.cloudy.g,kind==='cloudy'?1:0],
@@ -2486,12 +2485,13 @@ function wxStep(t,dt){
     g.setAttribute('transform',`translate(${pos.x.toFixed(2)} ${cloudY}) scale(${scale})`);
     const parts=kind==='rain'?WX.rain.drops:WX.snow.flakes;
     const count=still?3:Math.floor((kind==='rain'?(SIT.heavy?12:8):7)/(lowFx?2:1));
-    const baseY=cloudY+22*scale, endY=hat?-20:kind==='snow'?-65:-60, travel=endY-baseY;
+    const streak=kind==='rain'?10:0, baseY=cloudY+(compact?36*scale+streak:22*scale);
+    const endY=hat?-20:kind==='snow'?-65:-60, travel=endY-baseY;
     for(let i=0;i<parts.length;i++){ const el=parts[i]; if(i>=count){ el.setAttribute('display','none'); continue; } el.removeAttribute('display');
       const p=still?(i+.5)/count:((t*(kind==='rain'?220*(SIT.heavy?1.4:1):22)/travel+(i+.5)/count)%1+1)%1;
-      const lane=hat?-116+46*((i*.61803398875)%1):pos.x+scale*(-37+74*((i*.61803398875)%1));
+      const lane=hat&&!compact?-116+46*((i*.61803398875)%1):pos.x+scale*(-37+74*((i*.61803398875)%1));
       const x=lane+(kind==='snow'&&!still?Math.sin(t*1.2+i)*5:0);
-      const y=baseY+p*travel-(kind==='rain'?10:0), lx=(x-pos.x)/scale, ly=(y-cloudY)/scale;
+      const y=baseY+p*travel-streak, lx=(x-pos.x)/scale, ly=(y-cloudY)/scale;
       if(kind==='rain'){ const dx=10*Math.tan((windy?22:12)*Math.PI/180)*dir/scale;
         el.setAttribute('d',`M${lx.toFixed(2)} ${ly.toFixed(2)}l${dx.toFixed(2)} ${(10/scale).toFixed(2)}`);
         el.setAttribute('opacity',wxAlpha(p).toFixed(4)); }
@@ -2735,9 +2735,13 @@ function frame(ts){
         if(RXS.has('music')&&info.reactions){ const kb=info.look_beat&&!REDUCED.matches&&beatAt>ts-500?beat:0;   // the boombox's speakers pulse to the beat (still, between bops)
           document.querySelectorAll('#rxFront .sp').forEach(e=>{ e.style.transformBox='fill-box'; e.style.transformOrigin='center'; e.style.transform=RX&&RX.id==='music'?'':`scale(${(1+.14*kb).toFixed(3)})`; }); }
         if(k>.6&&ts-nodAt>=200){ nodAt=ts; G.jelly.kick(.015*k); } } } }   // (nothing to write while all are off)
-  { wxOn=wxAside(ts); const on=wxOn&&!wxHat(), dx=REDUCED.matches?(on?WX_ASIDE:0):G.wxAside.to(on?WX_ASIDE:0,dt);   // (#187: a notification mark must never sit under the cloud)
-    const [hx,hy]=BODY.anchors.head; wxEl.setAttribute('transform',`translate(${(hx+dx).toFixed(1)} ${Math.max(hy,-3)})`); }   // (the weather follows his head, as far as the window lets it: 3 px of room above the clouds)
-  wxStep(t,dt);
+  { const showWeather=!document.body.matches('.bar,.hover,.calm,.goohide');
+    const compact=showWeather&&document.body.dataset.focus==='ambient'&&BODY===CHARACTERS.skull&&wornSkin(LOOK)==='halo'&&sitOn.rain;
+    const cue=$('#cue'), cueX=compact&&cue.classList.contains('cal')&&cue.getAttribute('display')!=='none'?62:8, cueTr=`translate(${cueX} -110)`;
+    if(cue.getAttribute('transform')!==cueTr) cue.setAttribute('transform',cueTr);
+    wxOn=wxAside(ts); const on=wxOn&&!wxHat(), dx=REDUCED.matches?(on?WX_ASIDE:0):G.wxAside.to(on?WX_ASIDE:0,dt);   // (#187: a notification mark must never sit under the cloud)
+    const [hx,hy]=BODY.anchors.head; wxEl.setAttribute('transform',`translate(${(hx+(compact?0:dx)).toFixed(1)} ${Math.max(hy,-3)})`);   // (the weather follows his head, as far as the window lets it: 3 px of room above the clouds)
+    if(showWeather) wxStep(t,dt,compact); }
   { const k=mirKind(), bar=document.body.classList.contains('bar');       // the ai-mirror mark (nothing to write while it is gone)
     if(k||mirV>0){ if(k&&k!==mirLast){ mirLast=k; MX.ring.setAttribute('r','12'); MX.ring.setAttribute('stroke',k==='agent'?'#ff3b3b':k==='pending'?'#ffb02a':'#9ecbff'); MX.ring.setAttribute('display',k==='watch'?'none':'');
         MX.ptr.setAttribute('display',k==='agent'?'':'none'); MX.dot.setAttribute('display',k==='pending'?'':'none'); MX.eye.setAttribute('display',k==='watch'?'':'none'); MX.mk.setAttribute('pointer-events',k==='agent'?'all':'none'); }
