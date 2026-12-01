@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 155
 intent: intent/2026-12-01-155-six-nixi-faces.md
 ---
