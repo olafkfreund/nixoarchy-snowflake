@@ -1,0 +1,8 @@
+{
+  "api": 1,
+  "id": "night-shift",
+  "name": "Night Shift",
+  "version": "1.0.0",
+  "description": "A small lantern with warm amber glass.",
+  "prop": {"file": "prop.svg", "anchor": "base", "layer": "front"}
+}
