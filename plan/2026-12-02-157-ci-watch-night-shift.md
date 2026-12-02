@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 157
 spec: spec/2026-12-02-157-ci-watch-night-shift.md
 coders:
