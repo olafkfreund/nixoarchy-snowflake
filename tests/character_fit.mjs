@@ -578,9 +578,10 @@ if (newFace) {
     }
     await tab.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
     const ordinary = await ev(`setCharacter('snowflake');
-      const transform=SIT_P.tie.parentElement.getAttribute('transform');
+      const anchor=SIT_P.tie.closest('.anc'), placement=SIT_P.tie.parentElement;
+      const transform=[anchor.getAttribute('transform'),placement===anchor?'':placement.getAttribute('transform')||''];
       setCharacter('skull'); return transform;`);
-    check(ordinary==="translate(0 0)", "skull: switching characters restores Snowflake's tie placement", ordinary);
+    check(ordinary[0]==="translate(0 0)"&&ordinary[1]==="", "skull: switching characters restores Snowflake's tie placement", ordinary);
     await ev("applyLook({...LOOK,skin:'none'}); await wxSet({}); return 1");
     check(await ev("return +SIT_P.tie.getAttribute('opacity')<.05"), "skull: the tie fades after the meeting ends");
     if (fails.length) await done(tab);
