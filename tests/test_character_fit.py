@@ -57,7 +57,7 @@ class CharacterBrowserFixture:
 
     @classmethod
     def _serve(cls, tree, fixture=False):
-        """A server for `tree` in a throwaway home; returns the page URL with its token. fixture: add plug:fixture (#213)."""
+        """Serve `tree` from a throwaway home, with the fixture face and Night Shift when requested."""
         home = Path(tempfile.mkdtemp(prefix="nixi-charfit-"))
         cls.dirs.append(home)
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
@@ -73,7 +73,10 @@ class CharacterBrowserFixture:
             (d / "plugin.json").write_text(json.dumps({"api": 1, "id": "fixture", "name": "Fixture", "version": "1", "character": c}))
             (d / "back.svg").write_text(FIXTURE_ART)
             (d / "front.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-96 -120 192 220"><circle cx="0" cy="40" r="3" fill="#223344"/></svg>')
-            (home / "data/nixi-companion/plugins-state.json").write_text(json.dumps({"fixture": {"enabled": True, "sha256": None}}))
+            shutil.copytree(tree / "plugins/examples/night-shift", d.parent / "night-shift")
+            (d.parent.parent / "plugins-state.json").write_text(json.dumps({
+                plugin: {"enabled": True, "sha256": None} for plugin in ("fixture", "night-shift")
+            }))
         cls.procs.append(subprocess.Popen([sys.executable, str(tree / "app/server.py")], env=nixi_env.server_env(env, home),
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         assert _wait(f"http://127.0.0.1:{port}/"), "server did not start"

@@ -90,6 +90,8 @@ Revert the application commits and return affected hosts to the previous package
 
 - Step 5 also updates `tests/test_heard_counts.py` and `tests/test_follow_hold.py` to verify timing metadata while preserving the existing wake, follow and barge assertions.
 
+- Step 8 reconciles #154, #158 and #160 against the workflow controls. The calendar cue stays clear of the Skull's halo after rain ends and returns to its usual location when the halo is removed. The combined fixtures retain the original rain, tie, and Night Shift geometry checks.
+
 ## Evidence
 
 - 1: Installed baseline `31ba655` on both hosts. The isolated combined #154 and #160 overlay passed weather and stage-focus tests. CI Watch gets exercised as installed, disabled, missing, and disabled between selection and dispatch in the browser fixture.

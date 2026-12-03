@@ -25,14 +25,17 @@ const fails = [];
 const check = (name, ok, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? "  " + detail : ""}`); if (!ok) fails.push(name); };
 
 // hold one sky/state and wait until his looks have switched (3 s on, 8 s off); fidgets held off as in accessories_fit.mjs
-const INIT = `setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full');
+const INIT = `const keepAwake=()=>{ info.idle_mode='off'; nextFidAt=idleSwapAt=1e15; };
+  keepAwake(); setIdle('full'); setInterval(keepAwake,50); window.__hold=null;
   window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   window.wxSet=async(o,wait=true)=>{ clearInterval(window.__hold);
+    const cal=o.cal||null;
     const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false;   // (SIT.day is a boolean too: set it after)
       Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:!!o.heavy,windy:!!o.windy,lean:o.lean||0,party:!!o.party,cold:o.cold||0,meeting:!!o.meeting});
-      Object.assign(info,{look_weather:true,look_party:true,look_meeting:true}); lowFx=!!o.lowFx; nextFidAt=1e15; };
+      Object.assign(info,{look_weather:true,look_party:true,look_meeting:true,reactions:false}); lowFx=!!o.lowFx;
+      if(AMB.cal!==cal){ AMB={sys:[],cal,weather:null}; renderCue(); } };
     hold(); window.__hold=setInterval(hold,50); if(!wait) return 1;
-    const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:!!o.windy,party:!!o.party,night:0,cold2:(o.cold||0)>=2,meeting:!!o.meeting}; if(o.kind) want[o.kind]=true;
+    const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:!!o.windy,party:!!o.party,meeting:!!o.meeting,night:0,cold2:(o.cold||0)>=2}; if(o.kind) want[o.kind]=true;
     for(let i=0;i<400;i++){ if(Object.keys(want).every(k=>sitOn[k]===!!want[k])){ await wxSleep(1200); return 1; } await wxSleep(50); }
     throw new Error('looks did not settle '+JSON.stringify(sitOn)); };
   // every streak end of the rain, in #guy units: [violations of the face box (x -56..56, y > -48), lowest y, streaks seen]
@@ -98,6 +101,62 @@ for (const [name, args] of [["rain → snow", [{ kind: "rain" }, { kind: "snow" 
   check(`cross-fade ${name}`, ok && ms <= 1000, `${ms} ms`);
 }
 
+// #153: the Skull's halo, meeting tie, rain and calendar badge share the viewport.
+const cal = { time: "14:00", title: "Fixture meeting" };
+const meetingRain = { kind: "rain", meeting: true, cal };
+const skull = "applyLook({...LOOK,character:'skull',skin:'halo'});";
+const cueTr = () => ev("return $('#cue').getAttribute('transform')");
+const overlaySamples = times => ev(`
+  const box=(el,stroke)=>{ const r=el.getBoundingClientRect(), m=el.getScreenCTM();
+    if(!r.width||!r.height) return null;
+    const pad=stroke/2*Math.max(Math.hypot(m.a,m.c),Math.hypot(m.b,m.d));
+    return [r.left-pad,r.top-pad,r.right+pad,r.bottom+pad]; };
+  const fits=r=>r&&r[0]>=0&&r[1]>=0&&r[2]<=innerWidth&&r[3]<=innerHeight;
+  const rain=WX.rain, shapes=[...rain.g.children].filter(el=>!rain.drops.includes(el)), bad=[];
+  for(const t of ${JSON.stringify(times)}){
+    WXT=t; await raf2();
+    const shapesBounds=shapes.map(el=>box(el,Number(el.getAttribute('stroke-width'))));
+    const cloud=shapesBounds.every(Boolean)?[
+      Math.min(...shapesBounds.map(r=>r[0])),Math.min(...shapesBounds.map(r=>r[1])),
+      Math.max(...shapesBounds.map(r=>r[2])),Math.max(...shapesBounds.map(r=>r[3]))]:null;
+    const drops=rain.drops.filter(el=>el.getAttribute('display')!=='none'&&+el.getAttribute('opacity')>.002).map(el=>box(el,2.8));
+    const halo=box(SKIN_PARTS.halo,4), badge=box($('#cueD'),1), tie=box(SIT_P.tie,2.5);
+    const separated=cloud&&halo&&badge&&cloud[2]<halo[0]&&halo[2]<badge[0];
+    if(![cloud,halo,badge,tie].every(fits)||+SIT_P.tie.getAttribute('opacity')<.9||
+       !drops.length||!drops.every(r=>fits(r)&&cloud&&r[1]>=cloud[3])||!separated)
+      bad.push({t,cloud,halo,badge,tie,drops}); }
+  WXT=null; return bad.slice(0,2);`);
+await ev(`${skull} await wxSet(${JSON.stringify(meetingRain)}); return 1`);
+const settled = await overlaySamples([0]);
+check("Skull meeting overlays fit at rest", !settled.length, JSON.stringify(settled));
+check("calendar badge moves to the upper right", (await cueTr()) === "translate(62 -110)");
+const [x, y] = await ev("const r=$('#cueD').getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]");
+for (const type of ["mousePressed", "mouseReleased"]) {
+  await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+}
+check("calendar badge opens the event chip", await ev(`return chip.classList.contains('on')&&chip.textContent===${JSON.stringify(`📅 ${cal.time} ${cal.title}`)}`));
+
+const heavyMeeting = { ...meetingRain, heavy: true, windy: true, lean: -1 };
+await ev(`await wxSet(${JSON.stringify(heavyMeeting)}); WXT=6.25; await raf2(); return 1`);
+check("heavy Skull rain with a calendar badge uses one dark cloud", (await clouds()) === 1 &&
+  await ev("return wxOn&&!lowFx&&WX.rain.fills[0].getAttribute('fill')==='url(#wxCgH)'"));
+const moving = await overlaySamples([0, 3.125, 6.25, 9.375, 12.5, 15.625, 18.75, 21.875]);
+check("Skull meeting overlays fit through wind and sway", !moving.length, JSON.stringify(moving));
+const face = await ev("return await wxFace(20,1.25)");
+check("Skull rain stays off his face", face.seen > 0 && face.nbad === 0, JSON.stringify(face));
+
+await ev(`await wxSet(${JSON.stringify({ ...heavyMeeting, cal: null })},false); await wxSleep(1200); return 1`);
+check("heavy Skull rain without a badge still uses one cloud", (await clouds()) === 1 &&
+  await ev("return !wxOn&&!lowFx&&$('#cue').getAttribute('display')==='none'"));
+await ev(`await wxSet(${JSON.stringify(heavyMeeting)},false); await raf2(); applyLook({...LOOK,skin:'none'}); await raf2(); return 1`);
+check("removing the Skull's halo restores the calendar badge", (await cueTr()) === "translate(8 -110)");
+await ev(`${skull} await raf2(); return 1`);
+check("putting the halo back moves the calendar badge again", (await cueTr()) === "translate(62 -110)");
+await ev(`await wxSet(${JSON.stringify({ ...meetingRain, kind: "clear" })}); return 1`);
+check("the calendar badge remains clear of the halo on a clear day", (await cueTr()) === "translate(62 -110)");
+await ev("applyLook({...LOOK,skin:'none'}); await raf2(); return 1");
+check("removing the halo restores the usual calendar placement", (await cueTr()) === "translate(8 -110)");
+
 // reduced motion: every attribute in #wx is the same across two frames 200 ms apart, with 3 particles
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await reloadPage();
@@ -109,13 +168,18 @@ for (const [name, o] of [["rain", { kind: "rain" }], ["heavy rain", { kind: "rai
   const n = o.kind === "rain" ? await ev("return WX.rain.drops.filter(d=>d.getAttribute('display')!=='none').length") : o.kind === "snow" ? await ev("return WX.snow.flakes.filter(d=>d.getAttribute('display')!=='none').length") : 3;
   check(`reduced motion holds still: ${name}`, a === b && n === 3, `${a.length} chars, ${n} particles`);
 }
+await ev(`${skull} await wxSet(${JSON.stringify(meetingRain)}); return 1`);
+const stillSkull = () => ev(`await raf2(); return {wx:wxSnap(),cue:$('#cue').getAttribute('transform'),
+  drops:WX.rain.drops.filter(d=>d.getAttribute('display')!=='none'&&+d.getAttribute('opacity')>.002).length}`);
+const stillA = await stillSkull(); await sleep(200); const stillB = await stillSkull();
+check("reduced motion holds compact Skull rain and badge still", stillA.wx === stillB.wx &&
+  stillA.cue === "translate(62 -110)" && stillA.cue === stillB.cue && stillA.drops === 3 && stillB.drops === 3);
 
 // Real cue placement, with the face, current calendar target and headwear reserved.
 for(const [character,zoom,background,kind] of [['skull',1.25,'#f5f5f5','rain'],['robot',.6,'#191c25','snow'],['snowflake',1,'#191c25','partly']]){
   await send("Emulation.setDeviceMetricsOverride", { width: Math.ceil(340*zoom), height: Math.ceil(460*zoom), deviceScaleFactor: 1, mobile: false });
   const placement=await ev(`applyLook({...LOOK,character:'${character}',skin:'halo'}); document.documentElement.style.zoom=${zoom};
-    document.body.style.background='${background}'; await wxSet({kind:'${kind}',heavy:true,meeting:true});
-    AMB.cal={time:'12:00',title:'Fixture calendar'}; renderCue();
+    document.body.style.background='${background}'; await wxSet({kind:'${kind}',heavy:true,meeting:true,cal:{time:'12:00',title:'Fixture calendar'}});
     await raf2();
     const box=e=>e.getBoundingClientRect(), overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
     const mark=$('#cueD'), cue=box(mark), art=WX.${kind}.g, wx=box(art), halo=box(SKIN_PARTS.halo);
