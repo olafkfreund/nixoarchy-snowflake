@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 159
 spec: spec/2026-12-03-159-skull-meeting-tie.md
 coders:
