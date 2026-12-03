@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 163
 intent: intent/2026-12-03-163-nixi-action-search.md
 ---
