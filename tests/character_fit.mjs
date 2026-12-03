@@ -587,7 +587,12 @@ if (newFace) {
     if (fails.length) await done(tab);
   }
   const cases = [];
+  const night = "plug:night-shift";
   const clear = "clearInterval(__hold); for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; SIT.weather='';";
+  if (fits.has(night) || ID === "skull") cases.push({
+    fit: night, name: "Night Shift", wait: 1500, el: `$('#accFront [data-fit="${night}"] > svg > g')`,
+    on: `${clear} applyLook({...LOOK,skin:'${night}'});`, after: "applyLook({...LOOK, skin:'none'});"
+  });
   const LOOKS = { tie: ["meeting", "SIT_P.tie", null], headphones: ["music", "SIT_P.hb", "SIT_P.hf"], shades: ["fullscreen", "SIT_P.sh", null], glasses: ["coding", "SIT_P.lensL", "SIT_P.lensR"], nightcap: ["night", "SIT_P.nc", null], party: ["party", "SIT_P.ph", null] };
   for (const [fit, [sit, el, also]] of Object.entries(LOOKS)) if (fits.has(fit)) cases.push({ fit, name: fit, wait: 4800, el, also,
     on: `${clear} await new Promise(r=>setTimeout(r,8500)); __hold=setInterval(()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; SIT.${sit}=true; info.look_${sit}=true; info.look_beat=true; beat=1; beatAt=performance.now(); },60);` });
@@ -607,8 +612,9 @@ if (newFace) {
         for(const g of document.getElementById('wx').children){ if(g.tagName!=='g'||g.getAttribute('display')==='none') continue; const r=g.getBoundingClientRect(); if(!r.width||!r.height) continue;
           u=u?{left:Math.min(u.left,r.left),top:Math.min(u.top,r.top),right:Math.max(u.right,r.right),bottom:Math.max(u.bottom,r.bottom)}:{left:r.left,top:r.top,right:r.right,bottom:r.bottom}; } }
       window.__wxU=u?{...u,width:u.right-u.left,height:u.bottom-u.top}:{left:0,top:0,right:0,bottom:0,width:0,height:0};` });
-  const visible = newFace ? "for(let n=e;n instanceof Element&&n.id!=='body';n=n.parentElement){ const s=getComputedStyle(n); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<.15) return null; }" : "";
-  const box = e => `(()=>{ const e=${e}; if(!e) return null; ${visible} const r=e.getBoundingClientRect(); return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null; })()`;
+  const box = (e, requireVisible) => `(()=>{ const e=${e}; if(!e) return null;
+    ${requireVisible ? "for(let n=e;n instanceof Element&&n.id!=='body';n=n.parentElement){ const s=getComputedStyle(n); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<.15) return null; }" : ""}
+    const r=e.getBoundingClientRect(); return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null; })()`;
   const headphoneInk = `if(+SIT_P.hf.getAttribute('opacity')<.9) return [null,null];   // (not drawn: never a pass)
     const bounds=(pts,pad=0)=>[Math.min(...pts.map(p=>p.x))-pad,Math.min(...pts.map(p=>p.y))-pad,Math.max(...pts.map(p=>p.x))+pad,Math.max(...pts.map(p=>p.y))+pad];
     const path=SIT_P.bd.querySelector('path'), pm=path.getScreenCTM(), len=path.getTotalLength();
@@ -618,25 +624,26 @@ if (newFace) {
   for (const c of cases) {
     await ev(c.on + " return 1"); await sleep(c.wait);
     let worst = null; const grow = b => { for (const r of b) if (r) worst = worst ? [Math.min(worst[0], r[0]), Math.min(worst[1], r[1]), Math.max(worst[2], r[2]), Math.max(worst[3], r[3])] : r; };
-    const sample = c.name === "headphones" ? headphoneInk : `const a=${box(c.el)}, b=${c.also ? box(c.also) : "null"}; return [a,b];`;
+    const requireVisible = newFace || c.fit === night;
+    const sample = c.name === "headphones" ? headphoneInk : `const a=${box(c.el, requireVisible)}, b=${c.also ? box(c.also, requireVisible) : "null"}; return [a,b];`;
     const atRest = [];
     for (let i = 0; i < 6; i++) {
       const boxes = await ev(sample);
       grow(boxes);
-      if (newFace) atRest.push(...boxes);
+      if (requireVisible) atRest.push(...boxes);
       await sleep(120);
     }
     if (!c.noBounce) {
       const during = (start, ms, active) => ev(`${start}; const out=[]; const t0=performance.now();
-        while(performance.now()-t0<${ms}){ if(${newFace ? active : "true"}) out.push(...(()=>{${sample}})());
+        while(performance.now()-t0<${ms}){ if(${requireVisible ? active : "true"}) out.push(...(()=>{${sample}})());
           await new Promise(r=>requestAnimationFrame(r)); } return out;`);
       const bounce = await during("poke('happy',1500)", 1400, "prevMood==='happy'");
       grow(bounce); await sleep(1200);
-      const endMood = newFace ? "transientUntil=0; wake(); " : "";
+      const endMood = requireVisible ? "transientUntil=0; wake(); " : "";
       const roll = await during(endMood + "FID={name:'roll',t0:performance.now(),dur:FIDGETS.roll.dur}; FIDGETS.roll.start&&FIDGETS.roll.start(FID)", 2600,
         "FID?.name==='roll'&&performance.now()-FID.t0>100");
       grow(roll); await ev("FID=null; return 1");
-      if (newFace) {
+      if (requireVisible) {
         const drawn = boxes => c.fit==="glasses" ? [0,1].every(side=>boxes.some((b,i)=>b&&i%2===side)) : boxes.some(Boolean);
         const visibility = [atRest,bounce,roll].map(drawn);
         check(visibility.every(Boolean), `${ID}: ${c.name} is drawn at rest, in a bounce and in a roll`, visibility.join(", "));

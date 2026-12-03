@@ -46,8 +46,8 @@ class AccessoriesFit(unittest.TestCase):
                    XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state"))
         for d in (".config/nixi-companion", "data", "state"):
             (home / d).mkdir(parents=True, exist_ok=True)
-        (home / "data/nixi-companion/plugins").mkdir(parents=True)               # the example hat, switched on (#149)
-        shutil.copytree(REPO / "plugins/examples/party-hat-plus", home / "data/nixi-companion/plugins/party-hat-plus")
+        for plugin in ("party-hat-plus", "night-shift"):
+            shutil.copytree(REPO / "plugins/examples" / plugin, home / "data/nixi-companion/plugins" / plugin)
         (home / "data/nixi-companion/plugins-state.json").write_text(json.dumps({"party-hat-plus": {"enabled": True, "sha256": None}}))
         port, cdp = _free_port(), _free_port()
         (home / ".config/nixi-companion/config.json").write_text(json.dumps({"port": port}))
@@ -67,6 +67,8 @@ class AccessoriesFit(unittest.TestCase):
             r = subprocess.run(["node", str(REPO / "tests/accessories_fit.mjs"), str(cdp),
                                 f"http://127.0.0.1:{port}/#t={token}"], capture_output=True, text=True, timeout=900)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            if env.get("NIXI_NIGHT_SHIFT_CAPTURES"):
+                print(r.stdout, end="")
         finally:
             for p in procs:
                 p.terminate()

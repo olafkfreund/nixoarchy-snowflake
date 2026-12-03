@@ -3,6 +3,9 @@
 // Needs a headless Chromium started with --disable-gpu (never a desktop browser: an animated page on a forced-GPU
 // Chrome hung an AMD GPU twice, #138). Turns each look / skin / prop / mark on in turn, waits for its spring to
 // settle, samples its on-screen box while it sways, and fails if any part leaves the window. Exit 0 = all fit.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 const [port, url] = process.argv.slice(2);
 const MARGIN = 3, TOP = 3;                                // (SVG boxes leave out the stroke: keep a little room for it;
                                                           //  his own arms reach ~10 px from the top in every move)
@@ -18,10 +21,10 @@ const ev = async js => { const r = await send("Runtime.evaluate", { expression: 
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
 await send("Page.navigate", { url }); await sleep(4500);
-await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");   // (measure him full size: no idle peek)
-
 // weather helpers (#157): hold one sky/state, wait until his looks have switched, then sweep the #wx test clock
-await ev(`window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+const prep = () => ev(`setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
+  info=await (await post('/api/settings',{idle_mode:'off'})).json(); if(window.setIdle) setIdle('full');
+  window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   window.wxSet=async o=>{ clearInterval(window.__hold);
     const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false;   // (SIT.day is a boolean too: set it after)
       Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:!!o.heavy,windy:!!o.windy,lean:o.lean||0,party:!!o.party,meeting:!!o.meeting,cold:o.cold||0});
@@ -31,6 +34,61 @@ await ev(`window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>n
     for(let i=0;i<400;i++){ if(Object.keys(want).every(k=>sitOn[k]===!!want[k])){ await wxSleep(1200); return 1; } await wxSleep(50); }
     throw new Error('looks did not settle '+JSON.stringify(sitOn)); };
   return 1`);
+await prep();
+
+// The real Night Shift example, from Settings to the live renderer.
+const night = "plug:night-shift", captures = process.env.NIXI_NIGHT_SHIFT_CAPTURES;
+const lantern = `#accFront [data-fit="${night}"] > svg > g`;
+const tile = `#skinGrid [data-skin="${night}"]`;
+const nightUI = `const skin=()=>$(${JSON.stringify(tile)}), art=()=>$(${JSON.stringify(lantern)});
+  const toggle=()=>[...$$('#plugList label')].find(row=>row.querySelector('.l').textContent.startsWith('Night Shift '))?.querySelector('input');
+  const wait=async test=>{ for(let i=0;i<100;i++){ if(await test()) return; await wxSleep(50); } throw Error('Night Shift settings did not settle'); };`;
+await ev(nightUI + `
+  settings(true,'plugins'); await wait(()=>toggle());
+  if(toggle().checked || skin()) throw Error('Night Shift should start off');
+  toggle().click(); await wait(()=>skin()); $('#tab-look').click();
+  if(skin().textContent!=='Night Shift') throw Error('Night Shift is missing from Look');
+  skin().click();
+  await wait(async()=> (await (await fetch('/api/state',{headers:hdr()})).json()).look?.skin===${JSON.stringify(night)});
+  return 1;`);
+await send("Page.reload"); await sleep(4500); await prep();
+await ev(nightUI + `
+  settings(true,'look');
+  if(!skin()?.classList.contains('on') || LOOK.skin!==${JSON.stringify(night)} || !art()?.getBoundingClientRect().width)
+    throw Error('Night Shift was not selected and drawn after reload');
+  settings(false); clearTimeout(chipT); chip.className=''; nextBlink=1e15; transientUntil=0; wake(); return 1;`);
+for (const face of ["moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "ember", "wax-seal", "skull"]) {
+  const skull = face === "skull";
+  await ev(`applyLook({...LOOK,character:'${face}'}); await wxSet(${skull ? "{kind:'rain'}" : "{}"}); if(${skull}) WXT=4; return 1;`);
+  for (const [name, background] of [["light", "#f2efea"], ["dark", "#24242b"]]) {
+    const boxes = await ev(nightUI + `
+      document.body.style.background='${background}'; await raf2();
+      AM=null; attnPend=null; AMB.cal={time:'09:00',title:'Example meeting'}; renderCue();
+      const box=e=>{ if(!e) return null; const s=getComputedStyle(e), r=e.getBoundingClientRect();
+        return s.visibility==='visible' && r.width && r.height ? [r.left,r.top,r.right,r.bottom] : null; };
+      const prop=art(), rain=WX.rain.g;
+      return {lantern:box(prop), leftEye:box($('#pL')), rightEye:box($('#pR')), cue:box($('#cue')),
+        base:prop?.closest('.anc').dataset.a==='base', calendar:$('#cue').classList.contains('cal'),
+        rain:rain.getAttribute('display')!=='none' && +rain.getAttribute('opacity')>.9};`);
+    const { lantern: b, leftEye, rightEye, cue } = boxes;
+    const inside = r => r && r[0] >= MARGIN && r[1] >= TOP && r[2] <= 340 - MARGIN && r[3] <= 460 - MARGIN;
+    const clear = r => r && (b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3]);
+    if (!boxes.base || !inside(b) || !boxes.calendar || ![leftEye, rightEye, cue].every(clear) || (skull && !boxes.rain))
+      throw Error(`Night Shift on ${face} (${name}): ${JSON.stringify(boxes)}`);
+    if (captures) {
+      const { result } = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(captures, `${face}-${name}.png`), Buffer.from(result.data, "base64"));
+    }
+    console.log(`ok   Night Shift on ${face} (${name}) ${b.map(v => v.toFixed(1)).join(",")}`);
+  }
+}
+await ev(nightUI + `
+  WXT=null; document.body.style.background=''; await wxSet({}); clearInterval(__hold);
+  AMB.cal=null; renderCue(); nextBlink=performance.now()+2500;
+  settings(true,'plugins'); await wait(()=>toggle()?.checked); toggle().click(); await wait(()=>!skin()&&!art());
+  $('#tab-look').click();
+  if(skin()) throw Error('Night Shift still appears in Look after disabling');
+  await setLook({character:'snowflake',skin:'none'}); settings(false); return 1;`);
 
 // Settings → Plugins draws a hostile name and error as text, never as markup (#149)
 if ((await ev(`plugRender({items:[{id:'x-1',name:'<b>x</b>',version:'<i>1</i>',source:'Folder',enabled:false,caps:['<u>caps</u>'],error:'<img src=x onerror=1>'}],error:'<s>e</s>'});
@@ -59,7 +117,7 @@ for (const skin of ["halo", "crown", "sprout", "bow"]) cases.push({ name: `skin 
 // the example plugin hat (party-hat-plus) at each anchor, in front and behind; its colours must come from the page's variables
 for (const anchor of ["head", "left", "right", "base"]) for (const layer of ["front", "back"]) cases.push({ name: `plugin hat ${anchor}/${layer}`, on: `
   clearInterval(__hold); for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false;
-  Object.assign(info.plugin_props[0],{anchor:'${anchor}',layer:'${layer}'}); applyLook({...LOOK, skin:'plug:party-hat-plus'});
+  Object.assign(info.plugin_props.find(p=>p.id==='party-hat-plus'),{anchor:'${anchor}',layer:'${layer}'}); applyLook({...LOOK, skin:'plug:party-hat-plus'});
   if(!document.querySelector('#acc${layer === "front" ? "Front" : "Back"} path')) throw new Error('hat not drawn');
   if(getComputedStyle(document.querySelector('#acc${layer === "front" ? "Front" : "Back"} path')).fill==='rgb(0, 0, 0)') throw new Error('acc colour did not resolve');`,
   wait: 1500, el: "document.getElementById('accFront')", also: "document.getElementById('accBack')", after: "applyLook({...LOOK, skin:'none'});" });
@@ -115,7 +173,7 @@ const op = g => `+${g}.getAttribute('opacity')`;
 for (const [n, hold, chk, after] of [
   ["rain + cold 2: beanie on, rain cloud to his left", { kind: "rain", cold: 2 }, `return [${op("SIT_P.bn")}>.9, cloudX(WX.rain.g)<-40]`],
   ["meeting + cold 1: tie on, no scarf", { meeting: true, cold: 1 }, `await wxSleep(3500); return [${op("SIT_P.tie")}>.9, ${op("SIT_P.sc")}<.05]`],
-  ["base plugin prop + cold 1: no scarf", { cold: 1 }, `Object.assign(info.plugin_props[0],{anchor:'base',layer:'front'}); applyLook({...LOOK, skin:'plug:party-hat-plus'}); await wxSleep(2500); return [SKIN_PARTS.baseProp===true, ${op("SIT_P.sc")}<.05]`, "applyLook({...LOOK, skin:'none'});"]]) {
+  ["base plugin prop + cold 1: no scarf", { cold: 1 }, `Object.assign(info.plugin_props.find(p=>p.id==='party-hat-plus'),{anchor:'base',layer:'front'}); applyLook({...LOOK, skin:'plug:party-hat-plus'}); await wxSleep(2500); return [SKIN_PARTS.baseProp===true, ${op("SIT_P.sc")}<.05]`, "applyLook({...LOOK, skin:'none'});"]]) {
   await ev(`window.cloudX=g=>g.transform.baseVal[0].matrix.e; await wxSet(${JSON.stringify(hold)}); await wxSleep(3500); ${chk.startsWith("return") ? chk : chk}`).then(async r => {
     const ok = r.every(Boolean); console.log(`${ok ? "ok  " : "FAIL"} ${n.padEnd(46)} ${r.join()}`); if (!ok) fails.push(n); if (after) await ev(after + " return 1"); });
 }

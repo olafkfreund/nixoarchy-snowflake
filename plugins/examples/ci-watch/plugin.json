@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "id": "ci-watch",
+  "name": "CI Watch",
+  "version": "1.0.0",
+  "description": "The latest listed GitHub Actions run for a push to Nixi's main branch.",
+  "stage": {
+    "phrases": ["check CI"],
+    "hint": "latest CI run on Nixi's main branch",
+    "argv": ["run"],
+    "network": true,
+    "cache_seconds": 30
+  }
+}
