@@ -1346,9 +1346,11 @@ let SKIN_PARTS={}, SIT_P=null, sitSettled=false, shivAt=0, shivT0=0;
 // and the skin picker never shows one. Flat paths only; frame() fades and scales them with springs.
 function drawSit(L){ const bk=$('#sitBack'), fr=$('#sitFront'); if(!bk||!fr) return null; bk.innerHTML=''; fr.innerHTML='';
   const acc=L.skinColor||L.pupL, R=at=>({...at,'stroke-linejoin':'round','stroke-linecap':'round'});
-  const prop=(par,anchor,fit)=>sv('g',{opacity:0},sv('g',{class:'anc','data-a':anchor,'data-fit':fit},par));
+  const anchor=(par,name,fit)=>sv('g',{class:'anc','data-a':name,'data-fit':fit},par);
+  const prop=(par,name,fit)=>sv('g',{opacity:0},anchor(par,name,fit));
   const nc=prop(fr,'head','nightcap'), ph=prop(fr,'head','party'), bn=prop(fr,'head','beanie'), sc=prop(fr,'neck','scarf');   // top zone, drawn first: the headphone band passes in front
-  const hb=prop(bk,'face','headphones'), bd=sv('g',{},hb), tie=prop(fr,'neck','tie'), hf=prop(fr,'face','headphones'), gl=prop(fr,'face','glasses'), sh=prop(fr,'face','shades');
+  const tie=sv('g',{opacity:0},sv('g',{},anchor(fr,'neck','tie')));
+  const hb=prop(bk,'face','headphones'), bd=sv('g',{},hb), hf=prop(fr,'face','headphones'), gl=prop(fr,'face','glasses'), sh=prop(fr,'face','shades');
   const wh=L.whiteL, pc=L.pupL, pd=shade(pc,-.3);
   // nightcap: a soft cone drooping to one side, a pom-pom, a pale brim
   const nci=sv('g',{transform:'translate(0 -62) scale(.6) translate(0 84)'},nc);   // (sized so even his biggest bounce keeps it in the window)
@@ -2189,6 +2191,8 @@ const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
   for(const root of roots) for(const e of root.querySelectorAll('.anc')){
     const [dx,dy]=character.anchors[e.dataset.a]||[0,0]; e.setAttribute('transform',`translate(${dx} ${dy})`);
+    // Place Skull's knot at y=96 including the neck offset, while keeping its own animation pivot.
+    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 86) scale(.65) translate(0 -58)':'');
     e.style.display=bodyFits(character,e.dataset.fit||'')?'':'none'; }
 }
 // ---- reactions (#208): a short silent animation for what he senses. The art is REACT; it goes into #rxSky / #rxBack / #rxFront.
