@@ -1381,7 +1381,7 @@ const SKIN_LABELS={none:'none',halo:'halo',crown:'crown',sprout:'sprout',bow:'bo
 const HALO_FLOAT=2.2;   // the halo's float, ±px; character_fit.mjs pins it at -HALO_FLOAT (#87)
 let SKIN_PARTS={}, SIT_P=null, sitSettled=false, shivAt=0, shivT0=0;
 function drawTie(par){
-  const anchor=sv('g',{class:'anc','data-a':'neck','data-fit':'tie'},par), fit=sv('g',{},anchor), tie=sv('g',{},tie);
+  const anchor=sv('g',{class:'anc','data-a':'neck','data-fit':'tie'},par), fit=sv('g',{},anchor), tie=sv('g',{},fit);
   const red='#d8453a', dk=shade(red,-.35), line={stroke:dk,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'};
   sv('path',{...line,d:'M-11 58L11 58L7 70L-7 70Z',fill:shade(red,-.12)},tie);
   sv('path',{...line,d:'M-7 70L7 70L14 104L0 118L-14 104Z',fill:red},tie);
