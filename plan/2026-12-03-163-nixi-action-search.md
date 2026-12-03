@@ -7,7 +7,7 @@ coders:
 tiers:
   1: "standard — establish repeatable desktop and latency baselines on both machines"
   2: "standard — local input and accessibility changes covered by the browser harness"
-  3: "standard — native launcher and startup dispatch covered by focused checks"
+  3: "heavy — native startup and mixed-version dispatch require a cold-path regression check"
   4: "heavy — fleet menu data must match the packaged companion throughout rollout"
   5: "standard — document and verify the two existing desktop entry points"
 reviewers:
@@ -17,6 +17,7 @@ files:
   - plan/2026-12-03-163-nixi-action-search.md
   - app/static/index.html
   - app/window.py
+  - app/desktop-actions-v1
   - bin/nixi-companion
   - tests/test_action_search.py
   - tests/action_search.mjs
@@ -50,8 +51,14 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
    setup for the before and after measurements. Record steps for each action
    from each open search surface, including existing shortcuts and exact slash
    commands. Record an absent row as unavailable rather than assigning it a
-   latency. Check that the baseline includes all six action/surface pairs per
-   host and separate notes for cold starts.
+   latency. Use `wtype` to inject the last key and `grim -g` to sample the
+   results area in the authorized desktop. A temporary Python harness timestamps
+   immediately before injection and at completion of the first capture showing
+   the row, using `time.monotonic_ns()`. Report this upper bound and capture
+   interval. Calibrate on a visible search result per surface per host before
+   recording measurements. If the capture interval obscures the threshold,
+   validate a faster capture method before using the results to decide rollout.
+   Include all six action/surface pairs per host and separate cold-start notes.
    Deps: none.
    Traps: Keep timings and recordings free of real prompts, clipboard contents
    and approval payloads. Use isolated fixture conversations. Avoid altering
@@ -73,12 +80,19 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
    Add the page-side `nixiCmd` case at `:5446` for the same fixed IDs,
    encoded as `action:settings`, `action:history` and `action:mute`. Recheck
    availability there before dispatch and use the existing feedback chip on
-   failure. Cover both entry paths with `tests/test_action_search.py` and
+   failure. At `:5440`, let the native action show suppress listen-on-show,
+   including any already queued show timer, while normal shows retain it.
+   Cover both entry paths with `tests/test_action_search.py` and
    `tests/action_search.mjs` using the existing test browser helper and an
    isolated server. Run `python3 -B tests/test_action_search.py` with Node and
-   Chromium present. Assert the check ran and failed before the feature, and
-   that search, no match, Escape, keyboard and mouse, card priority, browser
-   mode, attachments, and single dispatch without an agent call pass after it.
+   Chromium present. Run the new tests against base source `ba5a8be` in a
+   temporary worktree to capture the red check, then against the candidate.
+   Check plain prompts, existing slash commands with arguments, spoken input,
+   exact-before-prefix ranking, no match, Escape, keyboard, mouse, IME
+   composition, list and active-option ARIA, card priority, browser mode and
+   attachments. Assert one handler and no agent call on selection. With
+   `listen_on_show=true`, verify normal show can start recording and action
+   show cannot.
    Deps: 1.
    Traps: Preserve existing Escape, IME composition, keyboard shortcuts and
    outside-click behavior. Layout and hit regions must also work in the bar
@@ -86,16 +100,22 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
 
 3. In `bin/nixi-companion:253` and `app/window.py:1024`, `:1498`,
    `:1580`, and `:1643`, support the three fixed native action commands.
-   `nixi-companion action --available` checks native capability without
-   starting the server or window. It exits nonzero with the browser override
-   or missing native prerequisites. Reject unknown IDs before startup. Reuse
-   the native launcher and socket with the contract in step 2. On cold launch,
-   dispatch once when the WebKit page is ready. On hidden and cold paths,
-   present the action without recording voice. Preserve the existing behavior
-   of show, listen, toggle and push-to-talk. Verify the early capability and
-   rejection paths with `python3 -B tests/test_action_launcher.py` and
-   `bash -n bin/nixi-companion`. Verify socket dispatch, ready/slow first load,
-   and hidden and stopped behavior in the native desktop check in step 5.
+   `nixi-companion action --available` checks native capability before creating
+   state, looking up the port, or starting the server or window. It exits
+   nonzero with the browser override or missing native prerequisites. Reject
+   unknown IDs before startup. Add an empty `app/desktop-actions-v1` marker,
+   included by the existing package and installer app-directory copies. The
+   menu checks it before invoking the CLI, since older launchers can start
+   the server on unknown commands. Reuse the native launcher and socket with
+   the contract in step 2. Require a bounded acknowledgement for actions and
+   report an actionable failure if an old or unresponsive window ignores the
+   command. Avoid retrying a potentially accepted toggle. Dispatch cold
+   actions once when the page is ready, and pass the action show flag from
+   step 2 on the cold and hidden paths. Preserve show, listen, toggle and
+   push-to-talk. Run `python3 -B tests/test_action_launcher.py` and
+   `bash -n bin/nixi-companion`, with a red check against base `ba5a8be` for
+   the early guard or socket acknowledgement. Exercise mixed-version, slow
+   first load, hidden and stopped cases in step 5.
    Deps: 1.
    Traps: The existing first launch uses a timer, which is unsuitable as the
    sole readiness check for actions. Reuse the launcher lock and keep the
@@ -105,16 +125,20 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
    `hosts/common/nixos/omarchy-nixi-companion.nix:9`, add a Nixi companion
    group and the three rows via `programs.nixarchy.menu.extraEntries`. Give
    rows stable IDs, the aliases above, and descriptions that identify the
-   shortcuts as in-app. Use `nixi-companion action --available` as the menu's
-   `when` guard and fixed IDs for the action commands. Keep menu entries in
+   shortcuts as in-app. For the menu's `when` guard, resolve the launcher with
+   `command -v` and `readlink -f`, check the marker in that Nix package's
+   `share/nixi-companion/app`, then invoke that launcher's `action --available`.
+   Use fixed IDs and recheck capability at dispatch. Keep menu entries in
    declarative defaults and let the user extension file keep its current
-   precedence. Confirm the old companion gives a nonzero guard result before
-   pinning the new companion. The coordinated fleet PR bumps only the
-   companion input in `flake.lock` and adds the shared module rows. Verify
+   precedence. In an isolated, stopped old companion profile, capture the
+   raw availability command starting the old server as the red check. Then
+   verify the guarded rows stay hidden without starting anything or creating
+   state. Time the guarded check separately. The coordinated fleet PR bumps
+   only the companion input in `flake.lock` and adds the shared module rows. Verify
    generated menu data and the package pin, run `just validate` and
    `just test-host p620` and `just test-host razer` from the fleet repo,
-   and confirm p510 does not gain companion rows. Link #163 and this approved
-   plan from the fleet PR.
+   and confirm through evaluation that p510 does not gain companion rows.
+   Link #163 and this approved plan from the fleet PR.
    Deps: 2, 3.
    Traps: The fleet's companion input is followed by Nixarchy. Check the
    menu and the executable from the same candidate closure, and keep the
@@ -123,17 +147,21 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
 5. Add the slash usage and a stock Omarchy user-extension example to
    `docs/GUIDE.md:16` and its Linux desktop section. Document native
    availability and the three existing shortcuts. Use the same IDs and
-   guards as the fleet. Test stock Omarchy search and group navigation and
-   the Nixarchy palette using the candidate companion and rows. On p620 and
+   marker-first guard at the documented installation's app path. Test stock
+   Omarchy search and group navigation and the Nixarchy palette using the
+   candidate companion and rows. On p620 and
    razer, repeat the six tasks and run ten warm samples per action on each
    surface. Count one query and one selection. Time from the final matching
-   keystroke to the first frame showing the row, using timestamped input and
-   frame capture in the same monotonic clock. Rotate actions and record
-   per-host/surface nearest-rank p95 for the 30 samples. Record cold launch
+   keystroke to the first frame showing the row with the calibrated method
+   from step 1. Rotate actions and record per-host/surface nearest-rank p95
+   for the 30 samples with the companion and shell revisions. Run the mute
+   tasks in the isolated companion. Record cold launch
    separately. Verify exact dispatch once on warm, hidden and stopped
-   windows, no recording on action launch, visible click-through targets, no
-   duplicates after shell reload, and menu exclusion if the guard fails.
-   Run `python3 -B -m unittest discover -s tests` and record actual skips.
+   windows, no recording on action launch with `listen_on_show=true`, visible
+   click-through targets, no duplicates after shell reload, and menu
+   exclusion if the guard fails.
+   Run `nix develop .#ci -c python3 -B .github/ci/run_tests.py` and record
+   actual skips.
    Verify with both the source candidate and the packaged candidate before
    recommending fleet activation.
    Deps: 2, 3, 4 (candidate rows and package).
@@ -148,8 +176,9 @@ deliberate actions from an open search surface and at most 200 ms warm p95.
    revision in the reviewed fleet PR is its merge revision and re-run affected
    checks on the exact fleet candidate. Merge the fleet PR after its checks.
 2. Once deployment is authorized, use the fleet's normal locked rollout on
-   p620 and razer. Verify each running revision, menu rows and ability to
-   dispatch. Coordinate with active host jobs and preserve dirty checkouts.
+   p620 and razer. Verify each running system and native window revision,
+   menu rows and ability to dispatch. Coordinate with active host jobs and
+   preserve dirty checkouts.
 
 ## Tests
 
@@ -163,7 +192,7 @@ Keep confirmation checks and timing results with the PR evidence.
 Revert the fleet menu change and companion pin together, then switch to the
 previous generation if a deployed menu or action regresses. The change stores
 no new user settings and needs no migration. The capability guard hides
-the rows if the old companion is active during rollback.
+the rows if the old package is selected during rollback.
 
 ## Deviations
 
@@ -172,3 +201,14 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- claude-plan r1: 9 findings
+- claude-plan r1 F1 [blocker] The latency check named no Wayland input and capture tools => fixed (steps 1 and 5 name tools, their timing bound, and calibration)
+- claude-plan r1 F2 [blocker] Browser checks omitted spec acceptance cases => fixed (step 2 lists the input and accessibility assertions)
+- claude-plan r1 F3 [blocker] The microphone check never enabled listen-on-show => fixed (steps 2, 3 and 5 specify a show flag and an enabled-state test)
+- claude-plan r1 F4 Probing an old launcher can start the server => fixed (steps 3 to 5 require the package marker before CLI probing)
+- claude-plan r1 F5 Capability checks could look up the port and delay search => fixed (steps 3 and 4 require early exit and guard timing)
+- claude-plan r1 F6 An old live window can ignore native actions => fixed (step 3 adds acknowledgement and post-merge verifies running window revision)
+- claude-plan r1 F7 Mute tests can change live settings => fixed (steps 1 and 5 use an isolated companion)
+- claude-plan r1 F8 After-change timing lacked build and shell versions => fixed (step 5 records them)
+- claude-plan r1 F9 The red check lacked a concrete source revision => fixed (step 2 names the base)
