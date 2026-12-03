@@ -48,7 +48,14 @@ if [ "${1:-}" = action ]; then
   if [ "$#" != 2 ] || [[ ! "$2" =~ ^(--available|settings|history|mute)$ ]]; then
     echo "usage: nixi-companion action --available|settings|history|mute" >&2; exit 2
   fi
-  if [ "${NIXI_COMPANION_BROWSER:-0}" = 1 ] || [ ! -x "$PY" ] || [ ! -f "$APP/desktop-actions-v1" ] || ! SP="$(native_python action)"; then
+  if [ "${NIXI_COMPANION_BROWSER:-0}" = 1 ] || [ ! -x "$PY" ] || [ ! -f "$APP/desktop-actions-v1" ]; then
+    echo "Nixi desktop actions require the native GTK/WebKit companion and a graphical session." >&2; exit 1
+  fi
+  # The Nix wrapper supplies GTK/WebKit, so menu enumeration only needs a display.
+  if [ "$2" = --available ] && [[ "$APP" = /nix/store/* ]]; then
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; exit $?
+  fi
+  if ! SP="$(native_python action)"; then
     echo "Nixi desktop actions require the native GTK/WebKit companion and a graphical session." >&2; exit 1
   fi
   [ "$2" != --available ] || exit 0
@@ -348,7 +355,7 @@ if [ "${NIXI_COMPANION_BROWSER:-0}" != 1 ]; then
     fi
     # already running → just send it show/hide/toggle
     if [ -n "$ACTION" ]; then
-      if [ -e "$SOCK" ] || winalive; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$ACTION"; fi
+      if winalive; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$ACTION"; fi
       FIRST=show   # retry render startup safely; send the action only after the socket exists
     elif winalive && [ -S "$SOCK" ]; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$CMD"; fi
     [ "$CMD" = hide ] || [ "$CMD" = quit ] && exit 0

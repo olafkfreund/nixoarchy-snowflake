@@ -1676,7 +1676,7 @@ def main():
     if send(cmd):
         return
     if cmd in DESKTOP_ACTIONS:
-        sys.exit("Nixi did not acknowledge the action. Check the window state and restart the companion after an update.")
+        sys.exit("Nixi did not acknowledge the action. Check the window before retrying. After an update, restart the companion if needed.")
     if cmd in ("hide", "quit"):
         return
     win = NixiWindow(url)

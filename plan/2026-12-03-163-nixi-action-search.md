@@ -196,7 +196,17 @@ the rows if the old package is selected during rollback.
 
 ## Deviations
 
-None yet.
+- Step 4 resolves the launcher from the companion user's declarative profile
+  before checking the version marker. In the stock guest menu, Quickshell's
+  subprocess PATH did not include the companion launcher even when a terminal's
+  login shell could resolve it. The profile path comes from Home Manager.
+- Step 3 checks the graphical environment directly for the Nix package's
+  read-only probe. The packaged closure provides GTK/WebKit, so the fuller
+  GTK probe runs on selection. Source and standalone installs still probe
+  their local GTK/WebKit dependencies.
+- Step 5 runs the two CI jobs' test selections and deadlines. The first
+  all-files run used the runner's 300 s default and timed out on the slow
+  accessory fixture before the configured 1,800 s job limit.
 
 ## Evidence
 
@@ -206,6 +216,9 @@ None yet.
 - 3 red: `python3 -B tests/test_action_launcher.py Launcher.test_early_guard` against ba5a8be → old launcher created the companion state directory before rejecting the probe.
 - 3: `python3 -B tests/test_action_launcher.py` → four tests passed, including old or unresponsive socket handling and once-only dispatch after slow page load.
 - 3: `bash -n bin/nixi-companion` → passed.
+- 4 red: `nixi-companion action --available` in the stopped old p620 guest → exited 2 but started the server. The test observed connection refused before and HTTP success afterward.
+- 4: `nix eval --json .#nixosConfigurations --apply …` → the Nixi companion group and three action rows appeared on p620 and razer. p510 evaluated to an empty selection.
+- 4: `nix flake check --no-write-lock-file --override-input nixi-companion path:…` → all five fleet checks passed with the local companion candidate.
 
 ## Review triage
 
