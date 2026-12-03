@@ -21,22 +21,25 @@
 #   nixi-companion setup      first run after a system-wide install (ninja install): your voice + speech models
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
+if [ "${1:-}" = actions ]; then
+  [ "$#" -eq 1 ] || { echo "usage: nixi-companion actions" >&2; exit 2; }
+  SOCK="${XDG_RUNTIME_DIR:-/tmp}/nixi-companion-$UID.sock"
+  if [ "${NIXI_COMPANION_BROWSER:-0}" != 1 ] && [ -S "$SOCK" ]; then
+    if [[ "$SOCK" != *','* ]] && command -v socat >/dev/null &&
+       printf actions | socat -u -T 1 - "UNIX-CONNECT:$SOCK,connect-timeout=1" 2>/dev/null; then exit 0; fi
+    if "${NIXI_COMPANION_PYTHON:-python3}" -c 'import socket,sys
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(1)
+    s.connect(sys.argv[1])
+    s.sendall(b"actions")' "$SOCK" 2>/dev/null; then exit 0; fi
+  fi
+fi
 ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion"; mkdir -p "$ROOT"   # first run under Nix: nothing else creates it
 # the app lives in your home folder (./install.sh) or next to this launcher (system-wide: /usr/bin → /usr/share/nixi-companion)
 SHARE="$(cd "$(dirname "$(readlink -f "$0")")/../share/nixi-companion" 2>/dev/null && pwd || true)"
 if [ -d "$ROOT/app" ] || [ -z "$SHARE" ] || [ ! -d "$SHARE/app" ]; then APP="$ROOT/app"; else APP="$SHARE/app"; fi
 PY="$ROOT/venv/bin/python"; LOG="$ROOT/server.log"
 if [ -n "${NIXI_COMPANION_APP:-}" ] && [ -n "${NIXI_COMPANION_PYTHON:-}" ]; then APP="$NIXI_COMPANION_APP"; PY="$NIXI_COMPANION_PYTHON"; fi
-if [ "${1:-}" = actions ]; then
-  [ "$#" -eq 1 ] || { echo "usage: nixi-companion actions" >&2; exit 2; }
-  SOCK="${XDG_RUNTIME_DIR:-/tmp}/nixi-companion-$(id -u).sock"
-  if [ "${NIXI_COMPANION_BROWSER:-0}" != 1 ] && [ -S "$SOCK" ] &&
-     "${NIXI_COMPANION_PYTHON:-python3}" -c 'import socket,sys
-with socket.socket(socket.AF_UNIX) as s:
-    s.settimeout(1)
-    s.connect(sys.argv[1])
-    s.sendall(b"actions")' "$SOCK" 2>/dev/null; then exit 0; fi
-fi
 # an agent's hook says it needs you: tell the running companion, never start it, never fail (hooks must not break an agent)
 #   nixi-companion attention --from claude [--hook [{json}]] [message words…]    (--hook: the agent's JSON, as the last argument or on stdin)
 if [ "${1:-}" = attention ]; then shift; FROM=agent
