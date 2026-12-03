@@ -21,10 +21,10 @@ const INIT = `setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await
   window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   window.wxSet=async(o,wait=true)=>{ clearInterval(window.__hold);
     const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false;   // (SIT.day is a boolean too: set it after)
-      Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:!!o.heavy,windy:!!o.windy,lean:o.lean||0,party:!!o.party,cold:o.cold||0});
-      Object.assign(info,{look_weather:true,look_party:true}); lowFx=!!o.lowFx; nextFidAt=1e15; };
+      Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:!!o.heavy,windy:!!o.windy,lean:o.lean||0,party:!!o.party,cold:o.cold||0,meeting:!!o.meeting});
+      Object.assign(info,{look_weather:true,look_party:true,look_meeting:true}); lowFx=!!o.lowFx; nextFidAt=1e15; };
     hold(); window.__hold=setInterval(hold,50); if(!wait) return 1;
-    const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:!!o.windy,party:!!o.party,night:0,cold2:(o.cold||0)>=2}; if(o.kind) want[o.kind]=true;
+    const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:!!o.windy,party:!!o.party,night:0,cold2:(o.cold||0)>=2,meeting:!!o.meeting}; if(o.kind) want[o.kind]=true;
     for(let i=0;i<400;i++){ if(Object.keys(want).every(k=>sitOn[k]===!!want[k])){ await wxSleep(1200); return 1; } await wxSleep(50); }
     throw new Error('looks did not settle '+JSON.stringify(sitOn)); };
   // every streak end of the rain, in #guy units: [violations of the face box (x -56..56, y > -48), lowest y, streaks seen]
@@ -95,6 +95,25 @@ for (const [name, o] of [["rain", { kind: "rain" }], ["heavy rain", { kind: "rai
   const n = o.kind === "rain" ? await ev("return WX.rain.drops.filter(d=>d.getAttribute('display')!=='none').length") : o.kind === "snow" ? await ev("return WX.snow.flakes.filter(d=>d.getAttribute('display')!=='none').length") : 3;
   check(`reduced motion holds still: ${name}`, a === b && n === 3, `${a.length} chars, ${n} particles`);
 }
+
+// Real cue placement, with the face, current calendar target and headwear reserved.
+for(const [character,zoom,background,kind] of [['skull',1.25,'#f5f5f5','rain'],['robot',.6,'#191c25','snow'],['snowflake',1,'#191c25','partly']]){
+  await send("Emulation.setDeviceMetricsOverride", { width: Math.ceil(340*zoom), height: Math.ceil(460*zoom), deviceScaleFactor: 1, mobile: false });
+  const placement=await ev(`applyLook({...LOOK,character:'${character}',skin:'halo'}); document.documentElement.style.zoom=${zoom};
+    document.body.style.background='${background}'; await wxSet({kind:'${kind}',heavy:true,meeting:true});
+    AMB.cal={time:'12:00',title:'Fixture calendar'}; renderCue();
+    await raf2();
+    const box=e=>e.getBoundingClientRect(), overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    const mark=$('#cueD'), cue=box(mark), art=WX.${kind}.g, wx=box(art), halo=box(SKIN_PARTS.halo);
+    const hit=document.elementFromPoint(cue.x+cue.width/2,cue.y+cue.height/2);
+    const tie=box(SIT_P.tie), jaw=$('#body .tJaw');
+    return [art.getAttribute('display')!=='none'&&+art.getAttribute('opacity')>.9&&wx.left>=0&&wx.right<=innerWidth&&wx.top>=0&&wx.bottom<=innerHeight, !overlap(wx,box($('#face'))),
+      !overlap(wx,cue), !overlap(wx,halo), !overlap(halo,cue), hit===mark,
+      !jaw||+SIT_P.tie.getAttribute('opacity')>.9&&tie.top>box(jaw).bottom];`);
+  check(`${character} at ${zoom}: weather leaves face, halo and calendar clear, calendar is clickable, tie clears Skull jaw`, placement.every(Boolean), JSON.stringify(placement));
+}
+await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
+await ev(`applyLook({...LOOK,character:'snowflake',skin:'none'}); document.documentElement.style.zoom=''; AMB.cal=null; renderCue(); return 1`);
 
 // wind and shiver (#157 slice 2): under reduced motion nothing leans, shivers or shifts; with motion the wind spring moves towards +1
 const bodyX = () => ev("return parseFloat(document.getElementById('body').getAttribute('transform').match(/translate\\(([-\\d.]+)/)[1])");

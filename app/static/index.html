@@ -164,7 +164,9 @@ body.bar #code .lines{height:auto;padding:0}
 body.bar #code .l{height:auto;white-space:pre-wrap;word-break:break-word;font:12.5px/1.45 var(--mono);text-align:left}
 body.bar #code .l.out{color:var(--dim)}
 #guy{width:330px;height:330px;overflow:visible;pointer-events:none}
-body.bar #wx,body.hover #wx,body.calm #wx,body.goohide #wx{display:none}
+body.bar #wx,body.hover #wx,body.calm #wx,body.goohide #wx,body.menu #wx,
+body:has(#chip.on,#phoneDone:not([hidden])):not(.peek) #wx{display:none}
+#body:has(#agentMark[pointer-events="all"],#mirMk[pointer-events="all"]) :is(#accBack,#accFront,#sitFront) [data-a="head"]:not([data-fit="halo"]){visibility:hidden}
 #body{pointer-events:visiblePainted;cursor:pointer}
 #pL{fill:var(--whiteL);stroke:var(--lineL,none)} #pR{fill:var(--whiteR);stroke:var(--lineR,none)}
 .eye{stroke-width:1.6;transition:fill .6s,stroke .6s}
@@ -790,6 +792,9 @@ body.calm.mir-agent #mirBar{display:flex} #mirBar span{overflow:hidden;text-over
 #lookPrev [data-part]{cursor:pointer;transition:filter .2s}
 #lookPrev [data-part]:hover{filter:brightness(1.25) drop-shadow(0 0 3px #fff8)}
 #lookPrev .sel{stroke:#fff;stroke-width:3;stroke-dasharray:6 5;animation:ants 1s linear infinite;paint-order:stroke}
+#cuePreview{display:block;width:220px;max-width:100%;margin:auto}
+#lookSample label{display:block;margin-top:6px}
+#lookSample select{width:auto;max-width:100%}
 @keyframes ants{to{stroke-dashoffset:-11}}
 .tapme{font:10.5px var(--mono);color:#7d7d7d;margin:2px 0 8px;letter-spacing:.04em}
 .parts{margin-bottom:9px;display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr))}
@@ -1028,6 +1033,14 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <label class="tg" style="margin-top:7px"><input type="checkbox" id="rndSw"><span class="sw"></span><span class="l">Surprise me<small>New random colours every time he pops up.</small></span></label>
       </div>
       <div class="row"><div class="t">Size</div><div class="h">Nixi's own size. Cards follow Card text.</div><div class="seg" id="sizeChips"></div></div>
+      <details class="row" id="lookSample"><summary>Preview cues</summary>
+        <svg id="cuePreview" viewBox="-192 -190 384 376" role="img" aria-label="Nixi preview"></svg>
+        <label>Preview character <select id="sampleCharacter"></select></label>
+        <label>Preview size <select id="sampleSize"><option value="">Current size</option><option value="0.6">60%</option><option value="0.75">75%</option><option value="0.85">85%</option><option value="1">100%</option><option value="1.25">125%</option></select></label>
+        <label>Preview weather <select id="sampleWeather"><option value="">None</option><option value="sun">Sun</option><option value="moon">Moon</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="partly">Partly cloudy</option><option value="cloudy">Cloudy</option></select></label>
+        <label><input type="checkbox" id="sampleMeeting"> Meeting tie</label>
+        <label><input type="checkbox" id="sampleAgent"> Waiting agent</label>
+      </details>
       <div class="row" id="textRow" hidden><div class="t">Card text</div><div class="h" id="textHint">≈ 14 px now</div><div class="seg" id="textChips"></div></div>
       <div class="row"><div class="t">Character</div><div class="h">Each character can have its own voice. My voice uses your choice in the Voice tab.</div><div class="skins" id="characterGrid"></div><label for="charVoice" id="charVoiceLabel" class="h" style="display:block;margin:9px 0 5px"></label><select id="charVoice"></select><div class="h" id="charVoiceNote"></div></div>
       <div class="row"><div class="t">Skin</div><div class="h">Something to wear. The sprout sways.</div><div class="skins" id="skinGrid"></div></div>
@@ -1342,13 +1355,22 @@ const sv=(tag,at,par)=>{ const e=document.createElementNS(SVGNS,tag); for(const 
 const SKIN_LABELS={none:'none',halo:'halo',crown:'crown',sprout:'sprout',bow:'bow'};
 const HALO_FLOAT=2.2;   // the halo's float, ±px; character_fit.mjs pins it at -HALO_FLOAT (#87)
 let SKIN_PARTS={}, SIT_P=null, sitSettled=false, shivAt=0, shivT0=0;
+function drawTie(par){
+  const anchor=sv('g',{class:'anc','data-a':'neck','data-fit':'tie'},par), fit=sv('g',{},anchor), tie=sv('g',{},tie);
+  const red='#d8453a', dk=shade(red,-.35), line={stroke:dk,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'};
+  sv('path',{...line,d:'M-11 58L11 58L7 70L-7 70Z',fill:shade(red,-.12)},tie);
+  sv('path',{...line,d:'M-7 70L7 70L14 104L0 118L-14 104Z',fill:red},tie);
+  sv('path',{d:'M-3 76L5 76L8 96',fill:'none',stroke:'#ffffff40','stroke-width':2,'stroke-linecap':'round'},tie);
+  return tie;
+}
 // situational looks (#133): a tie in meetings, headphones for music. Their own groups, so a skin change never erases one
 // and the skin picker never shows one. Flat paths only; frame() fades and scales them with springs.
 function drawSit(L){ const bk=$('#sitBack'), fr=$('#sitFront'); if(!bk||!fr) return null; bk.innerHTML=''; fr.innerHTML='';
   const acc=L.skinColor||L.pupL, R=at=>({...at,'stroke-linejoin':'round','stroke-linecap':'round'});
   const prop=(par,anchor,fit)=>sv('g',{opacity:0},sv('g',{class:'anc','data-a':anchor,'data-fit':fit},par));
   const nc=prop(fr,'head','nightcap'), ph=prop(fr,'head','party'), bn=prop(fr,'head','beanie'), sc=prop(fr,'neck','scarf');   // top zone, drawn first: the headphone band passes in front
-  const hb=prop(bk,'face','headphones'), bd=sv('g',{},hb), tie=prop(fr,'neck','tie'), hf=prop(fr,'face','headphones'), gl=prop(fr,'face','glasses'), sh=prop(fr,'face','shades');
+  const tie=drawTie(fr); tie.setAttribute('opacity',0);
+  const hb=prop(bk,'face','headphones'), bd=sv('g',{},hb), hf=prop(fr,'face','headphones'), gl=prop(fr,'face','glasses'), sh=prop(fr,'face','shades');
   const wh=L.whiteL, pc=L.pupL, pd=shade(pc,-.3);
   // nightcap: a soft cone drooping to one side, a pom-pom, a pale brim
   const nci=sv('g',{transform:'translate(0 -62) scale(.6) translate(0 84)'},nc);   // (sized so even his biggest bounce keeps it in the window)
@@ -1373,11 +1395,6 @@ function drawSit(L){ const bk=$('#sitBack'), fr=$('#sitFront'); if(!bk||!fr) ret
   sv('path',R({d:'M-26 -84L26 -84L2 -160Z',fill:pk,stroke:pkd,'stroke-width':2.5}),phi);
   for(const [y0,y1] of [[-104,-114],[-128,-138]]){ const hw=y=>26*(y+160)/76; sv('path',{d:`M${-hw(y0)} ${y0}L${hw(y0)} ${y0}L${hw(y1)} ${y1}L${-hw(y1)} ${y1}Z`,fill:wh},phi); }
   sv('circle',{cx:2,cy:-162,r:7,fill:yl,stroke:shade(yl,-.3),'stroke-width':2},phi);
-  // tie: a red one under the bottom corner, big enough to read at his size
-  const red='#d8453a', dk=shade(red,-.35);
-  sv('path',R({d:'M-11 58L11 58L7 70L-7 70Z',fill:shade(red,-.12),stroke:dk,'stroke-width':2.5}),tie);
-  sv('path',R({d:'M-7 70L7 70L14 104L0 118L-14 104Z',fill:red,stroke:dk,'stroke-width':2.5}),tie);
-  sv('path',{d:'M-3 76L5 76L8 96',fill:'none',stroke:'#ffffff40','stroke-width':2,'stroke-linecap':'round'},tie);
   // headphones: a band behind his head (bd bobs inside hb, which frame() fades), a cup each side (frame() places them: they follow his gaze)
   const ink='#26282e', rim=shade(ink,.35), cup={};
   sv('path',R({d:BODY.band,fill:'none',stroke:ink,'stroke-width':10}),bd);
@@ -2189,6 +2206,8 @@ const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
   for(const root of roots) for(const e of root.querySelectorAll('.anc')){
     const [dx,dy]=character.anchors[e.dataset.a]||[0,0]; e.setAttribute('transform',`translate(${dx} ${dy})`);
+    // Skull's tie knot starts below the jaw, while the animated group keeps its own pivot.
+    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 86) scale(.65) translate(0 -58)':'');
     e.style.display=bodyFits(character,e.dataset.fit||'')?'':'none'; }
 }
 // ---- reactions (#208): a short silent animation for what he senses. The art is REACT; it goes into #rxSky / #rxBack / #rxFront.
@@ -2447,7 +2466,7 @@ class Spring{   // f = natural frequency (Hz), z = damping ratio (1 = no oversho
 const S={L:{},R:{}}; for(const k of EYE_KEYS){ S.L[k]=new Spring(val(MOODS.idle[k],0),2.1,.82); S.R[k]=new Spring(val(MOODS.idle[k],1),2.1,.82); }
 const SP={L:{},R:{}}; for(const k of PUP_KEYS){ SP.L[k]=new Spring(val(PUP.slit[k],0),2.3,.78); SP.R[k]=new Spring(val(PUP.slit[k],1),2.3,.78); }
 const G={ sz:new Spring(1,2,.75), tilt:new Spring(0,.8,.85), dx:new Spring(0,2.4,.55),
-  wob:new Spring(0,1.7,.22), wxAside:new Spring(0,1.6,.86),
+  wob:new Spring(0,1.7,.22),
   gx:new Spring(0,1.6,.86), gy:new Spring(0,1.6,.86), jelly:new Spring(0,2.2,.45), sit:new Spring(0,2.4,.55), sitShade:new Spring(0,2.4,.55), sitGl:new Spring(0,2.4,.55), sitP:new Spring(0,2.4,.55), sitN:new Spring(0,2.4,.55), sitBn:new Spring(0,2.4,.55), sitSc:new Spring(0,2.4,.55), wind:new Spring(0,1.2,.8), sitLift:new Spring(0,3,.8), sitMusic:new Spring(0,2.4,.55), sitW:new Spring(0,1.7,.22), zoom:new Spring(1,1.6,.7),
   appear:new Spring(.2,1.5,.55), open:new Spring(0,1.8,.55), think:new Spring(0,1.6,.6), anger:new Spring(0,1.8,.55), qm:new Spring(0,1.8,.55),
   agent:new Spring(0,2.6,.5), sitChat:new Spring(0,2.6,.5), sitFeed:new Spring(0,2.6,.5), mic:new Spring(0,2.6,.7), rays:new Spring(0,.6,1), spd:new Spring(.5,.5,1), rad:new Spring(1,.9,.8), oa:new Spring(.5,.7,1), ha:new Spring(.45,.8,1) };
@@ -2561,30 +2580,31 @@ let FID=null, nextFidAt=performance.now()+6000, lastFid='';
 const paintEl=document.getElementById('paint');
 const REDUCED=matchMedia('(prefers-reduced-motion: reduce)');
 const wxAlpha=p=>.85*Math.sin(Math.PI*p);
-const wxAside=ts=>!sitOn.clear&&!!((AM&&ts<AM.until)||mirKind()||$('#cue').getAttribute('display')!=='none');   // (a clear sky is only the sun, which doesn't overlap)
-const wxHat=()=>wornSkin(LOOK)!=='none'||sitOn.party||sitOn.cold2||sitOn.night;   // (his hat takes the head slot, so the cloud already sits left at x≈-76, clear of the marks)
+const wxAside=ts=>!(sitOn.clear&&SIT.day)&&!!((AM&&ts<AM.until)||mirKind()||$('#cue').getAttribute('display')!=='none');
+const wxHat=()=>wornSkin(LOOK)!=='none'||sitOn.party&&bodyFits(BODY,'party')||sitOn.cold2&&bodyFits(BODY,'beanie')||sitOn.night&&bodyFits(BODY,'nightcap');
 let wxOn=false;
-const wxEl=$('#wx'), WX_ASIDE=90;   // (to the right: the cloud clears the marks at x≈8, and a sun at x≈98 slides off rather than onto them)
+const wxEl=$('#wx'), WX_SIDE=-91, WX_SMALL=.60;
 // the weather marks (#157): built once, every group display="none" until wxStep shows it; flat colours only. Particles are children of their cloud's group.
-function drawMarks(){ const W={}, d=sv('defs',{},wxEl), R=at=>({...at,'stroke-linecap':'round','stroke-linejoin':'round'});
-  const grad=(id,a,b)=>{ const lg=sv('linearGradient',{id,x1:0,y1:0,x2:0,y2:1},d); sv('stop',{offset:0,'stop-color':a},lg); sv('stop',{offset:1,'stop-color':b},lg); };
+function drawMarks(root=wxEl,prefix=''){ const W={}, d=sv('defs',{},root), R=at=>({...at,'stroke-linecap':'round','stroke-linejoin':'round'});
+  const grad=(id,a,b)=>{ const lg=sv('linearGradient',{id:prefix+id,x1:0,y1:0,x2:0,y2:1},d); sv('stop',{offset:0,'stop-color':a},lg); sv('stop',{offset:1,'stop-color':b},lg); };
+  const fill=id=>`url(#${prefix}${id})`;
   grad('wxCgR','#b9c3d3','#76839a'); grad('wxCgH','#8e99ab','#5d6a80'); grad('wxCgW','#ffffff','#d5dde9'); grad('wxSunG','#ffe680','#ffb52e');
-  const grp=(par,at)=>sv('g',{...(par?{}:{display:'none'}),...at},par||wxEl);   // (only the top-level groups start hidden)
+  const grp=(par,at)=>sv('g',{...(par?{}:{display:'none'}),...at},par||root);   // (only the top-level groups start hidden)
   const cloud=(par,x,y,k,fill,line,lower)=>{ const c=grp(par,{transform:`translate(${x} ${y}) scale(${k})`}), P=[[-44,6,17],[-20,-8,24],[10,-12,22],[36,0,18],[0,8,22]];
     for(const [px,py,r] of P) sv('circle',{cx:px,cy:py,r:r+2.5,fill:line},c);
     for(const [px,py,r] of P) sv('circle',{cx:px,cy:py,r,fill},c);
     sv('rect',{x:-48,y:6,width:90,height:16,rx:8,fill:lower},c);
     sv('path',R({d:'M-30 -14Q-22 -24 -10 -22',fill:'none',stroke:'#ffffff80','stroke-width':3}),c); return c; };
-  const white=(par,x,y,k)=>cloud(par,x,y,k,'url(#wxCgW)','#8f9bb0','#d5dde9');
+  const white=(par,x,y,k)=>cloud(par,x,y,k,fill('wxCgW'),'#8f9bb0','#d5dde9');
   const sunAt=(par,x,y,r,r0,r1,k)=>{ const g=grp(par,{transform:`translate(${x} ${y})${k?` scale(${k})`:''}`}), rays=sv('g',{},g);
     for(let i=0;i<10;i++) sv('path',R({d:`M0 -${r0}L0 -${r1}`,stroke:'#ffc83d','stroke-width':r>19?4:3.5,transform:`rotate(${i*36})`}),rays);
-    sv('circle',{r,fill:'#e59b1a'},g); sv('circle',{r:r-2,fill:'url(#wxSunG)'},g); sv('path',R({d:`M${-r*.5} ${-r*.4}Q${-r*.25} ${-r*.65} ${r*.15} ${-r*.6}`,fill:'none',stroke:'#ffffff60','stroke-width':3}),g);
+    sv('circle',{r,fill:'#e59b1a'},g); sv('circle',{r:r-2,fill:fill('wxSunG')},g); sv('path',R({d:`M${-r*.5} ${-r*.4}Q${-r*.25} ${-r*.65} ${r*.15} ${-r*.6}`,fill:'none',stroke:'#ffffff60','stroke-width':3}),g);
     return {g,rays}; };
   const moonAt=(par,x,y,k)=>{ const g=grp(par,{transform:`translate(${x} ${y}) scale(${k})`});
     sv('path',R({d:'M8 -22A23 23 0 1 0 8 22A17 17 0 1 1 8 -22Z',fill:'#f4efd0',stroke:'#c9bf8a','stroke-width':2.4}),g); return g; };
   // heavy rain's extra clouds sit behind the main one (they come first)
-  W.ex=[cloud(null,-62,-112,.6,'url(#wxCgH)','#3f4859','#5d6a80'),cloud(null,66,-112,.7,'url(#wxCgH)','#3f4859','#5d6a80')];
-  const rain=cloud(null,0,-108,.92,'url(#wxCgR)','#4b5566','#76839a');
+  W.ex=[cloud(null,-62,-112,.6,fill('wxCgH'),'#3f4859','#5d6a80'),cloud(null,66,-112,.7,fill('wxCgH'),'#3f4859','#5d6a80')];
+  const rain=cloud(null,0,-108,.92,fill('wxCgR'),'#4b5566','#76839a');
   W.rain={g:rain,drops:[...Array(12)].map((_,i)=>sv('path',R({d:`M${-42+i*7.6} ${24+i%4*12}l-2.5 10`,stroke:'#bfe6ff','stroke-width':2.8,fill:'none'}),rain)),
     fills:[...rain.querySelectorAll('circle:nth-child(n+6),rect')], lines:[...rain.querySelectorAll('circle:nth-child(-n+5)')]};   // (wxStep recolours these for heavy rain)
   const snow=white(null,0,-108,.92);
@@ -2599,46 +2619,62 @@ function drawMarks(){ const W={}, d=sv('defs',{},wxEl), R=at=>({...at,'stroke-li
     leaf:sv('path',R({d:'M0 0Q6 -7 13 0Q6 7 0 0Z',fill:'#7fd6ae',stroke:'#2f8f66','stroke-width':1.4,transform:'translate(20 -98)'}),wg)};
   return W; }
 const WX=drawMarks();
-let WXT=null, wxReducedKey='', wxWasReduced=false, wxHeavy=null;
+let WXT=null, wxReducedKey='', wxWasReduced=false, wxHeavy=null, wxWasCompact=null;
 const wxGroups=[WX.rain.g,WX.snow.g,WX.sun.g,WX.moon.g,WX.partly.g,WX.cloudy.g,WX.wind.g,...WX.ex];
 const wxOpacity=new Map(wxGroups.map(g=>[g,0]));
+function wxFitSky(W,compact){
+  W.sun.g.setAttribute('transform',compact?'translate(-91 -114) scale(.6)':'translate(98 -96)');
+  W.moon.g.setAttribute('transform',compact?'translate(-150 -56) scale(.6)':'');
+  W.moon.stars.forEach(s=>s.setAttribute('display',compact?'none':''));
+  for(const g of [W.partly.g,W.cloudy.g]) g.setAttribute('transform',compact?'translate(-85 -47) scale(.6)':'');
+  W.cloudy.c2.setAttribute('display',compact?'none':'');
+}
 function wxStep(t,dt){
   if(document.body.classList.contains('bar')||document.body.classList.contains('hover')||document.body.classList.contains('calm')||document.body.classList.contains('goohide')) return;
   const ambient=document.body.dataset.focus==='ambient', kind=ambient?['snow','rain','clear','partly','cloudy'].find(k=>sitOn[k])||'':'', still=REDUCED.matches;
-  const hat=wxHat(), slot=hat?'hat':'head', night=!SIT.day;
-  const key=[ambient,kind,slot,SIT.day,SIT.heavy,lowFx,sitOn.windy,SIT.lean,wxOn].join(':');
+  const hat=wxHat(), night=!SIT.day, wet=kind==='rain'||kind==='snow';
+  // Keep the regular sky where it fits. A bare Snowflake can also fit one cloud beside a cue.
+  const compact=hat||BODY!==CHARACTERS.snowflake||(wxOn&&(!wet||sitOn.windy)), aside=wxOn&&!compact;
+  const key=[ambient,kind,compact,aside,SIT.day,SIT.heavy,lowFx,sitOn.windy,SIT.lean,BODY.anchors.head.join()].join(':');
   if(still&&wxWasReduced&&key===wxReducedKey) return;
   wxWasReduced=still; wxReducedKey=key; t=typeof WXT==='number'?WXT:t;
-  const windy=ambient&&sitOn.windy, dir=windy&&SIT.lean?-SIT.lean:1, extra=kind==='rain'&&SIT.heavy&&!lowFx&&!wxOn;   // (a mark is up: the small extra clouds would land on it, with or without a hat)
-  const scale=hat?.95:.92, cloudY=hat?-106:-108;
+  const [hx,hy]=BODY.anchors.head;
+  const tr=`translate(${hx+(aside?99:0)} ${Math.max(hy,-3)})`;
+  if(wxEl.getAttribute('transform')!==tr) wxEl.setAttribute('transform',tr);
+  if(wxWasCompact!==compact){ wxFitSky(WX,compact); wxWasCompact=compact; }
+  const windy=ambient&&sitOn.windy&&!compact&&!aside, dir=windy&&SIT.lean?-SIT.lean:1;
+  const extra=kind==='rain'&&SIT.heavy&&!lowFx&&!compact&&!aside;
+  const scale=compact?WX_SMALL:aside?.80:.92, cloudY=hat?-106:-108;
   const cloudX=(phase=0,speed=1,L=63.5,R=56.5,s=scale)=>{
-    if(still) return {x:hat?-76:0,fade:1};
-    if(!windy||hat) return {x:(hat?-76:0)+8*Math.sin(t*2*Math.PI/25+phase),fade:1};
+    if(still||aside) return {x:0,fade:1};
+    if(!windy) return {x:8*Math.sin(t*2*Math.PI/25+phase),fade:1};
     const p=((t*speed/14+phase)%1+1)%1, lo=-147+L*s, hi=147-R*s;
     return {x:dir>0?lo+(hi-lo)*p:hi-(hi-lo)*p,fade:Math.min(1,p/.15,(1-p)/.15)};
   };
-  const pos=cloudX();
+  const pos=compact?{x:WX_SIDE+(still?0:4*Math.sin(t*2*Math.PI/25)),fade:1}:cloudX();
   const targets=new Map([[WX.rain.g,kind==='rain'?pos.fade:0],[WX.snow.g,kind==='snow'?pos.fade:0],
     [WX.sun.g,kind==='clear'&&!night?1:0],[WX.moon.g,kind==='clear'&&night?1:0],
     [WX.partly.g,kind==='partly'?1:0],[WX.cloudy.g,kind==='cloudy'?1:0],
     [WX.wind.g,windy&&kind!=='rain'&&kind!=='snow'?1:0]]);
   WX.ex.forEach((g,i)=>{ const q=cloudX(i?.7:.35,i?1.2:.8,63.5,56.5,i?.7:.6); targets.set(g,extra?q.fade:0);
-    if(extra) g.setAttribute('transform',`translate(${(q.x+(windy?0:hat?(i?65:-20):(i?66:-62))).toFixed(2)} -112) scale(${i?.7:.6})`); });
+    if(extra) g.setAttribute('transform',`translate(${(q.x+(windy?0:(i?66:-62))).toFixed(2)} -112) scale(${i?.7:.6})`); });
   for(const g of wxGroups){ const target=targets.get(g)||0, active=target>0||((g===WX.rain.g&&kind==='rain')||(g===WX.snow.g&&kind==='snow')||(WX.ex.includes(g)&&extra));
-    const old=wxOpacity.get(g), blend=still?(active?1:0):old+((active?1:0)-old)*(1-Math.exp(-dt/.13)), op=blend*(active?target:1);
+    const old=wxOpacity.get(g), hold=still||!active&&(!ambient||compact||aside);
+    const blend=hold?(active?1:0):old+((active?1:0)-old)*(1-Math.exp(-dt/.13)), op=blend*(active?target:1);
     wxOpacity.set(g,blend); if(op<.002&&(blend<.002||target===0)){ if(g.getAttribute('display')!=='none'){ g.setAttribute('opacity','0'); g.setAttribute('display','none'); } continue; }
     if(g.getAttribute('display')==='none') g.removeAttribute('display'); g.setAttribute('opacity',op.toFixed(4)); }
-  if(kind==='rain'||kind==='snow'){
+  if(wet){
     const g=kind==='rain'?WX.rain.g:WX.snow.g;
     g.setAttribute('transform',`translate(${pos.x.toFixed(2)} ${cloudY}) scale(${scale})`);
     const parts=kind==='rain'?WX.rain.drops:WX.snow.flakes;
-    const count=still?3:Math.floor((kind==='rain'?(SIT.heavy?12:8):7)/(lowFx?2:1));
-    const baseY=cloudY+22*scale, endY=hat?-20:kind==='snow'?-65:-60, travel=endY-baseY;
+    const count=still||compact?3:Math.floor((kind==='rain'?(SIT.heavy?12:8):7)/(lowFx?2:1));
+    const streak=kind==='rain'?10:0, baseY=cloudY+(compact?36*scale+streak:22*scale);
+    const endY=compact||aside?-73:kind==='snow'?-65:-60, travel=endY-baseY;
     for(let i=0;i<parts.length;i++){ const el=parts[i]; if(i>=count){ el.setAttribute('display','none'); continue; } el.removeAttribute('display');
       const p=still?(i+.5)/count:((t*(kind==='rain'?220*(SIT.heavy?1.4:1):22)/travel+(i+.5)/count)%1+1)%1;
-      const lane=hat?-116+46*((i*.61803398875)%1):pos.x+scale*(-37+74*((i*.61803398875)%1));
+      const lane=pos.x+scale*(-37+74*((i*.61803398875)%1));
       const x=lane+(kind==='snow'&&!still?Math.sin(t*1.2+i)*5:0);
-      const y=baseY+p*travel-(kind==='rain'?10:0), lx=(x-pos.x)/scale, ly=(y-cloudY)/scale;
+      const y=baseY+p*travel-streak, lx=(x-pos.x)/scale, ly=(y-cloudY)/scale;
       if(kind==='rain'){ const dx=10*Math.tan((windy?22:12)*Math.PI/180)*dir/scale;
         el.setAttribute('d',`M${lx.toFixed(2)} ${ly.toFixed(2)}l${dx.toFixed(2)} ${(10/scale).toFixed(2)}`);
         el.setAttribute('opacity',wxAlpha(p).toFixed(4)); }
@@ -2650,12 +2686,12 @@ function wxStep(t,dt){
     for(const el of WX.rain.lines) el.setAttribute('fill',wxHeavy?'#3f4859':'#4b5566'); }
   if(kind==='partly'){ if(night){ WX.partly.sun.g.setAttribute('display','none'); WX.partly.moon.removeAttribute('display'); }
     else { WX.partly.sun.g.removeAttribute('display'); WX.partly.moon.setAttribute('display','none'); }
-    const px=hat?-70:30; WX.partly.sun.g.setAttribute('transform',`translate(${px} -100)`); WX.partly.moon.setAttribute('transform',`translate(${px} -100) scale(.8)`); }
+    WX.partly.sun.g.setAttribute('transform','translate(30 -100)'); WX.partly.moon.setAttribute('transform','translate(30 -100) scale(.8)'); }
   if(still){ WX.sun.rays.setAttribute('transform','rotate(0)'); WX.partly.sun.rays.setAttribute('transform','rotate(0)');
     WX.moon.stars.forEach(s=>s.setAttribute('opacity','1'));
-    WX.cloudy.c1.setAttribute('transform',`translate(${hat?-76:0} -108) scale(.92)`);
-    WX.cloudy.c2.setAttribute('transform',`translate(${hat?-6:70} -118) scale(.55)`);
-    WX.partly.cloud.setAttribute('transform',`translate(${hat?-76:-12} -104) scale(.85)`);
+    WX.cloudy.c1.setAttribute('transform','translate(0 -108) scale(.92)');
+    WX.cloudy.c2.setAttribute('transform','translate(70 -118) scale(.55)');
+    WX.partly.cloud.setAttribute('transform','translate(-12 -104) scale(.85)');
     for(const e of [WX.cloudy.c1,WX.cloudy.c2,WX.partly.cloud,...WX.wind.sw,WX.wind.leaf]) e.setAttribute('opacity','1');
     WX.wind.g.setAttribute('transform',`scale(${dir} 1)`); }
   else { if(kind==='clear'&&!night) WX.sun.rays.setAttribute('transform',`rotate(${(t*12)%360})`);
@@ -2663,8 +2699,8 @@ function wxStep(t,dt){
     if(kind==='clear'&&night) WX.moon.stars.forEach((s,i)=>s.setAttribute('opacity',(.55+.45*Math.sin(t*2+i*1.7)**2).toFixed(3)));
     if(kind==='cloudy'){ const a=cloudX(), b=cloudX(.35,1.1,63.5,56.5,.55);
       WX.cloudy.c1.setAttribute('transform',`translate(${a.x.toFixed(2)} -108) scale(.92)`); WX.cloudy.c1.setAttribute('opacity',a.fade.toFixed(3));
-      WX.cloudy.c2.setAttribute('transform',`translate(${(b.x+(windy&&!hat?0:70)).toFixed(2)} -118) scale(.55)`); WX.cloudy.c2.setAttribute('opacity',b.fade.toFixed(3)); }
-    if(kind==='partly'){ const q=cloudX(); WX.partly.cloud.setAttribute('transform',`translate(${(q.x+(windy||hat?0:-12)).toFixed(2)} -104) scale(.85)`); WX.partly.cloud.setAttribute('opacity',q.fade.toFixed(3)); }
+      WX.cloudy.c2.setAttribute('transform',`translate(${(b.x+(windy?0:70)).toFixed(2)} -118) scale(.55)`); WX.cloudy.c2.setAttribute('opacity',b.fade.toFixed(3)); }
+    if(kind==='partly'){ const q=cloudX(); WX.partly.cloud.setAttribute('transform',`translate(${(q.x+(windy?0:-12)).toFixed(2)} -104) scale(.85)`); WX.partly.cloud.setAttribute('opacity',q.fade.toFixed(3)); }
     if(windy){ const p=(t/3.5)%1, op=Math.sin(Math.PI*p).toFixed(3);   /* swooshes cross the top downwind, fading in and out; tx keeps every path inside ±147 */
       WX.wind.g.setAttribute('transform',`scale(${dir} 1) translate(${(-77+126*p).toFixed(2)} 0)`); for(const e of [...WX.wind.sw,WX.wind.leaf]) e.setAttribute('opacity',op); }
   }
@@ -2877,7 +2913,9 @@ function frame(ts){
   const SP2=SKIN_PARTS||{};
   if(SP2.wob){ const pv=SP2.pivots.wob, w=G.wob.to(clamp(-G.tilt.v*1.6-G.gx.v*1.2-dxp*.08,-28,28),dt)+(LOOK.skin==='sprout'?Math.sin(t*1.3)*3:0);
     SP2.wob.setAttribute('transform',`rotate(${w.toFixed(2)} ${pv[0]} ${pv[1]})`); }
-  if(SP2.halo) SP2.halo.setAttribute('transform',`translate(0,${(Math.sin(t*1.6)*HALO_FLOAT).toFixed(2)})`);
+  if(SP2.halo){ const ask=AM?.kind==='ask'&&ts<AM.until||MIR.owner==='agent';
+    const lift=ask?Math.max(0,14+BODY.anchors.head[1]):0;
+    SP2.halo.setAttribute('transform',`translate(0,${((REDUCED.matches?0:Math.sin(t*1.6)*HALO_FLOAT)-lift).toFixed(2)})`); }
   if(SIT_P){ sitStep(ts);       // looks: spring in/out about their anchors; the tie sways like the other hanging skins
     const w=G.sitW.to(clamp(-G.tilt.v*1.6-G.gx.v*1.2-dxp*.08,-28,28),dt)*.6, sp=(S_,on)=>S_.to(on?1:0,dt), skinless=wornSkin(LOOK)==='none';
     const F=document.body.dataset.focus, ambient=F==='ambient', tp=ambient&&skinless&&sitOn.party, tb=ambient&&skinless&&!tp&&sitOn.cold2, tn=ambient&&skinless&&!tp&&!tb&&sitOn.night, ts6=ambient&&sitOn.cold1&&!sitOn.meeting&&!SKIN_PARTS.baseProp;     // top zone: party hat > beanie > nightcap, only with no skin; the scarf yields to the tie and a base prop
@@ -2902,8 +2940,8 @@ function frame(ts){
         if(RXS.has('music')&&info.reactions){ const kb=info.look_beat&&!REDUCED.matches&&beatAt>ts-500?beat:0;   // the boombox's speakers pulse to the beat (still, between bops)
           document.querySelectorAll('#rxFront .sp').forEach(e=>{ e.style.transformBox='fill-box'; e.style.transformOrigin='center'; e.style.transform=RX&&RX.id==='music'?'':`scale(${(1+.14*kb).toFixed(3)})`; }); }
         if(k>.6&&ts-nodAt>=200){ nodAt=ts; G.jelly.kick(.015*k); } } } }   // (nothing to write while all are off)
-  { wxOn=wxAside(ts); const on=wxOn&&!wxHat(), dx=REDUCED.matches?(on?WX_ASIDE:0):G.wxAside.to(on?WX_ASIDE:0,dt);   // (#187: a notification mark must never sit under the cloud)
-    const [hx,hy]=BODY.anchors.head; wxEl.setAttribute('transform',`translate(${(hx+dx).toFixed(1)} ${Math.max(hy,-3)})`); }   // (the weather follows his head, as far as the window lets it: 3 px of room above the clouds)
+  wxOn=wxAside(ts);
+  placeCue();
   wxStep(t,dt);
   { const k=mirKind(), bar=document.body.classList.contains('bar');       // the ai-mirror mark (nothing to write while it is gone)
     if(k||mirV>0){ if(k&&k!==mirLast){ mirLast=k; MX.ring.setAttribute('r','12'); MX.ring.setAttribute('stroke',k==='agent'?'#ff3b3b':k==='pending'?'#ffb02a':'#9ecbff'); MX.ring.setAttribute('display',k==='watch'?'none':'');
@@ -3176,8 +3214,12 @@ async function events(){
 let AMB={sys:[],cal:null,weather:null};
 const CUES={attn:['#ff8a2a','!'],cal:['#4d6fb7','📅'],sys:['#e5a50a','⚠']};
 function ambKind(){ if(attnPend&&performance.now()-attnPend.at<60000) return 'attn'; if(AMB.cal) return 'cal'; if(AMB.sys&&AMB.sys.length) return 'sys'; return ''; }
+function placeCue(){ const g=$('#cue'); if(g.getAttribute('display')==='none') return;
+  const tr=`translate(${wxHat()?62:8} -110)`;
+  if(g.getAttribute('transform')!==tr) g.setAttribute('transform',tr); }
 function renderCue(){ const k=ambKind(), g=$('#cue'), bar=document.body.classList.contains('bar');   // (the notch only pulses)
   g.setAttribute('display',k&&!bar&&!AM&&!mirKind()?'':'none');   // (the agent mark stands in for the !)
+  placeCue();
   g.setAttribute('class',k);
   if(k){ $('#cueD').setAttribute('fill',CUES[k][0]); $('#cueT').textContent=CUES[k][1]; }
   const w=!k&&!bar&&AMB.weather&&BODY===CHARACTERS.snowflake, fr=$('#frost');
@@ -4892,7 +4934,34 @@ function renderParts(){ const L=curLook();
   $('#partChips').innerHTML=list.map(([p,l])=>`<button data-part="${p}" class="${pkPart===p?'on':''}"><i style="--c:${partColour(L,p)}"></i>${l}</button>`).join(''); }
 function drawPreview(){ const L=curLook(), svg=$('#lookPrev'); miniNixi(svg,L,true); miniNixi($('#set .hd .logo'),L,false);
   const sel=L.link&&pkPart==='pupL'?['pupL','pupR']:L.link&&pkPart==='whiteL'?['whiteL','whiteR']:[pkPart];
-  svg.querySelectorAll('[data-part]').forEach(e=>{ if(sel.includes(e.dataset.part)&&e.tagName!=='g') e.classList.add('sel'); }); }
+  svg.querySelectorAll('[data-part]').forEach(e=>{ if(sel.includes(e.dataset.part)&&e.tagName!=='g') e.classList.add('sel'); });
+  drawCuePreview(); }
+function drawCuePreview(){
+  if(!$('#lookSample').open) return;
+  const pick=$('#sampleCharacter'), previous=pick.value, L=curLook();
+  const choices=[['','Current character'],...Object.entries(CHARACTERS).map(([id,c])=>[id,c.label])], sig=JSON.stringify(choices);
+  if(pick.dataset.sig!==sig){ pick.replaceChildren(...choices.map(([id,label])=>new Option(label,id))); pick.value=CHARACTERS[previous]?previous:''; pick.dataset.sig=sig; }
+  L.character=pick.value||L.character;
+  const size=+$('#sampleSize').value||(info.size??.75), kind=$('#sampleWeather').value;
+  const character=CHARACTERS[L.character]||CHARACTERS.snowflake, svg=$('#cuePreview'), meeting=$('#sampleMeeting').checked&&bodyFits(character,'tie'), agent=$('#sampleAgent').checked;
+  svg.replaceChildren();
+  svg.setAttribute('aria-label',[character.label,`${Math.round(size*100)}%`,kind,meeting?'Meeting tie':'',agent?'Waiting agent':''].filter(Boolean).join(', '));
+  const sample=sv('g',{transform:`scale(${size})`},svg);
+  miniNixi(sample,L,false);
+  if(meeting){ const tie=sv('g',{},sample); drawTie(tie); applyAnchors(character,[tie]); }
+  if(kind){ const marks=drawMarks(sv('g',{},sample),'sample-'); wxFitSky(marks,true);
+    marks[kind].g.removeAttribute('display');
+    if(kind==='rain'||kind==='snow'){
+      marks[kind].g.setAttribute('transform',`translate(${WX_SIDE} -108) scale(${WX_SMALL})`);
+      const parts=kind==='rain'?marks.rain.drops:marks.snow.flakes;
+      parts.slice(3).forEach(p=>p.setAttribute('display','none')); } }
+  if(agent){ const badge=sv('g',{transform:'translate(8 -90) scale(1.35)','data-sample-agent':''},sample), mark=$('#amX').cloneNode(true);
+    const caret=mark.querySelector('#amU'); caret.removeAttribute('id'); caret.removeAttribute('opacity');
+    mark.removeAttribute('display'); mark.removeAttribute('id');
+    sv('circle',{r:16,fill:'none',stroke:'#ff8a2a','stroke-width':2},badge); badge.append(mark); }
+}
+$('#lookSample').addEventListener('toggle',drawCuePreview);
+$('#lookSample').addEventListener('change',drawCuePreview);
 function drawPicker(){
   const [h,s,v]=pkHSV, cv=$('#pkSVc'), x=cv.getContext('2d'), W=cv.width, H=cv.height;
   x.fillStyle=hsv2hex(h,1,1); x.fillRect(0,0,W,H);

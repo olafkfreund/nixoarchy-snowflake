@@ -686,7 +686,9 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
 // #187: the weather cloud moves aside while a notification mark shows, and comes back after
 { const dx = () => ev("return Math.abs(+(/translate\\((-?[\\d.]+)/.exec(wxEl.getAttribute('transform'))||[0,0])[1])+''").then(Number);
   const until = async (ok, ms = 4000) => { const t0 = Date.now(); let v = await dx(); while (!ok(v) && Date.now() - t0 < ms) { await sleep(100); v = await dx(); } return v; };
-  await ev("for(const k of ['snow','clear','partly','cloudy']) sitOn[k]=false; sitOn.rain=true; return 1"); await sleep(300);
+  await ev(`window.__weatherHold=setInterval(()=>{
+    Object.assign(info,{look_weather:true}); Object.assign(SIT,{weather:'rain',windy:false});
+    Object.assign(sitSeen,{rain:true}); Object.assign(sitOn,{rain:true,snow:false,clear:false,partly:false,cloudy:false,windy:false}); },30); return 1`); await sleep(300);
   await ev("agentMark('claude','ask'); return 1");
   const out = await until(v => v > 80);
   const on = await ev("const a=wxEl.getBoundingClientRect(), b=document.querySelector('#agentMark').getBoundingClientRect(); return [a.left, b.right]");
@@ -704,7 +706,23 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   check(extras[0] === true && extras[1] === false, "weather: heavy rain's small clouds leave while a mark is up", JSON.stringify(extras));
   const clear = await ev("sitOn.clear=true; AM={from:'claude',kind:'ask',t0:0,until:performance.now()+9000}; const r=wxAside(performance.now()); AM=null; sitOn.clear=false; return r");
   check(clear === false, "weather: a clear sky stays put under a mark", String(clear));
-  await ev("sitOn.rain=false; renderCue(); return 1"); }
+  await ev("clearInterval(__weatherHold); SIT.weather=null; sitOn.rain=false; renderCue(); return 1"); }
+// The Look sample has its own character, size and cues, even when real events fill the stage.
+{ const sample = await ev(`settings(true,'look'); const el=$('#lookSample'); el.open=true;
+    const snapshot=()=>JSON.stringify([info.look,info.size,LOOK,SIT,sitOn,AMB,AM,attnPend,rec,transcribing]);
+    drawCuePreview(); const before=snapshot(), req=[]; const fetch0=window.fetch; window.fetch=(...a)=>{ req.push(a[0]); return fetch0(...a); };
+    try {
+      for(const [id,value] of Object.entries({sampleCharacter:'skull',sampleSize:'1.25',sampleWeather:'rain',sampleMeeting:true,sampleAgent:true})){
+        const field=$('#'+id); if(typeof value==='boolean') field.checked=value; else field.value=value;
+        field.dispatchEvent(new Event('change',{bubbles:true})); }
+      const p=$('#cuePreview'), tie=p.querySelector('[data-fit=tie]'), badge=p.querySelector('[data-sample-agent]');
+      const ids=[...p.querySelectorAll('[id]')].map(e=>e.id);
+      const result=[p.getAttribute('aria-label'),p.firstElementChild.getAttribute('transform'),!!tie,!!badge,
+        !!p.querySelector('[fill="url(#sample-wxCgR)"]:not([display=none])'),ids.every(id=>document.querySelectorAll('#'+id).length===1),before===snapshot(),req.length];
+      el.open=false; settings(false); return result;
+    } finally { window.fetch=fetch0; }`);
+  check(JSON.stringify(sample)===JSON.stringify(['Skull, 125%, rain, Meeting tie, Waiting agent','scale(1.25)',true,true,true,true,true,0]),
+    'Look preview combines sample cues without changing live state or making requests', JSON.stringify(sample)); }
 // Two-click bug (live on p620): the REAL path. Right-click him, click the gear, with a fake window that really grows and moves.
 { await view(340, 460);
   await ev(`closePanels(); menu(false);
