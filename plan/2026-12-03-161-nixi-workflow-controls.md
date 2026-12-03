@@ -92,6 +92,8 @@ Revert the application commits and return affected hosts to the previous package
 
 - Step 8 reconciles #154, #158 and #160 against the workflow controls. The calendar cue stays clear of the Skull's halo after rain ends and returns to its usual location when the halo is removed. The combined fixtures retain the original rain, tie, and Night Shift geometry checks.
 
+- Step 8 restores the character fit fixture's geometry helpers after reload and waits for both Ember lenses to be drawn before sampling them at rest. The visibility and geometry assertions still run at rest, during a bounce, and during a roll.
+
 ## Evidence
 
 - 1: Installed baseline `31ba655` on both hosts. The isolated combined #154 and #160 overlay passed weather and stage-focus tests. CI Watch gets exercised as installed, disabled, missing, and disabled between selection and dispatch in the browser fixture.
@@ -105,6 +107,7 @@ Revert the application commits and return affected hosts to the previous package
 - 7 red: `test_meetingai.py` against an ordinary calendar event → enabling MeetingAI wrongly activated meeting quiet.
 - 7: `test_meetingai.py`, `test_stages_fit.py`, and `test_no_herdr_writes.py` → synthetic note matching, privacy and click review, the existing meeting quiet gate, and the absence of an automatic send passed.
 - 8: `nix build --no-link --print-out-paths .#default` → built the candidate. `graphify update .` → refreshed the local code graph. The prerequisite PRs #154, #158 and #160 were merged after both of their CI jobs passed. A combined worktree built the app and both example plugins. The actual sandboxed picker route returned `Passed · 31ba655`, and Night Shift loaded as an enabled prop. Deployment depends on app merge and fleet validation.
+- 8: `gh run view 47148156652 --job 144402037060 --log-failed` → the integrated accessory suite passed, the Skull test lost its geometry helper after reload, and Ember's glasses were first visible during the motion checks.
 
 ## Review triage
 

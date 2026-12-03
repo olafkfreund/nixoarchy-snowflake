@@ -140,12 +140,15 @@ if (!(await ev(`return typeof CHARACTERS!=='undefined' && !!CHARACTERS[${JSON.st
   console.log(`no character "${ID}" in CHARACTERS`); await tab.close(); process.exit(77);
 }
 const boxHelpers = `window.uni=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b;
-  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;`;
+  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;
+  window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
+    const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; });
+    return [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))]; };`;
 const prep = async () => {
-  await ev(`window.__id=${JSON.stringify(ID)}; setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
+  await ev(`${boxHelpers} window.__id=${JSON.stringify(ID)}; setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
     await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;});
     if(window.setIdle) setIdle('full'); return 1`);
-  if (newFace) await ev(`${boxHelpers} window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
+  if (newFace) await ev(`window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
     if(!msg.startsWith('zoom:')) return;
     const size=Number(msg.slice(5)); zoomMessages.push(size);
     // Model an uncapped native window with 14 px card text, so page zoom is 1 and nk is the companion size.
@@ -158,12 +161,6 @@ const reload = async () => {
 };
 await prep();
 await ev("applyLook({...LOOK, character:__id}); return 1");
-
-// helpers in the page: boxes in #body's own coordinates (the squash, sway and bounce cancel out)
-await ev(`window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
-    const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; });
-    return [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))]; };
-  ${boxHelpers} return 1`);
 
 // 1. the registry entry has the whole contract
 {
@@ -641,6 +638,11 @@ if (newFace) {
     let worst = null; const grow = b => { for (const r of b) if (r) worst = worst ? [Math.min(worst[0], r[0]), Math.min(worst[1], r[1]), Math.max(worst[2], r[2]), Math.max(worst[3], r[3])] : r; };
     const requireVisible = newFace || c.fit === night;
     const sample = c.name === "headphones" ? headphoneInk : `const a=${box(c.el, requireVisible)}, b=${c.also ? box(c.also, requireVisible) : "null"}; return [a,b];`;
+    if (requireVisible && c.fit === "glasses") {
+      // The coding signal is debounced and waits for the ambient focus layer.
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && !(await ev(sample)).every(Boolean)) await sleep(100);
+    }
     const atRest = [];
     for (let i = 0; i < 6; i++) {
       const boxes = await ev(sample);
