@@ -139,8 +139,10 @@ if (!(await ev(`return typeof CHARACTERS!=='undefined' && !!CHARACTERS[${JSON.st
 const boxHelpers = `window.uni=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b;
   window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;`;
 const prep = async () => {
-  await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
-  if (newFace) await ev(`${boxHelpers} window.__id=${JSON.stringify(ID)}; window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
+  await ev(`window.__id=${JSON.stringify(ID)}; setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
+    await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;});
+    if(window.setIdle) setIdle('full'); return 1`);
+  if (newFace) await ev(`${boxHelpers} window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
     if(!msg.startsWith('zoom:')) return;
     const size=Number(msg.slice(5)); zoomMessages.push(size);
     // Model an uncapped native window with 14 px card text, so page zoom is 1 and nk is the companion size.
@@ -152,7 +154,7 @@ const reload = async () => {
   await prep();
 };
 await prep();
-await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, character:__id}); return 1`);
+await ev("applyLook({...LOOK, character:__id}); return 1");
 
 // helpers in the page: boxes in #body's own coordinates (the squash, sway and bounce cancel out)
 await ev(`window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
@@ -316,7 +318,7 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
   if (!newFace) await ev(`await post('/api/settings',{look:{character:__id}}); return 1`);
   await reload();
   if (newFace) check(await ev("return info.look.character===__id&&BODY===CHARACTERS[__id]"), `${ID}: keyboard selection survives a full page reload`);
-  await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, skin:'halo'}); return 1`);
+  await ev("applyLook({...LOOK, skin:'halo'}); return 1");
   check((await ev(`${anc}`)).length === 0, `${ID}: saved character and its anchors kept after a reload`, (await ev(anc)).join(", "));
   await ev(`applyLook({...LOOK, body:'#aa3322', skin:'crown'}); return 1`);
   const after = await ev(anc);
