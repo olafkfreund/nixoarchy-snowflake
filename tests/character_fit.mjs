@@ -527,15 +527,64 @@ if (newFace) {
 {
   await ev(`window.wxSleep=ms=>new Promise(r=>setTimeout(r,ms)); window.raf2=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     window.wxSet=async o=>{ clearInterval(window.__hold);
-      const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:false,windy:false,lean:0,party:false,meeting:false,cold:o.cold||0});
+      const hold=()=>{ for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; Object.assign(SIT,{day:o.day!==false,weather:o.kind||null,heavy:false,windy:false,lean:0,party:false,meeting:!!o.meeting,cold:o.cold||0});
         Object.assign(info,{look_weather:true,look_party:true,look_meeting:true}); lowFx=false; nextFidAt=1e15; };
       hold(); window.__hold=setInterval(hold,50);
-      const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:false,party:false,meeting:false,night:0,cold2:(o.cold||0)>=2};
+      const want={rain:0,snow:0,clear:0,partly:0,cloudy:0,windy:false,party:false,meeting:!!o.meeting,night:0,cold2:(o.cold||0)>=2};
       if(${newFace}) want.cold1=(o.cold||0)>=1;
       if(o.kind) want[o.kind]=true;
       for(let i=0;i<400;i++){ if(Object.keys(want).every(k=>sitOn[k]===!!want[k])){ await wxSleep(1200); return 1; } await wxSleep(50); }
       throw new Error('looks did not settle '+JSON.stringify(sitOn)); }; return 1`);
   const fits = new Set(await ev(`setCharacter(__id); return [...BODY.fits]`));
+  if (ID === "skull") {
+    await ev(`window.tieFit=()=>{
+      const tie=SIT_P.tie, parts=[...tie.querySelectorAll('path')].slice(0,2), teeth=$('#body .tJaw');
+      const jaw=Math.max(bodyBox($('#rim'))[3],bodyBox(teeth)[3]);
+      // The knot, blade and rim use round joins. Pad the projected boxes for their strokes.
+      const matrix=el=>el.getScreenCTM(), scale=m=>Math.max(Math.hypot(m.a,m.c),Math.hypot(m.b,m.d));
+      const bodyInv=matrix($('#body')).inverse();
+      const gap=bodyBox(parts[0])[1]-1.25*scale(bodyInv.multiply(matrix(parts[0])))-jaw-1;
+      const visible=+tie.getAttribute('opacity')>.95&&getComputedStyle(tie.parentElement).display!=='none'&&
+        parts.length===2&&parts.every(el=>{
+          const r=el.getBoundingClientRect(), stroke=1.25*scale(matrix(el));
+          return r.width>3&&r.height>3&&r.left-stroke>=3&&r.top-stroke>=3&&r.right+stroke<=337&&r.bottom+stroke<=457;
+        });
+      return [visible,+gap.toFixed(2)];
+    }; return 1`);
+    for (const [label, rain, reduced] of [
+      ["rest and bounce", false, false],
+      ["halo and rain", true, false],
+      ["halo, rain and reduced motion", true, true],
+    ]) {
+      if (reduced) await tab.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+      const result = await ev(`applyLook({...LOOK,skin:'${rain ? "halo" : "none"}'});
+        transientUntil=0; wake(); await wxSet({meeting:true,kind:${rain ? "'rain'" : "null"}});
+        const cues=(!${rain}||(SKIN_PARTS.halo?.getBoundingClientRect().width>0&&
+          WX.rain.g.getAttribute('display')!=='none'&&+WX.rain.g.getAttribute('opacity')>.9))&&REDUCED.matches===${reduced};
+        const rest=tieFit(), bounce=[];
+        if(!${reduced}) {
+          poke('happy',1500);
+          const start=performance.now();
+          while(performance.now()-start<1400) {
+            await new Promise(r=>requestAnimationFrame(r));
+            if(prevMood==='happy') bounce.push(tieFit());
+          }
+        }
+        const samples=[rest,...bounce];
+        return {cues,motion:${reduced}||bounce.length>0,visible:samples.every(([visible])=>visible),
+          gap:Math.min(...samples.map(([,gap])=>gap))};`);
+      check(result.cues && result.motion && result.visible, "skull: both parts of the meeting tie are in frame at " + label, JSON.stringify(result));
+      check(result.gap >= 1 && result.gap <= 10, "skull: meeting tie clears the jaw at " + label, `minimum gap ${result.gap} body units`);
+    }
+    await tab.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+    const ordinary = await ev(`setCharacter('snowflake');
+      const transform=SIT_P.tie.parentElement.getAttribute('transform');
+      setCharacter('skull'); return transform;`);
+    check(ordinary==="translate(0 0)", "skull: switching characters restores Snowflake's tie placement", ordinary);
+    await ev("applyLook({...LOOK,skin:'none'}); await wxSet({}); return 1");
+    check(await ev("return +SIT_P.tie.getAttribute('opacity')<.05"), "skull: the tie fades after the meeting ends");
+    if (fails.length) await done(tab);
+  }
   const cases = [];
   const clear = "clearInterval(__hold); for(const k of Object.keys(SIT)) if(typeof SIT[k]==='boolean') SIT[k]=false; SIT.weather='';";
   const LOOKS = { tie: ["meeting", "SIT_P.tie", null], headphones: ["music", "SIT_P.hb", "SIT_P.hf"], shades: ["fullscreen", "SIT_P.sh", null], glasses: ["coding", "SIT_P.lensL", "SIT_P.lensR"], nightcap: ["night", "SIT_P.nc", null], party: ["party", "SIT_P.ph", null] };

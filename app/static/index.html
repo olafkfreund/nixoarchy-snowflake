@@ -2188,7 +2188,10 @@ const bodyFits=(c,f)=>c===CHARACTERS.snowflake||c.fits.has(f)||(f.startsWith('pl
 const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(L.skin))?L.skin:'none';
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
   for(const root of roots) for(const e of root.querySelectorAll('.anc')){
-    const [dx,dy]=character.anchors[e.dataset.a]||[0,0]; e.setAttribute('transform',`translate(${dx} ${dy})`);
+    const [dx,dy]=character.anchors[e.dataset.a]||[0,0];
+    // Skull's jaw extends past the neck anchor. Move and shorten only the tie around its knot.
+    const skullTie=character===CHARACTERS.skull&&e.dataset.fit==='tie';
+    e.setAttribute('transform',skullTie?'translate(0 92) scale(.65) translate(0 -58)':`translate(${dx} ${dy})`);
     e.style.display=bodyFits(character,e.dataset.fit||'')?'':'none'; }
 }
 // ---- reactions (#208): a short silent animation for what he senses. The art is REACT; it goes into #rxSky / #rxBack / #rxFront.
