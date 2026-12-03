@@ -89,3 +89,27 @@ Revert the application commits and return affected hosts to the previous package
 ## Deviations
 
 - Step 5 also updates `tests/test_heard_counts.py` and `tests/test_follow_hold.py` to verify timing metadata while preserving the existing wake, follow and barge assertions.
+
+## Evidence
+
+- 1: Installed baseline `31ba655` on both hosts. The isolated combined #154 and #160 overlay passed weather and stage-focus tests. CI Watch gets exercised as installed, disabled, missing, and disabled between selection and dispatch in the browser fixture.
+- 2: `test_weather_fit.py`, `test_settings_fit.py`, and `test_stage_focus_fit.py` → weather, halo, and the Skull tie fit without covering the calendar, waiting agent, or approval controls. The existing Snowflake and Devil pixel comparisons pass.
+- 3: Wayland traces in the disposable Hyprland guests → zero keyboard entries to Nixi and zero keyboard departures from Foot in 100 passive hide/show transitions per guest. Pointer press and release reached Foot through transparent parts of both floating and notch surfaces. The p620 guest moved Nixi to a second output at scale 2 and back without taking the keyboard. The razer guest mapped the XWayland fallback.
+- 3 red: `test_agent_approve_fit.py` with the click-to-focus assertions → direct typing took the exclusive keyboard and closing the launcher with an existing draft failed to release it. Both assertions passed after the focus fix.
+- 4: `test_agent_approve_fit.py` and `test_window_token.py` → both picker entry points open the same actions and leave click-only approval intact. The optimized CLI reached Wayland keyboard entry at p95 144.0 ms on the p620 guest and 117.8 ms on the razer guest, over 30 warm opens each. This measurement excludes the Omarchy launcher itself.
+- 5 red: `test_heard_fit.py` with a held agent stream → a rejected request replaced the accepted request's timing and a local reply could suppress the running answer.
+- 5: `test_heard_fit.py`, `test_follow_hold.py`, `test_request_timing.py`, and `test_whisper_switch.py` → accepted turns, cancellation, audio and transcript timings, and decoder settings passed their checks. Both builds recognized the same fixed synthetic Stop command in English, Norwegian and Polish in both guests. A source AST comparison confirmed the decoder and model loading code are identical. The voice test is a fixed-input CPU smoke check.
+- 6: `test_settings_fit.py`, `test_shared_settings.py`, `test_notify_fit.py`, and `test_notify_watch.py` → source labels, per-app precedence, preset previews, application and undo passed.
+- 7 red: `test_meetingai.py` against an ordinary calendar event → enabling MeetingAI wrongly activated meeting quiet.
+- 7: `test_meetingai.py`, `test_stages_fit.py`, and `test_no_herdr_writes.py` → synthetic note matching, privacy and click review, the existing meeting quiet gate, and the absence of an automatic send passed.
+- 8: `nix build --no-link --print-out-paths .#default` → built the candidate. `graphify update .` → refreshed the local code graph. Deployment depends on app merge and fleet validation.
+
+## Review triage
+
+- claude-diff r1: 3 findings
+- claude-diff r1 F1 Delegation could lose held notifications => rejected: Omarchy notification IPC stores delegated non-ephemeral rows in history before returning them to Nixi.
+- claude-diff r1 F2 MeetingAI quiet covered every calendar event => fixed (4dd013e)
+- claude-diff r1 F3 Busy rejection superseded an accepted request and a local reply cancelled its output => fixed (4dd013e)
+- claude-diff r2: 2 findings
+- claude-diff r2 F1 Direct typing grabbed the exclusive keyboard => fixed (29b0e9d)
+- claude-diff r2 F2 Approval recording advanced the timing sequence for a pending wake => fixed (29b0e9d)
