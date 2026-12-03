@@ -13,6 +13,14 @@ const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.se
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+async function waitForPage(previous=0){
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (await ev(`return performance.timeOrigin!==${previous} && typeof post==='function' && typeof WXT!=='undefined'`)) return;
+    await sleep(100);
+  }
+  throw new Error('Nixi did not load before the weather checks');
+}
 const fails = [];
 const check = (name, ok, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? "  " + detail : ""}`); if (!ok) fails.push(name); };
 
@@ -39,7 +47,7 @@ const INIT = `setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await
   return 1`;
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
-await send("Page.navigate", { url }); await sleep(4500);
+await send("Page.navigate", { url }); await waitForPage();
 await ev(INIT);
 
 // the layer sits right after the camera group, in front of it
@@ -86,7 +94,8 @@ for (const [name, args] of [["rain → snow", [{ kind: "rain" }, { kind: "snow" 
 
 // reduced motion: every attribute in #wx is the same across two frames 200 ms apart, with 3 particles
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-await send("Page.reload"); await sleep(4500); await ev(INIT);
+const beforeReload = await ev("return performance.timeOrigin");
+await send("Page.reload"); await waitForPage(beforeReload); await ev(INIT);
 check("reduced motion is on", await ev("return REDUCED.matches"));
 for (const [name, o] of [["rain", { kind: "rain" }], ["heavy rain", { kind: "rain", heavy: true }], ["snow", { kind: "snow" }], ["clear night", { kind: "clear", day: false }],
   ["partly", { kind: "partly" }], ["cloudy", { kind: "cloudy" }], ["windy clear", { kind: "clear", windy: true, lean: 1 }], ["rain, party hat", { kind: "rain", party: true }]]) {
@@ -122,7 +131,8 @@ check("reduced motion: wind spring stays 0", (await ev("return [G.wind.x,G.wind.
 const bx = []; for (let i = 0; i < 8; i++) { bx.push(await bodyX()); await sleep(100); }
 check("reduced motion: #body translate x stays 0.00", bx.every(v => v === 0), bx.join());
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-await send("Page.reload"); await sleep(4500); await ev(INIT);
+const beforeReload = await ev("return performance.timeOrigin");
+await send("Page.reload"); await waitForPage(beforeReload); await ev(INIT);
 check("reduced motion is off", !(await ev("return REDUCED.matches")));
 await ev(`await wxSet({cold:1,windy:true,lean:1},false); return 1`); await sleep(2500);
 const wx = await ev("return G.wind.x");
