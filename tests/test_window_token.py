@@ -128,7 +128,7 @@ class WindowToken(unittest.TestCase):
     def test_actions_wait_for_a_loaded_page(self):
         self.w._start_page()
         self.w.win, self.w._js = self.m.win, self.m.js
-        self.w._push_zoom, self.w._send_corner = mock.Mock(), mock.Mock()
+        self.w._tell_page, self.w._push_zoom, self.w._send_corner = (mock.Mock() for _ in range(3))
         self.w.view.is_loading.return_value = True
         self.w.cmd("actions")
         self.m.js.assert_not_called()
@@ -137,6 +137,7 @@ class WindowToken(unittest.TestCase):
         cb(self.w.view, window.WebKit2.LoadEvent.FINISHED)
         cb(self.w.view, window.WebKit2.LoadEvent.FINISHED)
         self.m.js.assert_called_once_with('window.nixiCmd&&nixiCmd("actions")')
+        self.assertEqual(self.w._tell_page.call_count, 2)
 
     def test_actions_launcher_sends_only_the_fixed_socket_command(self):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
