@@ -228,6 +228,13 @@ the rows if the old package is selected during rollback.
 - 4 red: `nixi-companion action --available` in the stopped old p620 guest → exited 2 but started the server. The test observed connection refused before and HTTP success afterward.
 - 4: `nix eval --json .#nixosConfigurations --apply …` → the Nixi companion group and three action rows appeared on p620 and razer. p510 evaluated to an empty selection.
 - 4: `nix flake check --no-write-lock-file --override-input nixi-companion path:…` → all five fleet checks passed with the local companion candidate.
+- 4: `just validate`, `just test-host p620` and `just test-host razer` → passed with fleet candidate e396609c9, which pins the integrated companion code. The visible-shortcut label follow-up is in fleet commit 88ea46ed5.
+- 4: `nixi-companion action --available` through the declarative menu guard → the old marker guard left the server stopped. The packaged candidate guard returned in 97 ms on p620 and 93 ms on razer in the guest test and left the server stopped.
+- 5: `python3 -B tests/test_action_search.py`, `python3 -B tests/test_action_launcher.py`, `python3 -B tests/test_window_token.py` and `python3 -B tests/test_stage_actions.py` on the integrated source → 76 tests passed. The separate `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stages_fit.py` repeat passed after an earlier parallel suite had one failure in that file. The parallel suite reported expected skips for the unconfigured bridge fixture and the host Python's WebKit bindings. Exact PR CI remains pending.
+- 5: `packaged native desktop smoke, p620 and razer guests` → opened Settings cold and History from a hidden window, and observed voice feedback on a warm toggle. With wake word disabled and listen-on-show enabled, the scoped recorder process check found no recording during the cold launch. The combined picker showed the three new actions and their shortcuts while preserving the existing choices. A keyboard History selection and a stock menu click on razer opened their corresponding panels.
+- 5: `wtype + wf-recorder, stock Omarchy 885482a, 30 samples per guest` → p95 upper bounds of 218.90 ms on p620 and 244.78 ms on razer from the final key to the first legible result. These exceed the 200 ms target. The bounds include guest input and capture overhead.
+- 5: `wtype + wf-recorder, companion shared picker, 30 attempted queries per guest` → p620 displayed all 30 labels within the acquisition window, with 606.75 ms p95 from the start of complete query replacement to the legible result. On razer, 28 of 30 labels were captured. The two missing trials still showed partially applied virtual input when acquisition ended. This measurement includes text injection and does not establish final-key latency.
+- 5: `Nixarchy palette visual smoke in the p620 guest` → the optional palette enabled, but rendered black with undefined theme-color properties in its QML log. Stock Omarchy search and the group rendered correctly. Alternate-palette desktop verification remains open.
 
 ## Review triage
 
@@ -241,3 +248,9 @@ the rows if the old package is selected during rollback.
 - claude-plan r1 F7 Mute tests can change live settings => fixed (steps 1 and 5 use an isolated companion)
 - claude-plan r1 F8 After-change timing lacked build and shell versions => fixed (step 5 records them)
 - claude-plan r1 F9 The red check lacked a concrete source revision => fixed (step 2 names the base)
+- claude-diff r1: 5 findings
+- claude-diff r1 F1 [blocker] The draft lacked fleet and desktop evidence => fixed (added builds, host scope, guarded and live guest checks, timing results, and the remaining verification gaps)
+- claude-diff r1 F2 GTK availability probes add noticeable overhead => fixed (d61b32e checks the packaged display environment before GTK is needed)
+- claude-diff r1 F3 A stale socket blocks a cold launch => fixed (d61b32e requires a live window before taking the warm launch path)
+- claude-diff r1 F4 An acknowledgement timeout can precede late dispatch => fixed (d61b32e tells the user to check the window before retrying)
+- claude-diff r1 F5 Settings and History icons appeared empty in the review copy => rejected: both glyphs rendered in the guest group and search screenshots
