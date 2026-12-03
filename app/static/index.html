@@ -3418,7 +3418,7 @@ async function startRec(mode,heard){      // heard: only when his name or a barg
   if(mode!=='approve') agentStop();        // (agentStop is shush() and a cleared summary queue)
   wake(); hideAsk(); menu(false);
   const timing=mode==='approve'?null:beginTiming('voice');
-  const r=rec={id:timing?.id||nextTimingId(),timing,mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
+  const r=rec={id:timing?.id||crypto.randomUUID()+':1',timing,mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
   if(mode!=='approve'){ capShow(); setYou(''); himSet(''); }       // (the cue comes when the mic is actually open)
   let text=null, err=null;
   try{
@@ -4412,10 +4412,10 @@ function toolLabel(name,detail){
 
 /* ================= ask box ================= */
 ask.addEventListener('focusout',e=>{ if(ask.classList.contains('on')&&!ask.contains(e.relatedTarget)&&!pwReq) native('kbd:release'); });
-function showAsk(pre,keepPanels=false){ menu(false); if(!keepPanels) closePanels();
+function showAsk(pre,keepPanels=false,grab=false){ menu(false); if(!keepPanels) closePanels();
   if(!ask.classList.contains('on')){ endListening(); post('/api/follow',{act:'hold',on:true}).catch(()=>{}); }
   ask.classList.add('on'); if(pre!=null) input.value=pre;
-  if(!pwReq){ native('kbd:grab'); input.focus(); } sendRegion(true); }
+  if(!pwReq){ if(grab) native('kbd:grab'); input.focus(); } sendRegion(true); }
 function hideAsk(){ if(picker) closeActions();
   if(!ask.classList.contains('on')) return;
   post('/api/follow',{act:'hold',on:false}).catch(()=>{});
@@ -5761,12 +5761,16 @@ function renderActions(move=0){
   sendRegion(true);
 }
 function openActions(launcher=false){
-  if(pwReq||picker) return;
+  if(pwReq) return;
+  if(picker){
+    if(launcher){ picker.launcher=true; native('kbd:grab'); input.focus(); }
+    return;
+  }
   const wasOpen=ask.classList.contains('on'), focus=document.activeElement;
   const inSlash=!launcher&&wasOpen&&focus===input&&input.value.startsWith('/');
-  const p=picker={wasOpen,focus,draft:inSlash?'':input.value,index:0,
+  const p=picker={wasOpen,launcher,focus,draft:inSlash?'':input.value,index:0,
     monitor:NATIVE?'Checking monitors…':'Available in the Nixi window'};
-  showAsk(inSlash?input.value:'/',true);
+  showAsk(inSlash?input.value:'/',true,launcher);
   ask.classList.add('picking'); actionList.hidden=false; input.setAttribute('aria-expanded','true');
   if(NATIVE&&!native('actions:monitors')) p.monitor='Available in the Nixi window';
   renderActions();
@@ -5782,6 +5786,7 @@ function closeActions(){
 function exitActions(){
   const p=closeActions();
   if(!p.wasOpen) hideAsk();
+  else if(p.launcher&&!pwReq) native('kbd:release');
   if(p.focus?.isConnected) p.focus.focus();
   sendRegion(true);
 }

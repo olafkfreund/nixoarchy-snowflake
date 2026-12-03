@@ -47,7 +47,7 @@ check(notch.some(([, ,w,h])=>w===150&&h===52) && !notch.some(([x,y,w,h])=>x<=330
 await ev("document.body.classList.remove('bar','e-top'); nixiMode({layer:false,passiveRegions:false}); return 1");
 check(await region() === null, "unsupported window keeps its whole-window default");
 await ev("nixiMode({layer:true,passiveRegions:true}); __native.length=0; showAsk(); return 1");
-check(await ev("return document.activeElement===input && __native.includes('kbd:grab')"), "explicit typing requests keyboard focus");
+check(await ev("return document.activeElement===input && !__native.includes('kbd:grab')"), "typing from the surface keeps click-to-focus");
 await ev("hideAsk(); return 1");
 check(await ev("return __native.includes('kbd:release')"), "closing typing releases focus");
 
@@ -138,7 +138,7 @@ await ev(`window.__actions=[]; window.__ci=false;
   }}}};
   $('#barPill').tabIndex=0; $('#barPill').focus(); return 1;`);
 await key("/");
-check(await ev("return document.activeElement===input && input.value==='/' && !actionList.hidden"), "slash opens and focuses the picker");
+check(await ev("return document.activeElement===input && input.value==='/' && !actionList.hidden && !__native.includes('kbd:grab')"), "slash opens the picker with click-to-focus");
 await key("ArrowDown"); await key("ArrowDown");
 check(await waitFor("$('#action-ci-watch')?.matches('[aria-selected=true][aria-disabled=true]')&&$('#action-ci-watch').textContent.includes('Plugin is disabled')"), "arrow navigation selects disabled CI Watch and shows why");
 await key("Enter"); await click("#action-ci-watch");
@@ -146,7 +146,7 @@ check(await ev("return !actionList.hidden && __actions.length===0"), "keyboard a
 await key("Escape");
 check(await ev("return actionList.hidden && document.activeElement===$('#barPill')"), "Escape restores prior focus");
 
-await ev("showAsk('keep this draft'); nixiCmd('actions'); return 1");
+await ev("showAsk('keep this draft'); __native.length=0; nixiCmd('actions'); return 1");
 check(await waitFor("$('#action-waiting-agent') && !actionList.hidden && input.value==='/'"), "native launcher opens the same action IDs");
 await key("Escape");
 check(await ev("return input.value==='keep this draft' && document.activeElement===input && __native.includes('kbd:grab') && __native.includes('kbd:release')"), "launcher restores the draft and releases the native keyboard");
