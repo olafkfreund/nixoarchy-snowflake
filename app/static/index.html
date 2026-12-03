@@ -3021,7 +3021,7 @@ function setSpkEngine(eng){
 function cutTtsGen(g){
   if(typeof g!=='number'||g<=ttsGen) return;
   ttsGen=g;
-  for(let i=q.length-1;i>=0;i--) if(q[i].tg<ttsGen&&q[i].engine==='elevenlabs'){ const it=q.splice(i,1)[0]; if(it&&it.cap){ karaNow(it.cap,it.fresh,true); it.cap=''; } }
+  for(let i=q.length-1;i>=0;i--) if(q[i].tg<ttsGen&&q[i].engine==='elevenlabs'){ const it=q.splice(i,1)[0]; if(it&&it.cap){ karaNow(it.cap,it.fresh,true,it.timing); it.cap=''; } }
   if(curIt&&curIt.tg<ttsGen&&curIt.engine==='elevenlabs'){ if(curIt.cap){ karaNow(curIt.cap,curIt.fresh,true); curIt.cap=''; } }
   for(const x of [...srcs]) if(x._tg<ttsGen&&x._engine==='elevenlabs'){ try{ x.stop(); }catch(e){} srcs=srcs.filter(s=>s!==x); }
   if(!srcs.length){ nextAt=0; setSpkEngine(''); quietCheck(); }
@@ -3030,18 +3030,18 @@ function ac(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContex
 // enqueue(text, {cap:true}) also puts the words on screen, one by one, as he says them
 // When the server can play audio itself (info.voice_native), his voice doesn't go through this page at all — see
 // Speaker in server.py. We just say what to speak; the server tells us when each sentence actually starts.
-const spkMap=new Map(); let mailHearN=0, spkSeq=0, spkLv=[], spkGuard=0, sayChain=Promise.resolve(), sayEpoch=0;   // sayEpoch: bumped when you cut him off
+const spkMap=new Map(); let mailHearN=0, spkSeq=-Math.floor(Math.random()*2**52)-1e9, spkLv=[], spkGuard=0, sayChain=Promise.resolve(), sayEpoch=0;   // sayEpoch: bumped when you cut him off
 function enqueue(text,o={}){
   text=(text||'').trim();
   const reply=o.reply||curReply;
-  if(muted||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh); return; }
-  if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
+  if(muted||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); return; }
+  if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
     playing=true; spkGuard=performance.now();
     const ep=sayEpoch;      // sentences still queued when you cut him off must never be sent (or played) afterwards
-    sayChain=sayChain.then(()=>ep===sayEpoch?post('/api/say',{text,id,epoch:ep,follow:o.follow,reply,strict:o.strict}):null).catch(()=>{ const it=spkMap.get(id); spkMap.delete(id); if(it&&it.cap) karaNow(it.cap,it.fresh); quietNative(); });   // one after another: keeps them in order
+    sayChain=sayChain.then(()=>ep===sayEpoch?post('/api/say',{text,id,epoch:ep,follow:o.follow,reply,strict:o.strict}):null).catch(()=>{ const it=spkMap.get(id); spkMap.delete(id); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); quietNative(); });   // one after another: keeps them in order
     return; }
   lastFollow=o.follow!==false;   // what the page tells the server when he stops (#133)
-  const g=gen, tg=ttsGen, it={cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh,tg,engine:''};
+  const g=gen, tg=ttsGen, it={timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh,tg,engine:''};
   it.p=post('/api/tts',{text,reply,strict:o.strict}).then(async r=>{ if(r.status!==200||g!==gen) return null;
       const rate=+(r.headers.get('X-Nixi-Rate')||1), pause=+(r.headers.get('X-Nixi-Pause')||.08), engine=r.headers.get('X-Nixi-Engine')||'';
       it.engine=engine;
@@ -3055,19 +3055,19 @@ function enqueue(text,o={}){
 let kara=[];
 const voiced=()=>!muted&&!!info.tts;
 function karaWords(text){ return karaParse(text).ws; }
-function capSpeak(text,dur,fresh,t0,times,rate){ const kp=karaParse(text), ws=kp.ws, fc=kp.faces, guess=kp.tagged?null:text; if(!ws.length) return;
+function capSpeak(text,dur,fresh,t0,times,rate,timing){ const kp=karaParse(text), ws=kp.ws, fc=kp.faces, guess=kp.tagged?null:text; if(!ws.length) return;
   if(times&&times.length){                     // the server measured when each word is actually said
     if(fresh) kara.push({reset:true,at:t0-1});
     const n=ws.length, m=times.length, r=rate||1;
-    ws.forEach((w,i)=>{ const j=m===n?i:Math.min(m-1,Math.floor(i*m/n)); kara.push({w,at:t0+times[j][0]/r*1000,sent:i?null:guess,face:fc[i]}); });
+    ws.forEach((w,i)=>{ const j=m===n?i:Math.min(m-1,Math.floor(i*m/n)); kara.push({w,timing,at:t0+times[j][0]/r*1000,sent:i?null:guess,face:fc[i]}); });
     return; }
   const wt=w=>w.replace(/[^\p{L}\p{N}]/gu,'').length+1.6+(/[,;:—–]$/.test(w)?3:0)+(/[.!?]$/.test(w)?6:0);
   const tot=ws.reduce((a,w)=>a+wt(w),0), span=Math.max(.2,dur-.08)*1000; let acc=0; t0=t0||performance.now()+80;
   if(fresh) kara.push({reset:true,at:t0-1});
-  ws.forEach((w,i)=>{ kara.push({w,at:t0+acc/tot*span,sent:i?null:guess,face:fc[i]}); acc+=wt(w); }); }
-function karaNow(text,fresh,instant){ const ws=karaWords(text), n=performance.now();
+  ws.forEach((w,i)=>{ kara.push({w,timing,at:t0+acc/tot*span,sent:i?null:guess,face:fc[i]}); acc+=wt(w); }); }
+function karaNow(text,fresh,instant,timing){ const ws=karaWords(text), n=performance.now();
   if(fresh) kara.push({reset:true,at:n});
-  ws.forEach((w,i)=>kara.push({w,at:instant?0:n+Math.min(i*38,420)})); if(instant) karaFlush(); }
+  ws.forEach((w,i)=>kara.push({w,timing,at:instant?0:n+Math.min(i*38,420)})); if(instant) karaFlush(); }
 /* ---- talking like a person: mostly looking at you, little eye movements round your face, glancing off to the side
    while he finds the words at the start of a thought, a small nod at the end of a sentence, a head tilt on a question,
    and a new head angle for each phrase. All of it is driven by the words as he actually says them (karaoke timing). */
@@ -3136,7 +3136,7 @@ function karaPut(k,quiet){ if(!k.reset&&!quiet&&playing){ if(k.face) talkFace(k.
   let ln=himEl.querySelector('.ln'); if(!ln){ himEl.innerHTML='<div class="ln"></div>'; plateReset(); ntfDrop(); ln=himEl.firstChild; }
   if(ln.childNodes.length) ln.appendChild(document.createTextNode(' '));
   const w=document.createElement('span'); w.className='w k'+(/^`.*`[.,!?:;]?$/.test(k.w)?' c':''); w.textContent=k.w.replace(/`/g,''); ln.appendChild(w);
-  while(ln.childNodes.length>320) ln.removeChild(ln.firstChild); plateGrow(); }
+  while(ln.childNodes.length>320) ln.removeChild(ln.firstChild); plateGrow(); visibleTiming(k.timing); }
 function karaTick(n){ while(kara.length&&kara[0].at<=n){ const k=kara.shift(); if(!capOn) capShow(); karaPut(k); } }
 function karaFlush(){ while(kara.length) karaPut(kara.shift(),true); }
 function karaDrop(){ kara.length=0; }
@@ -3172,7 +3172,7 @@ async function pump(){
   await floorPage(true); if(g!==gen) return;   // the server answers once the other voice is done
   while(q.length&&g===gen){
     const it=curIt=q[0], item=await it.p; if(g!==gen) break; const at=q.indexOf(it); if(at>=0) q.splice(at,1); curIt=null;
-    if(!item||(it.tg<ttsGen&&item.engine==='elevenlabs')){ if(it.cap) karaNow(it.cap,it.fresh); continue; }           // no audio for this one: just show it
+    if(!item||(it.tg<ttsGen&&item.engine==='elevenlabs')){ if(it.cap) karaNow(it.cap,it.fresh,false,it.timing); continue; }           // no audio for this one: just show it
     const a=ac(); if(!spkAn){ spkAn=a.createAnalyser(); spkAn.fftSize=1024; spkAn.connect(a.destination); }
     const src=a.createBufferSource(), gn=a.createGain(), r=item.rate||1, dur=item.b.duration/r;
     src.buffer=item.b; src.playbackRate.value=r; src._tg=it.tg; src._engine=item.engine||''; src.connect(gn); gn.connect(spkAn);
@@ -3182,7 +3182,9 @@ async function pump(){
     setSpkEngine(item.engine||'');
     src.start(when); srcs.push(src); nextAt=when+dur+(item.pause||.08);
     src.onended=()=>{ srcs=srcs.filter(x=>x!==src); if(g===gen) quietCheck(); };
-    if(it.cap){ const lat=(a.outputLatency||a.baseLatency||0); capSpeak(it.cap,dur,it.fresh,performance.now()+(when-a.currentTime+lat)*1000,item.words,r); }
+    const delay=(when-a.currentTime+(a.outputLatency||a.baseLatency||0))*1000;
+    audioTiming(it.timing,delay,()=>g===gen&&a.state==='running'&&srcs.includes(src)&&a.currentTime>=when);
+    if(it.cap) capSpeak(it.cap,dur,it.fresh,performance.now()+delay,item.words,r,it.timing);
   }
   if(pumpGen===g) pumpGen=-1;
   if(g===gen) quietCheck();
@@ -3195,8 +3197,8 @@ function spkLevel(ts){ for(const L of spkLv){ if(ts>=L.t0&&ts<L.t0+L.level.lengt
 function quietCheck(){ if(!srcs.length&&!q.length&&pumpGen!==gen&&playing){ playing=false; setSpkEngine(''); speaking(false); floorPage(false); } }
 // shush: stop talking. Anything he hadn't said yet still lands on screen (mute mid-answer, or you cut in)
 function shush(){ gen++; sayEpoch++; const rest=q.splice(0), pend=curIt; curIt=null; karaFlush();
-  if(info.voice_native&&(spkMap.size||playing||mailHearN)){ post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); for(const it of spkMap.values()) if(it.cap) karaNow(it.cap,it.fresh,true); spkMap.clear(); spkLv=[]; }
-  if(pend&&pend.cap) karaNow(pend.cap,pend.fresh,true); for(const it of rest) if(it.cap) karaNow(it.cap,it.fresh,true);
+  if(info.voice_native&&(spkMap.size||playing||mailHearN)){ post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); for(const it of spkMap.values()) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing); spkMap.clear(); spkLv=[]; }
+  if(pend&&pend.cap) karaNow(pend.cap,pend.fresh,true,pend.timing); for(const it of rest) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing);
   for(const x of srcs) try{ x.stop(); }catch(e){} srcs=[]; nextAt=0; pumpGen=-1; if(playing) speaking(false); playing=false; setSpkEngine(''); floorPage(false); }
 const untilQuiet=async()=>{ for(let i=0;i<400 && (playing||q.length);i++) await sleep(100); };
 
@@ -3336,23 +3338,29 @@ function onEvent(ev){
     if(ev.follow&&hiddenNow) return;          // you sent him away: talking afterwards isn't for him (only "hey Nixi" is)
     if(hiddenNow) native('show');
     restore(15000,true);
-    if(info.hover){ comeBack().then(()=>onEvent(ev)); return; }
+    if(info.hover){
+      const sequence=timingSequence, received=performance.now();
+      comeBack().then(()=>{ if(sequence===timingSequence) onEvent({...ev,
+        elapsed_ms:ev.elapsed_ms==null?undefined:ev.elapsed_ms+performance.now()-received}); });
+      return;
+    }
     const heard=ev.path?{path:ev.path,media:ev.media}:null;       // how he was reached, for the server's tally (#216)
-    if(ev.follow){ if(busy||ask.classList.contains('on')) return; wake(); send(ev.text,{follow:true,heard}); return; }   // talked right after he answered: no "hey Nixi" needed
+    if(ev.follow){ if(busy||ask.classList.contains('on')) return; wake(); send(ev.text,{follow:true,heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); return; }   // talked right after he answered: no "hey Nixi" needed
     poke('surprised',500); wake(); sfx('wake');
-    if(ev.text && ev.text.split(/\s+/).length>=2) send(ev.text,{heard}); else if(!busy) startRec('auto',heard); else tick("one sec — I'm still on the last thing");
+    if(ev.text && ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else if(!busy) startRec('auto',heard); else tick("one sec — I'm still on the last thing");
   }
   else if(ev.t==='barge'){ if(!playing) return; agentStop(); sfx('pop'); poke('surprised',600);
-    if(ev.listen){ const heard=ev.path?{path:ev.path,media:ev.media}:null; if(ev.text&&ev.text.split(/\s+/).length>=2) send(ev.text,{heard}); else startRec('auto',heard); } else tick('okay, okay — shh'); }
+    if(ev.listen){ const heard=ev.path?{path:ev.path,media:ev.media}:null; if(ev.text&&ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else startRec('auto',heard); } else tick('okay, okay — shh'); }
   else if(ev.t==='remind'){ if(hiddenNow) native('show'); restore(12000,false); if(info.hover) comeBack(); sfx('remind'); poke('excited',1800); say(ev.text); tick('⏰ '+ev.text); }
   // ids from 1e9 are the server's mail summaries (#210): track them so mute and a click stop them
   else if(ev.t==='spk'){ const it=spkMap.get(ev.id)||(ev.id>=1e9?{cap:''}:null); if(!it) return; spkMap.delete(ev.id); spkGuard=performance.now()+ev.at+ev.dur*1000;
     playing=true; setSpkEngine(ev.engine||'');
-    const t0=performance.now()+ev.at;
+    const t0=performance.now()+ev.at, epoch=sayEpoch, generation=ttsGen;
+    audioTiming(it.timing,ev.at,()=>epoch===sayEpoch&&(ev.engine!=='elevenlabs'||generation===ttsGen));
     if(ev.level) spkLv.push({t0,level:ev.level,step:ev.step||40}); if(spkLv.length>12) spkLv.shift();
-    if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1); }
-  else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it&&it.cap) karaNow(it.cap,it.fresh); quietNative(); }
-  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it&&it.cap) karaNow(it.cap,it.fresh); } quietNative(); }
+    if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1,it.timing); }
+  else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); quietNative(); }
+  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); } quietNative(); }
   else if(ev.t==='tts_gen'){ cutTtsGen(ev.gen); }
   else if(ev.t==='note'){ tick(ev.text); }
   else if(ev.t==='phone_cap') phoneCap(ev.text);
@@ -3384,7 +3392,10 @@ function onEvent(ev){
     if(ev.alert&&ev.cal){ tick('📅 '+ev.cal.time+' '+ev.cal.title); if(document.body.classList.contains('bar')&&!quietNow()) flash('#4d6fb7'); }   // (never spoken)
     else if(more&&document.body.classList.contains('bar')&&!quietNow()) flash('#e5a50a'); }
   else if(ev.t==='approve_done') approvalGone(ev.id);
-  else if(ev.t==='stage'){ if(stageShow(ev)===false&&stageText(ev)) himSet(((himEl.textContent||'').trim()+'\n'+stageText(ev)).trim()); }
+  else if(ev.t==='stage'){
+    if(ev.request_id?.startsWith(timingPage+':') && (lastTiming?.id!==ev.request_id||lastTiming.cancelled)) return;
+    if(stageShow(ev)===false&&stageText(ev)) himSet(((himEl.textContent||'').trim()+'\n'+stageText(ev)).trim(),false,
+      ev.request_id===lastTiming?.id?lastTiming:null); }
   else if(ev.t==='stage_update'){ if(stgHeld&&stgHeld.kind===ev.kind&&(ev.kind==='headlines'?ev.copy===stgHeld.copy:ev.refresh===stgHeld.refresh)) stgHeld={...stgHeld,...ev,t:'stage'};   // (a held board keeps its late updates: the server doesn't send them twice)
     if(ev.kind==='headlines') pressUpdate(ev); else gaugeUpdate(ev); }
   else if(ev.t==='stage_status') stageStatus(ev);
@@ -3403,32 +3414,44 @@ async function startRec(mode,heard){      // heard: only when his name or a barg
   if(rec||transcribing||(busy&&mode!=='approve')) return null;
   if(mode!=='approve') agentStop();        // (agentStop is shush() and a cleared summary queue)
   wake(); hideAsk(); menu(false);
-  const r=rec={mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
+  const timing=mode==='approve'?null:beginTiming('voice');
+  const r=rec={id:timing?.id||nextTimingId(),timing,mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
   if(mode!=='approve'){ capShow(); setYou(''); himSet(''); }       // (the cue comes when the mic is actually open)
   let text=null, err=null;
   try{
-    const res=await post('/api/listen',{mode:mode==='approve'?'auto':mode});
+    const res=await post('/api/listen',{request_id:r.id,mode:mode==='approve'?'auto':mode});
     if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
-    await readSSE(res,ev=>{ switch(ev.t){
-      case 'open': r.opened=true; if(mode!=='approve'&&!r.cancelled){ setYou('listening…'); sfx('wake'); } if(r.stopping) post('/api/listen/stop',{cancel:r.cancelled}); break;
+    await readSSE(res,ev=>{ if(rec!==r||r.cancelled){
+        if(ev.t==='open'&&r.cancelled) post('/api/listen/stop',{request_id:r.id,cancel:true});
+        return;
+      }
+      switch(ev.t){
+      case 'open': r.opened=true; if(mode!=='approve'&&!r.cancelled){ setYou('listening…'); sfx('wake'); } if(r.stopping) post('/api/listen/stop',{request_id:r.id,cancel:r.cancelled}); break;
       case 'lvl': micRaw=ev.v; break;
       case 'speech': if(mode!=='approve'&&!r.cancelled) setYou('…'); break;
       case 'note': if(!r.cancelled) tick(ev.text,true); break;
-      case 'transcribing': r.stopping=true; transcribing=true; break;
-      case 'text': text=ev.text; break;
+      case 'transcribing': if(timing) timing.started=performance.now(); r.stopping=true; transcribing=true; break;
+      case 'text': text=ev.text;
+        if(timing && text && Number.isFinite(ev.transcript_ms)){
+          timing.transcript=ev.transcript_ms;
+          timing.started=performance.now()-ev.transcript_ms;
+          publishTiming(timing);
+        }
+        break;
       case 'error': err=ev.text; break; } });
   }catch(e){ err=e.message; }
-  if(rec===r) rec=null; transcribing=false; micRaw=0;
+  if(rec===r){ rec=null; transcribing=false; micRaw=0; }
   if(r.cancelled) return mode==='approve'?'':null;
   if(mode==='approve') return text||'';
+  if(timing!==lastTiming) return null;
   if(err){ fail('mic: '+err); return null; }
-  if(text) send(text,{heard:r.heard});
+  if(text) send(text,{timing,heard:r.heard});
   else { setYou(''); himSet("didn't catch that"); poke('confused',1600); capQuiet(); }
   return text;
 }
 function stopRec(cancel){ const r=rec; if(!r) return; r.stopping=true;
-  if(cancel){ r.cancelled=true; rec=null; if(r.mode!=='approve'){ setYou(''); capQuiet(); } }
-  if(r.opened) post('/api/listen/stop',{cancel:!!cancel}); }
+  if(cancel){ r.cancelled=true; if(r.timing) r.timing.cancelled=true; rec=null; transcribing=false; micRaw=0; if(r.mode!=='approve'){ setYou(''); capQuiet(); } }
+  if(r.opened) post('/api/listen/stop',{request_id:r.id,cancel:!!cancel}); }
 
 /* ================= caption ================= */
 // Claude tags how it means each sentence ("[proud] Fixed it.") — see VOICE_PROMPT in server.py. The tags drive his face
@@ -4182,7 +4205,7 @@ function stageShow(ev){
   stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false');
   stgSize(800); stgEl.classList.remove('on','go'); chalkEl.classList.remove('on','pt'); hatEl.classList.remove('on'); popEl.classList.remove('on'); wtcEl.classList.remove('on');
   const at=(ms,f)=>stgTm.push(setTimeout(f,ms));
-  at(90,()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); if(!REDUCED.matches) stgEl.classList.add('go'); sendRegion(true); stagePost(true); hatEl.classList.toggle('on',ev.kind==='place'); popEl.classList.toggle('on',ev.kind==='video'); wtcEl.classList.toggle('on',ev.kind==='day');
+  at(90,()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); if(lastTiming?.id===ev.request_id) visibleTiming(lastTiming,stgEl); if(!REDUCED.matches) stgEl.classList.add('go'); sendRegion(true); stagePost(true); hatEl.classList.toggle('on',ev.kind==='place'); popEl.classList.toggle('on',ev.kind==='video'); wtcEl.classList.toggle('on',ev.kind==='day');
     if(ev.kind==='commands'&&!REDUCED.matches){ chalkEl.classList.add('on'); at(250,()=>{ chalkEl.classList.add('pt'); const r=stgEl.querySelector('.it'); if(r) r.classList.add('pt'); }); } });
   at(500,()=>sendRegion(true));
   clearInterval(stgTimer); stgTimer=setInterval(stageTick,1000);
@@ -4272,8 +4295,8 @@ $('#mailPop').addEventListener('click',e=>{ e.stopPropagation(); const k=e.curre
 function plateGrow(){ plate.style.minWidth=plate.getBoundingClientRect().width+'px'; }
 function plateReset(){ plate.style.transition='none'; plate.style.minWidth=''; void plate.offsetWidth; plate.style.transition=''; }
 function ntfDrop(){ if(notifyRow&&notifyRow.span&&!notifyRow.span.isConnected) notifyClear(); }
-function himSet(t,bad){ karaDrop(); himEl.classList.toggle('err',!!bad); himEl.textContent=''; plateReset(); ntfDrop(); shownTxt=''; if(t) showHim(t,true); }
-function showHim(s,end){
+function himSet(t,bad,timing){ karaDrop(); himEl.classList.toggle('err',!!bad); himEl.textContent=''; plateReset(); ntfDrop(); shownTxt=''; if(t) showHim(t,true,timing); }
+function showHim(s,end,timing){
   const p=untag(plain(s)).trim(); let ln=himEl.querySelector('.ln'), fresh=false;
   if(!ln||!p.startsWith(shownTxt)){ himEl.innerHTML='<div class="ln"></div>'; plateReset(); ntfDrop(); ln=himEl.firstChild; shownTxt=''; fresh=true; }
   const upto=end?p.length:Math.max(p.lastIndexOf(' '),p.lastIndexOf('\n'))+1;
@@ -4286,7 +4309,7 @@ function showHim(s,end){
     const idx=i++; if(fresh&&idx<words-14) w.style.animation='none'; else w.style.animationDelay=Math.min(idx*40,420)+'ms';
     ln.appendChild(w); }
   while(ln.childNodes.length>320) ln.removeChild(ln.firstChild);
-  plateGrow();
+  plateGrow(); visibleTiming(timing);
 }
 chip.addEventListener('click',()=>{ if(!chip.classList.contains('act')) return; attnPend={from:chip.dataset.from,at:performance.now()}; attnJump(); });
 let chipT=null; function tick(t,bad){ chip.textContent=t; chip.dataset.w=''; chip.className='on'+(bad?' bad':''); clearTimeout(chipT);
@@ -4301,7 +4324,7 @@ function workChip(){
   if(chip.dataset.w!==txt){ chip.dataset.w=txt; chip.innerHTML='<i class="spin"></i>'; chip.appendChild(document.createTextNode(txt)); }
   if(chip.className!=='on work') chip.className='on work'; }
 $('#phoneDone').addEventListener('click',()=>{ post('/api/phone/when-done',{}).then(r=>r.json()).then(j=>{ if(j.say) tick(j.say); }).catch(()=>{}); });
-function say(t,follow){ const reply=nextReply(); capShow(); setYou(''); if(voiced()){ himSet(''); enqueue(t,{cap:true,fresh:true,follow,reply}); } else { himSet(t); enqueue(t,{follow,reply}); } capQuiet(); }
+function say(t,follow,timing){ const reply=nextReply(); capShow(); setYou(''); if(voiced()){ himSet(''); enqueue(t,{cap:true,fresh:true,follow,reply,timing}); } else { himSet(t,false,timing); enqueue(t,{follow,reply,timing}); } capQuiet(); }
 function sayAside(t){ if(SIT.meeting||SIT.phone_call){ capShow(); himSet(t); capQuiet(); return; } say(t,false); }   // (in a meeting: words on screen only)   // said unasked: no follow-up window (#133)
 function fail(t){ capShow(); himSet(t,true); errorUntil=performance.now()+2200; capQuiet(); }
 const base=p=>String(p||'').split('/').filter(Boolean).pop()||p;
@@ -4456,28 +4479,67 @@ const CTX_TIDY=/^(?:hey\s+nixi[,\s]+)?(?:please\s+)?(?:tidy up|clean up your mem
 const MEM_SHOW=/^(?:hey\s+nixi[,\s]+)?what (?:do|did) you (?:remember|know about me)\b/i;
 const PROJ_ADD=/^(?:hey\s+nixi[,\s]+)?(?:remember|note)\s+(?:that\s+)?((?:my|the)\s+.+?)\s+(?:project\s+|folder\s+|repo\s+)?(?:is|lives)\s+(?:in|at)\s+(~?\/?[\w.\/-]+)\s*\.?$/i;
 const NICE=/\b(thank(s| you)|good job|well done|nice( one| work)?|love you|you'?re (the best|awesome|cute|great)|good boy|cutie)\b/i;
+let lastTiming=null, turnTiming=null, timingWrite=Promise.resolve();
+function publishTiming(t,begin=false){
+  if(t!==lastTiming) return;
+  const sample={request_id:t.id,begin,cancelled:!!t.cancelled,input:t.input,route:t.route,transcript:t.transcript,visible:t.visible,audio:t.audio};
+  timingWrite=timingWrite.then(()=>post('/api/request-timing',sample)).catch(()=>{});
+}
+const timingPage=crypto.randomUUID();
+let timingSequence=0;
+const nextTimingId=()=>timingPage+':'+(++timingSequence);
+function beginTiming(input,transcript,elapsed=transcript){
+  lastTiming={id:nextTimingId(), input, route:'unavailable', started:input==='typed'||Number.isFinite(elapsed)?performance.now()-(elapsed||0):null,
+    transcript:input==='typed'?'skipped':(transcript??'unavailable'), visible:'unavailable', audio:'unavailable'};
+  publishTiming(lastTiming,true);
+  return lastTiming;
+}
+function markTiming(timing,stage,at=performance.now()){
+  if(timing && timing===lastTiming && timing.started!=null && !timing.cancelled && timing[stage]==='unavailable'){
+    timing[stage]=Math.max(0,Math.round(at-timing.started));
+    publishTiming(timing);
+  }
+}
+function visibleTiming(timing,element=himEl){
+  if(!timing || timing!==lastTiming || timing.cancelled || timing.visible!=='unavailable' || hiddenNow || document.hidden) return;
+  if(element===himEl && (!capOn || document.body.matches('.hover,.appr,.pnl'))) return;
+  if(element.getClientRects().length) markTiming(timing,'visible');
+}
+function audioTiming(timing,delay,valid){
+  if(!timing || timing.cancelled || timing!==lastTiming || timing.audio!=='unavailable') return;
+  const at=performance.now()+Math.max(0,delay);
+  setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
+}
 async function send(text,opts={}){
   text=(text||'').trim(); if(!text&&!atts.length) return;
   if(!opts.follow&&((rec&&rec.mode!=='approve')||follow)) endListening();
+  const timing=opts.timing||beginTiming(opts.voice?'voice':'typed',opts.transcript,opts.elapsed);
+  const current=()=>timing===lastTiming&&!timing.cancelled;
+  const replyLocal=msg=>{ if(turnTiming && turnTiming!==timing) turnTiming.cancelled=true; say(msg,undefined,timing); };
+  timing.route='local'; publishTiming(timing);
   wake(); lastUser=performance.now();
-  if(!opts.stage && text.startsWith('/') && !(info.bridge && /^\/(mechanic|guide)$/.test(text))) return slash(text);   // nixi's trust: to the server
+  if(!opts.stage && text.startsWith('/') && !(info.bridge && /^\/(mechanic|guide)$/.test(text))) return slash(text,timing);   // nixi's trust: to the server
   if(!opts.stage){   /* a stage Run is not a phrase to interpret */
   let mm; const question=/\?\s*$/.test(text)||/^(?:hey\s+nixi[,\s]+)?(?:do|did|can|could) you\b|^remember (what|when|how|where|why|which|who|if|the time)\b/i.test(text);
   if(!question && !info.bridge && (mm=text.match(PROJ_ADD))){ const r=await (await post('/api/projects',{op:'add',name:mm[1],path:mm[2]})).json();
-    if(!r.error){ info.projects=r.projects; capShow(); setYou(text); say(`Got it — say “switch to ${mm[1].replace(/^(my|the) /i,'')}” any time.`); poke('wink',1300); sfx('ok'); return; } }
+    if(!current()) return;
+    if(!r.error){ info.projects=r.projects; capShow(); setYou(text); replyLocal(`Got it — say “switch to ${mm[1].replace(/^(my|the) /i,'')}” any time.`); poke('wink',1300); sfx('ok'); return; } }
   if(!question && !info.bridge && (mm=text.match(MEM_ADD))){ const r=await (await post('/api/memory',{op:'add',text:mm[1].replace(/[.!]+$/,'')})).json();
-    info.memory_count=r.items.length; capShow(); setYou(text); say(r.added?"Got it — I'll remember that.":'I already had that one!'); poke('wink',1300); return; }
+    if(!current()) return;
+    info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.added?"Got it — I'll remember that.":'I already had that one!'); poke('wink',1300); return; }
   if(!info.bridge && (mm=text.match(MEM_DEL))){ const r=await (await post('/api/memory',{op:'del',match:mm[1].replace(/[.!]+$/,'')})).json();
-    info.memory_count=r.items.length; capShow(); setYou(text); say(r.removed?'Okay, forgotten.':"I couldn't find that in my notes — opening them so you can pick."); if(!r.removed) openPanel('memory'); return; }
-  if(LIVE_ON.test(text)){ setLive(true); capShow(); setYou(text); say(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return; }
-  if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); say(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }
-  if(CTX_TIDY.test(text)){ capShow(); setYou(text); say(pageLine('page.tidy','Okay, tidying up.')); tidyNow(); return; }
-  if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; say(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
+    if(!current()) return;
+    info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.removed?'Okay, forgotten.':"I couldn't find that in my notes — opening them so you can pick."); if(!r.removed) openPanel('memory'); return; }
+  if(LIVE_ON.test(text)){ setLive(true); capShow(); setYou(text); replyLocal(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return; }
+  if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); replyLocal(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }
+  if(CTX_TIDY.test(text)){ capShow(); setYou(text); replyLocal(pageLine('page.tidy','Okay, tidying up.')); tidyNow(); return; }
+  if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; replyLocal(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
   }
   let asked=text;                            // what goes to the agent (a session summary asks with the session's text)
   if(!atts.length && text && !opts.claude && !opts.action){
-    try{ const q=await (await post('/api/quick',{text})).json(); if(q.ask) asked=q.ask;
-      if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); say(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
+    try{ const q=await (await post('/api/quick',{text,request_id:timing.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
+      if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
+  if(!current()) return;
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
   if(!opts.action){
     if(!opts.stage && !atts.length && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
@@ -4485,37 +4547,41 @@ async function send(text,opts={}){
     if(liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
     if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
   }
+  if(!current()) return;
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
   shush(); capShow(); setYou(text||'(look at this)'); himSet('');
   const attach=opts.stage||opts.action?[]:atts; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
-  busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
+  turnTiming=timing; busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
   let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, tools=0; const t0=performance.now();
   const flush=end=>{ const rest=buf.slice(spoken); if((buf.match(/```/g)||[]).length%2 && !end) return;
     const m2=end?[rest]:(rest.match(/^[\s\S]*[.!?:](?=\s)/)||(spoken===0?rest.match(/^[\s\S]{70,}?[,;—–](?=\s)/):null)); if(m2&&m2[0].trim()){ const raw=plain(m2[0]); const cut=sayEpoch!==ep0;      // you cut him off: the rest of this answer is written, never spoken
-      if(kv){ if(cut) karaNow(raw,fresh); else enqueue(untag(raw),{cap:raw,fresh,reply}); fresh=false; } else if(!cut) enqueue(untag(raw),{reply}); spoken+=m2[0].length; } };
-  const handle=ev=>{ switch(ev.t){
+      if(kv){ if(cut) karaNow(raw,fresh,false,timing); else enqueue(untag(raw),{cap:raw,fresh,reply,timing}); fresh=false; } else if(!cut) enqueue(untag(raw),{reply,timing}); spoken+=m2[0].length; } };
+  const handle=ev=>{ if(timing.cancelled && ev.t!=='stopped') return; switch(ev.t){
     case 'break': flush(true); if(buf.trim()) fresh=true; buf=''; spoken=0; break;
-    case 'delta': CP.answer(); toolMood=null; workWhat='answering'; buf+=ev.text; all+=ev.text; if(!kv) showHim(buf); flush(false); break;
+    case 'delta': CP.answer(); toolMood=null; workWhat='answering'; buf+=ev.text; all+=ev.text; if(!kv) showHim(buf,false,timing); flush(false); break;
     case 'tool': if(info.bridge) $('#wk').textContent='working: '+ev.name; tools++; toolMood=TOOL_MOOD[ev.name]||'thinking'; workWhat=toolLabel(ev.name,ev.detail); CP.tool(ev); break;
     case 'toolres': CP.result(ev); break;
     case 'denied': tick('✕ not allowed: '+ev.tools.join(', ')+' — change “How much can he do” in settings',true); poke('sad',2200); break;
     case 'note': tick(ev.text); break;
-    case 'result': $('#wk').textContent=''; if(ev.is_error) failed=true; if(!all.trim()&&ev.text){ buf=ev.text; if(!kv||ev.is_error) showHim(ev.text,true); } break;
-    case 'error': failed=true; himSet(ev.text.split('\n').slice(-3).join(' '),true); break;
-    case 'stopped': stopped=true; tick('stopped'); poke('scared',900); break;
-    case 'stage': if(stageShow(ev)===false){ const c=stageText(ev); buf+=(buf.trim()?'\n\n':'')+c; all+=(all.trim()?'\n\n':'')+c; if(!kv) showHim(buf); flush(false); } break;
+    case 'result': $('#wk').textContent=''; if(ev.is_error) failed=true; if(!all.trim()&&ev.text){ buf=ev.text; if(!kv||ev.is_error) showHim(ev.text,true,timing); } break;
+    case 'error': failed=true; himSet(ev.text.split('\n').slice(-3).join(' '),true,timing); break;
+    case 'stopped': timing.cancelled=true; stopped=true; tick('stopped'); poke('scared',900); break;
+    case 'stage': ev.request_id=timing.id; if(stageShow(ev)===false){ const c=stageText(ev); buf+=(buf.trim()?'\n\n':'')+c; all+=(all.trim()?'\n\n':'')+c; if(!kv) showHim(buf,false,timing); flush(false); } break;
     case 'stage_status': stageStatus(ev); break;
-    case 'ignored': ignored=true; break; } };   // a follow-up that wasn't meant for him
+    case 'ignored': timing.cancelled=true; ignored=true; break; } };   // a follow-up that wasn't meant for him
   try{
-    const res=await post('/api/ask',{prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{}),...(opts.action?{picker_plugin:opts.action}:{})});
+    timing.route='unavailable'; publishTiming(timing);
+    const res=await post('/api/ask',{request_id:timing.id,prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{}),...(opts.action?{picker_plugin:opts.action}:{})});
+    timing.route=res.headers.get('X-Nixi-Route')||'unavailable'; publishTiming(timing);
     if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
     await readSSE(res,handle);
-  }catch(e){ failed=true; himSet(e.message,true); }
-  busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
+  }catch(e){ failed=true; if(current()) himSet(e.message,true,timing); }
+  turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
   for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
   if(pendingAppr&&!pendingAppr.agent){ pendingAppr=null; nextApproval(); }
+  if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing
   const answerText=untag(buf||all).trim();
   lastAnswer=answerText; moreEl.classList.toggle('on',answerText.length>220||/```/.test(answerText)); nixiEl.classList.toggle('on',!!answerText);
@@ -4525,7 +4591,7 @@ async function send(text,opts={}){
     if(info.popup_done) native('show');
   }
   if(failed){ poke('sad',2800); if(barEdge()) notchPulse('#ff2a2a'); return; }
-  if(buf&&!kv) showHim(buf,true);
+  if(buf&&!kv) showHim(buf,true,timing);
   if(!stopped){ flush(true);
     // how it went, at a glance: a real task (he used tools) that finished well always ends in starry eyes (and a green
     // flash of the notch); a plain answer gets a lighter smile. If he's still saying it, the face waits for the end.
@@ -5302,6 +5368,7 @@ function renderUpdate(){
 }
 async function copyDiagnostics(){
   try{
+    await timingWrite;
     const j=await (await post('/api/diagnostics')).json(), pre=$('#diagPrev');
     pre.textContent=j.text; pre.hidden=false;
     let ok=false;
@@ -5684,43 +5751,44 @@ actionList.addEventListener('click',e=>{
 });
 
 /* ================= slash commands ================= */
-async function slash(cmd){
+async function slash(cmd,timing){
+  const notice=(...args)=>{ tick(...args); visibleTiming(timing,chip); };
+  const openSettings=tab=>{ settings(true,tab); visibleTiming(timing,setEl); };
   const [c,...r]=cmd.slice(1).split(' '), arg=r.join(' ').trim();
-  if(c==='new'){ await post('/api/new'); shush(); tick('new chat'); poke('wink',1000); return refresh(); }
-  if(c==='cd'){ const j=await (await post('/api/cd',{path:arg||'~'})).json(); if(j.error) tick(j.error,true); else { info=j; showInfo(); tick('→ '+j.cwd_display+' · new chat'); poke('happy',1100); } return; }
-  if(c==='mute') return toggleMute();
+  if(c==='new'){ await post('/api/new'); shush(); notice('new chat'); poke('wink',1000); return refresh(); }
+  if(c==='cd'){ const j=await (await post('/api/cd',{path:arg||'~'})).json(); if(j.error) notice(j.error,true); else { info=j; showInfo(); notice('→ '+j.cwd_display+' · new chat'); poke('happy',1100); } return; }
+  if(c==='mute'){ toggleMute(); visibleTiming(timing,chip); return; }
   if(c==='tidy'||c==='compact') return tidyNow();
-  if(c==='context'){ await refresh(); const k=info.context; return tick(`memory ${Math.round((k.pct||0)*100)}% full (${kTok(k.used)} / ${kTok(k.max)})`); }
-  if(c==='stop') return post('/api/stop');
+  if(c==='context'){ await refresh(); const k=info.context; return notice(`memory ${Math.round((k.pct||0)*100)}% full (${kTok(k.used)} / ${kTok(k.max)})`); }
+  if(c==='stop') return stopTurn();
   if(c==='hide') return dismiss();
   if(c==='hover') return toggleHover();
-  if(c==='history') return openPanel('history');
-  if(c==='memory'||c==='notes') return openPanel('memory');
+  if(['history','memory','notes'].includes(c)){ const opened=openPanel(c==='history'?c:'memory'); visibleTiming(timing,panelEl); return opened; }
   if(c==='look'||c==='shot') return shoot('window');
   if(c==='live') return toggleLive();
   if(c==='clip'||c==='clipboard') return shoot('clipboard');
-  if(c==='remember') return send('remember '+arg);
-  if(c==='forget') return send('forget '+arg);
-  if(c==='effort'){ if(!EFFORTS.includes(arg)) return tick('/effort <'+EFFORTS.join('|')+'>',true); await setSetting({effort:arg}); return tick('effort → '+arg); }
-  if(c==='model'){ await setSetting({model:arg||'default'}); tick('model → '+(info.model||'default')); return; }
-  if(c==='voice'){ if(arg){ const ok=await setSetting({voice:arg}); const l=ok&&otherVoiceLine(); if(l) tick(l); } else settings(true,'voice'); return; }
-  if(c==='settings') return settings(true);
-  if(['eyes','eye','pupil','white','whites','body'].includes(c)){ if(!arg) return settings(true,'look');
+  if(c==='remember') return send('remember '+arg,{timing});
+  if(c==='forget') return send('forget '+arg,{timing});
+  if(c==='effort'){ if(!EFFORTS.includes(arg)) return notice('/effort <'+EFFORTS.join('|')+'>',true); await setSetting({effort:arg}); return notice('effort → '+arg); }
+  if(c==='model'){ await setSetting({model:arg||'default'}); notice('model → '+(info.model||'default')); return; }
+  if(c==='voice'){ if(arg){ const ok=await setSetting({voice:arg}); const l=ok&&otherVoiceLine(); if(l) notice(l); } else openSettings('voice'); return; }
+  if(c==='settings') return openSettings();
+  if(['eyes','eye','pupil','white','whites','body'].includes(c)){ if(!arg) return openSettings('look');
     const a=arg.toLowerCase(), named={green:'#3d9b74',blue:'#3a86e0',teal:'#24b5c4',purple:'#8a5cf0',pink:'#e0569a',red:'#d8453a',amber:'#e89a2c',
       black:'#1c1c1c',white:'#ffffff',cream:'#f3dccf',peach:'#ffd9b3',lemon:'#fff1ad',mint:'#cdf3df',sky:'#cfe5ff',lavender:'#e2d5ff',yellow:'#f2c94c',orange:'#e89a2c'};
     if(c.startsWith('pupil')||c.startsWith('eye')){ if(PUP_STYLES.includes(a)){ await setSetting({pupil_style:a}); popPupils(); return; } }
     if(a==='random') return setLook({random:true}).then(()=>{ lookRolled=false; syncLook(true); });
     const v=named[a]||(/^#?[0-9a-f]{6}$/.test(a)?'#'+a.replace('#',''):null);
-    if(!v) return tick(`/${c} <colour name|#rrggbb|random>`,true);
+    if(!v) return notice(`/${c} <colour name|#rrggbb|random>`,true);
     const k=c==='body'?{body:v}:c.startsWith('white')?{whiteL:v,whiteR:v}:{pupL:v,pupR:v};
     return setLook({...k,random:false}).then(popPupils); }
   if(c==='skin'){ const k=(arg||'').toLowerCase().replace(/ ears?$/,'').replace(' hat','');
-    if(!SKIN_LABELS[k]) return tick('/skin <'+Object.keys(SKIN_LABELS).join('|')+'>',true);
-    if(!bodyFits(BODY,k)) return tick(`${k} doesn't fit ${BODY.label}`,true);
+    if(!SKIN_LABELS[k]) return notice('/skin <'+Object.keys(SKIN_LABELS).join('|')+'>',true);
+    if(!bodyFits(BODY,k)) return notice(`${k} doesn't fit ${BODY.label}`,true);
     return setLook({skin:k}); }
-  if(c==='pupils'){ if(!PUP_STYLES.includes(arg)) return tick('/pupils <slit|circle|dot>',true); await setSetting({pupil_style:arg}); popPupils(); return; }
-  if(c==='status'){ await refresh(); tick(`${info.cwd_display} · ${info.trust} · ${info.model} · voice ${info.tts||'none'}`); return; }
-  tick('/new · /tidy · /context · /cd · /history · /memory · /remember · /look · /clip · /hover · /model · /voice · /eyes · /mute · /stop');
+  if(c==='pupils'){ if(!PUP_STYLES.includes(arg)) return notice('/pupils <slit|circle|dot>',true); await setSetting({pupil_style:arg}); popPupils(); return; }
+  if(c==='status'){ await refresh(); notice(`${info.cwd_display} · ${info.trust} · ${info.model} · voice ${info.tts||'none'}`); return; }
+  notice('/new · /tidy · /context · /cd · /history · /memory · /remember · /look · /clip · /hover · /model · /voice · /eyes · /mute · /stop');
 }
 
 /* ================= wiring ================= */
@@ -5880,8 +5948,9 @@ addEventListener('mousemove',ev=>{ wake(); lastMouse=lastUser=performance.now();
   if(document.body.classList.contains('hover')) return;
   const r=$('#guy').getBoundingClientRect(); tx=clamp((ev.clientX-r.left-r.width/2)/innerWidth*16,-7,7); ty=clamp((ev.clientY-r.top-r.height/2)/innerHeight*12,-6,6); });
 // cut him off: stop Claude (if it's working) and stop talking. Click / Space then go straight to listening.
+function stopTurn(){ if(turnTiming){ turnTiming.cancelled=true; publishTiming(turnTiming); } return post('/api/stop'); }
 async function interrupt(){ const was=busy; shush(); CP.hide(); sfx('pop'); poke('surprised',650); G.jelly.kick(.5);
-  if(was){ post('/api/stop'); for(let i=0;i<80&&busy;i++) await sleep(50); } }
+  if(was){ stopTurn(); for(let i=0;i<80&&busy;i++) await sleep(50); } }
 let spaceHeld=false;
 // left-click: talk (or cut in) · right-click: his sparks swoosh out into the menu
 E.body.addEventListener('click',()=>{ if(dragged){ dragged=false; return; } downAt=null;
@@ -5926,7 +5995,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
     if(follow) return post('/api/follow',{act:'cancel'});
     if(rec) return stopRec(true);
     if(agentCur) return agentStop();
-    if(busy){ post('/api/stop'); return; }
+    if(busy){ stopTurn(); return; }
     if(playing) return shush();
     if(notifyRow&&notifyRow.span.isConnected) return notifyAct('dismiss');
     if(stgOpen()) return stageClose();

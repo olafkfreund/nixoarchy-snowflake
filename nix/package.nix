@@ -29,6 +29,7 @@
   bubblewrap,
   iproute2,
   passt,
+  revision ? "unavailable",
   nixiBridge ? null,
   # companion plugins (#149): folders or packages, each linked into share/nixi-companion/plugins/ (the server scans it)
   plugins ? [ ],
@@ -80,6 +81,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     mkdir -p $out/share/nixi-companion $out/bin $out/share/applications $out/share/icons/hicolor/512x512/apps
     cp -r app $out/share/nixi-companion/app
+    printf '%s\n' ${lib.escapeShellArg revision} > $out/share/nixi-companion/app/REVISION
     install -m755 bin/nixi-companion $out/bin/nixi-companion
     install -m644 data/nixi-companion.desktop data/nixi-actions.desktop $out/share/applications/
     install -m644 app/static/icon.png $out/share/icons/hicolor/512x512/apps/nixi-companion.png

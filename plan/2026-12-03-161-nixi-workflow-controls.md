@@ -88,4 +88,4 @@ Revert the application commits and return affected hosts to the previous package
 
 ## Deviations
 
-None yet.
+- Step 5 also updates `tests/test_heard_counts.py` to verify timing metadata while preserving the existing wake, follow and barge assertions.

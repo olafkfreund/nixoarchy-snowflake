@@ -11,6 +11,7 @@ Local server (127.0.0.1 only) that:
 import argparse
 import array
 import collections
+import contextvars
 import datetime
 import email.utils
 from html.parser import HTMLParser
@@ -721,6 +722,14 @@ def sync_autostart():
 
 
 # ---------------------------------------------------------------- event bus (server → page, one long stream)
+stage_request = contextvars.ContextVar("stage_request", default=None)
+
+
+def request_id(body):
+    rid = body.get("request_id")
+    return rid if isinstance(rid, str) and re.fullmatch(r"[a-f0-9-]{36}:[1-9][0-9]{0,15}", rid) else None
+
+
 class Bus:
     def __init__(self):
         self.subs = []
@@ -739,6 +748,8 @@ class Bus:
                 self.subs.remove(q)
 
     def pub(self, **ev):
+        if ev.get("t") == "stage" and stage_request.get():
+            ev["request_id"] = stage_request.get()
         with self.lock:
             for q in self.subs:
                 q.put(ev)
@@ -4654,6 +4665,7 @@ class Listen:
                         raise RuntimeError(f"{name} stopped unexpectedly {mic.err()[-200:]}".strip())
                     break
         finally:
+            completed = time.monotonic()
             mic.close()
         if peak < 0.0005:
             emit(t="error", text="the mic is completely silent — is the right input selected/unmuted? "
@@ -4673,7 +4685,8 @@ class Listen:
         if clipped > RATE * 0.05:
             emit(t="note", text="your mic is clipping (too loud) — turn the input down to ~65% for better recognition")
         emit(t="transcribing")
-        emit(t="text", text=transcribe_pcm(bytes(pcm)))
+        text = transcribe_pcm(bytes(pcm))
+        emit(t="text", text=text, transcript_ms=round((time.monotonic() - completed) * 1000))
 
 
 def request_language(code, force=False):
@@ -5151,6 +5164,7 @@ class Wake:
     @classmethod
     def check(cls, pcm, started):
         # started after he finished talking, inside the follow-up window → it's a request, no "hey Nixi" needed
+        completed = time.monotonic()
         follow = cls.in_window(started)
         if FLOOR.floor_overlaps(started) or WaVoice.overlaps(started):   # another voice or a voice note was heard: not yours
             return
@@ -5164,6 +5178,7 @@ class Wake:
         except Exception as e:  # noqa: BLE001
             print(f"[nixi] wake word stt: {e}", file=sys.stderr)
             return
+        transcript_ms = round((time.monotonic() - completed) * 1000)
         phrase = (text or "").strip(" .,!?").replace("\u2019", "'").casefold()
         if _not_me_re(stages.lang_active()).fullmatch(phrase):
             if cls.speaking():
@@ -5187,7 +5202,7 @@ class Wake:
         m = WAKE_RE.match(text or "")
         if cls.speaking():
             if m:
-                BUS.pub(t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge", media=media)
+                BUS.pub(t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
                 cls.hush()
             return
         if m:
@@ -5195,18 +5210,19 @@ class Wake:
             if rest and not follow:          # one breath: the wake pass had only the wake hint, so hear the request with the names (#136)
                 try:
                     again = WAKE_RE.match(transcribe_pcm(pcm) or "")
+                    transcript_ms = round((time.monotonic() - completed) * 1000)
                 except Exception as e:  # noqa: BLE001
                     print(f"[nixi] wake word stt: {e}", file=sys.stderr)
                     again = None
                 rest = again and again.group(2).strip(" .,!?") or rest
                 if cls.asleep:               # hidden during that extra pass
                     return
-            BUS.pub(t="wake", text=rest, path="wake", media=media)
+            BUS.pub(t="wake", text=rest, path="wake", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
         elif follow and cls.in_window(started):          # (cancelled while we were transcribing)
             said = (text or "").strip(" .,!?")
             if len(said.split()) >= 2 and said.lower() not in NOISE_WORDS:     # (a stray word isn't a request)
                 cls.follow_until = 0.0
-                BUS.pub(t="wake", text=said, follow=True, path="follow", media=media)
+                BUS.pub(t="wake", text=said, follow=True, path="follow", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
 
 
 BRIDGE_KEYS = ("trust", "permissionMode", "agent", "model", "reasoningEffort")
@@ -7648,6 +7664,22 @@ def phone_read(p):
     return "phone-status" in (((getattr(p, "manifest", None) or {}).get("stage")) or {}).get("reads", [])   # (a plugin without a stage reads nothing)
 
 
+def start_stage_thread(target, *args):
+    if stage_request.get():
+        args = (target, *args)
+        target = contextvars.copy_context().run
+    threading.Thread(target=target, args=args, daemon=True).start()
+
+
+def stage_request_current():
+    rid, latest = stage_request.get(), last_request_timing
+    if not rid or not latest:
+        return True
+    page, seq = rid.split(":")
+    owner, newest = latest["request_id"].split(":")
+    return page != owner or int(seq) > int(newest) or (seq == newest and not latest.get("cancelled"))
+
+
 def plugin_stage(pid, query, before=_ANY):
     """Run an enabled stage plugin (no agent turn) and put its facts on the stage. -> (shown, what to say). The output is for the
     page only: it is never added to a prompt (the follow-up note only ever names a day desk). With `before` (the stage on screen
@@ -7669,7 +7701,7 @@ def plugin_stage(pid, query, before=_ANY):
         if not plugins.phone_allowed():
             return False, lang.t("phone.off")
         st = {**st, "from_phone": True}                        # (so switching Phone off can close it)
-    if before is _ANY or (stages_on() and STAGES.current() is before):
+    if stage_request_current() and (before is _ANY or (stages_on() and STAGES.current() is before)):
         page = STAGES.put(st, refresh=(pid, query))
         BUS.pub(t="stage", **stage_event(page))
         if st.get("video_query") and p.manifest["stage"].get("videos"):   # (only the news plugin; never the asked words)
@@ -7680,14 +7712,14 @@ def plugin_stage(pid, query, before=_ANY):
 def plugin_stage_thread(pid, query, before=_ANY):
     """The agent asked for a plugin: run it off the turn; a failure shows as a one-line notebook (both only if the stage on screen is still `before`)."""
     shown, say = plugin_stage(pid, query, before)
-    if not shown and stages_on() and (before is _ANY or STAGES.current() is before):
+    if not shown and stage_request_current() and stages_on() and (before is _ANY or STAGES.current() is before):
         BUS.pub(t="stage", **stage_event(STAGES.put({"v": 1, "kind": "facts", "title": str(Plug.stage[pid].manifest["name"])[:120] if pid in Plug.stage else lang.t("plugin.title"), "points": [say[:120]]})))
 
 
 def video_stage(st, before):
     """Search for a video stage off the turn, then show it, unless the stage on screen changed meanwhile."""
     st = {**st, "items": stages.video_search(st["query"])}      # (the agent only said what to look for)
-    if stages_on() and STAGES.current() is before:
+    if stage_request_current() and stages_on() and STAGES.current() is before:
         BUS.pub(t="stage", **stage_event(STAGES.put(st)))
 
 
@@ -7725,7 +7757,7 @@ def day_stage(st, before, release=False):
         if release:
             day._busy.release()
     with DAY_LOCK:
-        if stages_on() and STAGES.current() is before:
+        if stage_request_current() and stages_on() and STAGES.current() is before:
             DAY["snap"] = snap                          # (only the snapshot that is on screen)
             stg = day.stage(snap)
             stg["note"], stg["date"] = day.summary(snap), snap["date"]   # (the summary rides with its own desk: Previous answer brings back the matching one)
@@ -7739,7 +7771,7 @@ def day_next():
     snap = day_snapshot(cache_only=True)
     if snap is None:
         if day._busy.acquire(blocking=False):           # one cold fetch at a time; a second ask just waits with him
-            threading.Thread(target=day_stage, args=(None, STAGES.current(), True), daemon=True).start()
+            start_stage_thread(day_stage, None, STAGES.current(), True)
         return {"say": "Let me look at your day.", "mood": "curious"}
     return {"say": day.whats_next(snap), "mood": "happy"}
 
@@ -10304,7 +10336,7 @@ def mail_stage(st, before):
             print("mail:", type(e).__name__, file=sys.stderr)
             rows.append({"account": acct, "from": "", "subject": f"Couldn't read {acct}", "age": "", "id": "", "thread": ""})
     with MAIL_LOCK:
-        if gen == MAIL_GEN and CFG.get("mail_on") and stages_on() and STAGES.current() is before:
+        if gen == MAIL_GEN and CFG.get("mail_on") and stage_request_current() and stages_on() and STAGES.current() is before:
             BUS.pub(t="stage", **stage_event(STAGES.put({"v": 1, "kind": "mail", "rows": rows})))
 
 
@@ -10314,7 +10346,7 @@ def mail_open():
         return {"say": "Mail is off. You can switch it on in Settings.", "mood": "curious"}
     if not BRIDGED or not stages_on():
         return {"say": "Mail needs answer boards on in nixi mode.", "mood": "curious"}
-    threading.Thread(target=mail_stage, args=(None, STAGES.current()), daemon=True).start()
+    start_stage_thread(mail_stage, None, STAGES.current())
     return {"say": "Let me look at your mail.", "mood": "curious"}
 
 
@@ -10893,6 +10925,30 @@ def redact(text):
     return text.replace(TOKEN, "<token>").replace(TOOL_TOKEN, "<token>")
 
 
+last_request_timing = None
+timing_lock = threading.Lock()
+
+
+def update_request_timing(body):
+    """Keep only timing metadata. A late callback can update only the request that opened its slot."""
+    global last_request_timing
+    if not isinstance(body, dict):
+        return
+    rid = request_id(body)
+    if not rid or body.get("input") not in ("typed", "voice") or body.get("route") not in ("local", "plugin", "agent", "unavailable"):
+        return
+    sample = {"request_id": rid, "input": body["input"], "route": body["route"], "cancelled": body.get("cancelled") is True}
+    for stage in ("transcript", "visible", "audio"):
+        if stage == "transcript" and sample["input"] == "typed":
+            continue
+        ms = body.get(stage)
+        if type(ms) is int and 0 <= ms <= 2**53:
+            sample[stage] = ms
+    with timing_lock:
+        if body.get("begin") is True or (last_request_timing and last_request_timing["request_id"] == rid):
+            last_request_timing = sample
+
+
 def diagnostics():
     """A plain-text report for asking for help: versions, what Nixi found (mic, voice, speech model, Claude Code) and
     the end of the log. Nothing is sent anywhere — you paste it where you want. Memory, history, projects and what
@@ -10904,6 +10960,22 @@ def diagnostics():
     def add(k, v):
         L.append(f"{k:<18} {v}")
     add("nixi-companion", f"{VERSION} ({Updates.how()} install; latest seen: {Updates.info.get('latest') or '?'})")
+    try:
+        revision = (APP_DIR / "REVISION").read_text().strip()
+    except OSError:
+        revision = "unavailable"
+    add("build revision", revision)
+    add("enabled plugins", ", ".join(f"{p.id} ({p.manifest['version']})" for p in Plug.loaded) or "none"
+        if Plug.loaded is not None else "unavailable")
+    timing = last_request_timing
+    if timing:
+        add("last request", f"{timing['input']} / {timing['route']}")
+        for stage in ("transcript", "visible", "audio"):
+            ms = timing.get(stage)
+            add(f"first {stage}", f"{ms} ms" if ms is not None else
+                "skipped" if stage == "transcript" and timing["input"] == "typed" else "unavailable")
+    else:
+        add("last request", "unavailable")
     add("system", platform.platform())
     add("desktop", " / ".join(x for x in (os.environ.get("XDG_CURRENT_DESKTOP"), os.environ.get("XDG_SESSION_TYPE"),
                                           "hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else "") if x) or "?")
@@ -11463,11 +11535,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if p == "/api/listen/stop":
                 cur = Listen.current
-                if cur:
-                    cur.stop(bool(json.loads(self._body() or b"{}").get("cancel")))
+                body = json.loads(self._body() or b"{}")
+                if cur and ("request_id" not in body or (request_id(body) and body["request_id"] == cur.request_id)):
+                    cur.stop(bool(body.get("cancel")))
                 return self._json({"ok": True})
             if p == "/api/stop":
                 stop_proc()
+                return self._json({"ok": True})
+            if p == "/api/request-timing":
+                update_request_timing(json.loads(self._body() or b"{}"))
                 return self._json({"ok": True})
             if p == "/api/diagnostics":
                 return self._json({"text": diagnostics()})
@@ -11711,7 +11787,9 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/events":
                 return self.events()
             if p == "/api/quick":
-                said = json.loads(self._body() or b"{}").get("text", "")
+                body = json.loads(self._body() or b"{}")
+                stage_request.set(request_id(body))
+                said = body.get("text", "")
                 if whatsapp.mentions(said, lang.active):
                     return self._json({"handled": True, **wa_quick((quick.handle(said) or {}).get("whatsapp"))})
                 fp = stages.fast_path(said, None) if BRIDGED and stages_on() else None      # "go back" is a stage's before it is the music's
@@ -12016,7 +12094,8 @@ class Handler(BaseHTTPRequestHandler):
         return emit, alive
 
     def listen(self):
-        mode = json.loads(self._body() or b"{}").get("mode", "auto")
+        body = json.loads(self._body() or b"{}")
+        mode = body.get("mode", "auto")
         if not Listen.lock.acquire(blocking=False):
             if Listen.current:
                 Listen.current.stop(cancel=True)
@@ -12025,7 +12104,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not WaVoice.stop(wait=True):      # your voice wins: the note ends before the mic opens (#138)
                 return self._json({"error": "mic busy"}, 409)
-            ls = Listen.current = Listen("ptt" if mode == "ptt" else "auto")
+            ls = Listen("ptt" if mode == "ptt" else "auto")
+            ls.request_id = request_id(body)
+            Listen.current = ls
             emit, alive = self._sse()
 
             def emit2(**kw):
@@ -12064,9 +12145,10 @@ class Handler(BaseHTTPRequestHandler):
             BUS.unsub(q)
         return None
 
-    def _said(self, msg):
+    def _said(self, msg, route="local"):
         """A whole reply without an agent turn."""
         self.send_response(200)
+        self.send_header("X-Nixi-Route", route)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         for ev in ({"t": "delta", "text": msg}, {"t": "result", "text": ""}, {"t": "done"}):
@@ -12076,12 +12158,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def ask(self):
         body = json.loads(self._body() or b"{}")
+        stage_request.set(request_id(body))
         said = (body.get("prompt") or "").strip()
         if "picker_plugin" in body:
             pid = body["picker_plugin"]
             if pid not in ("nix-status", "ci-watch") or not BRIDGED or not stages_on() or not any(p.id == pid for p in Plug.match(said)):
                 return self._said(lang.t("plugin.off"))
-            return self._said(plugin_stage(pid, said)[1])
+            return self._said(plugin_stage(pid, said, STAGES.current())[1], "plugin")
         if whatsapp.mentions(said, lang.active):
             return self._said(wa_quick((quick.handle(said) or {}).get("whatsapp"))["say"])
         heard = body.get("heard")
@@ -12109,7 +12192,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(hit) > 1:
                 return self._said(lang.t("stage.which_plugin", names=lang.t("stage.or").join(str(p.manifest["name"]) for p in hit)))
             if hit:
-                return self._said(plugin_stage(hit[0].id, said)[1])
+                return self._said(plugin_stage(hit[0].id, said, STAGES.current())[1], "plugin")
         if body.get("stage") and body.get("act") == "run":
             got = STAGES.get(str(body["stage"])) if BRIDGED and stages_on() else None
             if not got or got[0] != "command":
@@ -12146,6 +12229,7 @@ class Handler(BaseHTTPRequestHandler):
             if heard:
                 HeardCounts.add(*heard, "sent")
             self.send_response(200)
+            self.send_header("X-Nixi-Route", "agent")
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
@@ -12239,11 +12323,12 @@ class Handler(BaseHTTPRequestHandler):
                     st = stages.validate(blk, Plug.stage_enabled) if t == "result" and blk and run_cmd is None and stages_on() else None    # (a Run never replaces the board)
                     if st and st["kind"] == "plugin":                                  # (the page never sees this kind: it gets the plugin's facts)
                         out(**kw)
-                        threading.Thread(target=plugin_stage_thread, args=(st["id"], said, STAGES.current()), daemon=True).start()
+                        start_stage_thread(plugin_stage_thread, st["id"], said, STAGES.current())
                         return
                     if st and st["kind"] in ("video", "day", "mail"):
                         out(**kw)                                                      # (the turn ends now; the search may take 8 s)
-                        threading.Thread(target={"video": video_stage, "day": day_stage, "mail": mail_stage}[st["kind"]], args=(st, STAGES.current()), daemon=True).start()
+                        worker = {"video": video_stage, "day": day_stage, "mail": mail_stage}[st["kind"]]
+                        start_stage_thread(worker, st, STAGES.current())
                         return
                     if st:
                         out(t="stage", **stage_event(STAGES.put(desk_stage(st) if st["kind"] in stages.SERVER_KINDS else st)))
@@ -12392,6 +12477,19 @@ def main():
     if args.doctor:
         return doctor()
     if args.diagnostics:
+        try:
+            runtime = json.loads((DATA_DIR / "runtime.json").read_text())
+            conn = http.client.HTTPConnection("127.0.0.1", int(runtime["port"]), timeout=15)
+            try:
+                conn.request("POST", "/api/diagnostics", body=b"{}", headers={"X-Nixi-Token": runtime["token"]})
+                report = conn.getresponse()
+                if report.status == 200:
+                    print(json.load(report)["text"])
+                    return None
+            finally:
+                conn.close()
+        except (KeyError, ValueError, OSError, http.client.HTTPException):
+            pass
         try:                                     # just the last check's result (start() would also consume update.result)
             Updates.info = json.loads(Updates.cache().read_text())
         except (OSError, ValueError):
