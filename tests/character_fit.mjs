@@ -26,7 +26,10 @@ class Tab {
     await this.send(method, params);
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
-      if (await this.ev(`return performance.timeOrigin!==${previous} && document.readyState==='complete' && typeof post==='function'`)) return;
+      if (await this.ev(`return performance.timeOrigin!==${previous} && document.readyState==='complete' && typeof post==='function'`)) {
+        await this.ev("if(typeof initialState==='undefined') await refresh(); else await initialState; return 1");
+        return;
+      }
       await sleep(100);
     }
     throw new Error('Nixi did not load before the character checks');
