@@ -1028,12 +1028,6 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
     <div id="sharedList" hidden></div>
     <!-- ================= LOOK ================= -->
     <div class="tab on" id="panel-look" role="tabpanel" aria-labelledby="tab-look" data-tab="look">
-      <div class="row"><div class="t">Look presets</div><div class="h" id="placementSource"></div>
-        <div class="seg"><button type="button" data-look-preset="focus" aria-pressed="false">Focus</button><button type="button" data-look-preset="expressive" aria-pressed="false">Expressive</button></div>
-        <div class="h" id="lookPresetPreview" aria-live="polite" hidden></div>
-        <button type="button" class="btn sm" id="lookPresetApply" hidden>Apply preset</button>
-        <button type="button" class="btn sm" id="lookPresetUndo" hidden>Undo last preset</button>
-      </div>
       <div class="row lookrow">
         <div class="lookbox"><svg id="lookPrev" viewBox="-128 -150 256 256"></svg><div class="tapme" id="partName">tap a part of him</div></div>
         <div class="seg parts" id="partChips"></div>
@@ -1049,6 +1043,15 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <label class="tg" style="margin-top:7px"><input type="checkbox" id="rndSw"><span class="sw"></span><span class="l">Surprise me<small>New random colours every time he pops up.</small></span></label>
       </div>
       <div class="row"><div class="t">Size</div><div class="h">Nixi's own size. Cards follow Card text.</div><div class="seg" id="sizeChips"></div></div>
+      <div class="row" id="textRow" hidden><div class="t">Card text</div><div class="h" id="textHint">≈ 14 px now</div><div class="seg" id="textChips"></div></div>
+      <div class="row"><div class="t">Character</div><div class="h">Each character can have its own voice. My voice uses your choice in the Voice tab.</div><div class="skins" id="characterGrid"></div><label for="charVoice" id="charVoiceLabel" class="h" style="display:block;margin:9px 0 5px"></label><select id="charVoice"></select><div class="h" id="charVoiceNote"></div></div>
+      <div class="row"><div class="t">Skin</div><div class="h">Something to wear. The sprout sways.</div><div class="skins" id="skinGrid"></div></div>
+      <div class="row"><div class="t">Look presets</div><div class="h" id="placementSource"></div>
+        <div class="seg"><button type="button" data-look-preset="focus" aria-pressed="false">Focus</button><button type="button" data-look-preset="expressive" aria-pressed="false">Expressive</button></div>
+        <div class="h" id="lookPresetPreview" aria-live="polite" hidden></div>
+        <button type="button" class="btn sm" id="lookPresetApply" hidden>Apply preset</button>
+        <button type="button" class="btn sm" id="lookPresetUndo" hidden>Undo last preset</button>
+      </div>
       <details class="row" id="lookSample"><summary>Preview cues</summary>
         <svg id="cuePreview" viewBox="-192 -190 384 376" role="img" aria-label="Nixi preview"></svg>
         <label>Preview character <select id="sampleCharacter"></select></label>
@@ -1057,9 +1060,6 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <label><input type="checkbox" id="sampleMeeting"> Meeting tie</label>
         <label><input type="checkbox" id="sampleAgent"> Waiting agent</label>
       </details>
-      <div class="row" id="textRow" hidden><div class="t">Card text</div><div class="h" id="textHint">≈ 14 px now</div><div class="seg" id="textChips"></div></div>
-      <div class="row"><div class="t">Character</div><div class="h">Each character can have its own voice. My voice uses your choice in the Voice tab.</div><div class="skins" id="characterGrid"></div><label for="charVoice" id="charVoiceLabel" class="h" style="display:block;margin:9px 0 5px"></label><select id="charVoice"></select><div class="h" id="charVoiceNote"></div></div>
-      <div class="row"><div class="t">Skin</div><div class="h">Something to wear. The sprout sways.</div><div class="skins" id="skinGrid"></div></div>
       <div class="row"><div class="t">Resting pupils</div><div class="h">His everyday look — they still change with his mood.</div><div class="seg" id="pupChips"></div></div>
       <div class="row"><div class="t">When idle</div><div class="h">Pops back up when something happens.</div><div class="seg" id="idleChips"></div></div>
       <div class="row"><label class="tg"><input type="checkbox" id="codeSw"><span class="sw"></span><span class="l">Terminal<small>While he works he holds a little terminal showing the code he writes and the commands he runs.</small></span></label>

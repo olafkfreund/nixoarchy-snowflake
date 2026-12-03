@@ -148,8 +148,7 @@ const prep = async () => {
   }}}}; return 1`);
 };
 const reload = async () => {
-  if (newFace) await tab.load("Page.reload");
-  else await tab.go(page.href);
+  await tab.load("Page.reload");
   await prep();
 };
 await prep();
@@ -244,14 +243,14 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
 // 4. switching while frost and the glint show: Snowflake only
 {
   const r = await ev(`const fr=document.getElementById('frost'), nx=()=>document.querySelector('#body>.nix'), out={};
-    setCharacter('snowflake'); onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100));
+    setCharacter('snowflake'); onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true});
     out.on=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    setCharacter(__id); await new Promise(r=>setTimeout(r,100));
+    setCharacter(__id);
     out.sw=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100));
+    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true});
     out.again=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    setCharacter('snowflake'); await new Promise(r=>setTimeout(r,100)); out.back=[fr.getAttribute('display')!=='none'];
-    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100)); out.back.push(nx().classList.contains('glint'));
+    setCharacter('snowflake'); out.back=[fr.getAttribute('display')!=='none'];
+    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); out.back.push(nx().classList.contains('glint'));
     AMB={sys:[],cal:null,weather:null}; renderCue(); setCharacter(__id); return out;`);
   check(r.on.join() === "true,true", `${ID}: frost and glint show on Snowflake`, r.on.join());
   if (ID !== "snowflake") {
