@@ -353,6 +353,19 @@ check(!rem.cpu&&rem.held&&rem.released&&rem.spoken,"CPU has no chip; DND holds a
 check(rem.outlives&&rem.approval&&rem.bar&&rem.newer&&rem.quiet,"chip outlives caption and closes for approval, bar, newer reminder and quiet",rem);
 check(rem.expired&&JSON.stringify(rem.thirty)==='{"id":23,"act":"snooze","minutes":30}',"chip expires at 30 seconds and posts 30 minute snooze",rem);
 
+{ const r=await ev(`const run=(app,{dnd=false,meeting=false,sound=false}={})=>{
+    reset(); SIT.dnd=dnd; SIT.meeting=meeting; info.notify_sound=sound;
+    info.shared={notify_app_overrides:{slack:{sound:false,decoration:true}}};
+    info.local_notification_apps={slack:{sound:true},teams:{sound:false,decoration:false}};
+    notifyIn(N('override','chat',{app,source:'slack'}));
+    return {sound:__sfx.slice(),prop:propOn?.cat||null,row:notifyRow?.key};
+  };
+  const cases=[run(' Slack '),run('slack',{dnd:true}),run('slack',{meeting:true}),run('teams',{sound:true}),run('other-app',{sound:true})];
+  reset(); SIT.dnd=false; return cases;`);
+  eq(r,[{sound:['chat'],prop:'chat',row:'override'},{sound:[],prop:null,row:'override'},
+    {sound:[],prop:null,row:'override'},{sound:[],prop:null,row:'override'},{sound:['chat'],prop:'chat',row:'override'}],
+    "per-app overrides follow local/shared/default precedence, respect quiet and leave notification rows reachable"); }
+
 if (fails.length) { console.log(`${fails.length} check(s) failed`); process.exit(1); }
 console.log(`notify fit: ${checks} checks, 0 failed`);
 process.exit(0);

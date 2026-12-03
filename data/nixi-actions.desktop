@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Nixi Actions
+Comment=Open the Nixi action picker
+Exec=nixi-companion actions
+Icon=nixi-companion
+Type=Application
+Categories=Utility;

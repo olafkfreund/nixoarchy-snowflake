@@ -686,7 +686,9 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
 // #187: the weather cloud moves aside while a notification mark shows, and comes back after
 { const dx = () => ev("return Math.abs(+(/translate\\((-?[\\d.]+)/.exec(wxEl.getAttribute('transform'))||[0,0])[1])+''").then(Number);
   const until = async (ok, ms = 4000) => { const t0 = Date.now(); let v = await dx(); while (!ok(v) && Date.now() - t0 < ms) { await sleep(100); v = await dx(); } return v; };
-  await ev("for(const k of ['snow','clear','partly','cloudy']) sitOn[k]=false; sitOn.rain=true; return 1"); await sleep(300);
+  await ev(`window.__weatherHold=setInterval(()=>{
+    Object.assign(info,{look_weather:true}); Object.assign(SIT,{weather:'rain',windy:false});
+    Object.assign(sitSeen,{rain:true}); Object.assign(sitOn,{rain:true,snow:false,clear:false,partly:false,cloudy:false,windy:false}); },30); return 1`); await sleep(300);
   await ev("agentMark('claude','ask'); return 1");
   const out = await until(v => v > 80);
   const on = await ev("const a=wxEl.getBoundingClientRect(), b=document.querySelector('#agentMark').getBoundingClientRect(); return [a.left, b.right]");
@@ -704,7 +706,23 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   check(extras[0] === true && extras[1] === false, "weather: heavy rain's small clouds leave while a mark is up", JSON.stringify(extras));
   const clear = await ev("sitOn.clear=true; AM={from:'claude',kind:'ask',t0:0,until:performance.now()+9000}; const r=wxAside(performance.now()); AM=null; sitOn.clear=false; return r");
   check(clear === false, "weather: a clear sky stays put under a mark", String(clear));
-  await ev("sitOn.rain=false; renderCue(); return 1"); }
+  await ev("clearInterval(__weatherHold); SIT.weather=null; sitOn.rain=false; renderCue(); return 1"); }
+// The Look sample has its own character, size and cues, even when real events fill the stage.
+{ const sample = await ev(`settings(true,'look'); const el=$('#lookSample'); el.open=true;
+    const snapshot=()=>JSON.stringify([info.look,info.size,LOOK,SIT,sitOn,AMB,AM,attnPend,rec,transcribing]);
+    drawCuePreview(); const before=snapshot(), req=[]; const fetch0=window.fetch; window.fetch=(...a)=>{ req.push(a[0]); return fetch0(...a); };
+    try {
+      for(const [id,value] of Object.entries({sampleCharacter:'skull',sampleSize:'1.25',sampleWeather:'rain',sampleMeeting:true,sampleAgent:true})){
+        const field=$('#'+id); if(typeof value==='boolean') field.checked=value; else field.value=value;
+        field.dispatchEvent(new Event('change',{bubbles:true})); }
+      const p=$('#cuePreview'), tie=p.querySelector('[data-fit=tie]'), badge=p.querySelector('[data-sample-agent]');
+      const ids=[...p.querySelectorAll('[id]')].map(e=>e.id);
+      const result=[p.getAttribute('aria-label'),p.firstElementChild.getAttribute('transform'),!!tie,!!badge,
+        !!p.querySelector('[fill="url(#sample-wxCgR)"]:not([display=none])'),ids.every(id=>document.querySelectorAll('#'+id).length===1),before===snapshot(),req.length];
+      el.open=false; settings(false); return result;
+    } finally { window.fetch=fetch0; }`);
+  check(JSON.stringify(sample)===JSON.stringify(['Skull, 125%, rain, Meeting tie, Waiting agent','scale(1.25)',true,true,true,true,true,0]),
+    'Look preview combines sample cues without changing live state or making requests', JSON.stringify(sample)); }
 // Two-click bug (live on p620): the REAL path. Right-click him, click the gear, with a fake window that really grows and moves.
 { await view(340, 460);
   await ev(`closePanels(); menu(false);
@@ -793,6 +811,30 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
       const time=document.querySelector('[data-workout-time="0"]'); time.value='10:30'; time.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,0));
       return {days,time:__breakSaves.at(-1).workout[0].at}; }finally{setSetting=original;}`);
   check(JSON.stringify(r.days)==='[0,2]'&&r.time==='10:30',"day toggle and time change save the schedule",JSON.stringify(r)); }
+
+{ const r=await ev(`const until=async ok=>{ for(let i=0;i<80&&!ok();i++) await new Promise(r=>setTimeout(r,25)); return ok(); };
+    await setSetting({presence:'orb',hover:false,look_weather:true});
+    settings(true,'look'); __msgs.length=0;
+    document.querySelector('[data-look-preset="focus"]').click();
+    const preview=$('#lookPresetPreview').textContent;
+    const untouched=info.presence==='orb'&&info.look_weather&&!__msgs.some(m=>m.startsWith('bar:'));
+    $('#lookPresetApply').click();
+    const applied=await until(()=>info.presence==='bar'&&__msgs.includes('bar:top'));
+    const off=info.look_weather===false;
+    nixiDock('top');
+    $('#lookPresetUndo').click();
+    const undone=await until(()=>info.presence==='orb'&&__msgs.includes('bar:off'));
+    const restored=info.look_weather&&info.setting_sources.look_weather==='local';
+    const id=$('#notifyAppId'); id.value='slack'; id.dispatchEvent(new Event('input'));
+    $('#notifyAppSound').value='off'; $('#notifyAppDecoration').value='on'; $('#notifyAppSave').click();
+    const saved=await until(()=>info.local_notification_apps?.slack?.sound===false);
+    const effective=$('#notifyAppEffective').textContent;
+    settings(false); return {preview,untouched,applied,off,undone,restored,saved,effective};`);
+  check(r.preview.includes('Floating → Notch (top)')&&r.preview.includes('Weather outfit On → Off')&&r.untouched,
+    "focus preview describes changes without applying them",JSON.stringify(r));
+  check(r.applied&&r.off&&r.undone&&r.restored,"apply and undo update placement and restore prior decorations",JSON.stringify(r));
+  check(r.saved&&r.effective.includes('Sound Off (Local override)')&&r.effective.includes('Decoration On (Local override)'),
+    "per-app settings save and show effective values and source",JSON.stringify(r)); }
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});

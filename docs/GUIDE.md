@@ -349,6 +349,31 @@ Instead of floating, it can **merge into an edge of your screen** as a black not
 - **Where it works:** Linux with layer-shell (Hyprland, sway, KDE Plasma, river, niri…) and X11 or GNOME (through
   XWayland). On sway there is no global mouse position, so push it past the edge to dock it.
 
+## Workflow controls
+
+Type `/` in the existing type box, or open **Nixi Actions** from the Omarchy launcher. Use the arrow keys to pick an
+action, Enter to run it, and Escape to return focus. The same picker can open a waiting agent or the system status and
+CI Watch cards, pause or resume reactions, or move Nixi to another monitor. Status cards need their corresponding
+plugins enabled. The picker shows why an action is unavailable, and approvals still require an explicit click in their
+own card.
+
+In **Settings → Look → Preview cues**, try a character, size, weather, meeting and agent cues together. The preview
+operates locally without changing live activity. **Focus** and **Expressive** show the placement and decoration changes
+before you choose **Apply preset**. **Undo last preset** restores the previous choices. Settings show where the effective
+value came from. Use **Use shared** to remove a local override. Per-app notification sound and decoration settings sit
+below Do Not Disturb and meeting quiet in priority.
+
+### MeetingAI handoff
+
+Turn on **MeetingAI handoff** alongside the calendar cue in Settings when the local MeetingAI CLI is available. Open the
+calendar cue or pick **Meeting notes** on the day card. Nixi asks you to select a recording if several match. If the
+note is processing or unavailable, use **Retry**. The view shows the source and marks stale notes.
+
+Copy an action with its source reference or choose **Prepare draft** to edit it and choose a GitHub issue or Herdr
+destination. **Review draft** shows the destination and content, then **Copy draft** hands it off for you to finish.
+While meeting quiet is active, ordinary interruptions are counted by kind. Required prompts remain available, and the
+post-meeting digest shows counts. Individual notifications remain in the shell’s notification history.
+
 ## When idle
 
 After a while with nothing going on, it **shrinks into the corner of its spot** nearest the screen edge. Set it in
@@ -684,6 +709,7 @@ All subcommands handled by `bin/nixi-companion`:
 |---|---|
 | `nixi-companion` · `nixi-companion toggle` | show or hide the window |
 | `nixi-companion show` · `nixi-companion hide` · `nixi-companion quit` | show, hide, or close the window |
+| `nixi-companion actions` | open the same action picker as the Nixi Actions launcher entry |
 | `nixi-companion listen` | pop up and start listening (bind this to a hotkey) |
 | `nixi-companion ptt-down` · `nixi-companion ptt-up` | push-to-talk key press and release |
 | `nixi-companion hover` · `nixi-companion hover-on` · `nixi-companion hover-off` | toggle, turn on, or turn off hover mode |
@@ -782,6 +808,10 @@ on sway / i3. The Nix module does not add a systemd unit or a bind for you.
 **Start with `nixi-companion doctor`.** It checks the window, lists your mics, records 3 seconds with a level meter, and
 tests the voice. To share a report when asking for help, run `nixi-companion diagnostics`. Logs:
 `nixi-companion log`.
+
+Diagnostics includes the running build revision, enabled plugin IDs and versions, and the latest request's input type
+and route. Timing is measured from input completion to transcript, first visible result and first audio, as applicable.
+The report identifies skipped and unavailable stages. The timing sample stays in memory and contains no prompt or reply.
 
 - **It can't hear you:** run `nixi-companion doctor` and keep talking for the 3 seconds. **"NO VOICE … only background
   noise"** means the mic sends no voice: it is muted on the headset, or it is not the mic you are talking into. Pick

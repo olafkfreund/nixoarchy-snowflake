@@ -44,16 +44,16 @@ try {
     const type=value=>{ input.value=value; input.dispatchEvent(new InputEvent('input',{bubbles:true})); };
     const submit=()=>ask.requestSubmit();
     const active=()=>document.getElementById(input.getAttribute('aria-activedescendant'));
-    const options=()=>[...document.querySelectorAll('#nixiActions [role=option]')];
+    const options=()=>[...document.querySelectorAll('#actionList [role=option]')];
     showAsk();
     type('/');
-    check(input.getAttribute('aria-expanded')==='true' && options().length===3,'bare slash opens three choices');
+    check(input.getAttribute('aria-expanded')==='true' && options().length===8,'bare slash opens the shared action list');
     check(!active() && document.activeElement===input,'bare slash stays unselected with focus in input');
     key('ArrowDown');
     check(active()?.dataset.action==='settings' && active().getAttribute('aria-selected')==='true','arrow and accessible selection');
     check(calls.length===0,'navigation does not dispatch');
     key('Escape');
-    check(input.value==='/' && input.getAttribute('aria-expanded')==='false','Escape closes just the results');
+    check(document.activeElement===input && input.getAttribute('aria-expanded')==='false','Escape closes just the results');
 
     type('/history');
     check(active()?.dataset.action==='history','exact match selected');
@@ -70,7 +70,7 @@ try {
 
     showAsk();
     type('/model sonnet');
-    check(input.getAttribute('aria-expanded')==='false','unmatched slash command stays ordinary');
+    check(options().length===0 && !active(),'unmatched slash command stays ordinary');
     submit();
     check(calls.at(-1)==='/model sonnet','existing command preserves arguments');
     const normal=send;
@@ -93,7 +93,7 @@ try {
     check(calls.length===count && pendingAppr?.id==='fixture','blocked actions never dispatch or answer the approval');
     approvalGone('fixture');
     askPass({id:'password-fixture'});
-    check(options()[0].getAttribute('aria-disabled')==='true' && pwReq?.id==='password-fixture','password card disables results');
+    check(input.getAttribute('aria-expanded')==='false' && pwReq?.id==='password-fixture','password card takes precedence');
     await window.nixiCmd('action:settings');
     check(calls.length===count && pwReq?.id==='password-fixture','desktop action leaves password request alone');
     await sleep(80);
@@ -111,7 +111,7 @@ try {
     check(starts===1,'ordinary show honors listen on show');
     window.nixiShown();
     await sleep(40);
-    window.nixiShown(true);
+    window.nixiShown(false);
     await sleep(525);
     check(starts===1,'action show cancels an armed recording and starts none');
     slash=actualSlash;

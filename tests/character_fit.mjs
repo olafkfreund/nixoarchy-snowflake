@@ -21,8 +21,21 @@ class Tab {
   send(method, params = {}) { return new Promise(r => { const i = ++this.id; this.pend.set(i, r); this.ws.send(JSON.stringify({ id: i, method, params })); }); }
   async ev(js) { const r = await this.send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; }
-  async go(u, ms = 4500) { await this.send("Page.navigate", { url: u }); await sleep(ms); }
-  close() { return this.send("Target.closeTarget", { targetId: this.t.id }).catch(() => {}); }
+  async load(method, params) {
+    const previous = await this.ev("return performance.timeOrigin");
+    await this.send(method, params);
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (await this.ev(`return performance.timeOrigin!==${previous} && document.readyState==='complete' && typeof post==='function'`)) {
+        await this.ev("if(typeof initialState==='undefined') await refresh(); else await initialState; return 1");
+        return;
+      }
+      await sleep(100);
+    }
+    throw new Error('Nixi did not load before the character checks');
+  }
+  go(url) { return this.load("Page.navigate", { url }); }
+  close() { return fetch(`http://127.0.0.1:${port}/json/close/${this.t.id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {}); }
 }
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
 const done = async (...tabs) => { for (const t of tabs) await t.close(); console.log(fails.length ? `\n${fails.length} failed: ${fails.join(", ")}` : "\nall ok"); process.exit(fails.length ? 1 : 0); };
@@ -46,7 +59,7 @@ if (mode === "pixels") {
     await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await tab.send("Animation.enable"); await tab.send("Animation.setPlaybackRate", { playbackRate: 0 });
     await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: PRE });
-    await tab.go(u, 3500);
+    await tab.go(u);
     const out = {};
     for (const [name, js] of Object.entries(STATES)) {
       await tab.ev(`document.body.classList.remove('bar','bar-done','e-top'); ORBS.length=0;
@@ -127,10 +140,15 @@ if (!(await ev(`return typeof CHARACTERS!=='undefined' && !!CHARACTERS[${JSON.st
   console.log(`no character "${ID}" in CHARACTERS`); await tab.close(); process.exit(77);
 }
 const boxHelpers = `window.uni=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b;
-  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;`;
+  window.hit=(a,b)=>a[0]<b[2]-.01&&b[0]<a[2]-.01&&a[1]<b[3]-.01&&b[1]<a[3]-.01;
+  window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
+    const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; });
+    return [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))]; };`;
 const prep = async () => {
-  await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
-  if (newFace) await ev(`${boxHelpers} window.__id=${JSON.stringify(ID)}; window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
+  await ev(`${boxHelpers} window.__id=${JSON.stringify(ID)}; setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
+    await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;});
+    if(window.setIdle) setIdle('full'); return 1`);
+  if (newFace) await ev(`window.zoomMessages=[]; window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
     if(!msg.startsWith('zoom:')) return;
     const size=Number(msg.slice(5)); zoomMessages.push(size);
     // Model an uncapped native window with 14 px card text, so page zoom is 1 and nk is the companion size.
@@ -138,18 +156,11 @@ const prep = async () => {
   }}}}; return 1`);
 };
 const reload = async () => {
-  if (newFace) { await tab.send("Page.reload"); await sleep(4500); }
-  else await tab.go(page.href);
+  await tab.load("Page.reload");
   await prep();
 };
 await prep();
-await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, character:__id}); return 1`);
-
-// helpers in the page: boxes in #body's own coordinates (the squash, sway and bounce cancel out)
-await ev(`window.bodyBox=el=>{ const b=el.getBBox(), m=document.getElementById('body').getScreenCTM().inverse().multiply(el.getScreenCTM());
-    const p=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; });
-    return [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))]; };
-  ${boxHelpers} return 1`);
+await ev("applyLook({...LOOK, character:__id}); return 1");
 
 // 1. the registry entry has the whole contract
 {
@@ -234,14 +245,14 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
 // 4. switching while frost and the glint show: Snowflake only
 {
   const r = await ev(`const fr=document.getElementById('frost'), nx=()=>document.querySelector('#body>.nix'), out={};
-    setCharacter('snowflake'); onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100));
+    setCharacter('snowflake'); onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true});
     out.on=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    setCharacter(__id); await new Promise(r=>setTimeout(r,100));
+    setCharacter(__id);
     out.sw=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100));
+    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true});
     out.again=[fr.getAttribute('display')!=='none', nx().classList.contains('glint')];
-    setCharacter('snowflake'); await new Promise(r=>setTimeout(r,100)); out.back=[fr.getAttribute('display')!=='none'];
-    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); await new Promise(r=>setTimeout(r,100)); out.back.push(nx().classList.contains('glint'));
+    setCharacter('snowflake'); out.back=[fr.getAttribute('display')!=='none'];
+    onEvent({t:'ambient',sys:[],cal:null,weather:'cold',glint:true}); out.back.push(nx().classList.contains('glint'));
     AMB={sys:[],cal:null,weather:null}; renderCue(); setCharacter(__id); return out;`);
   check(r.on.join() === "true,true", `${ID}: frost and glint show on Snowflake`, r.on.join());
   if (ID !== "snowflake") {
@@ -274,9 +285,10 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
         if(reached) break;
       }
       await new Promise(r=>setTimeout(r,50)); }
-    const now=grid().find(b=>b.dataset.character===__id);
+    const saved=(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character;
+    const now=tile();
     const drawn=grid().filter(b=>b.querySelector('svg path[data-part="body"]')?.getAttribute('d')===CHARACTERS[b.dataset.character].ball).length;
-    return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved:(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
+    return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
   check(row.count===row.total && row.total>=4 && row.drawn===row.total && row.reached && row.live && row.saved===ID && row.pressed==="true" && row.focused, `${ID}: Character row previews, picks, saves and keeps focus`, JSON.stringify(row));
   if (newFace) {
     const gallery = await ev(grid + `return grid().filter(b=>['moth','deep-sea-diver','pocket-storm','porcelain-ghost','ember','wax-seal'].includes(b.dataset.character)).map(b=>b.textContent.trim())`);
@@ -307,7 +319,7 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
   if (!newFace) await ev(`await post('/api/settings',{look:{character:__id}}); return 1`);
   await reload();
   if (newFace) check(await ev("return info.look.character===__id&&BODY===CHARACTERS[__id]"), `${ID}: keyboard selection survives a full page reload`);
-  await ev(`window.__id=${JSON.stringify(ID)}; applyLook({...LOOK, skin:'halo'}); return 1`);
+  await ev("applyLook({...LOOK, skin:'halo'}); return 1");
   check((await ev(`${anc}`)).length === 0, `${ID}: saved character and its anchors kept after a reload`, (await ev(anc)).join(", "));
   await ev(`applyLook({...LOOK, body:'#aa3322', skin:'crown'}); return 1`);
   const after = await ev(anc);
@@ -626,6 +638,11 @@ if (newFace) {
     let worst = null; const grow = b => { for (const r of b) if (r) worst = worst ? [Math.min(worst[0], r[0]), Math.min(worst[1], r[1]), Math.max(worst[2], r[2]), Math.max(worst[3], r[3])] : r; };
     const requireVisible = newFace || c.fit === night;
     const sample = c.name === "headphones" ? headphoneInk : `const a=${box(c.el, requireVisible)}, b=${c.also ? box(c.also, requireVisible) : "null"}; return [a,b];`;
+    if (requireVisible && c.fit === "glasses") {
+      // The coding signal is debounced and waits for the ambient focus layer.
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && !(await ev(sample)).every(Boolean)) await sleep(100);
+    }
     const atRest = [];
     for (let i = 0; i < 6; i++) {
       const boxes = await ev(sample);

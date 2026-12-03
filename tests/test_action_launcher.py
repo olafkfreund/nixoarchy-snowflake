@@ -83,7 +83,10 @@ class Window(unittest.TestCase):
         w = native.window
         win = w.NixiWindow.__new__(w.NixiWindow)
         win.view, win.url = mock.Mock(), native.URL
-        win._hand_token = win._push_zoom = win._send_corner = mock.Mock()
+        win._hand_token = win._tell_page = win._push_zoom = win._send_corner = mock.Mock()
+        win.actions_pending = False
+        win.win = mock.Mock()
+        win.win.get_visible.return_value = False
         win.show, win._js = mock.Mock(), mock.Mock()
         win._start_page()
         changed = dict(call.args for call in win.view.connect.call_args_list)["load-changed"]
@@ -93,12 +96,10 @@ class Window(unittest.TestCase):
         win._js.assert_not_called()
         for _ in range(2):
             changed(win.view, w.WebKit2.LoadEvent.FINISHED)
-        win.show.assert_called_once_with(action=True)
+        win.show.assert_called_once_with(announce=False)
         win._js.assert_called_once_with('window.nixiCmd&&nixiCmd("action:mute")')
-        win.win = mock.Mock()
-        win.win.get_visible.return_value = False
         win.cmd("listen")
-        self.assertEqual(win.show.call_args, mock.call())
+        self.assertEqual(win.show.call_args, mock.call(announce=True))
 
 
 if __name__ == "__main__":

@@ -23,8 +23,10 @@ const poll = async js => { for (let n = 0; n < 100; n++) { if (await ev(`return 
 // stub the endpoints; /api/ask is recorded, /api/listen is a stream the test feeds
 await ev(`window.__of=window.fetch; window.__asks=[]; window.__streams=[]; window.__heard={totals:{},mark_open:false}; window.__notme=0;
   window.fetch=(u,o)=>{ const p=new URL(String(u),location.href).pathname;
-    if(p==='/api/ask'){ __asks.push(JSON.parse(o.body)); return Promise.resolve(new Response(new ReadableStream({start(c){c.close()}}))); }
+    if(p==='/api/ask'){ __asks.push(JSON.parse(o.body)); return Promise.resolve(new Response(window.__response||'',{headers:{'X-Nixi-Route':'agent'}})); }
+    if(p==='/api/say'){ window.__sentence=JSON.parse(o.body); return Promise.resolve(new Response('{}')); }
     if(p==='/api/listen') return Promise.resolve(new Response(new ReadableStream({start(c){__streams.push(c)}})));
+    if(p==='/api/quick'&&JSON.parse(o.body).text==='a local reply') return Promise.resolve(new Response('{"handled":true,"say":"local reply"}'));
     if(p==='/api/follow'||p==='/api/listen/stop'||p==='/api/quick') return Promise.resolve(new Response('{}'));
     if(p==='/api/heard') return Promise.resolve(new Response(JSON.stringify(__heard)));
     if(p==='/api/heard/not-me'){ __notme++; return Promise.resolve(new Response('{"ok":true}')); }
@@ -37,7 +39,7 @@ const asks = () => ev("return __asks.slice()");
 const H = (path, media = "on") => ({ path, media });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // feed a recording started by an event: open, then the transcript, then close the stream
-const record = async (i, text) => { await poll(`__streams.length>${i}`); await ev(`__frame(${i},{t:'open'}); __frame(${i},{t:'text',text:${JSON.stringify(text)}}); __streams[${i}].close(); return 1`); };
+const record = async (i, text) => { await poll(`__streams.length>${i}`); await ev(`__frame(${i},{t:'open'}); __frame(${i},{t:'text',transcript_ms:35,text:${JSON.stringify(text)}}); __streams[${i}].close(); return 1`); };
 
 await reset();
 await ev(`onEvent({t:'wake',text:'hey nixi what time is it',path:'wake',media:'on'}); return 1`);
@@ -72,6 +74,43 @@ check((await asks())[0] && !("heard" in (await asks())[0]), "a clicked recording
 await reset();
 await ev(`send('typed question here'); return 1`); await poll("__asks.length");
 check((await asks())[0] && !("heard" in (await asks())[0]), "a typed question carries no heard");
+
+// The first visible result is the rendered word, even when the server already returned the text.
+await reset();
+await ev(`muted=true; window.__response='data: '+JSON.stringify({t:'delta',text:'hello there'})+'\\n\\n';
+  await send('typed timing test'); return 1`);
+check(await ev("return lastTiming.input==='typed' && lastTiming.route==='agent' && lastTiming.transcript==='skipped' && Number.isInteger(lastTiming.visible) && lastTiming.audio==='unavailable'"), "typed reply records a caption with no audio");
+{ const i = await ev("return __streams.length"); await ev("startRec('auto'); return 1"); await record(i,"recorded timing test"); }
+check(await poll("lastTiming.input==='voice' && lastTiming.transcript===35 && lastTiming.visible>=35 && lastTiming.route==='agent'"), "voice reply includes the capture's transcription time");
+{ const i = await ev("return __streams.length"); await ev("startRec('auto'); return 1"); await poll(`__streams.length>${i}`);
+  await ev(`stopRec(true); await send('newer typed request'); return 1`);
+  await record(i,"cancelled transcript");
+  check(await ev("return lastTiming.input==='typed' && __asks.at(-1).prompt==='newer typed request'"), "late cancelled transcript cannot replace a typed request"); }
+await reset();
+await ev(`muted=false; info.tts='piper'; info.voice_native=true;
+  __response='data: '+JSON.stringify({t:'delta',text:'Spoken reply.'})+'\\n\\n';
+  await send('test speech timing'); return 1`);
+check(await poll("window.__sentence"), "request enqueues its own sentence");
+check(await ev("return lastTiming.audio==='unavailable' && lastTiming.visible==='unavailable'"), "enqueueing speech records neither sound nor caption");
+await ev("onEvent({t:'spk',id:__sentence.id,at:100,dur:1,words:[[0,0.1],[0.2,0.3]]}); return 1");
+check(await ev("return lastTiming.audio==='unavailable'"), "native lead time does not count as audible");
+check(await poll("Number.isInteger(lastTiming.audio) && Number.isInteger(lastTiming.visible)"), "playback and the first karaoke word record separate stages");
+await ev(`shush(); muted=true; __response='data: '+JSON.stringify({t:'error',text:'test failure'})+'\\n\\n';
+  await send('test failed request'); return 1`);
+check(await ev("return lastTiming.route==='agent' && Number.isInteger(lastTiming.visible) && lastTiming.audio==='unavailable'"), "a displayed failure has no audio");
+await ev("window.__response=''; return 1");
+
+await reset();
+await ev(`muted=true; __response=new ReadableStream({start(c){ window.__heldTurn=c; }});
+  void send('run the existing request'); return 1`);
+check(await poll("busy && !!window.__heldTurn"), "an agent request is still streaming");
+await ev(`window.__previousTiming=lastTiming; await send('another request while busy'); return 1`);
+check(await ev("return lastTiming===__previousTiming && __asks.length===1"), "a busy rejection keeps the accepted request timing");
+await ev(`await send('a local reply'); return 1`);
+check(await ev("return lastTiming===__previousTiming && !turnTiming.cancelled"), "local controls leave the running request intact");
+await ev(`__heldTurn.enqueue(new TextEncoder().encode('data: '+JSON.stringify({t:'delta',text:'the accepted answer'})+'\\n\\n'));
+  __heldTurn.close(); __response=''; return 1`);
+check(await poll("!busy && lastAnswer==='the accepted answer'"), "the accepted request still finishes");
 
 // the menu item
 await reset();

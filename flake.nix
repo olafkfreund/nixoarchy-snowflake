@@ -17,7 +17,9 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          nixi-companion = pkgs.callPackage ./nix/package.nix { };
+          nixi-companion = pkgs.callPackage ./nix/package.nix {
+            revision = self.rev or self.dirtyRev or "unavailable";
+          };
           nixi-status = pkgs.callPackage ./nix/status.nix { };
           nixi-whatsapp-bridge = pkgs.callPackage ./nix/whatsapp-bridge.nix { };
         in

@@ -207,6 +207,12 @@ the rows if the old package is selected during rollback.
 - Step 5 runs the two CI jobs' test selections and deadlines. The first
   all-files run used the runner's 300 s default and timed out on the slow
   accessory fixture before the configured 1,800 s job limit.
+- Nixoarchy Snowflake #162 merged during implementation. Step 2 now extends
+  its shared slash picker, including its attachment, focus and password-card
+  paths. Step 3 uses the same native quiet-show argument and WebKit loading
+  path. The three direct Omarchy actions retain their fixed IDs and take no
+  additional selection inside Nixi. The generic Nixi Actions launcher and
+  existing five choices remain available.
 
 ## Evidence
 

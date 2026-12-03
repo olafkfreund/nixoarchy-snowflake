@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 
 import stages
 
@@ -57,6 +58,17 @@ def _loc(v):
     return datetime.datetime.fromisoformat(v).astimezone()      # (a naive time is local time)
 
 
+def calendar_time(field):
+    value = field.get("dateTime")
+    if not value:
+        return None
+    if field.get("timeZone"):
+        stamp = datetime.datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            return stamp.replace(tzinfo=ZoneInfo(field["timeZone"])).astimezone()
+    return _loc(value)
+
+
 def window(now):
     """-> (local midnight today, next local midnight) as aware datetimes; built from the date so a DST day is 23 or 25 h."""
     d = now.astimezone().date()
@@ -64,7 +76,13 @@ def window(now):
     return at(d), at(d + datetime.timedelta(days=1))
 
 
-def _cal(ids, start, end, deadline, run):
+def meeting_ref(event, start, enabled):
+    if not enabled or not start or not start.tzinfo:
+        return {}
+    return {"meeting_ref": {"id": event.get("id"), "title": event.get("summary") or "", "start": start.isoformat()}}
+
+
+def _cal(ids, start, end, deadline, run, meetings=False):
     if not ids:
         raise _Off()
     out = _json(["gog", "--readonly", "--json", "calendar", "events", *("--cal=" + i for i in ids), "--from", start.isoformat(), "--to", end.isoformat(),
@@ -75,13 +93,12 @@ def _cal(ids, start, end, deadline, run):
             s, f = e.get("start") or {}, e.get("end") or {}
             if stages.BIRTHDAY.search(str(e.get("summary") or "")):
                 continue                                   # a birthday is never shown or summarised
-            st = _loc(s["dateTime"]) if s.get("dateTime") else None
-            en = _loc(f["dateTime"]) if f.get("dateTime") else None
+            st, en = calendar_time(s), calendar_time(f)
             day = st.date().isoformat() if st else str(s.get("date") or "")[:10]      # (timed: the local date, not the string's)
             if not day:
                 continue
             url = e.get("htmlLink")
-            items.append({"allDay": st is None, "start": st, "end": en, "day": day,
+            items.append({**meeting_ref(e, st, meetings), "allDay": st is None, "start": st, "end": en, "day": day,
                           "end_day": en.date().isoformat() if en else str(f.get("date") or "")[:10] or None, "title": _txt(e.get("summary")) or "(busy)",
                           "link": stages.meeting_link(e), "url": url if stages.item_url_ok(url) else stages.CAL_URL})
         except (ValueError, AttributeError, TypeError, KeyError):
@@ -170,7 +187,7 @@ def build(now, cal, tasks, gh, status):
     nextday = lambda e: e["end_day"] or (datetime.date.fromisoformat(e["day"]) + datetime.timedelta(days=1)).isoformat()   # (an all-day end date is exclusive)
     allday = [e for e in cal if e["allDay"] and e["day"] <= today < nextday(e)]
     row = lambda e: {"when": "all day" if e["allDay"] else "now" if e["start"] <= now else e["start"].strftime("%H:%M"),
-                     "title": e["title"], "link": e["link"], "url": e["url"]}
+                     "title": e["title"], "link": e["link"], "url": e["url"], **({"meeting_ref": e["meeting_ref"]} if e.get("meeting_ref") else {})}
     nxt = None
     if timed:
         e = timed[0]
@@ -179,18 +196,20 @@ def build(now, cal, tasks, gh, status):
     tk = sorted(tasks, key=lambda t: t["due"])
     tk = [{"when": "overdue" if t["due"] < today else "today", "title": t["title"], "overdue": t["due"] < today, "url": t["url"]} for t in tk if t["due"] <= today]
     gl = [{"when": "%s#%d" % (g["repo"], g["number"]), "title": g["title"], "url": g["url"], "pr": g["pr"]} for g in gh]
-    return {"date": today, "at": now.strftime("%H:%M"), "next": nxt, "today": rest[:8], "tasks": tk[:8], "github": gl[:8],
+    finished = [e for e in cal if e.get("meeting_ref") and e["end"] and e["end"] <= now]
+    recent = sorted(finished, key=lambda e: e["end"], reverse=True)[:8]
+    return {"recent": [{**row(e), "when": e["start"].strftime("%H:%M")} for e in recent], "date": today, "at": now.strftime("%H:%M"), "next": nxt, "today": rest[:8], "tasks": tk[:8], "github": gl[:8],
             "count": {"today": len(rest), "tasks": len(tk), "github": len(gl)}, "status": status}
 
 
-def snapshot(now, cal_ids, run=subprocess.run, cache_only=False):
+def snapshot(now, cal_ids, run=subprocess.run, cache_only=False, meetings=False):
     """-> the day's snapshot, fetching the three sources at once. With cache_only: None unless today's calendar is cached, and
     then only the calendar is read (tasks and GitHub are left empty: the snapshot serves 'what's next?' alone)."""
     now = now.astimezone()
     date = now.date().isoformat()
     start, end = window(now)
-    conf = {"cal": tuple(sorted(cal_ids))}
-    fetch = {"cal": lambda d: _cal(cal_ids, start, end, d, run), "tasks": lambda d: _tasks(end, d, run), "gh": lambda d: _github(d, run)}
+    conf = {"cal": (tuple(sorted(cal_ids)), meetings)}
+    fetch = {"cal": lambda d: _cal(cal_ids, start, end, d, run, meetings), "tasks": lambda d: _tasks(end, d, run), "gh": lambda d: _github(d, run)}
     if cache_only:
         fetch = {"cal": fetch["cal"]}
     with ThreadPoolExecutor(3) as ex:
@@ -201,12 +220,14 @@ def snapshot(now, cal_ids, run=subprocess.run, cache_only=False):
     return build(now, got["cal"][0], got["tasks"][0], got["gh"][0], {k: v[1] for k, v in got.items()})
 
 
-def stage(snap):
+def stage(snap, meetings=False):
     """The snapshot as a stage dict for stages.Store (urls still raw: the store swaps them for tokens)."""
     d = datetime.date.fromisoformat(snap["date"])
     st = snap["status"]
     rows = [{"key": k, "label": lab, "n": snap["count"][k], "st": st[s], "items": snap[k]} for k, lab, s in
             (("today", "Today", "cal"), ("tasks", "Tasks", "tasks"), ("github", "GitHub", "gh"))]
+    if meetings and snap.get("recent"):
+        rows.append({"key": "recent", "label": "Completed meetings", "n": len(snap["recent"]), "st": st["cal"], "items": snap["recent"]})
     return {"v": 1, "kind": "day", "wd": d.strftime("%A"), "md": "%d %s" % (d.day, d.strftime("%b")), "at": snap["at"], "next": snap["next"],
             "cal": st["cal"], "rows": rows}
 

@@ -380,7 +380,7 @@ def calendar_rows(items, now, n=4):
             d = st.date().isoformat() if st else max(e["day"], today)
             hm = st.strftime("%H:%M") if st else ""
             rows.append(((d, hm), {"when": (hm or "all day") if d == today else datetime.date.fromisoformat(d).strftime("%a") + (" " + hm if hm else ""),
-                                   "title": e["title"], "link": e.get("link")}))
+                                   "title": e["title"], "link": e.get("link"), **({"meeting_ref": e["meeting_ref"]} if e.get("meeting_ref") else {})}))
     return [r for _, r in sorted(rows, key=lambda x: x[0])[:n]]
 
 
@@ -553,6 +553,7 @@ class Store:
             toks[page["open"]] = ("link", {"url": CAL_URL})
             for e in stage["events"]:
                 d = {"when": e["when"], "title": e["title"]}
+                d.update(self._meeting_token(e, toks))
                 if e.get("link"):
                     d["join"] = secrets.token_urlsafe(12)
                     toks[d["join"]] = ("link", {"url": e["link"]})
@@ -626,6 +627,14 @@ class Store:
             page["clips"] = rows               # (one assignment: a reader outside the lock never sees a half-filled list)
             return page
 
+    @staticmethod
+    def _meeting_token(row, toks):
+        if not row.get("meeting_ref"):
+            return {}
+        token = secrets.token_urlsafe(12)
+        toks[token] = ("meeting", row["meeting_ref"])
+        return {"meeting": token}
+
     def _day(self, stage, page, toks):
         def tok(url, ok):
             if not ok(url):
@@ -635,8 +644,8 @@ class Store:
             return t
         n = stage.get("next")
         if n:
-            page["next"] = {"when": n["when"], "title": n["title"], "in": n["in"], "open": tok(n.get("url"), item_url_ok), "join": tok(n.get("link"), _meeting_ok)}
-        page["rows"] = [{**r, "items": [{"when": i["when"], "title": i["title"], "bad": bool(i.get("overdue")), "open": tok(i.get("url"), item_url_ok)}
+            page["next"] = {**self._meeting_token(n, toks), "when": n["when"], "title": n["title"], "in": n["in"], "open": tok(n.get("url"), item_url_ok), "join": tok(n.get("link"), _meeting_ok)}
+        page["rows"] = [{**r, "items": [{**self._meeting_token(i, toks), "when": i["when"], "title": i["title"], "bad": bool(i.get("overdue")), "open": tok(i.get("url"), item_url_ok)}
                                        for i in r["items"][:8]]} for r in stage["rows"]]
 
     def _place(self, stage, page, toks):
