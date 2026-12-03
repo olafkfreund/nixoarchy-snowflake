@@ -202,6 +202,10 @@ None yet.
 
 - 1: `nixi-actions-163 guest baseline on p620 and razer` → both used the installed companion store closure (1.9.0) with stock guest Omarchy 885482a at 1280×800/75 Hz. In the open type box, Settings, History and Voice Mute Toggle each had a working exact slash command and no suggestion list. In the open menu, all three Nixi action searches returned “No matches”. There is no pre-change action-row latency to compare.
 - 1: `wtype + grim timed controls` → captured Terminal in the menu and Settings from the companion shortcut on both hosts. First legible capture upper bounds were 338/517 ms on p620 and 426/601 ms on razer. Individual captures took 61–170 ms. These controls show the harness can see both outcomes, but its capture interval is too wide to use a value over 200 ms as proof of a regression. Use faster sampling in step 5 before classifying a result near the target. The baseline menu had no action launch to time cold; launch of the old native companion was exercised separately.
+- 2: `python3 -B tests/test_action_search.py` → failed on base ba5a8be because a bare slash showed no suggestions, then passed on the candidate with Chromium.
+- 3 red: `python3 -B tests/test_action_launcher.py Launcher.test_early_guard` against ba5a8be → old launcher created the companion state directory before rejecting the probe.
+- 3: `python3 -B tests/test_action_launcher.py` → four tests passed, including old or unresponsive socket handling and once-only dispatch after slow page load.
+- 3: `bash -n bin/nixi-companion` → passed.
 
 ## Review triage
 

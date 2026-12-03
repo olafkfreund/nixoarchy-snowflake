@@ -571,6 +571,13 @@ input[type=range]{accent-color:var(--acc)}
 #ask.on{opacity:1;transform:none;pointer-events:auto}
 #input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:inherit;caret-color:var(--hot)}
 #input::placeholder{color:#5e5e5e}
+#nixiActions{position:absolute;inset:auto 0 calc(100% + 7px) 0;padding:4px;border-radius:12px;
+  background:var(--panel);border:1px solid var(--edge);box-shadow:0 4px 12px #0009;color:var(--text)}
+#nixiActions [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer}
+#nixiActions [aria-selected=true],#nixiActions [aria-disabled=false]:hover{background:var(--panel2)}
+#nixiActions [aria-disabled=true]{color:var(--dim);cursor:default}
+#nixiActions kbd,#nixiActionStatus{color:var(--dim);font-size:11px}
+#nixiActionStatus{padding:4px 8px}
 .round{flex:none;width:30px;height:30px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer}
 #go{background:var(--acc);color:#fff}
 #clipB{background:var(--panel2);color:var(--dim)} #clipB:hover{color:#fff}
@@ -1199,7 +1206,12 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 
 <form id="ask" autocomplete="off">
   <button id="clipB" class="round nx" type="button" title="Attach a screenshot (right-click: clipboard)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
-  <input id="input" spellcheck="false" placeholder="ask anything…">
+  <input id="input" spellcheck="false" placeholder="ask anything…" aria-label="Ask Nixi" role="combobox"
+    aria-autocomplete="list" aria-controls="nixiActionOptions" aria-expanded="false">
+  <div id="nixiActions" hidden>
+    <div id="nixiActionOptions" role="listbox" aria-label="Nixi actions"></div>
+    <div id="nixiActionStatus" role="status" hidden></div>
+  </div>
   <button id="go" class="round" type="submit" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 </form>
 
@@ -4246,16 +4258,102 @@ function toolLabel(name,detail){
 }
 
 /* ================= ask box ================= */
+const DESKTOP_ACTIONS=[
+  {id:'settings',label:'Nixi Settings',terms:['settings','preferences'],key:'Ctrl+,'},
+  {id:'history',label:'Nixi History',terms:['history','past chats'],key:'Ctrl+H'},
+  {id:'mute',label:'Nixi Voice Mute Toggle',terms:['mute','unmute','silence'],key:'Ctrl+M'}
+];
+const actionList=$('#nixiActions'), actionOptions=$('#nixiActionOptions'), actionStatus=$('#nixiActionStatus');
+let actionIndex=-1;
+function actionBlocked(){ return pwReq?'Finish the password request first':pendingAppr?'Answer the approval request first':''; }
+function desktopAction(id){
+  const action=DESKTOP_ACTIONS.find(a=>a.id===id);
+  if(!action) return;
+  const blocked=actionBlocked();
+  if(blocked) return tick(blocked,true);
+  return slash('/'+action.id);
+}
+function selectAction(index){
+  actionIndex=index;
+  [...actionOptions.children].forEach((row,i)=>row.setAttribute('aria-selected',String(i===index)));
+  if(index<0) input.removeAttribute('aria-activedescendant');
+  else input.setAttribute('aria-activedescendant',actionOptions.children[index].id);
+}
+function closeActionSearch(){
+  if(actionList.hidden) return;
+  actionList.hidden=true;
+  input.setAttribute('aria-expanded','false');
+  selectAction(-1);
+  sendRegion(true);
+}
+function positionActionSearch(){
+  actionList.style.marginBottom=$('#atts').offsetHeight+'px';
+}
+function refreshActionSearch(){
+  if(!ask.classList.contains('on')||!input.value.startsWith('/')) return closeActionSearch();
+  const query=input.value.slice(1).trim().toLowerCase();
+  const rank=a=>[a.label.toLowerCase(),a.id,...a.terms].reduce((best,term)=>
+    Math.min(best,term===query?0:term.startsWith(query)?1:2),2);
+  const options=DESKTOP_ACTIONS.filter(a=>rank(a)<2).sort((a,b)=>rank(a)-rank(b));
+  if(!options.length) return closeActionSearch();
+  const blocked=actionBlocked();
+  actionOptions.replaceChildren(...options.map(a=>{
+    const row=document.createElement('div'), shortcut=document.createElement('kbd');
+    row.id='nixi-action-'+a.id;
+    row.dataset.action=a.id;
+    row.setAttribute('role','option');
+    row.setAttribute('aria-disabled',String(!!blocked));
+    shortcut.textContent=a.key;
+    row.append(a.label,shortcut);
+    return row;
+  }));
+  actionStatus.textContent=blocked;
+  actionStatus.hidden=!blocked;
+  actionList.hidden=false;
+  input.setAttribute('aria-expanded','true');
+  selectAction(query&&!blocked?0:-1);
+  positionActionSearch();
+  sendRegion(true);
+}
+function chooseAction(id){
+  if(actionBlocked()) return tick(actionBlocked(),true);
+  input.value='';
+  hideAsk();
+  desktopAction(id);
+}
+input.addEventListener('compositionstart',closeActionSearch);
+input.addEventListener('compositionend',refreshActionSearch);
+input.addEventListener('input',e=>{ if(!e.isComposing) refreshActionSearch(); });
+input.addEventListener('keydown',e=>{
+  if(e.isComposing) return e.stopPropagation();
+  if(actionList.hidden||e.ctrlKey||e.altKey||e.metaKey) return;
+  if(e.key==='Escape') closeActionSearch();
+  else if((e.key==='ArrowUp'||e.key==='ArrowDown')&&!actionBlocked()){
+    const n=actionOptions.children.length, up=e.key==='ArrowUp';
+    selectAction(actionIndex<0?(up?n-1:0):(actionIndex+n+(up?-1:1))%n);
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+actionList.addEventListener('mousedown',e=>e.preventDefault());
+actionList.addEventListener('click',e=>{ const row=e.target.closest('[data-action]'); if(row) chooseAction(row.dataset.action); });
 function showAsk(pre){ menu(false); closePanels();
   if(!ask.classList.contains('on')){ endListening(); post('/api/follow',{act:'hold',on:true}).catch(()=>{}); }
-  ask.classList.add('on'); if(pre!=null) input.value=pre; input.focus(); }
+  ask.classList.add('on'); if(pre!=null) input.value=pre; input.focus(); refreshActionSearch(); }
 function hideAsk(){ if(ask.classList.contains('on')) post('/api/follow',{act:'hold',on:false}).catch(()=>{});
-  ask.classList.remove('on'); input.blur(); }
-ask.addEventListener('submit',e=>{ e.preventDefault(); agentStop(); const v=input.value; input.value=''; hideAsk(); send(v); });
+  ask.classList.remove('on'); closeActionSearch(); input.blur(); }
+ask.addEventListener('submit',e=>{ e.preventDefault();
+  if(!actionList.hidden){
+    const blocked=actionBlocked();
+    if(blocked) return tick(blocked,true);
+    if(actionIndex>=0) return chooseAction(actionOptions.children[actionIndex].dataset.action);
+  }
+  agentStop(); const v=input.value; input.value=''; hideAsk(); send(v); });
 
 /* ================= attachments: screenshots & clipboard ================= */
 let atts=[];
-function renderAtts(){ $('#atts').innerHTML=atts.map((a,i)=>`<div class="at">${a.kind==='clip'?'📋':'📷'} ${esc(a.label)}<button data-rm="${i}" title="remove">✕</button></div>`).join(''); }
+function renderAtts(){ $('#atts').innerHTML=atts.map((a,i)=>`<div class="at">${a.kind==='clip'?'📋':'📷'} ${esc(a.label)}<button data-rm="${i}" title="remove">✕</button></div>`).join('');
+  if(!actionList.hidden){ positionActionSearch(); sendRegion(true); } }
 $('#atts').addEventListener('click',e=>{ const b=e.target.closest('[data-rm]'); if(b){ atts.splice(+b.dataset.rm,1); renderAtts(); } });
 async function shoot(kind,quiet){
   const hideMe=(kind==='screen'||kind==='window')&&NATIVE&&!hiddenNow;
@@ -4291,13 +4389,15 @@ const CLIP_RE=/\bclipboard\b|\b(i|i've|i have|i just) (just )?copied\b|\bwhat i 
 let pwReq=null; const pwEl=$('#pwbox'), pwIn=$('#pwIn');
 function askPass(ev){
   pwReq=ev; if(hiddenNow) native('show'); if(info.hover) comeBack();
+  if(!actionList.hidden) refreshActionSearch();
   $('#pwQ').textContent=ev.retry?'That didn\'t work — try again':'He needs root for this';
   $('#pwHint').textContent='typed straight to sudo — never saved';
   pwIn.value=''; pwEl.classList.add('on'); document.body.classList.add('pw'); if(ev.retry){ pwEl.classList.remove('bad'); pwEl.offsetWidth; pwEl.classList.add('bad'); }
   native('kbd:grab'); setTimeout(()=>pwIn.focus(),60); poke(ev.retry?'sad':'pleading',1600); sfx('remind');
 }
 function pwAnswer(pw){ const r=pwReq; if(!r) return; post('/api/askpass/answer',{id:r.id,pw}); pwClose(); poke(pw==null?'sad':'joy',900); }
-function pwClose(){ pwReq=null; pwIn.value=''; pwEl.classList.remove('on','bad'); document.body.classList.remove('pw'); native('kbd:release'); pwIn.blur(); }
+function pwClose(){ pwReq=null; pwIn.value=''; pwEl.classList.remove('on','bad'); document.body.classList.remove('pw'); native('kbd:release'); pwIn.blur();
+  if(!actionList.hidden) refreshActionSearch(); }
 function pwGone(id){ if(pwReq&&pwReq.id===id) pwClose(); }
 pwEl.addEventListener('submit',e=>{ e.preventDefault(); if(pwIn.value) pwAnswer(pwIn.value); });
 pwEl.addEventListener('click',e=>{ if(e.target.closest('[data-pw="no"]')) pwAnswer(null); });
@@ -4318,6 +4418,7 @@ function cardPlace(){   // centred on him, below his arms (reach, as CP.geo), in
 const agentName=n=>({claude:'Claude',codex:'Codex',agy:'agy'}[n]||String(n||'').replace(/^./,c=>c.toUpperCase()));
 function nextApproval(){
   pendingAppr=apprQ.shift()||null;
+  if(!actionList.hidden) refreshActionSearch();
   if(pendingAppr) remClose();
   document.body.classList.toggle('appr',!!pendingAppr); apEl.classList.toggle('on',!!pendingAppr);
   if(!pendingAppr){ cardWant=[0,0]; sizeWindow(); return; }
@@ -5436,12 +5537,16 @@ function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted
 
 // hidden (Esc, hide, closing him) = fully off: he stops talking and the server closes the mic — no "hey Nixi" until
 // he's shown again (Start menu, your hotkey, or `nixi-companion`)
-window.nixiHidden=()=>{ hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
-window.nixiShown=()=>{ hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
-  post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(pendingAppr||busy) return;
-  if(info.listen_on_show&&!info.hover) setTimeout(()=>startRec('auto'),450); else setTimeout(()=>poke('wink',900),350); }); };
+let showCycle=0;
+window.nixiHidden=()=>{ showCycle++; hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
+window.nixiShown=(quietAction=false)=>{ const cycle=++showCycle; hiddenNow=false; rxCheck(); dozing=false; restore(15000);
+  post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true);
+  if(cycle!==showCycle||quietAction||pendingAppr||busy) return;
+  if(info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!pendingAppr&&!busy) startRec('auto'); },450);
+  else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
 window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
+  if(c.startsWith('action:')){ showCycle++; return desktopAction(c.slice(7)); }
   if(c==='home'){ return comeBack(); }
   if(c==='listen'){ await comeBack(); if(rec) stopRec(false); else startRec('auto'); }
   else if(c==='look'){ await comeBack(); shoot('window').then(j=>{ if(j) startRec('auto'); }); }
@@ -5488,7 +5593,7 @@ function sendRegion(force){
   if(menuOn) $$('.mb').forEach(b=>add(b,2));
   if(MIR.owner==='agent'&&!inBar&&!document.body.classList.contains('calm')) add(MX.mk,6);
   if(document.body.classList.contains('calm')&&MIR.owner==='agent') add($('#mirBar'),2);
-  if(ask.classList.contains('on')) add(ask,4);
+  if(ask.classList.contains('on')){ add(ask,4); if(!actionList.hidden) add(actionList,4); }
   if(chip.classList.contains('act')&&chip.classList.contains('on')) add(chip,4);
   add($('#musChip'),4); add($('#musCard'),4); if(!$('#phoneDone').hidden) add($('#phoneDone'),4);
   if(!remEl.hidden&&remAllowed()) add(remEl,4);
@@ -5595,7 +5700,7 @@ E.body.addEventListener('click',()=>{ if(dragged){ dragged=false; return; } down
 E.body.addEventListener('contextmenu',e=>{ e.preventDefault(); hideAsk(); closePanels(); G.jelly.kick(.4); menu(!menuOn); });
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mouseup',()=>{ if(dragNative){ dragNative=false; native('dragend'); } downAt=null; });
-addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#atts,#pwbox,#mirBar')){ menu(false); closePanels(); if(!input.value) hideAsk(); } });
+addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#atts,#pwbox,#mirBar')){ menu(false); closePanels(); closeActionSearch(); if(!input.value) hideAsk(); } });
 
 function textStep(cur,dir){
   if(dir==='reset') return 1;
