@@ -118,7 +118,7 @@ for(const [character,zoom,background,kind] of [['skull',1.25,'#f5f5f5','rain'],[
     const tie=box(SIT_P.tie), jaw=$('#body .tJaw');
     return [art.getAttribute('display')!=='none'&&+art.getAttribute('opacity')>.9&&wx.left>=0&&wx.right<=innerWidth&&wx.top>=0&&wx.bottom<=innerHeight, !overlap(wx,box($('#face'))),
       !overlap(wx,cue), !overlap(wx,halo), !overlap(halo,cue), hit===mark,
-      !jaw||+SIT_P.tie.getAttribute('opacity')>.9&&tie.top>box(jaw).bottom];`);
+      !jaw||+SIT_P.tie.getAttribute('opacity')>.9&&tie.top>box(jaw).bottom&&tie.top-box($('#body .ball')).bottom<4];`);
   check(`${character} at ${zoom}: weather leaves face, halo and calendar clear, calendar is clickable, tie clears Skull jaw`, placement.every(Boolean), JSON.stringify(placement));
 }
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });

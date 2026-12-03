@@ -2233,8 +2233,8 @@ const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
   for(const root of roots) for(const e of root.querySelectorAll('.anc')){
     const [dx,dy]=character.anchors[e.dataset.a]||[0,0]; e.setAttribute('transform',`translate(${dx} ${dy})`);
-    // Skull's tie knot starts below the jaw, while the animated group keeps its own pivot.
-    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 86) scale(.65) translate(0 -58)':'');
+    // Place the Skull's knot against the base of the skull, below the moving teeth.
+    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 79) scale(.65) translate(0 -58)':'');
     e.style.display=bodyFits(character,e.dataset.fit||'')?'':'none'; }
 }
 // ---- reactions (#208): a short silent animation for what he senses. The art is REACT; it goes into #rxSky / #rxBack / #rxFront.
