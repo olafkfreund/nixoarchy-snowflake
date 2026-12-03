@@ -791,5 +791,74 @@ class RoomTest(unittest.TestCase):
                 w._apply_region.assert_called_once_with()
 
 
+class NativeFocusTests(unittest.TestCase):
+    def setUp(self):
+        self.ns = window_methods("_map", "_remap", "_unmap", "_set_monitor", "_kbd_quiet", "keyboard", "hide", "_restore_map")
+        self.ns["KBD_BACK_MS"] = 400
+        self.w = self.ns["Window"]()
+        self.w.win, self.w.view = Mock(), Mock()
+        self.w.win.get_visible.return_value = True
+        self.w.win.hide.side_effect = lambda: setattr(self.w.win.get_visible, "return_value", False)
+        self.w.win.show_all.side_effect = lambda: setattr(self.w.win.get_visible, "return_value", True)
+        self.w.layer, self.w.hover, self.w.kbd_grab = True, False, False
+        self.w.shown, self.w.kbd_gen, self.w.map_gen = True, 0, 0
+        self.w._kbd_mode, self.w._apply_region, self.w._js = Mock(), Mock(), Mock()
+
+    def queued(self):
+        return self.ns["GLib"].timeout_add.call_args.args[1]
+
+    def test_hide_invalidates_delayed_map_and_keyboard_restore(self):
+        self.w._map()
+        restore = self.queued()
+        self.w._remap()
+        remap = self.queued()
+        self.w.hide()
+        self.w.win.show_all.reset_mock()
+        self.w._kbd_mode.reset_mock()
+        restore()
+        remap()
+        self.w._restore_map()
+        self.w.win.show_all.assert_not_called()
+        self.w._kbd_mode.assert_not_called()
+
+    def test_only_latest_remap_restores_the_region(self):
+        self.w._remap()
+        older = self.queued()
+        self.w._map()  # an explicit show between the two restacks
+        self.w.win.show_all.reset_mock()
+        self.w._remap()
+        latest = self.queued()
+        older()
+        latest()
+        self.w.win.show_all.assert_called_once_with()
+        self.w._apply_region.assert_called_once_with()
+
+    def test_monitor_moves_only_restore_click_to_focus_on_current_map(self):
+        callbacks = []
+        for transition in range(100):
+            self.w._set_monitor(transition % 2)
+            callbacks.append(self.queued())
+        self.w._kbd_mode.reset_mock()
+        for restore in callbacks[:-1]:
+            restore()
+        self.w._kbd_mode.assert_not_called()
+        callbacks[-1]()
+        self.w._kbd_mode.assert_called_once_with("on_demand")
+        self.w.view.grab_focus.assert_not_called()
+
+    def test_monitor_restore_never_overrides_explicit_focus(self):
+        self.w._map()
+        before_move = self.queued()
+        self.w._set_monitor(object())
+        after_move = self.queued()
+        self.w.keyboard(True)
+        self.w.view.grab_focus.assert_called_once_with()
+        self.w.keyboard(False)
+        self.w._kbd_mode.reset_mock()
+        before_move()
+        after_move()
+        self.w._kbd_mode.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

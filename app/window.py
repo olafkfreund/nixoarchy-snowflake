@@ -360,6 +360,7 @@ class NixiWindow:
         w.set_resizable(False)
         w.set_default_size(self._px(W), self._px(H))
         w.set_size_request(self._px(W), self._px(H))
+        w.set_focus_on_map(False)
         w.set_keep_above(True)
         w.set_type_hint(Gdk.WindowTypeHint.UTILITY)       # i3/sway(X) float utility windows by default
         w.set_app_paintable(True)
@@ -390,6 +391,7 @@ class NixiWindow:
         self.bar, self.bar_home = None, None    # top bar: merged into a screen edge as a notch (None = the blob)
         self.pmoving = False                    # moving a panel by its header: no docking, no undocking
         self.hypr = Hypr()                      # (before _load_pos: a saved connector name needs it)
+        self.map_gen = self.kbd_gen = 0
         self.layer = GtkLayerShell is not None
         self.mon_i, self.mx, self.my = 0, 0, 0
         if self.layer:
@@ -456,7 +458,6 @@ class NixiWindow:
         self.mons = None
         if self.hypr.ok() and not self.layer:
             GLib.timeout_add(400, self._hypr_setup)
-        GLib.timeout_add(1500, self._tell_page)
         self.hpos = None          # where the window is (hover mode), smoothed
         self.last_sent = None
         self.rects = None
@@ -694,12 +695,18 @@ class NixiWindow:
         return False
 
     def keyboard(self, grab):
-        """While his password card is up, take the keyboard so you can just type (layer-shell windows normally only get
-        it when clicked)."""
+        """Take the keyboard for a typing field, then return to click-to-focus."""
         if not self.layer:
-            self.win.present()
+            if grab and self.win.get_visible():
+                self.win.present()
             return
-        self.kbd_grab = bool(grab)
+        if not grab and not self.kbd_grab:
+            return
+        self.kbd_gen += 1
+        if not self.win.get_visible():
+            self.kbd_grab = False
+            return
+        self.kbd_grab = grab
         self._kbd_mode("exclusive" if grab else "on_demand")
         if grab:
             self.view.grab_focus()
@@ -721,8 +728,15 @@ class NixiWindow:
         if not self.layer or self.kbd_grab:
             return
         self._kbd_mode("none")
-        self.kbd_gen = n = getattr(self, "kbd_gen", 0) + 1
-        GLib.timeout_add(KBD_BACK_MS, lambda: (self.kbd_grab or n != self.kbd_gen or self._kbd_mode("on_demand"), False)[1])
+        self.kbd_gen += 1
+        generation = self.kbd_gen
+
+        def restore():
+            if generation == self.kbd_gen and self.win.get_visible():
+                self._kbd_mode("on_demand")
+            return False
+
+        GLib.timeout_add(KBD_BACK_MS, restore)
 
     def _set_monitor(self, mon):
         self._kbd_quiet()
@@ -730,6 +744,7 @@ class NixiWindow:
 
     def _map(self):
         """Show the window without taking the keyboard from the focused one (#232)."""
+        self.map_gen += 1
         self._kbd_quiet()
         self.win.show_all()
 
@@ -925,8 +940,23 @@ class NixiWindow:
 
     def _remap(self):
         """Re-map at the GTK level only (no page callbacks: nixiHidden would put him to sleep) → stacks above the card."""
+        if not self.win.get_visible():
+            return
+        self._unmap()
+        generation = self.map_gen
+
+        def restack():
+            if generation == self.map_gen:
+                self._map()
+                self._apply_region()
+            return False
+
+        GLib.timeout_add(30, restack)
+
+    def _unmap(self):
+        self.map_gen += 1
+        self.kbd_gen += 1
         self.win.hide()
-        GLib.timeout_add(30, lambda: (self._map(), self._apply_region(), False)[2])
 
     def aside_off(self):
         a, self.aside = self.aside, None
@@ -964,7 +994,8 @@ class NixiWindow:
         # X11 / XWayland: always-on-top window is the normal mode there, nothing to complain about. Only a plain Wayland
         # window (no layer-shell and no XWayland) can end up behind other apps — then say why on screen.
         why = "" if self.layer or self._x11() else ("; ".join(LAYER_WHY) or "layer-shell isn't available")
-        self._js(f"window.nixiMode&&nixiMode({json.dumps({'layer': self.layer, 'cursor': self.hypr.ok() or self._x11(), 'why': why})})")
+        regions = hasattr(cairo, "Region") and (self.layer or self.win.get_display().supports_input_shapes())
+        self._js(f"window.nixiMode&&nixiMode({json.dumps({'layer': self.layer, 'passiveRegions': regions, 'cursor': self.hypr.ok() or self._x11(), 'why': why})})")
         return False
 
     def _hypr_setup(self):
@@ -981,9 +1012,9 @@ class NixiWindow:
         except (AttributeError, TypeError):
             self.view.run_javascript(code, None, None, None)
 
-    def _doze_show(self):
-        """Wake from a doze: reappear where he was, without stealing focus or announcing himself."""
-        if self.hover:
+    def _restore_map(self):
+        """Return from a temporary hide without presenting or overriding an explicit hide."""
+        if not self.shown or self.win.get_visible():
             return
         self._map()
         self._apply_region()
@@ -1010,8 +1041,9 @@ class NixiWindow:
         if self.hover:
             self.cursor_hidden(False)
         self.shown = False
+        self.kbd_grab = False
         self._js("window.nixiHidden&&nixiHidden()")
-        self.win.hide()
+        self._unmap()
 
     def toggle(self):
         if self.hover:                       # he's being the cursor: calling him brings him home instead of hiding him
@@ -1504,6 +1536,7 @@ class NixiWindow:
     def _start_page(self):
         def loaded(_view, ev):
             if ev == WebKit2.LoadEvent.FINISHED:
+                self._tell_page()
                 self._push_zoom()
                 self._send_corner()
                 if self.actions_pending:
@@ -1579,8 +1612,8 @@ class NixiWindow:
          "wide:on": lambda: self.set_wide(True), "wide:off": lambda: self.set_wide(False),
          "kbd:grab": lambda: self.keyboard(True), "kbd:release": lambda: self.keyboard(False),
          "code:on": lambda: self.set_wide(True, "code"), "code:off": lambda: self.set_wide(False, "code"),
-         "peek:hide": self.win.hide, "peek:show": self.show,
-         "doze:hide": self.win.hide, "doze:show": self._doze_show,
+         "peek:hide": self._unmap, "peek:show": self._restore_map,
+         "doze:hide": self._unmap, "doze:show": lambda: None if self.hover else self._restore_map(),
          "follow:on": lambda: setattr(self, "follow_focus", True), "follow:off": lambda: setattr(self, "follow_focus", False),
          "aside:set-on": lambda: setattr(self, "step_aside", True), "aside:set-off": lambda: setattr(self, "step_aside", False),
          }.get(msg, (lambda: self.go_monitor(msg[8:])) if msg.startswith("monitor:") else

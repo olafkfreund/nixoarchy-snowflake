@@ -15,6 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send("Page.enable"); await send("Runtime.enable");
+await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 const exc = new Set(); ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.method === "Runtime.exceptionThrown") exc.add(m.params.exceptionDetails.exception?.description?.split("\n").slice(0, 2).join(" | ")); });
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
 const waitFor = async (js, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(`return !!(${js})`)) return true; await sleep(60); } return false; };
@@ -34,12 +35,33 @@ const click = async sel => { const r = await ev(`const b=document.querySelector(
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: r[0], y: r[1], button: "left", clickCount: 1 }); };
 const calls = () => ev("return __calls.splice(0)");
 
+// Native region messages use the compositor capability even with the default preference.
+await ev(`window.__native=[]; window.webkit={messageHandlers:{nixiui:{postMessage:m=>__native.push(m)}}};
+  info.click_through=false; nixiMode({layer:true,passiveRegions:true}); return 1`);
+const region = () => ev("sendRegion(true); return JSON.parse(__native.filter(m=>m.startsWith('region:')).at(-1).slice(7))");
+const passive = await region();
+check(Array.isArray(passive) && passive.length && !passive.some(([x,y,w,h])=>x<=330&&y<=450&&x+w>330&&y+h>450), "empty floating corner passes clicks", JSON.stringify(passive));
+await ev("document.body.classList.add('bar','e-top'); return 1");
+const notch = await region();
+check(notch.some(([, ,w,h])=>w===150&&h===52) && !notch.some(([x,y,w,h])=>x<=330&&y<=450&&x+w>330&&y+h>450), "passive notch keeps its eye target and passes the empty corner");
+await ev("document.body.classList.remove('bar','e-top'); nixiMode({layer:false,passiveRegions:false}); return 1");
+check(await region() === null, "unsupported window keeps its whole-window default");
+await ev("nixiMode({layer:true,passiveRegions:true}); __native.length=0; showAsk(); return 1");
+check(await ev("return document.activeElement===input && __native.includes('kbd:grab')"), "explicit typing requests keyboard focus");
+await ev("hideAsk(); return 1");
+check(await ev("return __native.includes('kbd:release')"), "closing typing releases focus");
+
 // 1. the card: head line, fits the window, no always, terminal button
 await card(); await waitFor("pendingAppr");
 const g = await ev(`const r=apEl.getBoundingClientRect(); return {q:$('#apQ').textContent, l:r.left, t:r.top, r:r.right, b:r.bottom, vw:innerWidth, vh:innerHeight, wx:cardWant[0], wy:cardWant[1], al:apEl.querySelector('[data-ans="always"]').offsetParent===null, term:$('#apTerm').offsetParent!==null}`);
 check(g.q === "Codex · proj wants to run", "head line names the agent and project", g.q);
 check(g.l >= 0 && g.t >= 0 && g.r <= 340 + g.wx + 1 && g.b <= 460 + g.wy + 1, "the card fits the window it asks for", JSON.stringify(g));
 check(g.al && g.term, "no always button, terminal button shown");
+
+await ev("info.click_through=true; return 1");
+const approvalRegions = await region();
+const buttons = await ev("return [...apEl.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>{const r=b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]})");
+check(buttons.length && buttons.every(([cx,cy])=>approvalRegions.some(([x,y,w,h])=>x<=cx&&cx<x+w&&y<=cy&&cy<y+h)), "shaped input covers each visible approval button");
 
 // 2. a trusted click on yes sends the key; a click on no and the keyboard path do not
 await sleep(300);

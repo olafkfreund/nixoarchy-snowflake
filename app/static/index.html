@@ -4291,12 +4291,15 @@ function toolLabel(name,detail){
 }
 
 /* ================= ask box ================= */
+ask.addEventListener('focusout',e=>{ if(ask.classList.contains('on')&&!ask.contains(e.relatedTarget)&&!pwReq) native('kbd:release'); });
 function showAsk(pre,keepPanels=false){ menu(false); if(!keepPanels) closePanels();
   if(!ask.classList.contains('on')){ endListening(); post('/api/follow',{act:'hold',on:true}).catch(()=>{}); }
-  ask.classList.add('on'); if(pre!=null) input.value=pre; input.focus(); }
+  ask.classList.add('on'); if(pre!=null) input.value=pre;
+  if(!pwReq){ native('kbd:grab'); input.focus(); } sendRegion(true); }
 function hideAsk(){ if(picker) closeActions();
-  if(ask.classList.contains('on')) post('/api/follow',{act:'hold',on:false}).catch(()=>{});
-  ask.classList.remove('on'); input.blur(); }
+  if(!ask.classList.contains('on')) return;
+  post('/api/follow',{act:'hold',on:false}).catch(()=>{});
+  ask.classList.remove('on'); input.blur(); if(!pwReq) native('kbd:release'); sendRegion(true); }
 ask.addEventListener('submit',e=>{ e.preventDefault();
   if(picker?.matches.length) return invokeAction(picker.matches[picker.index].id);
   agentStop(); const v=input.value; hideAsk(); input.value=''; send(v); });
@@ -4343,7 +4346,7 @@ function askPass(ev){
   $('#pwQ').textContent=ev.retry?'That didn\'t work — try again':'He needs root for this';
   $('#pwHint').textContent='typed straight to sudo — never saved';
   pwIn.value=''; pwEl.classList.add('on'); document.body.classList.add('pw'); if(ev.retry){ pwEl.classList.remove('bad'); pwEl.offsetWidth; pwEl.classList.add('bad'); }
-  native('kbd:grab'); setTimeout(()=>pwIn.focus(),60); poke(ev.retry?'sad':'pleading',1600); sfx('remind');
+  native('kbd:grab'); setTimeout(()=>{ if(pwReq===ev&&!hiddenNow) pwIn.focus(); },60); poke(ev.retry?'sad':'pleading',1600); sfx('remind');
 }
 function pwAnswer(pw){ const r=pwReq; if(!r) return; post('/api/askpass/answer',{id:r.id,pw}); pwClose(); poke(pw==null?'sad':'joy',900); }
 function pwClose(){ pwReq=null; pwIn.value=''; pwEl.classList.remove('on','bad'); document.body.classList.remove('pw'); native('kbd:release'); pwIn.blur(); }
@@ -5515,7 +5518,6 @@ function openActions(launcher=false){
   const inSlash=!launcher&&wasOpen&&focus===input&&input.value.startsWith('/');
   const p=picker={wasOpen,focus,draft:inSlash?'':input.value,index:0,
     monitor:NATIVE?'Checking monitors…':'Available in the Nixi window'};
-  if(launcher) p.grabbed=native('kbd:grab');
   showAsk(inSlash?input.value:'/',true);
   ask.classList.add('picking'); actionList.hidden=false; input.setAttribute('aria-expanded','true');
   if(NATIVE&&!native('actions:monitors')) p.monitor='Available in the Nixi window';
@@ -5525,7 +5527,6 @@ function openActions(launcher=false){
 window.nixiActionMonitors=reason=>{ if(picker){ picker.monitor=reason; renderActions(); } };
 function closeActions(){
   const p=picker; picker=null;
-  if(p.grabbed) native('kbd:release');
   ask.classList.remove('picking'); actionList.hidden=true;
   input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); input.value=p.draft;
   return p;
@@ -5643,7 +5644,7 @@ window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
   else if(c==='hover') toggleHover(); else if(c==='hover-on') toggleHover(true); else if(c==='hover-off') toggleHover(false); };
 
 // click-through: tell the window which bits are solid (the ball + whatever is open); the rest passes clicks to your desktop
-let lastRegion='';
+let lastRegion='', mode={layer:false,cursor:true};
 function calmCheck(){ document.body.classList.toggle('calm', setEl.classList.contains('on')||panelEl.classList.contains('on')||apEl.classList.contains('on'));
   const el=document.body.classList.contains('calm')&&MIR.owner==='agent'&&[setEl,panelEl,apEl].find(e=>e.classList.contains('on'));     // the red bar sits on top of whichever is open
   if(el){ const v=el.getBoundingClientRect(), B=document.body.getBoundingClientRect(), k=fitK||1, b=$('#mirBar').style;   /* scaled page: the body is the bar's containing block, so use its own units */
@@ -5670,7 +5671,8 @@ function sendRegion(force){
     rs.push([x0,y0,x1-x0,y1-y0]); };   // coarse grid: the region only changes when something opens/closes, not as he sways
   if(document.body.classList.contains('hover')){ HS.region(add); const s2=JSON.stringify(rs); if(force||lastRegion!==s2){ lastRegion=s2; native('region:'+s2); } return; }   // (hover: nothing takes clicks but a call's keys)
   const inBar=document.body.classList.contains('bar'), inPeek=document.body.classList.contains('peek');
-  if(!info.click_through&&!inBar&&!inPeek){ if(lastRegion!=='off'){ lastRegion='off'; native('region:null'); } return; }
+  const passive=mode.passiveRegions&&!menuOn&&!document.body.classList.contains('calm')&&!ask.classList.contains('on')&&!pwEl.classList.contains('on');
+  if(!passive&&!info.click_through&&!inBar&&!inPeek){ if(lastRegion!=='off'){ lastRegion='off'; native('region:null'); } return; }
   if(inBar){   // the notch: only a tight box round his eyes takes clicks; the rest of it (and what drops out of it) lets clicks through
     const edge=barEdge()||'top', r=$('#barPill').getBoundingClientRect(), R=Math.round;
     if(edge==='top') rs.push([R(r.left+r.width/2-75),R(r.top),150,52]);
@@ -5678,6 +5680,7 @@ function sendRegion(force){
     else rs.push([edge==='left'?R(r.left):R(r.right-68),R(r.top+r.height/2-65),68,130]);
   } else add(E.body,8);
   if(menuOn) $$('.mb').forEach(b=>add(b,2));
+  if(AM?.kind==='ask'&&performance.now()<AM.until&&!inBar) add(AMX.mk,2);
   if(MIR.owner==='agent'&&!inBar&&!document.body.classList.contains('calm')) add(MX.mk,6);
   if(document.body.classList.contains('calm')&&MIR.owner==='agent') add($('#mirBar'),2);
   if(ask.classList.contains('on')) add(ask,4);
@@ -5695,6 +5698,7 @@ function sendRegion(force){
   if(apEl.classList.contains('on')) add(apEl,4); if(pwEl.classList.contains('on')) add(pwEl,4);
   $$('#atts .at').forEach(a=>add(a,2));
   if(moreEl.classList.contains('on')) add(moreEl,2);
+  if(nixiEl.classList.contains('on')) add(nixiEl,2);
   const s=JSON.stringify(rs); if(!force&&s===lastRegion) return; lastRegion=s; native('region:'+s);
 }
 setInterval(()=>{ remSync(); HS.sync(); sendRegion(false); stageVisSync(); },400);
@@ -5748,8 +5752,8 @@ E.body.addEventListener('pointerdown',e=>{ if(e.button!==0||!document.body.class
 E.body.addEventListener('click',e=>{ if(eatClick){ eatClick=false; e.stopImmediatePropagation(); } },true);   // (the click that woke him opens no menu)
 E.body.addEventListener('mouseenter',()=>{ if(document.body.classList.contains('peek')) peekT=setTimeout(()=>restore(15000),300); });
 E.body.addEventListener('mouseleave',()=>{ clearTimeout(peekT); });
-let mode={layer:false,cursor:true}, dragNative=false;
-window.nixiMode=m=>{ mode=m;
+let dragNative=false;
+window.nixiMode=m=>{ mode=m; sendRegion(true);
   // he couldn't be an overlay: say why, right on screen, instead of silently being a window
   if(m&&!m.layer&&m.why&&!window.__whyShown){ window.__whyShown=true; setTimeout(()=>{ tick("I can't stay on top here — "+m.why,true); console.log('[nixi] not on top: '+m.why); },2500); } };
 // petting: rub the mouse back and forth over him
