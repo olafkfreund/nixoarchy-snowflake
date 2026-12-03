@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 161
 intent: intent/2026-12-03-161-nixi-workflow-controls.md
 ---
