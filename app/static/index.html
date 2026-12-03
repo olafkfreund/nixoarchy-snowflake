@@ -5371,8 +5371,12 @@ function renderSettings(){
       $('#textChips').innerHTML=[80,100,120,150].map(n=>`<button type="button" data-text="${n}" class="${ct===n?'on':''}" aria-pressed="${ct===n}">${n}%</button>`).join(''); } } }
   const L=curLook();
   miniNixi($('#set .hd .logo'),L,false);
-  $('#characterGrid').innerHTML=Object.entries(CHARACTERS).map(([id,c])=>`<button type="button" data-character="${id}" class="${(L.character||'snowflake')===id?'on':''}" aria-pressed="${(L.character||'snowflake')===id}"><svg viewBox="-125 -150 250 250" aria-hidden="true"></svg>${esc(c.label)}</button>`).join('');
-  $$('#characterGrid button').forEach(b=>miniNixi(b.querySelector('svg'),{...L,character:b.dataset.character,skin:'none'},false));
+  const grid=$('#characterGrid'), focused=grid.contains(document.activeElement)?document.activeElement.dataset.character:null;
+  grid.innerHTML=Object.entries(CHARACTERS).map(([id,c])=>`<button type="button" data-character="${id}" class="${(L.character||'snowflake')===id?'on':''}" aria-pressed="${(L.character||'snowflake')===id}"><svg viewBox="-125 -150 250 250" aria-hidden="true"></svg>${esc(c.label)}</button>`).join('');
+  grid.querySelectorAll('button').forEach(b=>{
+    miniNixi(b.querySelector('svg'),{...L,character:b.dataset.character,skin:'none'},false);
+    if(b.dataset.character===focused) b.focus({preventScroll:true});
+  });
   const worn=wornSkin(L), bodyL=CHARACTERS[L.character]||CHARACTERS.snowflake;
   { const ch=L.character||'snowflake', sel=$('#charVoice'); $('#charVoiceLabel').textContent=`Voice for ${bodyL.the===false?'':'the '}${bodyL.label}`;
     const opts=[['My voice','',false],...(info.voices||[]).map(v=>[v.label+(v.downloading?' ⇣':''),v.id,v.id==='robot'&&v.ready===false])], sig=JSON.stringify(opts);
@@ -5633,7 +5637,7 @@ setEl.addEventListener('click',e=>{
   const part=e.target.closest('#lookPrev [data-part], #partChips [data-part]');
   if(part&&part.dataset.part) return selectPart(part.dataset.part);
   if(bsw){ const v=bsw.dataset.sw; if(v===''){ const L=curLook(); L.skinColor=''; setLook({skinColor:''}).then(()=>selectPart('skin')); } else setPart(v); return; }
-  if(bc){ const id=bc.dataset.character; setLook({character:id}).then(()=>{ const n=$(`#characterGrid [data-character="${id}"]`); if(n) n.focus(); }); return; }   // (the save redraws the row: keep the keyboard on the one you picked)
+  if(bc){ bc.focus({preventScroll:true}); return setLook({character:bc.dataset.character}); }
   if(bk){ setLook({skin:bk.dataset.skin}).then(()=>{ poke(bk.dataset.skin==='none'?'wink':'excited',900); }); return; }
   if(bm) setSetting({model:bm.dataset.m}).then(()=>tick('model → '+bm.textContent));
   if(bv){ if(bv.disabled) return; setSetting({voice:bv.dataset.v},'#voiceErr').then(ok=>{ if(!ok) return; const vv=(info.voices||[]).find(x=>x.id===bv.dataset.v);

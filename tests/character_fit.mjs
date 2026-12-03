@@ -288,9 +288,10 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
         if(reached) break;
       }
       await new Promise(r=>setTimeout(r,50)); }
-    const now=grid().find(b=>b.dataset.character===__id);
+    const saved=(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character;
+    const now=tile();
     const drawn=grid().filter(b=>b.querySelector('svg path[data-part="body"]')?.getAttribute('d')===CHARACTERS[b.dataset.character].ball).length;
-    return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved:(await (await fetch('/api/state',{headers:hdr()})).json()).look?.character, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
+    return {count:grid().length, total:Object.keys(CHARACTERS).length, drawn, reached, live:BODY===CHARACTERS[__id], saved, pressed:now?.getAttribute('aria-pressed'), focused:document.activeElement===now};`);
   check(row.count===row.total && row.total>=4 && row.drawn===row.total && row.reached && row.live && row.saved===ID && row.pressed==="true" && row.focused, `${ID}: Character row previews, picks, saves and keeps focus`, JSON.stringify(row));
   if (newFace) {
     const gallery = await ev(grid + `return grid().filter(b=>['moth','deep-sea-diver','pocket-storm','porcelain-ghost','ember','wax-seal'].includes(b.dataset.character)).map(b=>b.textContent.trim())`);
