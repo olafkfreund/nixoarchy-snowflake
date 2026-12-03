@@ -200,6 +200,9 @@ the rows if the old package is selected during rollback.
   before checking the version marker. In the stock guest menu, Quickshell's
   subprocess PATH did not include the companion launcher even when a terminal's
   login shell could resolve it. The profile path comes from Home Manager.
+- Step 4 puts the in-app shortcut in the displayed row label as well as the
+  searchable description. Stock Omarchy displays the menu path as secondary
+  text and leaves the description out of the visible row.
 - Step 3 checks the graphical environment directly for the Nix package's
   read-only probe. The packaged closure provides GTK/WebKit, so the fuller
   GTK probe runs on selection. Source and standalone installs still probe

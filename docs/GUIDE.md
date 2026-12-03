@@ -775,21 +775,21 @@ keeps the menu from probing an older launcher.
     "icon": "󰙴"
   },
   "setup.nixi-companion.settings": {
-    "label": "Nixi Settings",
+    "label": "Nixi Settings · Ctrl+,",
     "aliases": ["settings", "preferences"],
     "description": "In Nixi: Ctrl+,",
     "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
     "action": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action settings"
   },
   "setup.nixi-companion.history": {
-    "label": "Nixi History",
+    "label": "Nixi History · Ctrl+H",
     "aliases": ["history", "past chats"],
     "description": "In Nixi: Ctrl+H",
     "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
     "action": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action history"
   },
   "setup.nixi-companion.mute": {
-    "label": "Nixi Voice Mute Toggle",
+    "label": "Nixi Voice Mute Toggle · Ctrl+M",
     "aliases": ["mute", "unmute", "silence"],
     "description": "In Nixi: Ctrl+M",
     "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
