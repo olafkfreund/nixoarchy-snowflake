@@ -271,7 +271,7 @@ DEFAULTS = {
     "phone_on": False,                                               # the phone through Flux (#231): off
     "whatsapp_on": False,
     "mail_on": False, "mail_accounts": [], "mail_model": "",       # hear and answer mail (#210): off, no address, no summaries
-    "notify_sound": True, "look_meeting": False, "look_music": False,
+    "notify_sound": True, "notify_app_overrides": {}, "look_meeting": False, "look_music": False,
     "look_beat": False, "notify_speak_subject": False,
     "look_fullscreen": False, "react_load": False, "react_break": False, "react_welcome": False,
     "workout": [], "water_every": 0,
@@ -336,7 +336,16 @@ SHARED_RULES = {
     **{k: ("list_str",) for k in ("agent_voice_mute", "notify_speak")},
     **{k: ("dict_str",) for k in ("voice_by_lang", "voice_by_character")},
     "look": ("look_dict",),
+    "notify_app_overrides": ("notify_app_dict",),
 }
+
+NOTIFY_APP_ID = re.compile(r"[a-z0-9][a-z0-9_. -]{0,59}")
+NOTIFY_APP_FIELDS = {"sound", "decoration"}
+
+
+def notify_app_row(row, inherit=False):
+    return isinstance(row, dict) and bool(row) and row.keys() <= NOTIFY_APP_FIELDS and all(
+        type(v) is bool or (inherit and v is None) for v in row.values())
 
 
 def _shared_value(value, rule):
@@ -357,6 +366,9 @@ def _shared_value(value, rule):
         return isinstance(value, list) and all(isinstance(x, str) for x in value)
     if kind == "dict_str":
         return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+    if kind == "notify_app_dict":
+        return isinstance(value, dict) and len(value) <= 64 and all(
+            NOTIFY_APP_ID.fullmatch(k) and k == k.strip() and notify_app_row(v) for k, v in value.items())
     if kind == "look_dict":
         hexc = lambda v: isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None   # noqa: E731
         ok = {**{k: hexc for k in ("body", "pupL", "pupR", "whiteL", "whiteR")},
@@ -409,6 +421,8 @@ def load_config():
             if user.get("stt_hint") == _OLD_STT_HINT:      # the old default → the new one applies (in memory only)
                 del user["stt_hint"]
                 print("[nixi] stt_hint: old default replaced", file=sys.stderr)
+            if not _shared_value(user.get("notify_app_overrides"), SHARED_RULES["notify_app_overrides"]):
+                user.pop("notify_app_overrides", None)
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -6665,6 +6679,12 @@ NOTIFY_FLAGS = ("proactive", "reactions", "news_watch", "notifications_takeover"
                 "look_fullscreen", "react_load", "react_break", "react_welcome",
                 "look_coding", "look_night", "look_weather", "look_party", "react_quips", "look_beat", "notify_speak_subject")
 NOTIFY_CATS = ("mail", "chat", "meeting", "video", "download", "other")
+PRESET_LOOK = ("look_meeting", "look_coding", "look_night", "look_weather")
+LOOK_PRESETS = {
+    "focus": {"presence": "bar", "hover": False, **dict.fromkeys(PRESET_LOOK, False)},
+    "expressive": {"presence": "orb", "hover": False, **dict.fromkeys(PRESET_LOOK, True)},
+}
+LIVE_SHARED_SETTINGS = frozenset((*LOOK_PRESETS["focus"], "bar_edge", "notify_app_overrides"))
 
 
 def card_text_value(raw):
@@ -6694,13 +6714,87 @@ def save_config(**kw):
         CONF_PATH.write_text(json.dumps(cur, indent=2) + "\n")
 
 
-def user_file_keys():
+def user_settings():
     with _config_lock:
         try:
-            data = json.loads(CONF_PATH.read_text(encoding="utf-8-sig"))
-            return set(data) if isinstance(data, dict) else set()
-        except (OSError, ValueError):
-            return set()
+            return _read_obj(CONF_PATH)[0] or {}
+        except ValueError:
+            return {}
+
+
+def user_file_keys():
+    return set(user_settings())
+
+
+def write_local_settings(data):
+    fd, tmp = tempfile.mkstemp(dir=CONF_PATH.parent, prefix=".config-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        os.replace(tmp, CONF_PATH)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def preset_undo(local):
+    undo = local.get("look_preset_undo")
+    if isinstance(undo, dict) and undo and undo.keys() <= LOOK_PRESETS["focus"].keys() and all(
+            v is None or _shared_value(v, SHARED_RULES[k]) for k, v in undo.items()):
+        return undo
+    return {}
+
+
+def change_look_preset(name):
+    with _config_lock:
+        local = _read_obj(CONF_PATH)[0] or {}
+        if name == "undo":
+            previous = preset_undo(local)
+            for key, value in previous.items():
+                if value is None:
+                    local.pop(key, None)
+                else:
+                    local[key] = value
+            local.pop("look_preset_undo", None)
+            changed = dict.fromkeys(previous)
+        else:
+            changed = {k: v for k, v in LOOK_PRESETS[name].items() if CFG.get(k) != v}
+            if changed:
+                local["look_preset_undo"] = {k: local[k] if k in local and _shared_value(local[k], SHARED_RULES[k]) else None
+                                             for k in changed}
+                local.update(changed)
+        if changed:
+            write_local_settings(local)
+            CFG.update({k: local.get(k, SHARED.get(k, DEFAULTS[k])) for k in changed})
+    if "look_weather" in changed:
+        Ambient.poke()
+
+
+def local_notification_apps(data):
+    apps = data.get("notify_app_overrides")
+    return apps if _shared_value(apps, SHARED_RULES["notify_app_overrides"]) else {}
+
+
+def change_notification_app(app, fields):
+    with _config_lock:
+        local = _read_obj(CONF_PATH)[0] or {}
+        apps = local_notification_apps(local)
+        row = {**apps.get(app, {}), **fields}
+        row = {k: v for k, v in row.items() if v is not None}
+        if row:
+            apps[app] = row
+        else:
+            apps.pop(app, None)
+        if len(apps) > 64:
+            return False
+        if apps:
+            local["notify_app_overrides"] = apps
+        else:
+            local.pop("notify_app_overrides", None)
+        write_local_settings(local)
+        CFG["notify_app_overrides"] = local.get("notify_app_overrides", SHARED.get("notify_app_overrides", {}))
+        return True
 
 
 # ---------------------------------------------------------------- claude code
@@ -10950,8 +11044,18 @@ def state_info():
     evoices = sorted(evoices, key=lambda v: not any(str(c).lower().split("-")[0] == wl for c in v.get("languages") or []))   # (voices speaking the language first)
     eng = tts_engine(True)
     by_character = CFG.get("voice_by_character")
+    local = user_settings()
+    app_overrides = local_notification_apps(local)
+    local_keys = set(local)
+    if not app_overrides:
+        local_keys.discard("notify_app_overrides")
     return {
-        "shared": SHARED, "overrides": sorted(user_file_keys() & SHARED.keys()),
+        "shared": SHARED, "overrides": sorted(local_keys & SHARED.keys()),
+        "setting_sources": {k: "local" if k in local_keys else "shared" if k in SHARED else "default"
+                            for k in (*LIVE_SHARED_SETTINGS, "look_music", "look_fullscreen", "look_party", "mic_device",
+                                      "agent_approvals", "notify_details", "notify_sound")},
+        "look_presets": LOOK_PRESETS, "look_preset_undo": bool(preset_undo(local)),
+        "local_notification_apps": app_overrides,
         "bridge": BRIDGED, "theme": THEME,
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
@@ -11406,15 +11510,7 @@ class Handler(BaseHTTPRequestHandler):
                                 cur["voice_by_lang"] = by_lang
                             else:
                                 cur.pop("voice_by_lang", None)       # (an empty local map would hide the shared one after the restart)
-                    fd, tmp = tempfile.mkstemp(dir=CONF_PATH.parent, prefix=".config-", suffix=".tmp")
-                    try:
-                        with os.fdopen(fd, "w", encoding="utf-8") as f:
-                            json.dump(cur, f, indent=2)
-                            f.write("\n")
-                        os.replace(tmp, CONF_PATH)
-                    finally:
-                        if os.path.exists(tmp):
-                            os.unlink(tmp)
+                    write_local_settings(cur)
                     if key == "voice":
                         CFG["voice_by_lang"] = {**(SHARED.get("voice_by_lang") or {}), **(by_lang or {})} if isinstance(by_lang, dict) else dict(SHARED.get("voice_by_lang") or {})
                     CFG[key] = SHARED[key]
@@ -11426,6 +11522,10 @@ class Handler(BaseHTTPRequestHandler):
                     AskPass.forget()
                 if key == "autostart":
                     sync_autostart()                 # (the login entries follow the reset, as a panel change does)
+                if key in LIVE_SHARED_SETTINGS:
+                    if key == "look_weather":
+                        Ambient.poke()
+                    return self._json({"ok": True, "state": state_info()})
                 try:
                     subprocess.Popen([_launcher(), "restart"], start_new_session=True, env=os.environ.copy(),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -11435,6 +11535,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "restart": restart})
             if p == "/api/settings":
                 b = json.loads(self._body() or b"{}")
+                if not isinstance(b, dict):
+                    return self._json({"error": "settings must be an object"}, 400)
+                if "look_preset" in b:
+                    name = b["look_preset"]
+                    if len(b) != 1 or not isinstance(name, str) or (name != "undo" and name not in LOOK_PRESETS):
+                        return self._json({"error": "invalid look preset"}, 400)
+                    change_look_preset(name)
+                    return self._json(state_info())
+                if "notification_app" in b:
+                    app = b["notification_app"]
+                    if not isinstance(app, str):
+                        return self._json({"error": "invalid notification app ID"}, 400)
+                    app = app.strip().lower()
+                    fields = {k: v for k, v in b.items() if k != "notification_app"}
+                    if not NOTIFY_APP_ID.fullmatch(app) or not notify_app_row(fields, inherit=True):
+                        return self._json({"error": "Use an app ID (letters, numbers, spaces, dots, underscores or hyphens) and an On, Off or Inherit preference."}, 400)
+                    if not change_notification_app(app, fields):
+                        return self._json({"error": "At most 64 local app overrides are allowed"}, 400)
+                    return self._json(state_info())
                 upd = {}
                 if BRIDGED:                              # nixi owns these
                     for k in ("trust", "root", "root_mode", "model", "auto_model", "autostart", "max_cost_usd", "auto_compact"):

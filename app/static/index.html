@@ -1027,6 +1027,12 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
     <div id="sharedList" hidden></div>
     <!-- ================= LOOK ================= -->
     <div class="tab on" id="panel-look" role="tabpanel" aria-labelledby="tab-look" data-tab="look">
+      <div class="row"><div class="t">Look presets</div><div class="h" id="placementSource"></div>
+        <div class="seg"><button type="button" data-look-preset="focus" aria-pressed="false">Focus</button><button type="button" data-look-preset="expressive" aria-pressed="false">Expressive</button></div>
+        <div class="h" id="lookPresetPreview" aria-live="polite" hidden></div>
+        <button type="button" class="btn sm" id="lookPresetApply" hidden>Apply preset</button>
+        <button type="button" class="btn sm" id="lookPresetUndo" hidden>Undo last preset</button>
+      </div>
       <div class="row lookrow">
         <div class="lookbox"><svg id="lookPrev" viewBox="-128 -150 256 256"></svg><div class="tapme" id="partName">tap a part of him</div></div>
         <div class="seg parts" id="partChips"></div>
@@ -1068,6 +1074,14 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="detailsSw"><span class="sw"></span><span class="l">Show the notification text<small>Otherwise he only shows the kind and the app. The text never goes to the agent or to disk; codes are always hidden.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="speakSubjSw"><span class="sw"></span><span class="l">Read mail subjects aloud<small>He says the subject of new mail when mail is one of the spoken kinds. Needs the notification text.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="nsoundSw"><span class="sw"></span><span class="l">Notification sounds<small>A short sound for each kind of notification.</small></span></label></div>
+      <div class="row"><div class="t">Notification app overrides</div>
+        <label for="notifyAppId" class="h">App ID from your desktop notification settings</label>
+        <input type="text" id="notifyAppId" list="notifyAppIds" maxlength="60" autocomplete="off" spellcheck="false"><datalist id="notifyAppIds"></datalist>
+        <div><label for="notifyAppSound">Sound</label> <select id="notifyAppSound"><option value="inherit">Inherit</option><option value="on">On</option><option value="off">Off</option></select></div>
+        <div><label for="notifyAppDecoration">Decoration</label> <select id="notifyAppDecoration"><option value="inherit">Inherit</option><option value="on">On</option><option value="off">Off</option></select></div>
+        <div class="h" id="notifyAppEffective" aria-live="polite"></div>
+        <button type="button" class="btn sm" id="notifyAppSave">Save app overrides</button><div class="h" id="notifyAppError" role="status"></div>
+      </div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookMeetSw"><span class="sw"></span><span class="l">Tie in meetings<small>He puts on a tie while Meeting Mode is on or a calendar item is a minute away.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookMusicSw"><span class="sw"></span><span class="l">Headphones for music<small>He wears headphones while a player is playing.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookBeatSw"><span class="sw"></span><span class="l">Pulse to the beat<small>He listens to what's playing (not your mic) while music plays. Needs headphones for music.</small></span></label></div>
@@ -3491,6 +3505,14 @@ const NOTE={mail:['✉','New mail','#4d6fb7','reading',2200,'pop'], chat:['💬'
   download:['⬇','Download','#3ddc84','t_beam',1600,'done'], job:['✔','A long command finished','#3ddc84','t_beam',1800,'done'], other:['🔔','Notification','#7fd6ae','curious',1000,'pop']};
 const notifyQ=[]; let notifyRow=null, notifyAt=0, notifyBurst={cat:'',n:0,t:0};
 const APP_NAMES={'teams-for-linux':'Teams','web.whatsapp.com':'WhatsApp','www.messenger.com':'Messenger','messenger.com':'Messenger','thunderbird':'Thunderbird','geary':'Geary','slack':'Slack','discord':'Discord','signal':'Signal','element':'Element','telegramdesktop':'Telegram','firefox':'Firefox','chromium':'Chromium','google-chrome':'Chrome','brave-browser':'Brave'};   // what people call the app
+const notifyAppId=raw=>String(raw||'').trim().toLowerCase();
+function appPreference(app,key){
+  const local=info.local_notification_apps||{}, shared=info.shared?.notify_app_overrides||{};
+  if(Object.hasOwn(local,app)&&Object.hasOwn(local[app],key)) return [local[app][key],'local',true];
+  if(Object.hasOwn(shared,app)&&Object.hasOwn(shared[app],key)) return [shared[app][key],'shared',true];
+  return key==='sound'?[info.notify_sound!==false,info.setting_sources?.notify_sound||'default',false]:[true,'default',false];
+}
+function notifyDecorate(ev){ const [on,,override]=appPreference(notifyAppId(ev.app),'decoration'); return on&&(!override||!quietNow()); }
 const notifyWho=ev=>{ const raw=(ev.source||ev.app||'').trim(); return APP_NAMES[raw.toLowerCase()]||raw; };
 function notifyText(ev,n){ if(ev.app==='nixi-job') return '✔ '+(ev.summary||NOTE.job[1]);   // a long command finished (the shell hook)
   const c=NOTE[ev.category]||NOTE.other, who=notifyWho(ev);
@@ -3529,7 +3551,7 @@ function notifyIn(ev){
   const now=performance.now(); ev.rt=now;                  // (only a row that is SHOWN counts as seen: the server gives the rest back to the shell)
   if(!ev.card&&notifyRow&&notifyRow.key===ev.key&&notifyRow.span.isConnected){ notifyRow.span.textContent=notifyText(ev,1); noteIcon(notifyRow,ev); notifySeen(ev.key); return; }   // an update: no new arrival
   notifyBurst=notifyBurst.cat===ev.category&&now-notifyBurst.t<3000?{cat:ev.category,n:notifyBurst.n+1,t:notifyBurst.t}:{cat:ev.category,n:1,t:now};
-  if(ev.category==='chat'&&propOn&&propOn.cat==='chat'&&now<propOn.until){ propOn.n=(propOn.n||1)+1; propOn.until=now+2800; G.sitChat.kick(.45); if(SIT_P) propIcon(SIT_P.chat,ev); }   // (one bubble, ×N)
+  if(ev.category==='chat'&&notifyDecorate(ev)&&propOn&&propOn.cat==='chat'&&now<propOn.until){ propOn.n=(propOn.n||1)+1; propOn.until=now+2800; G.sitChat.kick(.45); if(SIT_P) propIcon(SIT_P.chat,ev); }   // (one bubble, ×N)
   if(!ev.card&&notifyBurst.n>2&&notifyRow&&!notifyRow.card&&notifyRow.span.isConnected){ notifyRow.key=ev.key; notifyRow.span.textContent=notifyText(ev,notifyBurst.n); noteIcon(notifyRow,ev); notifySeen(ev.key); return; }   // 3+ at once: one row with a count
   if(notifyQ.length<8) notifyQ.push(ev);
   notifyDrain(now); }
@@ -3540,23 +3562,28 @@ function notifyDrain(ts){ if(ts<notifyAt||!notifyIdle()) return;
   if(!ev.card) notifySeen(ev.key);
   restore(11000,false);   // (before the mail pop-out is measured)
   const c=ev.app==='nixi-job'?NOTE.job:NOTE[ev.category]||NOTE.other, row={key:ev.key,span:null,card:!!ev.card}; notifyRow=row; notifyAt=ts+(ev.card?7000:5000); if(!ev.card) evHold(5000);   // (a card holds 'answer' while it's drawn)
-  if(ev.reaction) rxPlay(ev.reaction); else if(ev.category==='other'&&ev.app!=='nixi-job') rxPlay('notice');
-  wake(); G.jelly.kick(-.45); popPupils(); poke(c[3],c[4]); burstLines(c[2],ev.category==='meeting'?8:ev.category==='download'?10:ev.category==='other'&&ev.app!=='nixi-job'?1:3);
-  if(ev.category==='chat') G.tilt.kick(-8);
-  { const pt={chat:2800,video:2400}[ev.category];                      // the prop for this kind; a new one replaces the old
+  const decorate=notifyDecorate(ev);
+  if(decorate){ if(ev.reaction) rxPlay(ev.reaction); else if(ev.category==='other'&&ev.app!=='nixi-job') rxPlay('notice'); }
+  wake();
+  if(decorate){
+    G.jelly.kick(-.45); popPupils(); poke(c[3],c[4]); burstLines(c[2],ev.category==='meeting'?8:ev.category==='download'?10:ev.category==='other'&&ev.app!=='nixi-job'?1:3);
+    if(ev.category==='chat') G.tilt.kick(-8);
+    const pt={chat:2800,video:2400}[ev.category];                      // the prop for this kind; a new one replaces the old
     if(pt){ const same=propOn&&propOn.cat===ev.category&&now<propOn.until;
       if(same&&ev.category==='chat') propOn.until=Math.max(propOn.until,now+pt);
       else { if(same&&ev.category==='video'){ G.sitFeed.x=0; G.sitFeed.v=0; } propOn={cat:ev.category,t0:now,until:now+pt,n:1}; }
       if(ev.category==='video') G.jelly.kick(-.4); }
-    if(pt&&SIT_P) propIcon(SIT_P[ev.category==='chat'?'chat':'feed'],ev); }
-  const env=ev.category==='mail'&&mailPop(ev);   // mail: the envelope alone (no row or card beside it); the row only where it can't pop out
-  if(ev.category==='mail') poke('reading',2600);
-  if(ev.category==='meeting') setTimeout(()=>{ if(notifyRow===row) poke('t_serious',2000); },750);
-  if(ev.category==='video') setTimeout(()=>{ if(!FID&&mood(performance.now())==='idle') { FID={name:'hum',t0:performance.now(),dur:2000}; FIDGETS.hum.start&&FIDGETS.hum.start(FID); } },1500);
+    if(pt&&SIT_P) propIcon(SIT_P[ev.category==='chat'?'chat':'feed'],ev);
+  }
+  const env=decorate&&ev.category==='mail'&&mailPop(ev);   // mail: the envelope alone (no row or card beside it); the row only where it can't pop out
+  if(decorate&&ev.category==='mail') poke('reading',2600);
+  if(decorate&&ev.category==='meeting') setTimeout(()=>{ if(notifyRow===row&&notifyDecorate(ev)) poke('t_serious',2000); },750);
+  if(decorate&&ev.category==='video') setTimeout(()=>{ if(notifyDecorate(ev)&&!FID&&mood(performance.now())==='idle') { FID={name:'hum',t0:performance.now(),dur:2000}; FIDGETS.hum.start&&FIDGETS.hum.start(FID); } },1500);
   if(env){ notifySeen(ev.key); notifyRow=null; }
   else if(ev.card){ try{ notifyShow(row,notifyText(ev,1),ev); notifySeen(ev.key); }catch(_){ notifyClear(); return; } }   // (seen only once drawn; a failed draw goes back to the shell)
   else notifyShow(row,notifyText(ev,1),ev);
-  if(!SIT.meeting&&!SIT.phone_call){ if(info.notify_sound!==false&&!muted) sfx(c[5]); if(!muted&&!ev.phone_call&&(info.notify_speak||[]).includes(ev.category)&&!(ev.category==='mail'&&SIT.locked)){
+  const [sound,,appSound]=appPreference(notifyAppId(ev.app),'sound');
+  if(!SIT.meeting&&!SIT.phone_call){ if(sound&&!muted&&(!appSound||!quietNow())) sfx(c[5]); if(!muted&&!ev.phone_call&&(info.notify_speak||[]).includes(ev.category)&&!(ev.category==='mail'&&SIT.locked)){
     const who=notifyWho(ev); enqueue(ev.category==='mail'?(info.notify_details&&info.notify_speak_subject&&ev.summary?ev.summary:'New mail'+(who?' from '+who:'')):c[1],{follow:false});
     if(ev.category==='mail'){ talk.away=[5,1]; talk.awayUntil=now+1500; } } }   // (not say(): that would wipe the row)
   setTimeout(()=>{ if(notifyRow===row) notifyClear(); },ev.card?7000:5000); }
@@ -4780,8 +4807,11 @@ function setBarClass(edge,pulled){
   } else EDGES.forEach(e=>b.classList.remove('e-'+e));
   const l=$('[data-a="bar"] span'); if(l) l.textContent=edge?'blob':'top bar'; sendRegion(true);
 }
-window.nixiDock=(edge,how)=>{ edge=EDGES.includes(edge)?edge:''; if(menuOn) menu(false); setBarClass(edge,how==='pull'); info.presence=edge?'bar':'orb'; info.bar_edge=edge||info.bar_edge;
-  setSetting(edge?{presence:'bar',bar_edge:edge}:{presence:'orb'});
+window.nixiDock=(edge,how)=>{ edge=EDGES.includes(edge)?edge:''; if(menuOn) menu(false); setBarClass(edge,how==='pull');
+  if(!edge&&info.hover) return;  // hover temporarily leaves the saved notch placement
+  const presence=edge?'bar':'orb', changed=info.presence!==presence||(edge&&info.bar_edge!==edge);
+  info.presence=presence; info.bar_edge=edge||info.bar_edge;
+  if(changed) setSetting(edge?{presence,bar_edge:edge}:{presence});
   if(edge) poke('wink',900); };                 // (back out: the pop of his ball is reaction enough — no confetti)
 async function toggleBar(force){
   const on=typeof force==='boolean'?force:info.presence!=='bar';
@@ -5052,10 +5082,64 @@ function renderBreakSettings(){
   for(const id of ['workoutRow','waterRow']) $('#'+id).style.opacity=enabled?'':'.5';
 }
 function workoutCopy(){ return (info.workout||[]).map(e=>({days:[...e.days],at:e.at})); }
+const SETTING_SOURCE={local:'Local override',shared:'Shared',default:'Default'};
+const PRESET_LABELS={presence:'Placement',hover:'Hover mode',look_meeting:'Meeting tie',look_coding:'Coding glasses',look_night:'Nightcap',look_weather:'Weather outfit'};
+let lookPresetChoice='', lookPresetBusy=false;
+const settingSource=k=>SETTING_SOURCE[info.setting_sources?.[k]]||SETTING_SOURCE.default;
+const placementName=(value,edge)=>value==='bar'?'Notch ('+(edge||'top')+')':'Floating';
+const onOff=value=>value?'On':'Off';
+function renderLookPresets(){
+  const patch=info.look_presets?.[lookPresetChoice], preview=$('#lookPresetPreview');
+  $('#placementSource').textContent=info.hover?'Placement Hover · '+settingSource('hover'):'Placement '+placementName(info.presence,info.bar_edge)+' · '+settingSource('presence')
+    +(info.presence==='bar'?' · Edge '+settingSource('bar_edge'):'');
+  for(const b of setEl.querySelectorAll('[data-look-preset]')){
+    const selected=b.dataset.lookPreset===lookPresetChoice;
+    b.classList.toggle('on',selected); b.setAttribute('aria-pressed',String(selected));
+  }
+  const changes=patch?Object.entries(patch).filter(([key,value])=>info[key]!==value):[];
+  preview.hidden=!patch;
+  preview.textContent=changes.length?changes.map(([key,value])=>{
+    const label=v=>key==='presence'?placementName(v,info.bar_edge):onOff(v);
+    return PRESET_LABELS[key]+' '+label(info[key])+' → '+label(value);
+  }).join(' · '):'These settings already match this preset.';
+  $('#lookPresetApply').hidden=!patch;
+  $('#lookPresetApply').disabled=!changes.length||lookPresetBusy;
+  $('#lookPresetUndo').hidden=!info.look_preset_undo;
+  $('#lookPresetUndo').disabled=lookPresetBusy;
+}
+function renderNotificationApp(resetFields=false){
+  const id=notifyAppId($('#notifyAppId').value), local=info.local_notification_apps||{};
+  const ids=new Set([...Object.keys(local),...Object.keys(info.shared?.notify_app_overrides||{})]);
+  $('#notifyAppIds').replaceChildren(...[...ids].sort().map(id=>new Option(id,id)));
+  $('#notifyAppSave').disabled=!id;
+  const prefs=Object.entries({sound:$('#notifyAppSound'),decoration:$('#notifyAppDecoration')}).map(([key,select])=>{
+    select.disabled=!id;
+    if(resetFields) select.value=Object.hasOwn(local,id)&&Object.hasOwn(local[id],key)?onOff(local[id][key]).toLowerCase():'inherit';
+    const [value,source,override]=appPreference(id,key);
+    return (key==='sound'?'Sound ':'Decoration ')+onOff(value)+' ('+SETTING_SOURCE[source]+(key==='sound'&&!override?', notification sounds':'')+')';
+  });
+  $('#notifyAppEffective').textContent=id?prefs.join(' · ')+'. Meeting quiet and Do Not Disturb take priority over app overrides.':'';
+}
+function syncSettingsPlacement(before){
+  if(!NATIVE) return;
+  if(before.hover&&!info.hover) native('hover:off');
+  const edge=s=>!s.hover&&s.presence==='bar'?s.bar_edge:'off';
+  if(edge(info)!==edge(before)) native('bar:'+edge(info));
+  if(info.hover&&!before.hover) native('hover:on');
+}
 function renderSettings(){
+  renderLookPresets(); renderNotificationApp();
+  const sources={hoverSw:'hover',lookMeetSw:'look_meeting',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',
+    lookMusicSw:'look_music',lookFsSw:'look_fullscreen',lookPartySw:'look_party',nsoundSw:'notify_sound',detailsSw:'notify_details',agentApproveSw:'agent_approvals',micSel:'mic_device'};
+  for(const [id,key] of Object.entries(sources)){
+    const field=$('#'+id), label=field.closest('label')?.querySelector('.l')||field.closest('.row');
+    let source=label.querySelector('.setting-source');
+    if(!source){ source=hx(field.type==='checkbox'?'small':'div','setting-source h'); label.append(source); }
+    source.textContent=settingSource(key);
+  }
   { const sl=$('#sharedList'); if(sl){ const ov=info.overrides||[]; sl.replaceChildren(); sl.hidden=!ov.length;
     for(const k of ov){ const d=hx('div','note'), b=hx('button',null,'Use shared'); b.type='button'; b.dataset.useShared=k;
-      d.append(hx('span',null,k.replace(/_/g,' ')+' differs from your NixOS config'),b); sl.appendChild(d); } } }
+      d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
@@ -5357,8 +5441,27 @@ async function setSetting(b,errSel){
   }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true); return false; }
 }
 function setLook(patch){ clearTimeout(saveT); const L={...curLook(),...patch}; info.look=L; applyLook(L); lookShown=JSON.stringify([L,info.theme,info.plugin_characters]); return setSetting({look:L}); }
+$('#notifyAppId').addEventListener('input',()=>renderNotificationApp(true));
+async function applyLookPreset(name,button){
+  const before=info;
+  lookPresetBusy=true; renderLookPresets();
+  if(await setSetting({look_preset:name})) syncSettingsPlacement(before);
+  lookPresetBusy=false; renderLookPresets();
+  if(document.activeElement===button||document.activeElement===document.body)
+    setEl.querySelector(`[data-look-preset="${lookPresetChoice||'focus'}"]`).focus();
+}
 setEl.addEventListener('click',e=>{
   if(e.target.closest('[data-close]')) return settings(false);
+  const preset=e.target.closest('[data-look-preset]');
+  if(preset){ lookPresetChoice=preset.dataset.lookPreset; return renderLookPresets(); }
+  if(e.target.id==='lookPresetApply') return applyLookPreset(lookPresetChoice,e.target);
+  if(e.target.id==='lookPresetUndo') return applyLookPreset('undo',e.target);
+  if(e.target.id==='notifyAppSave'){
+    const field=id=>({on:true,off:false,inherit:null})[$('#'+id).value], button=e.target;
+    button.disabled=true;
+    return setSetting({notification_app:notifyAppId($('#notifyAppId').value),sound:field('notifyAppSound'),
+      decoration:field('notifyAppDecoration')},'#notifyAppError').then(ok=>renderNotificationApp(ok));
+  }
   if(e.target.id==='workoutAdd'){
     if(!info.react_break) return; const entries=workoutCopy(); if(entries.length>=7) return;
     entries.push({days:[(new Date().getDay()+6)%7],at:'09:00'}); return setSetting({workout:entries}); }
@@ -5369,8 +5472,13 @@ setEl.addEventListener('click',e=>{
   const wr=e.target.closest('[data-workout-remove]'); if(wr){ if(!info.react_break) return;
     const entries=workoutCopy(); entries.splice(Number(wr.dataset.workoutRemove),1); return setSetting({workout:entries}); }
   const g=k=>e.target.closest(`[data-${k}]`);
-  const bsh=g('use-shared'); if(bsh){ bsh.disabled=true; bsh.textContent='Restarting Nixi\u2026';
-    return post('/api/settings/reset',{key:bsh.dataset.useShared}).then(async r=>{ if(!r.ok) throw new Error(r.statusText); const j=await r.json().catch(()=>({})); if(j.restart===false){ bsh.textContent='Reset \u2014 restart Nixi to apply'; } }).catch(()=>{ bsh.disabled=false; bsh.textContent='Use shared'; tick('couldn\u2019t reset that setting',true); }); }
+  const bsh=g('use-shared'); if(bsh){ bsh.disabled=true; bsh.textContent='Resetting…';
+    return post('/api/settings/reset',{key:bsh.dataset.useShared}).then(async r=>{
+      if(!r.ok) throw new Error(r.statusText);
+      const j=await r.json(), before=info;
+      if(j.state){ info=j.state; showInfo(); syncSettingsPlacement(before); renderSettings(); if(bsh.dataset.useShared==='notify_app_overrides') renderNotificationApp(true); }
+      else bsh.textContent=j.restart?'Restarting Nixi…':'Reset — restart Nixi to apply';
+    }).catch(()=>{ bsh.disabled=false; bsh.textContent='Use shared'; tick('couldn\u2019t reset that setting',true); }); }
   const be=g('eff'); if(be) return setSetting({effort:be.dataset.eff}).then(()=>tick('effort → '+be.dataset.eff));
   const bz=g('size'); if(bz) return setSetting({size:Number(bz.dataset.size)/100}).then(ok=>{ if(ok) native('zoom:'+info.size); });
   const btx=g('text'); if(btx) return setSetting({card_text:Number(btx.dataset.text)/100}).then(ok=>{ if(ok) native('text:'+info.card_text); });

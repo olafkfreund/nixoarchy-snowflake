@@ -812,6 +812,30 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
       return {days,time:__breakSaves.at(-1).workout[0].at}; }finally{setSetting=original;}`);
   check(JSON.stringify(r.days)==='[0,2]'&&r.time==='10:30',"day toggle and time change save the schedule",JSON.stringify(r)); }
 
+{ const r=await ev(`const until=async ok=>{ for(let i=0;i<80&&!ok();i++) await new Promise(r=>setTimeout(r,25)); return ok(); };
+    await setSetting({presence:'orb',hover:false,look_weather:true});
+    settings(true,'look'); __msgs.length=0;
+    document.querySelector('[data-look-preset="focus"]').click();
+    const preview=$('#lookPresetPreview').textContent;
+    const untouched=info.presence==='orb'&&info.look_weather&&!__msgs.some(m=>m.startsWith('bar:'));
+    $('#lookPresetApply').click();
+    const applied=await until(()=>info.presence==='bar'&&__msgs.includes('bar:top'));
+    const off=info.look_weather===false;
+    nixiDock('top');
+    $('#lookPresetUndo').click();
+    const undone=await until(()=>info.presence==='orb'&&__msgs.includes('bar:off'));
+    const restored=info.look_weather&&info.setting_sources.look_weather==='local';
+    const id=$('#notifyAppId'); id.value='slack'; id.dispatchEvent(new Event('input'));
+    $('#notifyAppSound').value='off'; $('#notifyAppDecoration').value='on'; $('#notifyAppSave').click();
+    const saved=await until(()=>info.local_notification_apps?.slack?.sound===false);
+    const effective=$('#notifyAppEffective').textContent;
+    settings(false); return {preview,untouched,applied,off,undone,restored,saved,effective};`);
+  check(r.preview.includes('Floating → Notch (top)')&&r.preview.includes('Weather outfit On → Off')&&r.untouched,
+    "focus preview describes changes without applying them",JSON.stringify(r));
+  check(r.applied&&r.off&&r.undone&&r.restored,"apply and undo update placement and restore prior decorations",JSON.stringify(r));
+  check(r.saved&&r.effective.includes('Sound Off (Local override)')&&r.effective.includes('Decoration On (Local override)'),
+    "per-app settings save and show effective values and source",JSON.stringify(r)); }
+
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
 console.log(`settings fit: ${checks} checks, ${fails.length} failed`);
