@@ -571,6 +571,15 @@ input[type=range]{accent-color:var(--acc)}
   background:color-mix(in srgb,var(--panel) 95%,transparent);border:1px solid var(--edge);box-shadow:0 4px 12px #0009,0 0 14px var(--accA);
   opacity:0;transform:translateY(16px) scale(.92);pointer-events:none;transition:opacity .45s var(--ease),transform .7s var(--ease)}
 #ask.on{opacity:1;transform:none;pointer-events:auto}
+#ask.picking{display:grid;grid-template-columns:auto minmax(0,1fr) auto;height:auto;padding:6px;border-radius:14px;transition:none;z-index:21}
+#actionList{grid-column:1/-1;display:grid;gap:2px}
+#actionList[hidden]{display:none}
+#actionList [role=option]{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px;
+  padding:6px 8px;border-radius:8px;cursor:pointer}
+#actionList [aria-selected=true]{background:var(--panel2);outline:1px solid var(--acc)}
+#actionList small,#actionList kbd,#actionList [role=status]{color:var(--dim)}
+#actionList small{flex-basis:100%}
+#actionList [aria-disabled=true]{cursor:default}
 #input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:inherit;caret-color:var(--hot)}
 #input::placeholder{color:#5e5e5e}
 .round{flex:none;width:30px;height:30px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer}
@@ -1211,8 +1220,9 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
   <div class="hint" id="pwHint">typed straight to sudo — never saved</div></form>
 
 <form id="ask" autocomplete="off">
+  <div id="actionList" role="listbox" aria-label="Nixi actions" hidden></div>
   <button id="clipB" class="round nx" type="button" title="Attach a screenshot (right-click: clipboard)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
-  <input id="input" spellcheck="false" placeholder="ask anything…">
+  <input id="input" spellcheck="false" placeholder="ask anything…" aria-label="Ask Nixi" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="actionList">
   <button id="go" class="round" type="submit" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 </form>
 
@@ -1220,6 +1230,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 // The server never writes its token into this page (anyone on the computer can load it). His window supplies it
 // through a user script; tests can use #t= and the browser fallback uses #ticket=. Kept for reloads in sessionStorage.
 let TOKEN='';
+const launchActions=new URLSearchParams(location.hash.slice(1)).get('actions')==='1';
 const tokenReady=(async()=>{
   const h=new URLSearchParams(location.hash.slice(1));
   if(window.__nixiT){ TOKEN=String(window.__nixiT); delete window.__nixiT; } else if(h.get('t')) TOKEN=h.get('t');
@@ -4280,12 +4291,15 @@ function toolLabel(name,detail){
 }
 
 /* ================= ask box ================= */
-function showAsk(pre){ menu(false); closePanels();
+function showAsk(pre,keepPanels=false){ menu(false); if(!keepPanels) closePanels();
   if(!ask.classList.contains('on')){ endListening(); post('/api/follow',{act:'hold',on:true}).catch(()=>{}); }
   ask.classList.add('on'); if(pre!=null) input.value=pre; input.focus(); }
-function hideAsk(){ if(ask.classList.contains('on')) post('/api/follow',{act:'hold',on:false}).catch(()=>{});
+function hideAsk(){ if(picker) closeActions();
+  if(ask.classList.contains('on')) post('/api/follow',{act:'hold',on:false}).catch(()=>{});
   ask.classList.remove('on'); input.blur(); }
-ask.addEventListener('submit',e=>{ e.preventDefault(); agentStop(); const v=input.value; input.value=''; hideAsk(); send(v); });
+ask.addEventListener('submit',e=>{ e.preventDefault();
+  if(picker?.matches.length) return invokeAction(picker.matches[picker.index].id);
+  agentStop(); const v=input.value; hideAsk(); input.value=''; send(v); });
 
 /* ================= attachments: screenshots & clipboard ================= */
 let atts=[];
@@ -4324,6 +4338,7 @@ const CLIP_RE=/\bclipboard\b|\b(i|i've|i have|i just) (just )?copied\b|\bwhat i 
 /* ================= sudo password: a card right next to him (no separate window) ================= */
 let pwReq=null; const pwEl=$('#pwbox'), pwIn=$('#pwIn');
 function askPass(ev){
+  if(picker) exitActions();
   pwReq=ev; if(hiddenNow) native('show'); if(info.hover) comeBack();
   $('#pwQ').textContent=ev.retry?'That didn\'t work — try again':'He needs root for this';
   $('#pwHint').textContent='typed straight to sudo — never saved';
@@ -4430,17 +4445,19 @@ async function send(text,opts={}){
   if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; say(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
   }
   let asked=text;                            // what goes to the agent (a session summary asks with the session's text)
-  if(!atts.length && text && !opts.claude){
+  if(!atts.length && text && !opts.claude && !opts.action){
     try{ const q=await (await post('/api/quick',{text})).json(); if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); say(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
-  if(!opts.stage && !atts.length && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
-  if(!opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
-  if(liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
-  if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
+  if(!opts.action){
+    if(!opts.stage && !atts.length && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
+    if(!opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
+    if(liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
+    if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
+  }
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
   shush(); capShow(); setYou(text||'(look at this)'); himSet('');
-  const attach=opts.stage?[]:atts; if(!opts.stage){ atts=[]; renderAtts(); }
+  const attach=opts.stage||opts.action?[]:atts; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
   busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
@@ -4462,7 +4479,7 @@ async function send(text,opts={}){
     case 'stage_status': stageStatus(ev); break;
     case 'ignored': ignored=true; break; } };   // a follow-up that wasn't meant for him
   try{
-    const res=await post('/api/ask',{prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{})});
+    const res=await post('/api/ask',{prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{}),...(opts.action?{picker_plugin:opts.action}:{})});
     if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
     await readSSE(res,handle);
   }catch(e){ failed=true; himSet(e.message,true); }
@@ -5445,6 +5462,118 @@ setEl.addEventListener('change',e=>{
 setEl.addEventListener('keydown',e=>{ if(e.key!=='Escape'&&!(e.ctrlKey&&(e.key.toLowerCase()===','||TEXT_KEYS[e.key]))) e.stopPropagation(); if(e.key==='Enter'&&(e.target.id==='projPath'||e.target.id==='projName')) $('#projAdd').click(); if(e.key==='Enter'&&e.target.id==='elevenCap') e.target.blur(); });
 setInterval(()=>{ if(info.lang_status||(setEl.classList.contains('on')&&(info.voices||[]).some(v=>v.downloading))) refresh().then(()=>{ if(setEl.classList.contains('on')) renderSettings(); }); },2000);
 
+/* ================= action picker ================= */
+const actionList=$('#actionList');
+let picker=null, actionKey='';
+const ACTIONS=[
+  {id:'waiting-agent', label:()=> 'Open waiting agent',
+    why:()=>attnPend&&performance.now()-attnPend.at<=60000?'':'No agent is waiting', run:attnJump},
+  {id:'system-status', label:()=> 'System status', plugin:'nix-status', phrase:'system status'},
+  {id:'ci-watch', label:()=> 'CI Watch', plugin:'ci-watch', phrase:'check CI'},
+  {id:'reactions', label:()=> info.reactions?'Pause reactions':'Resume reactions',
+    why:()=>info.cwd?'':'Loading settings…', run:()=>setSetting({reactions:!info.reactions})},
+  {id:'next-monitor', label:()=> 'Switch to next monitor',
+    why:p=>p.monitor, run:()=>native('monitor:next')},
+];
+function actionWhy(a,p){
+  if(!TOKEN) return 'Connect to Nixi to use actions';
+  if(!a.plugin) return a.why(p);
+  if(!info.bridge||info.answer_stages===false) return 'Answer stages are unavailable';
+  if(busy) return 'Nixi is answering another request';
+  if(!p.plugins) return 'Checking plugins…';
+  if(p.plugins.error) return 'Could not check plugins';
+  const item=p.plugins.items?.find(x=>x.id===a.plugin);
+  return item?.enabled&&item.stage?'':item?'Plugin is disabled':'Plugin is not installed';
+}
+async function actionPlugins(){
+  try{ await tokenReady; const r=await fetch('/api/companion-plugins',{headers:hdr()});
+    if(r.ok) return await r.json(); }catch(e){}
+  return {error:true};
+}
+function renderActions(move=0){
+  const p=picker, term=input.value.slice(1).trim().toLowerCase();
+  p.matches=term==='status'?[]:ACTIONS.filter(a=>(a.id+' '+a.label()).toLowerCase().includes(term));  // /status is the existing chat status command
+  const count=p.matches.length;
+  p.index=count?(Math.min(p.index,count-1)+move+count)%count:0;
+  actionList.replaceChildren();
+  input.removeAttribute('aria-activedescendant');
+  for(const [i,a] of p.matches.entries()){
+    const row=document.createElement('div'), key=document.createElement('kbd'), why=actionWhy(a,p);
+    row.id='action-'+a.id; row.dataset.action=a.id; row.setAttribute('role','option');
+    row.setAttribute('aria-selected',String(i===p.index)); row.setAttribute('aria-disabled',String(!!why));
+    row.append(a.label()); key.textContent='/'+a.id; row.append(key);
+    if(why){ const reason=document.createElement('small'); reason.textContent=why; row.append(reason); }
+    actionList.append(row);
+    if(i===p.index) input.setAttribute('aria-activedescendant',row.id);
+  }
+  if(!count){ const empty=document.createElement('span'); empty.setAttribute('role','status'); empty.textContent='No matching actions'; actionList.append(empty); }
+  sendRegion(true);
+}
+function openActions(launcher=false){
+  if(pwReq||picker) return;
+  const wasOpen=ask.classList.contains('on'), focus=document.activeElement;
+  const inSlash=!launcher&&wasOpen&&focus===input&&input.value.startsWith('/');
+  const p=picker={wasOpen,focus,draft:inSlash?'':input.value,index:0,
+    monitor:NATIVE?'Checking monitors…':'Available in the Nixi window'};
+  if(launcher) p.grabbed=native('kbd:grab');
+  showAsk(inSlash?input.value:'/',true);
+  ask.classList.add('picking'); actionList.hidden=false; input.setAttribute('aria-expanded','true');
+  if(NATIVE&&!native('actions:monitors')) p.monitor='Available in the Nixi window';
+  renderActions();
+  actionPlugins().then(j=>{ if(picker===p){ p.plugins=j; renderActions(); } });
+}
+window.nixiActionMonitors=reason=>{ if(picker){ picker.monitor=reason; renderActions(); } };
+function closeActions(){
+  const p=picker; picker=null;
+  if(p.grabbed) native('kbd:release');
+  ask.classList.remove('picking'); actionList.hidden=true;
+  input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); input.value=p.draft;
+  return p;
+}
+function exitActions(){
+  const p=closeActions();
+  if(!p.wasOpen) hideAsk();
+  if(p.focus?.isConnected) p.focus.focus();
+  sendRegion(true);
+}
+async function invokeAction(id){
+  const p=picker, a=p?.matches.find(x=>x.id===id);
+  if(!a||p.checking) return;
+  if(actionWhy(a,p)){ renderActions(); return; }
+  if(a.plugin){
+    p.checking=true; p.plugins=await actionPlugins(); p.checking=false;
+    if(picker!==p) return;
+    if(actionWhy(a,p)){ renderActions(); return; }
+  }
+  exitActions();
+  if(a.plugin) return send(a.phrase,{action:a.plugin});
+  return a.run();
+}
+input.addEventListener('input',()=>{
+  if(input.value.startsWith('/')){
+    if(picker){ picker.index=0; renderActions(); }
+    else openActions();
+  } else if(picker){
+    const value=input.value;
+    closeActions(); input.value=value; sendRegion(true);
+  }
+});
+ask.addEventListener('keydown',e=>{
+  if(!picker||e.isComposing||!['ArrowDown','ArrowUp','Escape','Enter'].includes(e.key)) return;
+  if(e.key==='Enter'&&!picker.matches.length) return;
+  e.preventDefault(); e.stopPropagation();
+  if(e.key==='Escape'){ actionKey=e.key; return exitActions(); }
+  if(e.key==='Enter'){
+    actionKey=e.key;
+    if(!e.repeat) invokeAction(picker.matches[picker.index].id);
+  } else renderActions(e.key==='ArrowDown'?1:-1);
+});
+actionList.addEventListener('mousedown',e=>e.preventDefault());
+actionList.addEventListener('click',e=>{
+  const row=e.target.closest('[data-action]');
+  if(row) invokeAction(row.dataset.action);
+});
+
 /* ================= slash commands ================= */
 async function slash(cmd){
   const [c,...r]=cmd.slice(1).split(' '), arg=r.join(' ').trim();
@@ -5487,6 +5616,7 @@ async function slash(cmd){
 
 /* ================= wiring ================= */
 function showInfo(){ rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+  if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }
 async function refresh(){ try{ await tokenReady; const r=await fetch('/api/state',{headers:hdr()}); const j=await r.json();
@@ -5498,11 +5628,12 @@ function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted
 // hidden (Esc, hide, closing him) = fully off: he stops talking and the server closes the mic — no "hey Nixi" until
 // he's shown again (Start menu, your hotkey, or `nixi-companion`)
 window.nixiHidden=()=>{ hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
-window.nixiShown=()=>{ hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
+window.nixiShown=(listen=true)=>{ hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
   post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(pendingAppr||busy) return;
-  if(info.listen_on_show&&!info.hover) setTimeout(()=>startRec('auto'),450); else setTimeout(()=>poke('wink',900),350); }); };
+  if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(!picker) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
 window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
+  if(c==='actions'){ await initialState; if(NATIVE&&info.hover) await comeBack(); return openActions(true); }
   if(c==='home'){ return comeBack(); }
   if(c==='listen'){ await comeBack(); if(rec) stopRec(false); else startRec('auto'); }
   else if(c==='look'){ await comeBack(); shoot('window').then(j=>{ if(j) startRec('auto'); }); }
@@ -5665,6 +5796,7 @@ function textStep(cur,dir){
 }
 const TEXT_KEYS={'=':'up','+':'up','-':'down','_':'down','0':'reset',')':'reset'};
 addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
+  if(e.repeat&&e.key===actionKey){ e.preventDefault(); return; }
   if(NATIVE&&e.ctrlKey&&!e.altKey&&!e.metaKey&&TEXT_KEYS[e.key]){   // Ctrl or Ctrl+Shift: Shift makes - into _ and 0 into )
     e.preventDefault();
     const dir=TEXT_KEYS[e.key], v=textStep(info.card_text??ZOOM.cardText??1,dir);
@@ -5698,9 +5830,12 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(e.ctrlKey&&k==='h'){ e.preventDefault(); return openPanel('history'); }
   if(e.ctrlKey&&k===','){ e.preventDefault(); return settings(true); }
   if(e.key==='Enter'&&!askOn){ e.preventDefault(); return showAsk(); }
+  if(e.key==='/'&&!e.isComposing&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&document.activeElement!==input&&!pwReq){
+    e.preventDefault(); return openActions();
+  }
   if(!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.key.length===1&&document.activeElement!==input&&!setEl.classList.contains('on')&&!panelEl.classList.contains('on')){ if(agentCur) agentStop(); showAsk(); }
 });
-addEventListener('keyup',e=>{ if(e.code==='Space'){ spaceHeld=false; if(rec&&rec.mode==='ptt'){ e.preventDefault(); stopRec(false); } } });
+addEventListener('keyup',e=>{ if(e.key===actionKey) actionKey=''; if(e.code==='Space'){ spaceHeld=false; if(rec&&rec.mode==='ptt'){ e.preventDefault(); stopRec(false); } } });
 addEventListener('blur',()=>{ spaceHeld=false; if(rec&&rec.mode==='ptt') stopRec(false); });
 
 /* ================= the terminal =================
@@ -5837,7 +5972,7 @@ const CP=(()=>{
   };
 })();
 
-refresh().then(()=>{
+const initialState=refresh().then(()=>{
   if(info.hover && NATIVE){ native('hover:on'); setHoverClass(true); }
   else if(info.presence==='bar' && NATIVE) native('bar:'+(info.bar_edge||'top'));   // the window docks, then nixiDock()
   if(NATIVE) native('follow:'+(info.follow_focus?'on':'off'));
@@ -5846,6 +5981,7 @@ refresh().then(()=>{
   if(info.claude===false){ fail("I can't find Claude Code — install it and run `claude` once to sign in."); }
   else if(info.mic===false) tick('no mic recorder — install libpulse or alsa-utils',true);
   else if(!info.tts && !muted) tick('no voice engine — install espeak-ng or piper',true);
+  if(launchActions&&TOKEN) window.nixiCmd('actions');
   setTimeout(()=>poke('wink',900),700);
 });
 applyLook(LOOK_DEFAULT);

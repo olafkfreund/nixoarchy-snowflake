@@ -2,6 +2,8 @@
 
 No display: gi and its repository are stubbed with recording fakes before window.py is imported."""
 import os
+import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from unittest import mock
 import nixi_env
 
 APP = str(Path(__file__).resolve().parent.parent / "app")
+LAUNCHER = Path(APP).parent / "bin/nixi-companion"
 URL = "http://127.0.0.1:47777/?native=1"
 window = None
 _undo = []
@@ -54,6 +57,7 @@ class WindowToken(unittest.TestCase):
         self.m = mock.MagicMock()
         self.w = window.NixiWindow.__new__(window.NixiWindow)
         self.w.view, self.w.ucm, self.w.url = self.m.view, self.m.ucm, URL
+        self.w.actions_pending = False
         window.GLib.timeout_add.side_effect = lambda ms, fn, *a: fn(*a) and 0
         p = mock.patch.object(window.NixiWindow, "_token", return_value="tok", create=True)
         p.start()
@@ -120,6 +124,46 @@ class WindowToken(unittest.TestCase):
     def test_reauth(self):
         self.w._on_msg(None, mock.MagicMock(**{"get_js_value.return_value.to_string.return_value": "reauth"}))
         self.assert_handed()
+
+    def test_actions_wait_for_a_loaded_page(self):
+        self.w._start_page()
+        self.w.win, self.w._js = self.m.win, self.m.js
+        self.w._push_zoom, self.w._send_corner = mock.Mock(), mock.Mock()
+        self.w.view.is_loading.return_value = True
+        self.w.cmd("actions")
+        self.m.js.assert_not_called()
+        cb = next(c.args[1] for c in self.w.view.connect.call_args_list if c.args[0] == "load-changed")
+        self.w.view.is_loading.return_value = False
+        cb(self.w.view, window.WebKit2.LoadEvent.FINISHED)
+        cb(self.w.view, window.WebKit2.LoadEvent.FINISHED)
+        self.m.js.assert_called_once_with('window.nixiCmd&&nixiCmd("actions")')
+
+    def test_actions_launcher_sends_only_the_fixed_socket_command(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
+            path = Path(tmp) / f"nixi-companion-{os.getuid()}.sock"
+            listener.bind(str(path))
+            listener.listen()
+            listener.settimeout(2)
+            env = dict(os.environ, XDG_RUNTIME_DIR=tmp, XDG_DATA_HOME=tmp,
+                       NIXI_COMPANION_PYTHON=sys.executable, NIXI_COMPANION_BROWSER="0")
+            for args, code in ((["actions", "ci-watch"], 2), (["actions"], 0)):
+                r = subprocess.run(["bash", str(LAUNCHER), *args], env=env, capture_output=True, timeout=4)
+                self.assertEqual(r.returncode, code, r.stderr)
+            with listener.accept()[0] as conn:
+                self.assertEqual(conn.recv(64), b"actions")
+
+    def test_socket_allowlist_opens_picker_only(self):
+        clients = [mock.Mock(**{"recv.return_value": cmd}) for cmd in (b"actions ci-watch", b"actions")]
+        srv = mock.Mock()
+        srv.accept.side_effect = [*((c, None) for c in clients), InterruptedError]
+        self.w.cmd = mock.Mock()
+        with mock.patch.object(window.socket, "socket", return_value=srv), \
+             mock.patch.object(window.os, "unlink"), mock.patch.object(window.os, "chmod") as chmod, \
+             mock.patch.object(window.GLib, "idle_add", side_effect=lambda cb: cb()):
+            with self.assertRaises(InterruptedError):
+                self.w._serve()
+        chmod.assert_called_once_with(window.SOCK, 0o600)
+        self.w.cmd.assert_called_once_with("actions")
 
 
 if __name__ == "__main__":

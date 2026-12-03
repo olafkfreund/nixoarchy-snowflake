@@ -347,7 +347,8 @@ class Ghost:
 
 
 class NixiWindow:
-    def __init__(self, url):
+    def __init__(self, url, actions=False):
+        self.actions_pending = actions
         self.size = saved_size()
         self.card_text = saved_card_text()
         self.config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -987,7 +988,7 @@ class NixiWindow:
         self._map()
         self._apply_region()
 
-    def show(self):
+    def show(self, announce=True):
         if self.hover:
             self.cursor_hidden(True)
         self.shown = True
@@ -998,7 +999,7 @@ class NixiWindow:
             self.win.present()                             # (a layer is never presented: it would take the keyboard, #232)
         self.view.grab_focus()
         self._apply_region()
-        self._js("window.nixiShown&&nixiShown()")
+        self._js(f"window.nixiShown&&nixiShown({json.dumps(announce)})")
 
     def quit(self):
         if self.hover:
@@ -1023,8 +1024,14 @@ class NixiWindow:
 
     def cmd(self, name):
         """Something for the page to do (listen, look…) — make sure he's visible first."""
+        if name == "actions" and self.view.is_loading():
+            self.actions_pending = True
+            return
         if not self.win.get_visible():
-            self.show()
+            if name == "actions":
+                self.show(announce=False)
+            else:
+                self.show()
         self._js(f"window.nixiCmd&&nixiCmd({json.dumps(name)})")
 
     def drag(self, panel=False):
@@ -1495,7 +1502,15 @@ class NixiWindow:
                                                        WebKit2.UserScriptInjectionTime.START, allow, None))
 
     def _start_page(self):
-        self.view.connect("load-changed", lambda _v, ev: (self._push_zoom(), self._send_corner()) if ev == WebKit2.LoadEvent.FINISHED else None)
+        def loaded(_view, ev):
+            if ev == WebKit2.LoadEvent.FINISHED:
+                self._push_zoom()
+                self._send_corner()
+                if self.actions_pending:
+                    self.actions_pending = False
+                    self.cmd("actions")
+
+        self.view.connect("load-changed", loaded)
         origin = f"http://127.0.0.1:{urlparse(self.url).port}/"
 
         def retry():
@@ -1531,6 +1546,15 @@ class NixiWindow:
             return
         if msg == "rezoom":
             self._apply_zoom(reread=True)
+            return
+        if msg == "actions:monitors":
+            if not self.hypr.ok() or (self.bar and not self.layer):
+                why = "Monitor switching is unavailable in this placement"
+            elif len(self._hmons()) < 2:
+                why = "No other monitor is available"
+            else:
+                why = ""
+            self._js(f"window.nixiActionMonitors&&nixiActionMonitors({json.dumps(why)})")
             return
         if msg.startswith("region:"):
             try:
@@ -1581,6 +1605,7 @@ class NixiWindow:
                   "aside:on": self.aside_on, "aside:off": self.aside_off, "listen": lambda: self.cmd("listen"), "look": lambda: self.cmd("look"), "live": lambda: self.cmd("live"),
                   "hover": lambda: self.cmd("hover"), "hover-on": lambda: self.cmd("hover-on"),
                   "hover-off": lambda: self.cmd("hover-off"),
+                  "actions": lambda: self.cmd("actions"),
                   "ptt-down": lambda: self.cmd("ptt-down"), "ptt-up": lambda: self._js("window.nixiCmd&&nixiCmd('ptt-up')")}.get(cmd)
             if fn:
                 GLib.idle_add(fn)
@@ -1638,7 +1663,7 @@ def main():
         return
     if cmd in ("hide", "quit"):
         return
-    win = NixiWindow(url)
+    win = NixiWindow(url, actions=cmd == "actions")
     if cmd in ("listen", "look", "live", "hover", "hover-on"):
         GLib.timeout_add(1800, lambda: (win.cmd(cmd), False)[1])     # first launch: let the page load, then do it
     try:

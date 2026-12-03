@@ -313,6 +313,11 @@ class StageActionsTest(_ServerEnv):
         evs = [json.loads(x[6:]) for x in h.wfile.getvalue().decode().split("\n\n") if x.startswith("data: ")]
         return evs, prompts, h._json
 
+    def test_picker_plugin_that_disappeared_never_reaches_agent(self):
+        evs, prompts, _ = self.ask({"prompt": "check CI", "picker_plugin": "ci-watch"})
+        self.assertEqual(prompts, [])
+        self.assertEqual(evs[0]["text"], self.s.lang.t("plugin.off"))
+
     def test_run_uses_the_stored_command_and_reports_status(self):
         evs, prompts, _ = self.ask({"stage": self.tok, "act": "run", "prompt": "rm -rf /", "cmd": "rm -rf /"})
         self.assertEqual(prompts, [("Run exactly this one command and nothing else: " + CMD, CMD)])
@@ -614,14 +619,24 @@ class StageActionsTest(_ServerEnv):
         self.assertFalse(self.s.stage_act("not-a-token", "open")["ok"])
 
     # ---- Copilot review
-    def post(self, path, body):
+    def post(self, path, body, token=None):
         s = self.s
         h = s.Handler.__new__(s.Handler)
-        h.path, h.headers = path, {"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN}
+        h.path, h.headers = path, {"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN if token is None else token}
         h._body = lambda: json.dumps(body).encode()
         h._json = mock.Mock()
         h.do_POST()
         return h._json
+
+    def test_picker_routes_require_window_auth(self):
+        s = self.s
+        actions = (("/api/ask", {"prompt": "check CI"}),
+                   ("/api/settings", {"reactions": False}),
+                   ("/api/attention/focus", {"from": "codex"}))
+        for path, body in actions:
+            for token in ("", s.TOOL_TOKEN):
+                with self.subTest(path=path, tool_token=bool(token)):
+                    self.post(path, body, token).assert_called_once_with({"error": "forbidden"}, 403)
 
     def test_turning_stages_off_clears_and_gates(self):
         s = self.s

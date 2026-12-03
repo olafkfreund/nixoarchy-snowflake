@@ -11958,6 +11958,11 @@ class Handler(BaseHTTPRequestHandler):
     def ask(self):
         body = json.loads(self._body() or b"{}")
         said = (body.get("prompt") or "").strip()
+        if "picker_plugin" in body:
+            pid = body["picker_plugin"]
+            if pid not in ("nix-status", "ci-watch") or not BRIDGED or not stages_on() or not any(p.id == pid for p in Plug.match(said)):
+                return self._said(lang.t("plugin.off"))
+            return self._said(plugin_stage(pid, said)[1])
         if whatsapp.mentions(said, lang.active):
             return self._said(wa_quick((quick.handle(said) or {}).get("whatsapp"))["say"])
         heard = body.get("heard")

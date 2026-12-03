@@ -64,6 +64,9 @@ class AgentApproveFit(unittest.TestCase):
             r = subprocess.run(["node", str(REPO / "tests/agent_approve_fit.mjs"), str(cdp),
                                 f"http://127.0.0.1:{port}/?native=1#t={token}"], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            for line in r.stdout.splitlines():
+                if "warm browser" in line:
+                    print(line)
         finally:
             for p in procs:
                 p.terminate()

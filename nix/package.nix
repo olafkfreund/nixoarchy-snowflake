@@ -81,7 +81,7 @@ stdenvNoCC.mkDerivation {
     mkdir -p $out/share/nixi-companion $out/bin $out/share/applications $out/share/icons/hicolor/512x512/apps
     cp -r app $out/share/nixi-companion/app
     install -m755 bin/nixi-companion $out/bin/nixi-companion
-    install -m644 data/nixi-companion.desktop $out/share/applications/nixi-companion.desktop
+    install -m644 data/nixi-companion.desktop data/nixi-actions.desktop $out/share/applications/
     install -m644 app/static/icon.png $out/share/icons/hicolor/512x512/apps/nixi-companion.png
     mkdir -p $out/share/nixi-companion/plugins
     for p in ${lib.escapeShellArgs (map (p: "${p}") plugins)}; do

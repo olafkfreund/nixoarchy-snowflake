@@ -91,6 +91,100 @@ await ev("document.body.classList.remove('peek'); return 1"); await sleep(1000);
 await ev("busy=false; CP.done(); onEvent({t:'attention',from:'claude',name:'Claude',kind:'done',project:'p',text:''}); return 1");
 check(await waitFor("!document.querySelector('#code').classList.contains('on')&&CP.n()===0"), "his turn done and the agent's done: no panel, no entry");
 
+// 7. The same action picker opens from slash and from the native launcher.
+const key = async name => {
+  for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: name });
+};
+await ev(`window.__actions=[]; window.__ci=false;
+  info={...info,bridge:true,answer_stages:true,reactions:true};
+  const state=()=>({...info,cwd:info.cwd||'/test'});
+  window.fetch=async (u,o)=>{
+    if(u==='/api/companion-plugins') return Response.json({items:__ci===null?[]:[{id:'ci-watch',stage:true,enabled:__ci}]});
+    if(u==='/api/state') return Response.json(state());
+    if(['/api/ask','/api/quick','/api/settings','/api/attention/focus','/api/approve/answer'].includes(u)){
+      const body=JSON.parse(o.body);
+      __actions.push([u,body,!!o.headers['X-Nixi-Token'],!!o.headers['X-Nixi-Click']]);
+      if(u==='/api/settings'){ info.reactions=body.reactions; return Response.json(state()); }
+      if(u==='/api/ask') return new Response('data: {"t":"done"}\\n\\n');
+    }
+    return Response.json({ok:true});
+  };
+  window.__native=[];
+  window.webkit={messageHandlers:{nixiui:{postMessage(msg){
+    __native.push(msg);
+    if(msg==='actions:monitors') queueMicrotask(()=>nixiActionMonitors(''));
+  }}}};
+  $('#barPill').tabIndex=0; $('#barPill').focus(); return 1;`);
+await key("/");
+check(await ev("return document.activeElement===input && input.value==='/' && !actionList.hidden"), "slash opens and focuses the picker");
+await key("ArrowDown"); await key("ArrowDown");
+check(await waitFor("$('#action-ci-watch')?.matches('[aria-selected=true][aria-disabled=true]')&&$('#action-ci-watch').textContent.includes('Plugin is disabled')"), "arrow navigation selects disabled CI Watch and shows why");
+await key("Enter"); await click("#action-ci-watch");
+check(await ev("return !actionList.hidden && __actions.length===0"), "keyboard and click leave disabled CI Watch in place");
+await key("Escape");
+check(await ev("return actionList.hidden && document.activeElement===$('#barPill')"), "Escape restores prior focus");
+
+await ev("showAsk('keep this draft'); nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-waiting-agent') && !actionList.hidden && input.value==='/'"), "native launcher opens the same action IDs");
+await key("Escape");
+check(await ev("return input.value==='keep this draft' && document.activeElement===input && __native.includes('kbd:grab') && __native.includes('kbd:release')"), "launcher restores the draft and releases the native keyboard");
+await ev("input.value=''; return 1");
+await send("Input.insertText", {text:"/reactions"});
+await key("Enter");
+check(await waitFor("__actions.some(([u,b,t,k])=>u==='/api/settings' && b.reactions===false && t && !k)"), "Enter in the existing type box pauses reactions through Settings");
+await send("Input.insertText", {text:"/reactions"});
+check(await ev("return $('#action-reactions')?.textContent.includes('Resume reactions')"), "reaction action reflects the current setting");
+await key("Enter");
+check(await waitFor("__actions.some(([u,b,t])=>u==='/api/settings' && b.reactions===true && t)"), "the same action resumes reactions");
+await ev("nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-next-monitor')?.matches('[aria-disabled=false]')"), "native monitor availability enables the monitor action");
+await click("#action-next-monitor");
+check(await ev("return __native.includes('monitor:next') && actionList.hidden"), "monitor action uses the existing fixed native message");
+await ev("showAsk(); return 1"); await send("Input.insertText", {text:"ordinary typed request"}); await click("#go");
+check(await waitFor("__actions.some(([u,b,t])=>u==='/api/ask' && b.prompt==='ordinary typed request' && t)"), "typed requests still use the normal ask route");
+
+await ev("__ci=true; nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-ci-watch')?.matches('[aria-disabled=false]')"), "enabled CI Watch becomes available");
+await ev("__ci=false; return 1");
+await click("#action-ci-watch");
+check(await waitFor("$('#action-ci-watch')?.matches('[aria-disabled=true]') && !__actions.some(([u,b])=>u==='/api/ask' && b.prompt==='check CI')"), "dispatch rechecks a plugin disabled while the picker was open");
+await key("Escape");
+await ev("__ci=true; atts=[{kind:'window',label:'Existing screenshot'}]; nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-ci-watch')?.matches('[aria-disabled=false]')"), "CI Watch is selectable after re-enabling");
+await click("#action-ci-watch");
+check(await waitFor("atts.length===1 && __actions.some(([u,b,t,k])=>u==='/api/ask' && b.prompt==='check CI' && b.attach.length===0 && t && !k)"), "CI Watch invokes the authorized stage phrase and leaves the screenshot in the draft");
+await ev("__ci=null; nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-ci-watch')?.textContent.includes('Plugin is not installed')"), "missing CI Watch has an availability reason");
+await key("Escape");
+
+await card();
+await ev("attnPend={from:'codex',at:performance.now()}; nixiCmd('actions'); return 1");
+check(await waitFor("$('#action-waiting-agent')?.matches('[aria-selected=true][aria-disabled=false]')"), "waiting agent available during a click-only approval");
+await key("Enter"); await key("Enter");
+check(await waitFor("__actions.some(([u,b,t,k])=>u==='/api/attention/focus' && b.from==='codex' && t && !k)"), "picker Enter focuses the waiting agent");
+check(await ev("return !!pendingAppr && !__actions.some(([u])=>u==='/api/approve/answer')"), "picker and subsequent Enter leave click-only approval pending");
+await sleep(300);
+await click('#appr [data-ans="yes"]');
+check(await waitFor("__actions.some(([u,b,t,k])=>u==='/api/approve/answer' && b.ans==='yes' && t && k)"), "the separate approval click still sends the click key");
+
+const timings = await ev(`hideAsk(); const times={slash:[],native:[]};
+  for(const [name,open] of Object.entries({
+    slash:()=>dispatchEvent(new KeyboardEvent('keydown',{key:'/'})),
+    native:()=>nixiCmd('actions')
+  })) for(let i=0;i<30;i++){
+    const start=performance.now(); await open(); await new Promise(requestAnimationFrame);
+    if(!picker || document.activeElement!==input || actionList.hidden) throw Error('picker did not become interactive');
+    times[name].push(performance.now()-start); exitActions();
+  }
+  return Object.fromEntries(Object.entries(times).map(([name,v])=>[name,v.sort((a,b)=>a-b)[28]]));`);
+for (const [entry, p95] of Object.entries(timings)) check(p95 <= 200, `warm browser ${entry} p95 ${p95.toFixed(1)} ms over 30 opens`);
+
+const fallback = new URL(url);
+fallback.searchParams.delete("native");
+fallback.hash = new URLSearchParams({...Object.fromEntries(new URLSearchParams(hash)), actions:"1"}).toString();
+await send("Page.navigate", { url: fallback.toString() });
+check(await waitFor("document.querySelector('#action-next-monitor')?.textContent.includes('Available in the Nixi window')"), "browser launcher opens the picker with monitor switching unavailable");
+
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
 console.log(fails.length ? `\n${fails.length} failed: ${fails.join(", ")}` : "\nall pass");
