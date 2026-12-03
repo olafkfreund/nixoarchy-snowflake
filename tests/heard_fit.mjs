@@ -26,6 +26,7 @@ await ev(`window.__of=window.fetch; window.__asks=[]; window.__streams=[]; windo
     if(p==='/api/ask'){ __asks.push(JSON.parse(o.body)); return Promise.resolve(new Response(window.__response||'',{headers:{'X-Nixi-Route':'agent'}})); }
     if(p==='/api/say'){ window.__sentence=JSON.parse(o.body); return Promise.resolve(new Response('{}')); }
     if(p==='/api/listen') return Promise.resolve(new Response(new ReadableStream({start(c){__streams.push(c)}})));
+    if(p==='/api/quick'&&JSON.parse(o.body).text==='a local reply') return Promise.resolve(new Response('{"handled":true,"say":"local reply"}'));
     if(p==='/api/follow'||p==='/api/listen/stop'||p==='/api/quick') return Promise.resolve(new Response('{}'));
     if(p==='/api/heard') return Promise.resolve(new Response(JSON.stringify(__heard)));
     if(p==='/api/heard/not-me'){ __notme++; return Promise.resolve(new Response('{"ok":true}')); }
@@ -98,6 +99,18 @@ await ev(`shush(); muted=true; __response='data: '+JSON.stringify({t:'error',tex
   await send('test failed request'); return 1`);
 check(await ev("return lastTiming.route==='agent' && Number.isInteger(lastTiming.visible) && lastTiming.audio==='unavailable'"), "a displayed failure has no audio");
 await ev("window.__response=''; return 1");
+
+await reset();
+await ev(`muted=true; __response=new ReadableStream({start(c){ window.__heldTurn=c; }});
+  void send('run the existing request'); return 1`);
+check(await poll("busy && !!window.__heldTurn"), "an agent request is still streaming");
+await ev(`window.__previousTiming=lastTiming; await send('another request while busy'); return 1`);
+check(await ev("return lastTiming===__previousTiming && __asks.length===1"), "a busy rejection keeps the accepted request timing");
+await ev(`await send('a local reply'); return 1`);
+check(await ev("return lastTiming===__previousTiming && !turnTiming.cancelled"), "local controls leave the running request intact");
+await ev(`__heldTurn.enqueue(new TextEncoder().encode('data: '+JSON.stringify({t:'delta',text:'the accepted answer'})+'\\n\\n'));
+  __heldTurn.close(); __response=''; return 1`);
+check(await poll("!busy && lastAnswer==='the accepted answer'"), "the accepted request still finishes");
 
 // the menu item
 await reset();

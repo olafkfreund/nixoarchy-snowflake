@@ -2433,13 +2433,12 @@ class Ambient:
         soon = bool(CFG.get("ambient_calendar")) and any(0 < (st - now).total_seconds() <= 60 for st, _, _ in cls.events)
         meeting = bool(CFG.get("proactive")) and ((state / "meeting-mode" / "active").exists() or soon)   # (only for those who opted in)
         digest_key = None
-        if CFG.get("meetingai_on") and CFG.get("proactive"):
+        if meeting and CFG.get("meetingai_on"):
             current = calendar_meeting_now(now)
             if current:
                 ref = current.get("meeting_ref") or {}
                 digest_key = (current["start"], ref.get("id") or current.get("title"))
-                meeting = True
-            if meeting and digest_key is None:
+            else:
                 digest_key = "meeting-mode"
         t = time.monotonic() if mono is None else mono
         if t >= cls.dnd_due:
@@ -2577,7 +2576,7 @@ class Ambient:
 
     @classmethod
     def hold_notification(cls, row):
-        if row.get("phone_call") or row.get("card", {}).get("buttons") or not CFG.get("meetingai_on"):
+        if row.get("phone_call") or (row.get("card") or {}).get("buttons") or not CFG.get("meetingai_on"):
             return False
         with cls.digest_lock:
             if cls.digest_meeting is None:
@@ -3846,6 +3845,7 @@ class Inbox:
                 if WA_READY and cls.CHAT.search(row["app"] + " " + row["source"]) and re.search(r"(?i)web\.whatsapp\.com|\bwhatsapp\b", row["app"] + " " + row["source"]):
                     continue
                 if Ambient.hold_notification(row):
+                    # Omarchy records delegated rows in history before handing them to Nixi.
                     cls.unseen.pop(row["key"], None)
                     continue
                 cls.unseen[row["key"]] = now

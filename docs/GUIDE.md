@@ -371,7 +371,7 @@ note is processing or unavailable, use **Retry**. The view shows the source and 
 Copy an action with its source reference or choose **Prepare draft** to edit it and choose a GitHub issue or Herdr
 destination. **Review draft** shows the destination and content, then **Copy draft** hands it off for you to finish.
 While meeting quiet is active, ordinary interruptions are counted by kind. Required prompts remain available, and the
-post-meeting digest shows counts.
+post-meeting digest shows counts. Individual notifications remain in the shell’s notification history.
 
 ## When idle
 

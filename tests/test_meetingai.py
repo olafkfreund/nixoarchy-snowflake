@@ -77,6 +77,20 @@ class MeetingTest(unittest.TestCase):
 
 
 class MeetingIntegration(_ServerEnv):
+    def test_calendar_event_alone_does_not_extend_meeting_quiet(self):
+        s, a = self.server, self.server.Ambient
+        now = datetime.datetime.fromisoformat(EVENT["start"])
+        row = {"start": now, "end": now + datetime.timedelta(hours=1), "title": "Focus"}
+        with patch.dict(s.CFG, meetingai_on=True, proactive=True, ambient_calendar=True, ambient_weather=False,
+                        look_music=False, phone_on=False, react_load=False), patch.object(a, "cal_items", [row]), \
+                patch.object(a, "events", []), patch.object(a, "meeting", False), patch.object(a, "machine"), \
+                patch.object(a, "finish_digest") as digest, patch.object(s.Desk, "locked", return_value=False), \
+                patch.object(s.Call, "sync"), patch.object(s.Hfp, "any_call", return_value=False), \
+                patch.object(s.Inbox, "call", return_value="off"), patch.object(s.Beat, "sync"), patch.object(s.BUS, "pub"):
+            a.sense(now=now)
+            self.assertFalse(a.meeting)
+            digest.assert_called_once_with(None)
+
     def test_digest_only_counts_ordinary_rows_once_per_completion(self):
         s, a = self.server, self.server.Ambient
         with patch.dict(s.CFG, meetingai_on=True, proactive=True), patch.object(s.BUS, "pub") as publish, \
