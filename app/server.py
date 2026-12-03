@@ -54,6 +54,7 @@ import whatsapp  # noqa: E402
 import hfp  # noqa: E402
 import pbap  # noqa: E402
 from floor import FLOOR, pdeathsig_preexec  # noqa: E402
+import meetingai  # noqa: E402
 import day  # noqa: E402
 import lang  # noqa: E402
 import eleven  # noqa: E402
@@ -266,7 +267,7 @@ DEFAULTS = {
     "peers_asked": False,
     "step_aside": True,                     # slide out of the way while nixi's card is open
     "idle_mode": "shrink",                  # when idle: off (stay) | shrink (peek at the edge) | doze
-    "ambient_system": True, "ambient_calendar": False, "ambient_weather": False,
+    "ambient_system": True, "meetingai_on": False, "ambient_calendar": False, "ambient_weather": False,
     # desktop awareness (#133): all off but the per-category sound and the spoken categories
     "proactive": False, "reactions": False, "news_watch": False, "notifications_takeover": False, "notify_details": False, "notify_speak": ["meeting"], "agent_voice_mute": [],
     "phone_on": False,                                               # the phone through Flux (#231): off
@@ -310,7 +311,7 @@ SHARED_RULES = {
     **{k: ("bool",) for k in (
         "lean", "partial_messages", "mic_auto", "update_check", "stt_prewarm", "eleven_on", "wake_word",
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
-        "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "ambient_calendar",
+        "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
         "phone_on", "whatsapp_on", "mail_on", "notify_sound", "look_meeting", "look_music", "look_beat",
         "notify_speak_subject", "look_fullscreen", "react_load", "react_break", "react_welcome",
@@ -2012,6 +2013,10 @@ class Ambient:
     alerted = set()                                            # calendar items already announced
     thread = None
     meeting = music = video = False                            # what the look layer wears, and what quiets him (#133)
+    digest_lock = threading.Lock()
+    digest_meeting = None
+    pending_digests = []
+    held = {}
     phone_call = False                                         # a call on a Flux phone (#231): quiets him like a meeting, but doesn't dress him for one
     music_due = 0.0
     dnd = False
@@ -2256,24 +2261,22 @@ class Ambient:
                                    "--sort", "start", "--max", "20"], timeout=10)
             if out:
                 try:
-                    import datetime
                     ev, bd, items = [], set(), []
-                    loc = lambda v: datetime.datetime.fromisoformat(v).astimezone()     # (a naive time is local time)
                     for e in json.loads(out).get("events") or []:
                         try:
                             start, end = e.get("start") or {}, e.get("end") or {}
-                            st, en = start.get("dateTime"), end.get("dateTime")          # (all-day items have only "date": no cue)
+                            st = start.get("dateTime")          # (all-day items have only "date": no cue)
                             title = str(e.get("summary") or "(busy)")[:60]
-                            s_dt = loc(st) if st else None
+                            s_dt = day.calendar_time(start)
                             if s_dt:
                                 ev.append((s_dt, title, str(e.get("id"))))
-                            day = str(st or start.get("date") or "")[:10]            # a birthday today: only that fact is kept
-                            if day and stages.BIRTHDAY.search(str(e.get("summary") or "")):
-                                bd.add(day)
-                            elif day:                                                # (a birthday's title is never kept, so the desk never shows it)
-                                items.append({"start": s_dt, "end": loc(en) if en else None, "day": day, "end_day": None if st else str(end.get("date") or "")[:10] or None,
+                            date = str(st or start.get("date") or "")[:10]            # a birthday today: only that fact is kept
+                            if date and stages.BIRTHDAY.search(str(e.get("summary") or "")):
+                                bd.add(date)
+                            elif date:                                                # (a birthday's title is never kept, so the desk never shows it)
+                                items.append({**day.meeting_ref(e, s_dt, CFG.get("meetingai_on")), "start": s_dt, "end": day.calendar_time(end), "day": date, "end_day": None if st else str(end.get("date") or "")[:10] or None,
                                               "title": title, "link": stages.meeting_link(e)})
-                        except (ValueError, AttributeError, TypeError):
+                        except (ValueError, KeyError, AttributeError, TypeError):
                             continue                                                 # one bad event never drops the batch
                     cls.events, cls.birthdays, cls.cal_items, cls.cal_at = ev, bd, items, time.monotonic()
                 except (ValueError, AttributeError, TypeError):
@@ -2393,6 +2396,8 @@ class Ambient:
         nxt = next(((s, ti, i) for s, ti, i in cls.events if 0 < (s - now).total_seconds() <= 600), None)
         cls.data["cal"] = None if not (nxt and CFG.get("ambient_calendar")) else {
             "time": nxt[0].astimezone().strftime("%H:%M"), "title": nxt[1], "id": nxt[2]}
+        if cls.data["cal"] and CFG.get("meetingai_on"):
+            cls.data["cal"]["start"] = nxt[0].isoformat()
         alert = bool(nxt and CFG.get("ambient_calendar") and nxt[2] not in cls.alerted)
         if alert:
             cls.alerted.add(nxt[2])
@@ -2427,6 +2432,15 @@ class Ambient:
         now = now or datetime.datetime.now().astimezone()
         soon = bool(CFG.get("ambient_calendar")) and any(0 < (st - now).total_seconds() <= 60 for st, _, _ in cls.events)
         meeting = bool(CFG.get("proactive")) and ((state / "meeting-mode" / "active").exists() or soon)   # (only for those who opted in)
+        digest_key = None
+        if CFG.get("meetingai_on") and CFG.get("proactive"):
+            current = calendar_meeting_now(now)
+            if current:
+                ref = current.get("meeting_ref") or {}
+                digest_key = (current["start"], ref.get("id") or current.get("title"))
+                meeting = True
+            if meeting and digest_key is None:
+                digest_key = "meeting-mode"
         t = time.monotonic() if mono is None else mono
         if t >= cls.dnd_due:
             cls.dnd_due = t + 10
@@ -2541,10 +2555,36 @@ class Ambient:
                 if cur and cls.followed and cls.followed[0] == cur[0] and cls.followed[1] != hash(cur[3]):
                     cls.track += 1
                 cls.followed = (cur[0], hash(cur[3])) if cur else None
+        cls.finish_digest(digest_key)
         cls.meeting, cls.music, cls.video = meeting, music, video
         if cls.situation() != before:
             BUS.pub(t="situation", **cls.situation())
         Beat.sync()
+
+    @classmethod
+    def finish_digest(cls, key):
+        with cls.digest_lock:
+            if key != cls.digest_meeting:
+                if cls.held:
+                    cls.pending_digests.append(cls.held)
+                cls.held, cls.digest_meeting = {}, key
+            if not CFG.get("meetingai_on") or not CFG.get("proactive"):
+                cls.pending_digests.clear()
+            if key is not None or cls.locked or cls.dnd or cls.fullscreen or not BUS.subs or not cls.pending_digests:
+                return
+            counts = cls.pending_digests.pop(0)
+        BUS.pub(t="toast", text="Held during meeting · " + ", ".join(f"{counts[k]} {k}" for k in sorted(counts)))
+
+    @classmethod
+    def hold_notification(cls, row):
+        if row.get("phone_call") or row.get("card", {}).get("buttons") or not CFG.get("meetingai_on"):
+            return False
+        with cls.digest_lock:
+            if cls.digest_meeting is None:
+                return False
+            kind = row["category"]
+            cls.held[kind] = cls.held.get(kind, 0) + 1
+            return True
 
     @classmethod
     def loop(cls):
@@ -3804,6 +3844,9 @@ class Inbox:
             cls.wanted = out is not None
             for row in cls.rows(out):
                 if WA_READY and cls.CHAT.search(row["app"] + " " + row["source"]) and re.search(r"(?i)web\.whatsapp\.com|\bwhatsapp\b", row["app"] + " " + row["source"]):
+                    continue
+                if Ambient.hold_notification(row):
+                    cls.unseen.pop(row["key"], None)
                     continue
                 cls.unseen[row["key"]] = now
                 if (row["key"] not in cls.rxkeys and row["app"] != "nixi-job" and len(row["source"]) < 80   # (a cut source has no trustworthy host; long commands stay silent, #208)
@@ -7746,7 +7789,8 @@ DAY = {"snap": None}                                    # the snapshot behind th
 
 def day_snapshot(cache_only=False):
     import datetime
-    return day.snapshot(datetime.datetime.now().astimezone(), Ambient.cal_ids() if CFG.get("ambient_calendar") else [], cache_only=cache_only)
+    return day.snapshot(datetime.datetime.now().astimezone(), Ambient.cal_ids() if CFG.get("ambient_calendar") else [],
+                        cache_only=cache_only, meetings=CFG.get("meetingai_on") is True)
 
 
 def day_stage(st, before, release=False):
@@ -7759,7 +7803,7 @@ def day_stage(st, before, release=False):
     with DAY_LOCK:
         if stage_request_current() and stages_on() and STAGES.current() is before:
             DAY["snap"] = snap                          # (only the snapshot that is on screen)
-            stg = day.stage(snap)
+            stg = day.stage(snap, CFG.get("meetingai_on"))
             stg["note"], stg["date"] = day.summary(snap), snap["date"]   # (the summary rides with its own desk: Previous answer brings back the matching one)
             BUS.pub(t="stage", **stage_event(STAGES.put(stg)))
 
@@ -9661,15 +9705,40 @@ def phone_state():
     phone_pub()
 
 
+def meeting_note(body):
+    if not (isinstance(body, dict) and CFG.get("meetingai_on") is True and CFG.get("ambient_calendar")
+            and Desk.locked() is False):
+        return {"state": "unavailable"}
+    token = body.get("token")
+    if isinstance(token, str):
+        match = STAGES.get(token)
+        event = match[1] if match and match[0] == "meeting" else None
+    else:
+        cue = Ambient.data.get("cal")
+        event = next((ref for row in Ambient.cal_items if (ref := row.get("meeting_ref")) and cue
+                      and str(ref["id"]) == body.get("cue") == cue["id"]
+                      and ref["start"] == body.get("start") == cue.get("start")), None)
+    selected = body.get("selected")
+    if not event or selected is not None and not isinstance(selected, str):
+        return {"state": "missing"}
+    result = meetingai.lookup(event, selected)
+    if result.get("items"):
+        result["sessions"] = herdr_sessions()
+    if Desk.locked() is not False or not CFG.get("meetingai_on") or not CFG.get("ambient_calendar"):
+        return {"state": "unavailable"}
+    return result
+
+
+def calendar_meeting_now(now, linked=False):
+    if CFG.get("ambient_calendar"):
+        ongoing = (r for r in Ambient.cal_items if (not linked or r.get("link")) and r.get("start") and r.get("end")
+                   and r["start"] - datetime.timedelta(seconds=60) <= now < r["end"])
+        return min(ongoing, key=lambda r: (r["start"], str((r.get("meeting_ref") or {}).get("id")), r.get("title", "")), default=None)
+
+
 def phone_meeting_now():
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    if (state / "meeting-mode" / "active").exists():
-        return True
-    now = datetime.datetime.now().astimezone()
-    return bool(CFG.get("ambient_calendar")) and any(
-        item.get("link") and item.get("start") and item.get("end") and
-        item["start"] - datetime.timedelta(seconds=60) <= now < item["end"]
-        for item in Ambient.cal_items)
+    return (state / "meeting-mode" / "active").exists() or calendar_meeting_now(datetime.datetime.now().astimezone(), linked=True) is not None
 
 
 Phone.meeting_now = phone_meeting_now
@@ -11156,6 +11225,7 @@ def state_info():
         "phone_on": CFG.get("phone_on") is True, "phone_status": phone_status(),
         "whatsapp_available": bool(WA_CONFIG), "whatsapp_on": bool(WA_CONFIG and CFG.get("whatsapp_on")),
         "phone_devices": phone_devices(),
+        "meetingai_on": CFG.get("meetingai_on") is True,
         "mail_on": CFG.get("mail_on") is True, "mail_accounts": CFG.get("mail_accounts") or [], "mail_model": CFG.get("mail_model") or "",
         "agent_voice_mute": CFG.get("agent_voice_mute") or [],
         "workout": CFG.get("workout") or [], "water_every": CFG.get("water_every") or 0,
@@ -11420,6 +11490,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(plugins_act({"reload": True} if p.endswith("/reload") else {**b, "consent": True} if p.endswith("/consent") else {**b, "consent": False}))
             if p == "/api/location":
                 return self._json(location_act(json.loads(self._body() or b"{}")))
+            if p == "/api/meeting/note":
+                return self._json(meeting_note(json.loads(self._body() or b"{}")))
             if p == "/api/stage/act":
                 b = json.loads(self._body() or b"{}")
                 return self._json(stage_act(str(b.get("token") or ""), str(b.get("act") or "")))
@@ -11684,6 +11756,8 @@ class Handler(BaseHTTPRequestHandler):
                         upd[key] = bool(b[key])
                 if "answer_stages" in b and not b["answer_stages"]:
                     stages_off()
+                if isinstance(b.get("meetingai_on"), bool):
+                    upd["meetingai_on"] = b["meetingai_on"]
                 if "mail_on" in b:
                     upd["mail_on"] = bool(b["mail_on"])
                 if "phone_on" in b:
@@ -11778,6 +11852,8 @@ class Handler(BaseHTTPRequestHandler):
                             BUS.pub(t="toast", text="Other machines are off")
                 if "autostart" in upd:
                     sync_autostart()
+                if "meetingai_on" in upd:
+                    Ambient.due["cal"] = 0.0
                 if any(k.startswith("ambient_") for k in upd) or "proactive" in upd or "look_weather" in upd:
                     Ambient.poke()
                 if upd.get("wake_word"):

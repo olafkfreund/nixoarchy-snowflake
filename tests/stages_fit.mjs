@@ -907,6 +907,33 @@ const acts = () => ev("return __acts.slice()");
   await sleep(320);
 }
 
+// MeetingAI stays in this page. Only a reviewed draft reaches the synthetic clipboard.
+{
+  await show({...FIX.calendar,events:[{when:"10:00",title:"Fixture sync",meeting:"calendar-token"}]},w=>0);
+  await ev(`info.meetingai_on=true; info.ambient_calendar=true; stageBuild(stg);
+    window.meetCalls=[]; window.meetClip=[]; window.meetFetch=window.fetch;
+    window.fetch=(u,o)=>{ if(u==='/api/meeting/note'){ meetCalls.push(JSON.parse(o.body));
+      return Promise.resolve(new Response(JSON.stringify({state:'ready',id:'m2',title:'Fixture sync',text:'<b>Source</b>',
+        items:[{id:'a7',text:'Draft example',source_line:4}],sessions:['alpha','beta']}))); } return meetFetch(u,o); };
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>meetClip.push(t)}});
+    window.meetButton=t=>[...document.querySelectorAll('#stg button')].find(b=>b.textContent===t);
+    meetButton('Meeting notes').click();`);
+  await sleep(350);
+  check(await ev("return meetCalls.length===1&&meetCalls[0].token==='calendar-token'&&document.querySelector('#stg pre').textContent==='<b>Source</b>'"),"meeting click loads exact source");
+  await ev(`meetButton('Prepare draft').click(); document.querySelector('#stg select').value='herdr:beta';
+    document.querySelector('#stg textarea').value='Edited example'; meetButton('Review draft').click();`);
+  check(await ev("return !!meetButton('Review draft')&&!meetClip.length"),"synthetic approval does nothing");
+  const clickMeeting=async label=>{
+    const [x,y]=await ev(`const b=meetButton(${JSON.stringify(label)}); b.scrollIntoView({block:'nearest'}); const r=b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]`);
+    for(const type of ["mousePressed","mouseReleased"]) await send("Input.dispatchMouseEvent",{type,x,y,button:"left",clickCount:1});
+  };
+  await clickMeeting("Review draft");
+  check(await ev("return document.querySelector('#stgBd').textContent.includes('Copy for Herdr session · beta')&&!meetClip.length"),"exact destination shown before copy");
+  await clickMeeting("Copy reviewed draft");
+  check(await ev("return meetClip.length===1&&meetClip[0]==='Edited example\\nMeetingAI meeting m2 · action a7 · line 4'&&meetCalls.length===1"),"copy preserves edited text and source");
+  await ev("stageHide(false); window.fetch=meetFetch; delete navigator.clipboard; info.meetingai_on=false; info.ambient_calendar=false; return 1");
+}
+
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
 console.log(fails.length ? `\n${fails.length} failed: ${fails.join(", ")}` : "\nall pass");
 process.exit(fails.length ? 1 : 0);

@@ -423,6 +423,7 @@ body.appr #stg{opacity:.35;pointer-events:none}
 #stg .sb:disabled{opacity:.4;cursor:not-allowed}
 #stg .vm{font-size:12px;color:var(--sdim);overflow-wrap:anywhere}#stg .mst{font-size:13px;margin-top:3px;overflow-wrap:anywhere;white-space:pre-wrap}
 #stg .mcard{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline)}
+#stg .mcard pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #stg .mcard textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;resize:vertical;font:13px/1.4 "Inter",system-ui,sans-serif;color:var(--sfg);background:#fff;border:1px solid var(--sline);border-radius:6px;padding:5px 7px}
 #stg .mall{display:block;font-size:12px;margin:5px 0;color:var(--sdim)}#stg .mact{display:flex;gap:8px;margin-top:6px}
 #stg .mln{font-size:12px;overflow-wrap:anywhere}#stg .mwarn{font-size:12px;font-weight:600;color:#b3261e;margin:3px 0;overflow-wrap:anywhere}
@@ -1066,6 +1067,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="hoverSw"><span class="sw"></span><span class="l">Hover mode<small>He becomes your mouse cursor. Call him to bring him back.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambSysSw"><span class="sw"></span><span class="l">System health<small>A mark on his tip when a user service fails, a glint after each new NixOS generation. Local only.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambCalSw"><span class="sw"></span><span class="l">Next calendar item (uses gog)<small>Ten minutes before, a calendar mark and the title. Asks Google Calendar every 15 minutes.</small></span></label></div>
+      <div class="row"><label class="tg"><input type="checkbox" id="meetingaiSw"><span class="sw"></span><span class="l">MeetingAI handoff<small>Open local notes from your calendar. Hold ordinary notifications during meetings and show counts afterwards.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambWxSw"><span class="sw"></span><span class="l">Weather look (uses omarchy weather)<small>Frost on his tips below 0 °C, a slight thaw above 28 °C. Fetches the weather every 30 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="proactiveSw"><span class="sw"></span><span class="l">Desktop companion<small>Let him notice what happens on your desktop. Everything below is off until you switch it on.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="newsWatchSw"><span class="sw"></span><span class="l">Notice new headlines<small>Every half hour, from the feeds you saved in the News plugin. Uses the internet. Only the number shows.</small></span></label></div>
@@ -3255,6 +3257,7 @@ function renderCue(){ const k=ambKind(), g=$('#cue'), bar=document.body.classLis
 new MutationObserver(renderCue).observe(document.body,{attributes:true,attributeFilter:['class']});   // notch in / out: show or hide the mark
 $('#cue').addEventListener('click',e=>{ e.stopPropagation(); const k=ambKind();
   if(k==='attn'){ attnJump(); renderCue(); }
+  else if(k==='cal'&&AMB.cal&&AMB.cal.start&&info.meetingai_on) openMeeting({cue:AMB.cal.id,start:AMB.cal.start},AMB.cal.title);
   else if(k==='cal'&&AMB.cal) tick('📅 '+AMB.cal.time+' '+AMB.cal.title);
   else if(k==='sys') tick('failed: '+AMB.sys.join(', '),true); });
 function agentMark(from,kind){ const c={claude:'amC',codex:'amX',agy:'amA'}[from], now=performance.now(); if(!c) return false;    // (unknown agent: the old ! cue)
@@ -3383,7 +3386,7 @@ function onEvent(ev){
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
   else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
-  else if(ev.t==='situation'){ const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track; SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; const call0=SIT.phone_call; SIT.phone_call=!!ev.phone_call; if(SIT.phone_call&&!call0) shush();   /* (a call starts: the page's own speech stops too, review) */ if(ev.music&&!SIT.music) musKeep=false; SIT.music=!!ev.music; /* (music started again: the card's own Pause is over) */ SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked; SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
+  else if(ev.t==='situation'){ const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track; SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; const call0=SIT.phone_call; SIT.phone_call=!!ev.phone_call; if(SIT.phone_call&&!call0) shush();   /* (a call starts: the page's own speech stops too, review) */ if(ev.music&&!SIT.music) musKeep=false; SIT.music=!!ev.music; /* (music started again: the card's own Pause is over) */ SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked; if(SIT.locked&&stg?.kind==='meeting_note') stageHide(false); SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
     if(ev.weather==='snow'&&SIT.weather!=='snow'&&info.look_weather&&!quietNow()) poke('excited',1800);      // he loves snow: once, when it starts
     SIT.video=!!ev.video; SIT.weather=ev.weather||null; remSync(); rxSignals(hot0,low0,trk0); }
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
@@ -3630,7 +3633,7 @@ let stgPosted=false, stg=null, stgHeld=null, stgState='closed', stgSide='r', stg
 const hx=(tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; };
 const stgOpen=()=>stgState==='open';
 function stgSize(w){ stageWant=[w,0]; sizeWindow(); }
-function stagePost(v){ if(stgPosted===v) return; stgPosted=v; post('/api/stage/act',{act:v?'shown':'hidden'}).catch(()=>{}); }
+function stagePost(v){ if(stg?.kind==='meeting_note') v=false; if(stgPosted===v) return; stgPosted=v; post('/api/stage/act',{act:v?'shown':'hidden'}).catch(()=>{}); }
 function stageVisSync(){ const B=document.body.classList; stagePost(stgState==='open'&&stgEl.classList.contains('on')&&!B.contains('calm')&&!B.contains('bar')&&!B.contains('hover')); }
 function stagePlace(){ stgEl.style.setProperty('--stgIn','0px'); if(stgState==='closed') return;
   const R=(innerWidth-layoutX)/fitK-340, L=layoutX/fitK, need=stgState==='open'?400:160;
@@ -3643,8 +3646,9 @@ function stageBuild(ev){
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
   mailCardDrop(true); waPairStop();
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
-  stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
+  stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
   if(sky) stageSky(ev,bd,fn);
+  else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
   else if(ev.kind==='mail') stageMail(ev,bd,acts,fn);
   else if(ev.kind==='phone_pick') stagePhone(ev,bd,acts,fn);
@@ -4056,14 +4060,79 @@ function stageSky(ev,bd,fn){
   fn.textContent=({'open-meteo':'Open-Meteo','omarchy':'omarchy weather'}[ev.source]||ev.source)+' \u00b7 '+(ev.at?'as of '+ev.at:'time unknown');
 }
 function stageOpen(b,fn,token,act,bad){ post('/api/stage/act',{token,act}).then(r=>r.json()).then(j=>stageOpened(b,fn,j,bad||"Couldn't open it")).catch(()=>{}); }
+function openMeeting(ref,title){
+  if(!info.meetingai_on||!info.ambient_calendar||SIT.locked) return;
+  stagePost(false);
+  stageShow({kind:'meeting_note',title,ref});
+}
+function meetingButton(parent,row){
+  if(info.meetingai_on&&row.meeting)
+    parent.appendChild(stageBtn('Meeting notes',()=>openMeeting({token:row.meeting},row.title)));
+}
+function meetingView(ev,bd,fn){
+  const panel=hx('div','mcard'); bd.appendChild(panel);
+  const live=()=>panel.isConnected&&stg===ev&&info.meetingai_on&&info.ambient_calendar&&!SIT.locked;
+  async function load(selected){
+    panel.replaceChildren(); fn.textContent='Loading local meeting notes…';
+    let note;
+    try{ note=await (await post('/api/meeting/note',{...ev.ref,selected})).json(); }
+    catch{ note={state:'unavailable'}; }
+    if(!live()) return;
+    fn.textContent=({missing:'No matching meeting or note.',pending:'Notes are processing.',stale:'Notes are stale or capture was interrupted.',
+      unavailable:'MeetingAI unavailable.',choose:'Choose a recording.',ready:'Local MeetingAI note.'})[note.state]||'MeetingAI unavailable.';
+    if(note.state==='choose'){
+      for(const s of note.choices) panel.appendChild(stageBtn(s.title+' · '+s.started_at+' · '+s.id,()=>load(s.id)));
+      return;
+    }
+    if(note.state!=='ready') panel.appendChild(stageBtn('Retry',()=>load(note.id||selected)));
+    if(!note.text) return;
+    panel.append(hx('div','src','MeetingAI · '+note.title+' · '+note.id),hx('pre','',note.text));
+    for(const item of note.items){
+      const source='MeetingAI meeting '+note.id+' · action '+item.id+(item.source_line!=null?' · line '+item.source_line:'');
+      panel.append(hx('div','pt1',item.text),hx('div','src',source),
+        stageBtn('Copy action',()=>{ if(live()) copy(item.text+'\n'+source); }),
+        stageBtn('Prepare draft',()=>meetingDraft(panel,item.text,source,note.sessions||[],live)));
+    }
+  }
+  load();
+}
+function meetingClick(label,act){
+  const b=hx('button','sb',label); b.type='button';
+  b.addEventListener('click',e=>{
+    e.stopPropagation();
+    if(e.isTrusted&&['mouse','touch','pen'].includes(e.pointerType)) act();
+  });
+  return b;
+}
+function meetingDraft(panel,text,source,sessions,live){
+  const dest=hx('select'), repo=hx('input'), body=hx('textarea');
+  dest.setAttribute('aria-label','Draft destination'); repo.setAttribute('aria-label','Issue repository');
+  body.setAttribute('aria-label','Draft content'); body.value=text; repo.placeholder='owner/repository';
+  dest.append(new Option('Choose destination',''),new Option('GitHub issue','issue'));
+  for(const name of sessions) dest.append(new Option('Herdr session · '+name,'herdr:'+name));
+  repo.hidden=true; dest.onchange=()=>{ repo.hidden=dest.value!=='issue'; };
+  const msg=hx('div','mmsg');
+  panel.replaceChildren(hx('div','src',source),dest,repo,body,msg,meetingClick('Review draft',()=>{
+    if(!live()) return;
+    const name=repo.value.trim();
+    if(!dest.value||!body.value.trim()||(dest.value==='issue'&&!/^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+$/.test(name))){
+      msg.textContent='Choose a destination and enter the draft content.'; return;
+    }
+    const destination=dest.value==='issue'?'GitHub issue · '+name:dest.selectedOptions[0].textContent;
+    const content=body.value+'\n'+source;
+    panel.replaceChildren(hx('div','lb','Copy for '+destination),hx('pre','',content),
+      meetingClick('Copy reviewed draft',()=>{ if(live()) copy(content); }),
+      stageBtn('Edit',()=>meetingDraft(panel,body.value,source,sessions,live)));
+  }));
+}
 function stageCal(ev,bd,acts,fn){
   acts.appendChild(stageBtn('Open calendar',b=>stageOpen(b,fn,ev.open,'open')));
   if(ev.off||ev.unread){ bd.appendChild(hx('div','pt1',ev.off?'Calendar is off':'Calendar couldn\u2019t be read')); if(ev.off) bd.appendChild(hx('div','src','Turn on Ambient calendar in Settings.')); return; }
   const E=ev.events||[]; fn.textContent=ev.at?'From your calendar \u00b7 as of '+ev.at:'';
   if(!E.length){ bd.appendChild(hx('div','pt1','Nothing coming up')); return; }
   const join=e=>stageBtn('Join',b=>stageOpen(b,fn,e.join,'open','Couldn\'t open the link')), pg=hx('div','pg');
-  pg.appendChild(hx('div','pgd',E[0].when)); pg.appendChild(hx('div','lb',E[0].title)); if(E[0].join) pg.appendChild(join(E[0])); bd.appendChild(pg);
-  E.slice(1,4).forEach(e=>{ const t=hx('div','tk'); t.appendChild(hx('span','tw',e.when)); t.appendChild(hx('span','tt',e.title)); if(e.join) t.appendChild(join(e)); bd.appendChild(t); });
+  pg.appendChild(hx('div','pgd',E[0].when)); pg.appendChild(hx('div','lb',E[0].title)); meetingButton(pg,E[0]); if(E[0].join) pg.appendChild(join(E[0])); bd.appendChild(pg);
+  E.slice(1,4).forEach(e=>{ const t=hx('div','tk'); t.appendChild(hx('span','tw',e.when)); t.appendChild(hx('span','tt',e.title)); meetingButton(t,e); if(e.join) t.appendChild(join(e)); bd.appendChild(t); });
 }
 function dayState(s){ s=String(s||'ok'); return s==='off'?'not set up':s.startsWith('stale@')?'couldn\u2019t refresh \u00b7 '+s.slice(6):''; }
 function stageDay(ev,bd,acts,fn){
@@ -4076,13 +4145,13 @@ function stageDay(ev,bd,acts,fn){
       bd.appendChild(hx('div','lb',r.label+' \u00b7 '+r.n)); if(why) bd.appendChild(hx('div','src bad',why));
       if(!I.length) bd.appendChild(hx('div','pt1',r.st==='off'?'Not set up':'Nothing here'));
       I.forEach(i=>{ const t=hx('div','tk'); t.appendChild(hx('span','tw',i.when)); t.appendChild(hx('span',i.bad?'tt od':'tt',i.title));
-        if(i.open) t.appendChild(stageBtn('Open',b=>stageOpen(b,fn,i.open,'open'))); bd.appendChild(t); });
+        meetingButton(t,i); if(i.open) t.appendChild(stageBtn('Open',b=>stageOpen(b,fn,i.open,'open'))); bd.appendChild(t); });
       if(r.n>I.length) bd.appendChild(hx('div','src','+ '+(r.n-I.length)+' more'));
       acts.appendChild(stageBtn('\u2190 Day',()=>draw(null))); return; }
     bd.appendChild(pg);
     const cd=hx('div','nx'), h=hx('div','nxh');
     if(nx){ h.appendChild(hx('span','nxt',nx.when)); if(nx.in!==nx.when) h.appendChild(hx('span','nxi',nx.in)); cd.appendChild(h); cd.appendChild(hx('div','nxl',nx.title));
-      const a=hx('div','nxa'); if(nx.join) a.appendChild(stageBtn('Join',b=>stageOpen(b,fn,nx.join,'open',"Couldn't open the link")));
+      const a=hx('div','nxa'); meetingButton(a,nx); if(nx.join) a.appendChild(stageBtn('Join',b=>stageOpen(b,fn,nx.join,'open',"Couldn't open the link")));
       if(nx.open) a.appendChild(stageBtn('Open',b=>stageOpen(b,fn,nx.open,'open'))); if(a.firstChild) h.appendChild(a); }
     else { h.appendChild(hx('span','nxi','Next')); cd.appendChild(h); cd.appendChild(hx('div','nxl',ev.cal==='off'?'Calendar not set up':'Nothing else timed today')); }
     bd.appendChild(cd);
@@ -4190,7 +4259,7 @@ function stagePress(ev,bd,acts,fn){
     bd.appendChild(row); });
   pressAges(); pressWatch(ev.clips,bd,fn,false); fn.textContent=ev.source||''; if(ev.copy) acts.appendChild(stageBtn('Copy',b=>stageAct('copy',ev.copy,b))); }
 const clipLine=c=>{ const m=[c.channel,c.duration].filter(Boolean).join(', '); return c.title+(m?' \u2014 '+m:''); };
-function stageText(ev){ if(ev.from_phone) return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
+function stageText(ev){ if(ev.from_phone||ev.kind==='meeting_note') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
   return (ev.kind==='commands'&&ev.title?ev.title+'\n':'')+L.join('\n'); }
 function stageShow(ev){
   if(stg&&stg.card&&stg.card===ev.card&&['wa_draft','wa_file'].includes(ev.kind)){
@@ -4212,6 +4281,7 @@ function stageShow(ev){
   if(ev.kind==='gauges'&&ev.refresh) gaugeRef={tok:ev.refresh,n:0,failed:0,t:setInterval(gaugeLoop,GAUGE_MS)};
 }
 function stageHide(toTab){
+  if(stg?.kind==='meeting_note'){ toTab=false; stg=null; $('#stgBd').replaceChildren(); }
   stgTm.forEach(clearTimeout); stgTm=[]; clearInterval(stgTimer); stgTimer=null; gaugeStop(); waPairStop(); if(!toTab){ gaugeHist={}; gaugeExp=null; }
   stgEl.classList.remove('on','go'); chalkEl.classList.remove('on','pt'); hatEl.classList.remove('on'); popEl.classList.remove('on'); wtcEl.classList.remove('on'); stgEl.setAttribute('aria-hidden','true'); stgEl.inert=true; stgTab.inert=!toTab;
   if(!toTab){ stgPosted=false; mailCardDrop(true); }
@@ -4219,7 +4289,7 @@ function stageHide(toTab){
   else { stgState='closed'; stgEl.style.setProperty('--stgIn','0px'); stgTab.classList.remove('on'); stgOffT=setTimeout(()=>{ if(stgState==='closed') stgSize(0); sendRegion(true); },200); }
   sendRegion(true); setTimeout(()=>sendRegion(true),260);
 }
-function stageClose(){ if(stgState==='closed') return; stageHide(false); post('/api/stage/act',{act:'close'}).catch(()=>{}); }
+function stageClose(){ if(stgState==='closed') return; const local=stg?.kind==='meeting_note'; stageHide(false); if(local) return; post('/api/stage/act',{act:'close'}).catch(()=>{}); }
 function stageRestore(){ if(stgState!=='tab'||!stg) return; stgState='open'; if(stg.kind==='gauges') termContrast(); if(stg.kind==='headlines') pressAges(); stgUse=stgQuiet=performance.now(); stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false'); stgSize(800);
   stgTm.push(setTimeout(()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); sendRegion(true); stagePost(true); },90)); clearInterval(stgTimer); stgTimer=setInterval(stageTick,1000); }
 function stageTick(){ const now=performance.now(), hov=stgEl.matches(':hover');
@@ -5267,7 +5337,7 @@ function renderSettings(){
   }
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
-    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
+    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
     updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
@@ -5613,6 +5683,7 @@ setEl.addEventListener('change',e=>{
   if(id==='asideSw') setSetting({step_aside:on}).then(()=>native('aside:set-'+(on?'on':'off')));
   if(id==='followSw') setSetting({follow_focus:on}).then(()=>native('follow:'+(on?'on':'off')));
   if(id==='ambSysSw') setSetting({ambient_system:on});
+  if(id==='meetingaiSw') setSetting({meetingai_on:on});
   if(id==='ambCalSw') setSetting({ambient_calendar:on});
   if(id==='ambWxSw') setSetting({ambient_weather:on});
   { const k={proactiveSw:'proactive',newsWatchSw:'news_watch',reactSw:'reactions',takeoverSw:'notifications_takeover',detailsSw:'notify_details',nsoundSw:'notify_sound',lookMeetSw:'look_meeting',lookMusicSw:'look_music',lookBeatSw:'look_beat',speakSubjSw:'notify_speak_subject',lookFsSw:'look_fullscreen',reactLoadSw:'react_load',reactBreakSw:'react_break',reactWelcomeSw:'react_welcome',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',lookPartySw:'look_party',reactQuipsSw:'react_quips'}[id]; if(k) setSetting({[k]:on}); }
@@ -5792,7 +5863,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }
