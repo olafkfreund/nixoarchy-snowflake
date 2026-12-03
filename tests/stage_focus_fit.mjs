@@ -163,6 +163,22 @@ const spam = await ev(`const fr=()=>new Promise(r=>requestAnimationFrame(()=>req
   for(let i=0;i<5;i++) CP.answer(); await fr(); window.sizeWindow=s0;
   const on=$('#code').classList.contains('on'); CP.done(); CP.agentEnd('codex',''); return [n,on];`);
 eq(spam, [0, false], "five streamed deltas while an agent works: no window resize, no sheet");
+
+await send("Emulation.setEmulatedMedia", { features: [{name:"prefers-reduced-motion",value:"reduce"}] });
+const protectedTargets=await ev(`applyLook({...LOOK,character:'skull',skin:'halo'});
+  document.body.style.background='#f5f5f5'; sit({weather:'rain',heavy:true,meeting:true});
+  AMB.cal={time:'12:00',title:'Fixture calendar'}; renderCue();
+  const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const hittable=e=>{ const r=e.getBoundingClientRect(); return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)); };
+  onEvent({t:'attention',kind:'ask',from:'codex',name:'Codex',project:'fixture',text:'Needs an answer'});
+  await frame(); await new Promise(r=>setTimeout(r,850));
+  const waiting=[hittable(chip),hittable($('#amX rect')),getComputedStyle(wxEl).display==='none'];
+  onEvent({t:'approve',id:'protected-fit',agent:'codex',tool:'Bash',detail:'true',confirm:'click',always:false});
+  await frame(); await new Promise(r=>setTimeout(r,400));
+  const approval=[document.body.dataset.focus==='answer',...Array.from(apEl.querySelectorAll('[data-ans]:not([hidden])'),hittable)];
+  approvalGone('protected-fit'); return {waiting,approval};`);
+check(protectedTargets.waiting.every(Boolean)&&protectedTargets.approval.length>=3&&protectedTargets.approval.every(Boolean),
+  'Skull with competing cues keeps the waiting agent and click-only approval buttons reachable', protectedTargets);
 eq(errors, [], "no console errors");
 
 await ev(`window.fetch=window.fetch0; return 1;`);

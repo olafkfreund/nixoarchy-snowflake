@@ -190,6 +190,80 @@ class CardTextTest(_SharedBase):
         self.assertEqual(self.s.load_shared(f)[0], {})
 
 
+class WorkflowSettingsTest(_SharedBase):
+    def setUp(self):
+        super().setUp()
+        mock.patch.object(self.s.quick, "cfg", self.s.CFG).start()
+
+    def post(self, body, path="/api/settings"):
+        h = object.__new__(self.s.Handler)
+        h.path = path
+        h.headers = {"X-Nixi-Token": self.s.TOKEN}
+        h._host_ok = lambda: True
+        h._body = lambda: json.dumps(body).encode()
+        h._json = mock.Mock()
+        h.do_POST()
+        data, *code = h._json.call_args.args
+        return (code or [200])[0], data
+
+    def test_preset_reverts_to_original_local_shared_and_default_sources(self):
+        s = self.s
+        saved = {"hover": True, "look_coding": False, "notify_details": True, "agent_approvals": True,
+                 "mic_device": "synthetic-device", "bar_edge": "left"}
+        self.path.write_text(json.dumps(saved))
+        with mock.patch.object(s, "SHARED", {"presence": "bar", "look_meeting": False}):
+            s.CFG.update(s.load_config())
+            status, state = self.post({"look_preset": "expressive"})
+            self.assertEqual(status, 200, state)
+            self.assertEqual((state["presence"], state["hover"], state["bar_edge"]), ("orb", False, "left"))
+            self.assertTrue(state["look_preset_undo"])
+            self.assertEqual(state["setting_sources"]["look_meeting"], "local")
+            self.assertEqual({k: s.CFG[k] for k in ("notify_details", "mic_device", "agent_approvals")},
+                             {k: saved[k] for k in ("notify_details", "mic_device", "agent_approvals")})
+            s.CFG.update(s.load_config())
+            self.assertEqual(self.post({"look_preset": "expressive"})[0], 200)   # re-applying keeps the earlier undo
+            status, state = self.post({"look_preset": "undo"})
+            self.assertEqual(status, 200, state)
+            self.assertEqual(json.loads(self.path.read_text()), saved)
+            self.assertEqual((state["presence"], state["hover"], state["look_meeting"], state["look_night"]), ("bar", True, False, False))
+            for key, source in {"hover": "local", "look_meeting": "shared", "look_night": "default"}.items():
+                self.assertEqual(state["setting_sources"][key], source)
+            self.assertFalse(state["look_preset_undo"])
+
+    def test_preset_and_per_app_actions_validate_before_writing(self):
+        baseline = '{"notify_details":false}'
+        self.path.write_text(baseline)
+        for body in ({"look_preset": []}, {"look_preset": "unknown"}, {"look_preset": "focus", "notify_details": True},
+                     {"notification_app": "https://example.com", "sound": True}, {"notification_app": "slack", "sound": 1},
+                     {"notification_app": "slack", "decoration": "off"}, {"notification_app": "slack", "body": "synthetic message"}):
+            self.assertEqual(self.post(body)[0], 400, body)
+            self.assertEqual(self.path.read_text(), baseline)
+
+    def test_shared_app_preferences_and_live_reset(self):
+        s = self.s
+        shared = self.path.with_name("shared.json")
+        rules = {"slack": {"sound": False, "decoration": True}}
+        shared.write_text(json.dumps({"notify_app_overrides": rules}))
+        values, _, notes = s.load_shared(shared)
+        self.assertEqual((values, notes), ({"notify_app_overrides": rules}, []))
+        shared.write_text(json.dumps({"notify_app_overrides": {"Slack": {"sound": 1}}}))
+        self.assertEqual(s.load_shared(shared)[0], {})
+        self.path.write_text("{}")
+        with mock.patch.object(s, "SHARED", values), mock.patch.object(s.subprocess, "Popen") as launch:
+            status, state = self.post({"notification_app": " Slack ", "sound": True})
+            self.assertEqual(status, 200, state)
+            self.assertEqual(state["shared"]["notify_app_overrides"], rules)
+            self.assertEqual(state["local_notification_apps"], {"slack": {"sound": True}})
+            self.assertEqual(self.post({"notification_app": "slack", "sound": None})[1]["local_notification_apps"], {})
+            self.assertEqual(json.loads(self.path.read_text()), {})
+            self.assertEqual(self.post({"notification_app": "slack", "decoration": False})[0], 200)
+            status, data = self.post({"key": "notify_app_overrides"}, "/api/settings/reset")
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["state"]["local_notification_apps"], {})
+            self.assertEqual(json.loads(self.path.read_text()), {})
+            launch.assert_not_called()
+
+
 class SharedLayerFixesTest(_SharedBase):
     LOOK = {"body": "#161616", "pupL": "#ffffff", "pupR": "#ffffff", "whiteL": "#eeeeee", "whiteR": "#eeeeee", "skin": "none",
             "skinColor": "", "link": True, "random": False, "follow_theme": True, "character": "robot"}

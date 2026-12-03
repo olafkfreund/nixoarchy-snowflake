@@ -96,6 +96,14 @@ class FollowHoldTest(_ServerEnv):
             W.check(b"\0" * 32000, started)
         self.assertFalse(any(e.get("t") == "wake" for e in self.events))
 
+    def assert_wake(self, path, **extra):
+        event, = self.events
+        transcript_ms = event.pop("transcript_ms")
+        elapsed_ms = event.pop("elapsed_ms")
+        self.assertGreaterEqual(transcript_ms, 0)
+        self.assertGreaterEqual(elapsed_ms, transcript_ms)
+        self.assertEqual(event, {"t": "wake", "text": "what time is it", "path": path, "media": "off", **extra})
+
     def test_expired_window_keeps_started_speech(self):
         W = self.server.Wake
         started = time.monotonic()
@@ -107,7 +115,7 @@ class FollowHoldTest(_ServerEnv):
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
             W.check(b"\0" * 32000, started)
-        self.assertIn({"t": "wake", "text": "what time is it", "follow": True, "path": "follow", "media": "off"}, self.events)
+        self.assert_wake("follow", follow=True)
 
     def test_new_window_drops_old_speech(self):
         W = self.server.Wake
@@ -133,7 +141,7 @@ class FollowHoldTest(_ServerEnv):
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
             W.check(b"\0" * 32000, started)
-        self.assertIn({"t": "wake", "text": "what time is it", "path": "wake", "media": "off"}, self.events)
+        self.assert_wake("wake")
 
 
 if __name__ == "__main__":

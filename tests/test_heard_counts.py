@@ -103,6 +103,15 @@ class HeardCountsTest(_ServerEnv):
             C.add("wake", "off", "sent")
         self.assertEqual(save.call_count, 2)
 
+    def _check_wake_timings(self, events):
+        for event in events:
+            transcript_ms = event.pop("transcript_ms")
+            elapsed_ms = event.pop("elapsed_ms")
+            self.assertIs(type(transcript_ms), int)
+            self.assertIs(type(elapsed_ms), int)
+            self.assertGreaterEqual(transcript_ms, 0)
+            self.assertGreaterEqual(elapsed_ms, transcript_ms)
+
     def test_wake_barge_and_follow_events_have_path_and_media(self):
         s, W = self.server, self.server.Wake
         events = []
@@ -115,6 +124,7 @@ class HeardCountsTest(_ServerEnv):
             for speaking in (False, True, False):
                 with mock.patch.object(W, "speaking", return_value=speaking):
                     W.check(b"\0" * 32000, time.monotonic())
+        self._check_wake_timings(events)
         self.assertIn({"t": "wake", "text": "hello", "path": "wake", "media": "on"}, events)
         self.assertIn({"t": "barge", "listen": True, "text": "hello", "path": "barge", "media": "off"}, events)
         self.assertIn({"t": "wake", "text": "hello there", "follow": True, "path": "follow", "media": "unknown"}, events)
@@ -156,6 +166,7 @@ class HeardCountsTest(_ServerEnv):
                 self.assertEqual(stt.call_count, 2)
                 self.assertIn("hint", stt.call_args_list[0].kwargs)
                 self.assertEqual(stt.call_args_list[1].kwargs, {})
+                self._check_wake_timings(events)
                 self.assertEqual(events, [] if want is None else [{"t": "wake", "text": want, "path": "wake", "media": "off"}])
         for first, follow in (("hey nixi", False), ("hey nixi what time is it", True)):     # bare wake, or already the normal pass
             events = []

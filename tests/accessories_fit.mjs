@@ -20,7 +20,17 @@ const ev = async js => { const r = await send("Runtime.evaluate", { expression: 
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
-await send("Page.navigate", { url }); await sleep(4500);
+async function loadPage(method, params) {
+  const previous = await ev("return performance.timeOrigin");
+  await send(method, params);
+  const deadline = Date.now() + 20000;
+  while (!(await ev(`return performance.timeOrigin!==${previous} && document.readyState==='complete' && typeof post==='function'`))) {
+    if (Date.now() >= deadline) throw new Error('Nixi did not load before the accessory checks');
+    await sleep(100);
+  }
+  await ev("await initialState; return 1");
+}
+await loadPage("Page.navigate", { url });
 // weather helpers (#157): hold one sky/state, wait until his looks have switched, then sweep the #wx test clock
 const prep = () => ev(`setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null;
   info=await (await post('/api/settings',{idle_mode:'off'})).json(); if(window.setIdle) setIdle('full');
@@ -51,7 +61,7 @@ await ev(nightUI + `
   skin().click();
   await wait(async()=> (await (await fetch('/api/state',{headers:hdr()})).json()).look?.skin===${JSON.stringify(night)});
   return 1;`);
-await send("Page.reload"); await sleep(4500); await prep();
+await loadPage("Page.reload"); await prep();
 await ev(nightUI + `
   settings(true,'look');
   if(!skin()?.classList.contains('on') || LOOK.skin!==${JSON.stringify(night)} || !art()?.getBoundingClientRect().width)
