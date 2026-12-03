@@ -32,7 +32,7 @@ class Tab {
     throw new Error('Nixi did not load before the character checks');
   }
   go(url) { return this.load("Page.navigate", { url }); }
-  close() { return this.send("Target.closeTarget", { targetId: this.t.id }).catch(() => {}); }
+  close() { return fetch(`http://127.0.0.1:${port}/json/close/${this.t.id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {}); }
 }
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
 const done = async (...tabs) => { for (const t of tabs) await t.close(); console.log(fails.length ? `\n${fails.length} failed: ${fails.join(", ")}` : "\nall ok"); process.exit(fails.length ? 1 : 0); };
