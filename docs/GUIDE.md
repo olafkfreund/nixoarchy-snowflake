@@ -24,6 +24,7 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 | hold **Space** | push-to-talk |
 | **click** it or tap **Space** while it works or talks | cuts it off and cancels the agent's turn |
 | just **type** | a box pops up under it; **Enter** sends |
+| type **/** in the box | find Settings, History, and Voice Mute Toggle. Pick with **↑**/**↓** and **Enter**, or click a row |
 | **drag** it | park it anywhere; it remembers the spot. Drop it at a screen edge and it becomes the [top bar](#top-bar-notch) |
 | **Esc** | close menus → cancel listening → stop the agent → shush → hide |
 | `/mechanic` · `/guide` | switch nixi's trust level for this session |
@@ -727,6 +728,49 @@ window manager you need a compositor running, e.g. `picom`.
 
 `NIXI_COMPANION_NO_LAYER=1 nixi-companion` skips the overlay and uses a normal always-on-top window.
 `NIXI_COMPANION_BROWSER=1 nixi-companion` opens it in a plain browser app window instead (handy if WebKitGTK misbehaves).
+
+### Search Nixi actions from Omarchy
+
+Search for **Nixi Settings**, **Nixi History**, or **Nixi Voice Mute Toggle**
+in Omarchy. Their companion shortcuts are **Ctrl+,**, **Ctrl+H**, and
+**Ctrl+M**, respectively. The menu opens the native companion if needed.
+The type box also offers these actions in browser mode.
+
+The shared Nixarchy configuration can add the rows with
+`programs.nixarchy.menu.extraEntries`. For a standalone Omarchy install made
+with `./install.sh`, merge these entries into your existing
+`~/.config/omarchy/extensions/omarchy-menu.jsonc` object. The marker check
+keeps the menu from probing an older launcher.
+
+```json
+{
+  "setup.nixi-companion": {
+    "label": "Nixi Companion",
+    "icon": "󰙴"
+  },
+  "setup.nixi-companion.settings": {
+    "label": "Nixi Settings",
+    "aliases": ["settings", "preferences"],
+    "description": "In Nixi: Ctrl+,",
+    "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
+    "action": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action settings"
+  },
+  "setup.nixi-companion.history": {
+    "label": "Nixi History",
+    "aliases": ["history", "past chats"],
+    "description": "In Nixi: Ctrl+H",
+    "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
+    "action": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action history"
+  },
+  "setup.nixi-companion.mute": {
+    "label": "Nixi Voice Mute Toggle",
+    "aliases": ["mute", "unmute", "silence"],
+    "description": "In Nixi: Ctrl+M",
+    "when": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action --available",
+    "action": "test -f \"${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/app/desktop-actions-v1\" && \"$HOME/.local/bin/nixi-companion\" action mute"
+  }
+}
+```
 
 ## Starting at login
 
