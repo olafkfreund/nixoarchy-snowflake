@@ -104,7 +104,7 @@ Revert the application commits and return affected hosts to the previous package
 - 6: `test_settings_fit.py`, `test_shared_settings.py`, `test_notify_fit.py`, and `test_notify_watch.py` → source labels, per-app precedence, preset previews, application and undo passed.
 - 7 red: `test_meetingai.py` against an ordinary calendar event → enabling MeetingAI wrongly activated meeting quiet.
 - 7: `test_meetingai.py`, `test_stages_fit.py`, and `test_no_herdr_writes.py` → synthetic note matching, privacy and click review, the existing meeting quiet gate, and the absence of an automatic send passed.
-- 8: `nix build --no-link --print-out-paths .#default` → built the candidate. `graphify update .` → refreshed the local code graph. Deployment depends on app merge and fleet validation.
+- 8: `nix build --no-link --print-out-paths .#default` → built the candidate. `graphify update .` → refreshed the local code graph. The prerequisite PRs #154, #158 and #160 were merged after both of their CI jobs passed. A combined worktree built the app and both example plugins. The actual sandboxed picker route returned `Passed · 31ba655`, and Night Shift loaded as an enabled prop. Deployment depends on app merge and fleet validation.
 
 ## Review triage
 
