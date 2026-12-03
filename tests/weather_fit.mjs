@@ -45,6 +45,12 @@ const INIT = `setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await
   window.wxSnap=()=>JSON.stringify([...document.getElementById('wx').querySelectorAll('*')].map(e=>[...e.attributes].map(a=>a.name+'='+a.value)));
   window.cloudX=g=>g.transform.baseVal[0].matrix.e;
   return 1`;
+async function reloadPage(){
+  const previous = await ev("return performance.timeOrigin");
+  await send("Page.reload");
+  await waitForPage(previous);
+  await ev(INIT);
+}
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
 await send("Page.navigate", { url }); await waitForPage();
@@ -94,8 +100,7 @@ for (const [name, args] of [["rain → snow", [{ kind: "rain" }, { kind: "snow" 
 
 // reduced motion: every attribute in #wx is the same across two frames 200 ms apart, with 3 particles
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-const beforeReload = await ev("return performance.timeOrigin");
-await send("Page.reload"); await waitForPage(beforeReload); await ev(INIT);
+await reloadPage();
 check("reduced motion is on", await ev("return REDUCED.matches"));
 for (const [name, o] of [["rain", { kind: "rain" }], ["heavy rain", { kind: "rain", heavy: true }], ["snow", { kind: "snow" }], ["clear night", { kind: "clear", day: false }],
   ["partly", { kind: "partly" }], ["cloudy", { kind: "cloudy" }], ["windy clear", { kind: "clear", windy: true, lean: 1 }], ["rain, party hat", { kind: "rain", party: true }]]) {
@@ -131,8 +136,7 @@ check("reduced motion: wind spring stays 0", (await ev("return [G.wind.x,G.wind.
 const bx = []; for (let i = 0; i < 8; i++) { bx.push(await bodyX()); await sleep(100); }
 check("reduced motion: #body translate x stays 0.00", bx.every(v => v === 0), bx.join());
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-const beforeReload = await ev("return performance.timeOrigin");
-await send("Page.reload"); await waitForPage(beforeReload); await ev(INIT);
+await reloadPage();
 check("reduced motion is off", !(await ev("return REDUCED.matches")));
 await ev(`await wxSet({cold:1,windy:true,lean:1},false); return 1`); await sleep(2500);
 const wx = await ev("return G.wind.x");
