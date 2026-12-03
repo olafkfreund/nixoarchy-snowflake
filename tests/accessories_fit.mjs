@@ -17,7 +17,12 @@ const ev = async js => { const r = await send("Runtime.evaluate", { expression: 
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, deviceScaleFactor: 1, mobile: false });
-await send("Page.navigate", { url }); await sleep(4500);
+await send("Page.navigate", { url });
+const loadDeadline = Date.now() + 20000;
+while (!(await ev("return document.readyState==='complete' && typeof post==='function'"))) {
+  if (Date.now() >= loadDeadline) throw new Error('Nixi did not load before the accessory checks');
+  await sleep(100);
+}
 await ev("setInterval(()=>{ nextFidAt=1e15; },50); window.__hold=null; await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");   // (measure him full size: no idle peek)
 
 // weather helpers (#157): hold one sky/state, wait until his looks have switched, then sweep the #wx test clock

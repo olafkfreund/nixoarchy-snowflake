@@ -21,7 +21,17 @@ class Tab {
   send(method, params = {}) { return new Promise(r => { const i = ++this.id; this.pend.set(i, r); this.ws.send(JSON.stringify({ id: i, method, params })); }); }
   async ev(js) { const r = await this.send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; }
-  async go(u, ms = 4500) { await this.send("Page.navigate", { url: u }); await sleep(ms); }
+  async load(method, params) {
+    const previous = await this.ev("return performance.timeOrigin");
+    await this.send(method, params);
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (await this.ev(`return performance.timeOrigin!==${previous} && document.readyState==='complete' && typeof post==='function'`)) return;
+      await sleep(100);
+    }
+    throw new Error('Nixi did not load before the character checks');
+  }
+  go(url) { return this.load("Page.navigate", { url }); }
   close() { return this.send("Target.closeTarget", { targetId: this.t.id }).catch(() => {}); }
 }
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
@@ -46,7 +56,7 @@ if (mode === "pixels") {
     await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await tab.send("Animation.enable"); await tab.send("Animation.setPlaybackRate", { playbackRate: 0 });
     await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: PRE });
-    await tab.go(u, 3500);
+    await tab.go(u);
     const out = {};
     for (const [name, js] of Object.entries(STATES)) {
       await tab.ev(`document.body.classList.remove('bar','bar-done','e-top'); ORBS.length=0;
@@ -138,7 +148,7 @@ const prep = async () => {
   }}}}; return 1`);
 };
 const reload = async () => {
-  if (newFace) { await tab.send("Page.reload"); await sleep(4500); }
+  if (newFace) await tab.load("Page.reload");
   else await tab.go(page.href);
   await prep();
 };
