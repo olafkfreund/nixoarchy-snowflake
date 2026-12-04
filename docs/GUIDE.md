@@ -363,6 +363,26 @@ before you choose **Apply preset**. **Undo last preset** restores the previous c
 value came from. Use **Use shared** to remove a local override. Per-app notification sound and decoration settings sit
 below Do Not Disturb and meeting quiet in priority.
 
+### CI Watch
+
+Add the bundled `examples.ci-watch` package to
+[`services.nixi.companion.plugins`](#plugins). In the example below, use
+`examples.ci-watch` in place of `examples.party-hat-plus`. CI Watch needs
+`pasta` for its sandboxed GitHub request.
+
+Turn on **CI Watch** in **Settings → Plugins**. Nix-installed plugins are
+trusted when enabled. For a manually copied plugin, review the network
+permission in the prompt and choose **Allow**. Choose **CI Watch** in the
+action picker or type `check CI`.
+
+The bundled example shows the latest listed GitHub Actions run for a push to
+the `olafkfreund/nixoarchy-snowflake` repository's `main` branch. The card
+shows the result, short commit SHA, and how long ago the run was created.
+It shows **Time unknown** when the run
+has no usable timestamp, or **CI status unavailable** when the plugin cannot
+return a valid run. **View run** opens the workflow run on GitHub when
+available. **Copy** copies the result summary and source as text.
+
 ### MeetingAI handoff
 
 Turn on **MeetingAI handoff** alongside the calendar cue in Settings when the local MeetingAI CLI is available. Open the

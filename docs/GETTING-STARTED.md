@@ -144,6 +144,13 @@ there, and runs in a sandbox. He never downloads a plugin.
 > A plugin you copy by hand into `~/.local/share/nixi-companion/plugins/` is found too, but a deploy does not update
 > it. When a plugin changes, copy the new folder over the old one yourself.
 
+### Check a GitHub Actions run
+
+Enable the bundled [CI Watch plugin](GUIDE.md#ci-watch), then select **CI Watch**
+in the action picker or type `check CI`. The card shows the latest listed push
+run on Nixi's `main` branch. Choose **View run** to open the run on GitHub,
+or **Copy** to copy the result summary.
+
 ## A long command finished
 
 He can tell you when a long command ends in a terminal you are not looking at.
