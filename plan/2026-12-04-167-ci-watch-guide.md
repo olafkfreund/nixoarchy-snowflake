@@ -102,4 +102,11 @@ configuration or running process requires a rollback.
 
 ## Review triage
 
-Pending diff review. Each planned step is light and has a specified check.
+- claude-diff r1: 3 findings
+- claude-diff r1 F1 Caption differs from other showcase entries
+  => rejected: the recorded deviation avoids adding inline HTML lint findings.
+- claude-diff r1 F2 Guest cursor visible over the character
+  => rejected: the pointer is outside the card, and the crop preserves
+  the pixels from the verified guest capture.
+- claude-diff r1 F3 Repository reference is ambiguous in copied guides
+  => fixed (docs/GUIDE.md and docs/GETTING-STARTED.md).

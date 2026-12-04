@@ -376,8 +376,9 @@ permission in the prompt and choose **Allow**. Choose **CI Watch** in the
 action picker or type `check CI`.
 
 The bundled example shows the latest listed GitHub Actions run for a push to
-this repository's `main` branch. The card shows the result, short commit SHA,
-and how long ago the run was created. It shows **Time unknown** when the run
+the `olafkfreund/nixoarchy-snowflake` repository's `main` branch. The card
+shows the result, short commit SHA, and how long ago the run was created.
+It shows **Time unknown** when the run
 has no usable timestamp, or **CI status unavailable** when the plugin cannot
 return a valid run. **View run** opens the workflow run on GitHub when
 available. **Copy** copies the result summary and source as text.

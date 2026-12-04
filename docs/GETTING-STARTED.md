@@ -148,8 +148,8 @@ there, and runs in a sandbox. He never downloads a plugin.
 
 Enable the bundled [CI Watch plugin](GUIDE.md#ci-watch), then select **CI Watch**
 in the action picker or type `check CI`. The card shows the latest listed push
-run on this repository's `main` branch. Choose **View run** to open the run on
-GitHub, or **Copy** to copy the result summary.
+run on Nixi's `main` branch. Choose **View run** to open the run on GitHub,
+or **Copy** to copy the result summary.
 
 ## A long command finished
 
