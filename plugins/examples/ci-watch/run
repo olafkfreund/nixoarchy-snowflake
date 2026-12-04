@@ -34,11 +34,11 @@ def run_item(payload):
         raise ValueError("Invalid commit SHA")
     status, conclusion = run.get("status"), run.get("conclusion", "")
     if status == "completed" and isinstance(conclusion, str) and conclusion in CONCLUSIONS:
-        label = CONCLUSIONS[conclusion]
+        state, label = conclusion, CONCLUSIONS[conclusion]
     elif conclusion is None and status == "in_progress":
-        label = "Running"
+        state, label = "running", "Running"
     elif conclusion is None and status in ("queued", "requested", "waiting", "pending"):
-        label = "Queued"
+        state, label = "queued", "Queued"
     else:
         raise ValueError("Invalid run status or conclusion")
 
@@ -50,7 +50,8 @@ def run_item(payload):
         except (ValueError, OverflowError, OSError):
             pass
     return {"title": f"{label} · {sha[:7]}", "source": "GitHub Actions", "at": at,
-            "url": f"https://github.com/{REPO}/actions/runs/{run_id}"}
+            "url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+            "ci": {"status": state, "commit": sha[:7]}}
 
 
 def main():
@@ -68,7 +69,8 @@ def main():
             raise ValueError("GitHub response too large")
         item = run_item(json.loads(body))
     except (OSError, http.client.HTTPException, ValueError, RecursionError):
-        item = {"title": "CI status unavailable", "source": "GitHub Actions", "at": None}
+        item = {"title": "CI status unavailable", "source": "GitHub Actions", "at": None,
+                "ci": {"status": "unavailable"}}
     print(json.dumps({"v": 1, "kind": "headlines", "title": "Nixi CI", "items": [item]}))
 
 

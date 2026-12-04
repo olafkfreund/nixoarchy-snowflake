@@ -175,6 +175,22 @@ class StageActionsTest(_ServerEnv):
         self.assertFalse(self.s.stage_act(self.tok, "run")["ok"])
         self.assertFalse(self.s.stage_act("nope", "open")["ok"])
 
+    def test_ci_watch_row_keeps_link_and_copy_tokens(self):
+        url = "https://github.com/olafkfreund/nixoarchy-snowflake/actions/runs/123"
+        stage = {"v": 1, "kind": "headlines", "title": "Nixi CI", "items": [
+            {"title": "Failed · abcdef0", "source": "GitHub Actions", "at": None,
+             "url": url, "ci": {"status": "failure", "commit": "abcdef0"}}]}
+        page = self.s.STAGES.put(self.stages.validate(stage))
+        row = page["items"][0]
+        self.assertEqual(row["ci"]["label"], "Failed")
+        self.assertNotIn("url", row)
+        with mock.patch.object(self.s.subprocess, "Popen") as spawn:
+            self.assertTrue(self.s.stage_act(row["open"], "open")["ok"])
+            self.assertEqual(spawn.call_args.args[0], ["xdg-open", url])
+        with mock.patch.object(self.s.subprocess, "run", return_value=mock.Mock(returncode=0)) as copy:
+            self.assertTrue(self.s.stage_act(page["copy"], "copy")["ok"])
+            self.assertEqual(copy.call_args.kwargs["input"], "Failed · abcdef0 — GitHub Actions".encode())
+
     def test_open_a_map_runs_xdg_open_with_the_server_url(self):
         page = self.s.STAGES.put(self.stages.validate({"v": 1, "kind": "place", "dest": "Oslo S", "mode": "transit"}))
         with mock.patch.object(self.s.subprocess, "Popen") as po:
