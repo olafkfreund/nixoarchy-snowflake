@@ -34,6 +34,10 @@ Nixi's trust levels decide what the agent may do, not the companion. In **Guide*
 
 <p align="center"><sub>An incoming call on the retro handset, and a message through him. <a href="docs/GUIDE.md#take-calls-on-nixi">Calls</a></sub></p>
 
+![Nixi beside a failed CI run with its commit and age](docs/media/ci-watch.png)
+
+An example failed run in CI Watch. [Set up CI Watch](docs/GUIDE.md#ci-watch).
+
 ## Before you start
 
 Each line has a command that tells you if it is ready.

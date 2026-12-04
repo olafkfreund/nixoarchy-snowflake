@@ -83,11 +83,22 @@ configuration or running process requires a rollback.
 
 ## Deviations
 
-None yet.
+- Step 1 distinguishes the Nix-installed plugin, which is trusted when
+  enabled, from the manually copied plugin, which prompts for **Allow**.
+- Step 2 uses a Markdown image and caption to avoid new inline HTML lint
+  findings.
 
 ## Evidence
 
-Pending implementation.
+- 1: `python3 -B .github/ci/run_tests.py test_ci_watch_plugin.py test_stage_actions.py`
+  → 68 tests passed across both files with zero skips.
+- 2: `magick identify docs/media/ci-watch.png` → 824 × 336 PNG.
+  Inspected the crop at native size. The card and controls are legible,
+  and the terminal, desktop bar, and guest-control prompt are outside the crop.
+- 2: `markdownlint plan/2026-12-04-167-ci-watch-guide.md` → passed.
+  Both new guide links and image alt text resolve in a local check.
+  Markdown lint comparison against the base found no new findings in the
+  edited documents. `git diff --check` passed.
 
 ## Review triage
 
