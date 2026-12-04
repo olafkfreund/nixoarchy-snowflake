@@ -5728,7 +5728,6 @@ const DESKTOP_ACTIONS=[
   {id:'mute',label:()=> 'Nixi Voice Mute Toggle',terms:['unmute','silence'],shortcut:'Ctrl+M',run:()=>slash('/mute')},
 ].map(a=>({...a,why:localActionWhy}));
 const ACTIONS=[
-  ...DESKTOP_ACTIONS,
   {id:'waiting-agent', label:()=> 'Open waiting agent',
     why:()=>attnPend&&performance.now()-attnPend.at<=60000?'':'No agent is waiting', run:attnJump},
   {id:'system-status', label:()=> 'System status', plugin:'nix-status', phrase:'system status'},
@@ -5737,6 +5736,7 @@ const ACTIONS=[
     why:()=>info.cwd?'':'Loading settings…', run:()=>setSetting({reactions:!info.reactions})},
   {id:'next-monitor', label:()=> 'Switch to next monitor',
     why:p=>p.monitor, run:()=>native('monitor:next')},
+  ...DESKTOP_ACTIONS,
 ];
 function actionWhy(a,p){
   if(!TOKEN) return 'Connect to Nixi to use actions';
@@ -5789,7 +5789,7 @@ function openActions(launcher=false){
   }
   const wasOpen=ask.classList.contains('on'), focus=document.activeElement;
   const inSlash=!launcher&&wasOpen&&focus===input&&input.value.startsWith('/');
-  const p=picker={wasOpen,launcher,focus,draft:inSlash?'':input.value,index:-1,
+  const p=picker={wasOpen,launcher,focus,draft:inSlash?'':input.value,index:launcher?0:-1,
     monitor:NATIVE?'Checking monitors…':'Available in the Nixi window'};
   showAsk(inSlash?input.value:'/',true,launcher);
   ask.classList.add('picking'); actionList.hidden=false; input.setAttribute('aria-expanded','true');

@@ -50,7 +50,7 @@ try {
     check(input.getAttribute('aria-expanded')==='true' && options().length===8,'bare slash opens the shared action list');
     check(!active() && document.activeElement===input,'bare slash stays unselected with focus in input');
     key('ArrowDown');
-    check(active()?.dataset.action==='settings' && active().getAttribute('aria-selected')==='true','arrow and accessible selection');
+    check(active()?.dataset.action==='waiting-agent' && active().getAttribute('aria-selected')==='true','arrow and accessible selection');
     check(calls.length===0,'navigation does not dispatch');
     key('Escape');
     check(document.activeElement===input && input.getAttribute('aria-expanded')==='false','Escape closes just the results');

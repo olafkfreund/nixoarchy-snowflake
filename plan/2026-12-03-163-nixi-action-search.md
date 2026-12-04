@@ -196,6 +196,14 @@ the rows if the old package is selected during rollback.
 
 ## Deviations
 
+- The CI follow-up keeps the preexisting picker actions in their original
+  order and restores the launcher's initial selection. The bare slash still
+  opens without a selection. The existing approval fixture now navigates
+  from that unselected state and scrolls an off-screen row before clicking.
+  The Settings fixture explicitly supplies daylight for its clear-sky
+  assertion. These fixture adjustments are in `tests/agent_approve_fit.mjs`
+  and `tests/settings_fit.mjs`.
+
 - Step 4 resolves the launcher from the companion user's declarative profile
   before checking the version marker. In the stock guest menu, Quickshell's
   subprocess PATH did not include the companion launcher even when a terminal's
