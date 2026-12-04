@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 169
 intent: intent/2026-12-04-169-now-playing-art-lyrics.md
 ---
