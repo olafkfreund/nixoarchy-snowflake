@@ -812,7 +812,9 @@ class NixiWindow:
         self.win.queue_draw()
         lease = getattr(self, "attachment", None)
         if lease and lease.get("home"):
-            self._attachment_place(acknowledge=False)
+            x, y = lease["target"]
+            self._place(x - L, y - T)
+            self._apply_region()
 
     def _mon_at(self, gx, gy):
         gs = [m.get_geometry() for m in self._monitors()]
@@ -917,7 +919,8 @@ class NixiWindow:
     def _attachment_send(self, lease, message):
         try:
             if not lease["closed"].is_set():
-                lease["socket"].sendall((json.dumps(message) + "\n").encode(), socket.MSG_DONTWAIT)
+                frame = {"revision": lease.get("revision", 0), **message}
+                lease["socket"].sendall((json.dumps(frame) + "\n").encode(), socket.MSG_DONTWAIT)
         except OSError:
             try:
                 lease["socket"].shutdown(socket.SHUT_RD)
@@ -942,7 +945,7 @@ class NixiWindow:
                 self._attachment_send(lease, {"type": "separate"})
         elif self.attachment is lease and kind == "detach":
             self._attachment_restore(lease)
-        elif self.attachment is lease and kind == "geometry":
+        elif self.attachment is lease and kind == "geometry" and message["revision"] == lease.get("revision"):
             lease["geometry"] = message
             self._attachment_place()
         return False
@@ -965,6 +968,7 @@ class NixiWindow:
         if face == lease.get("face") and self.z == lease.get("zoom"):
             return
         lease["face"], lease["zoom"] = face, self.z
+        lease["revision"] = lease.get("revision", 0) + 1
         self._attachment_offer(lease)
 
     def _attachment_offer(self, lease):
@@ -972,7 +976,7 @@ class NixiWindow:
         self._attachment_send(lease, {"type": "measure", "headroom": math.ceil(headroom * self.z),
                                       "gap": math.ceil(gap * self.z)})
 
-    def _attachment_place(self, acknowledge=True):
+    def _attachment_place(self):
         lease = getattr(self, "attachment", None)
         if not lease or lease["closed"].is_set() or not lease.get("geometry") or not lease.get("face"):
             return
@@ -1000,16 +1004,17 @@ class NixiWindow:
                 self.hover_return = False
             self.glide_n += 1
             self.glide_end = 0
+        lease["target"] = target
         self._place(target[0] - self.wide_shift, target[1] - self.top_shift, mon=output)
         if first:
             self._attachment_page(lease, "active")
             self._remap()
         self._apply_region()
-        if acknowledge:
-            self._attachment_send(lease, {"type": "active"})
+        self._attachment_send(lease, {"type": "active"})
 
     def _attachment_restore(self, lease):
         lease.pop("geometry", None)
+        lease.pop("target", None)
         home = lease.pop("home", None)
         if home is not None:
             index, x, y = home

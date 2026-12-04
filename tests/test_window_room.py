@@ -818,10 +818,10 @@ class AttachmentRoomTests(unittest.TestCase):
 
     @staticmethod
     def make_lease():
-        return {"closed": Mock(is_set=lambda: False), "serial": 1, "face": [170, 242, 140, 62, 100]}
+        return {"closed": Mock(is_set=lambda: False), "serial": 1, "revision": 1, "face": [170, 242, 140, 62, 100]}
 
     def geometry(self, output="DP-1"):
-        return {"type": "geometry", "output": output, "parent": [1280, 720], "card": [280, 210, 720, 430]}
+        return {"type": "geometry", "revision": 1, "output": output, "parent": [1280, 720], "card": [280, 210, 720, 430]}
 
     def test_legacy_glide_is_cancelled_and_resize_restores_original_home(self):
         w = self.w
@@ -831,7 +831,7 @@ class AttachmentRoomTests(unittest.TestCase):
         w._place.assert_called_with(470, -32, mon=0)
         w._remap.assert_called_once()
         w.wide_shift, w.top_shift = 90, 25
-        w._attachment_place(acknowledge=False)
+        w._attachment_place()
         w._place.assert_called_with(380, -57, mon=0)
         w._attachment_end(self.lease)
         w._place.assert_called_with(840, 235, mon=0)
@@ -848,6 +848,7 @@ class AttachmentRoomTests(unittest.TestCase):
         w._attachment_offer.assert_not_called()
         w._attachment_message(old, self.geometry())
         w._attachment_end(old)
+        w._attachment_message(new, {**self.geometry(), "revision": 0})
         w._attachment_message(new, self.geometry("DP-2"))
         w._place.assert_not_called()
         self.assertIs(w.attachment, new)

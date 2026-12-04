@@ -80,8 +80,8 @@ def attachment_frame(line):
         return {"type": "detach"}
     if message.get("type") != "geometry":
         return None
-    output, parent, card = (message.get(key) for key in ("output", "parent", "card"))
-    if (isinstance(output, str) and 0 < len(output) <= 128 and attachment_values(parent, 2)
+    revision, output, parent, card = (message.get(key) for key in ("revision", "output", "parent", "card"))
+    if (type(revision) is int and 0 <= revision <= 2**53-1 and isinstance(output, str) and 0 < len(output) <= 128 and attachment_values(parent, 2)
             and attachment_values(card, 4) and all(parent) and all(card[2:])):
-        return {"type": "geometry", "output": output, "parent": parent, "card": card}
+        return {"type": "geometry", "revision": revision, "output": output, "parent": parent, "card": card}
     return None
