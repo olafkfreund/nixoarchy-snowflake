@@ -51,6 +51,9 @@ body.still .tCursor,body.still .tAntenna,body.still .tTail,body.still .tHair,bod
 #stage.c-devil:is(.r-load,.r-memory,.r-error,.r-done,.r-workout) .dFork,
 #stage.c-devil:has(#rxFront .mc,#rxFront .sk,#rxFront .wr,#rxFront .bx,#rxFront .db) .dFork{opacity:0}
 html.native body{background:transparent}
+body.conversation-attached{clip-path:inset(-100vh -100vw calc(100% - var(--attachment-edge) - 6px) -100vw)}
+body.conversation-attached #stage{transform:scale(var(--nk));transition:none}
+body.conversation-attached :is(#cam,#body,.whole){animation:none!important;transform:none!important}
 button{font:inherit;color:inherit}
 
 #stage{position:absolute;left:0;right:0;top:0;height:330px;display:grid;place-items:center;pointer-events:none;z-index:0;isolation:isolate;
@@ -1280,6 +1283,7 @@ const tokenReady=(async()=>{
   if(location.hash) history.replaceState(null,'',location.pathname+location.search);   // out of the address bar / history
 })();
 const NATIVE=document.documentElement.classList.contains('native');
+let attachmentState=false, attachmentSerial=0, attachmentReport='';
 const ZOOM={page:1,nk:1,cardPx:16,monW:0,size:.75,cardText:1};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const input=$('#input'), youEl=$('#you'), himEl=$('#him'), cap=$('#cap'), plate=$('#plate'), chip=$('#chip'), ask=$('#ask'), menuEl=$('#menu');
@@ -2332,6 +2336,7 @@ function setCharacter(id){
   document.querySelectorAll('#body>.bfront').forEach(g=>art(g,'front'));
   document.querySelectorAll('#body>ellipse').forEach(e=>e.setAttribute('display',next.gloss?'':'none'));
   BODY=next; rxPaint();
+  requestAnimationFrame(reportAttachment);
   if(SIT_P) SIT_P.bd.querySelectorAll('path').forEach(p=>p.setAttribute('d',BODY.band));
   const [dx,dy]=BODY.anchors.base;
   $('#shadow').setAttribute('cx',dx); $('#shadow').setAttribute('cy',108+dy); $('#shadow').setAttribute('rx',BODY.shadow);
@@ -5982,6 +5987,33 @@ function calmCheck(){ document.body.classList.toggle('calm', setEl.classList.con
     b.left=r.left+'px'; b.width=r.width+'px'; b.top=(r.top>=30?r.top-30:r.top)+'px'; } }
 // the page is laid out for 340×460: if the window ends up a different size, scale/centre it instead of cutting things off
 let fitK=1, layoutX=0, layoutY=0;
+function attachmentFace(){
+  // Neutral SVG coordinates. The stage's 330px SVG is centered in the 340px strip.
+  const scale=fitK*ZOOM.nk*330/300;
+  const body=$('#body > .ball').getBBox(), jaw=$('#body .tJaw')?.getBBox();
+  const skull=BODY===CHARACTERS.skull && jaw;
+  const seam=skull?jaw.y+jaw.height-1:body.y+body.height-5;
+  const gap=skull?jaw.width+10:Math.min(64,body.width*.45);
+  const stageCenter=165*fitK;
+  return [170*fitK,stageCenter+seam*scale,stageCenter+(body.y-10)*scale,gap*scale,body.width*scale];
+}
+function reportAttachment(){
+  if(!attachmentState) return;
+  const blocked=document.body.matches('.pnl,.appr,.pw');
+  const face=blocked?null:attachmentFace();
+  if(face) document.body.style.setProperty('--attachment-edge', (face[1]/fitK)+'px');
+  const report=JSON.stringify([attachmentSerial,face,ZOOM.page]);
+  if(report===attachmentReport) return;
+  attachmentReport=report;
+  native('attachment-face:'+report);
+}
+window.nixiAttachment=(state,serial)=>{
+  attachmentState=state; attachmentSerial=serial;
+  document.body.classList.toggle('conversation-attached',state==='active');
+  if(!state) attachmentReport='';
+  if(state==='active') setIdle('full');
+  reportAttachment();
+};
 // room for a long approval card / terminal sheet: ask the window for extra width and height (it shrinks back at [0,0])
 let cardWant=[0,0], sheetWant=[0,0], stageWant=[0,0], setWant=[0,0], callWant=[0,0];
 function sizeWindow(){ const pnl=document.body.classList.contains('pnl'), w=Math.max(cardWant[0],sheetWant[0],pnl?0:popWant[0],pnl?0:stageWant[0],pnl?0:callWant[0],setWant[0]), h=Math.max(cardWant[1],sheetWant[1],pnl?0:popWant[1],pnl?0:stageWant[1],pnl?0:callWant[1],setWant[1]);
@@ -5989,6 +6021,7 @@ function sizeWindow(){ const pnl=document.body.classList.contains('pnl'), w=Math
 function fit(){ const k=Math.min(1, innerWidth/340, innerHeight/460); fitK=k>0.995?1:k; const bs=document.body.style;
   bs.transformOrigin='0 0'; bs.margin='0'; bs.marginLeft=layoutX+'px'; bs.marginTop=layoutY+'px';
   bs.transform=fitK===1?'':`scale(${fitK})`;
+  reportAttachment();
   if(NATIVE&&fitK<1) console.log(`[nixi] window is ${innerWidth}x${innerHeight} (expected 340x460) — scaling the page to fit`); }
 // the window widened for a panel: it grew to the left by ox px, so shift the page back and he stays exactly where he was
 window.nixiLayout=(ox,oy)=>{ layoutX=+ox; layoutY=+oy; fit(); cardPlace(); stagePlace(); HS.place(); sendRegion(true); requestAnimationFrame(moveInd); };
@@ -5996,6 +6029,7 @@ addEventListener('resize',()=>{ fit(); cardPlace(); stagePlace(); sendRegion(tru
 if(NATIVE){ native('wide:off'); sizeWindow(); }   // (a reload forgets any panel: the window must not keep its size)
 function sendRegion(force){
   calmCheck();
+  reportAttachment();
   if(!NATIVE) return;
   const rs=[], add=(el,pad=0)=>{ if(!el) return; const r=el.getBoundingClientRect(); if(!(r.width&&r.height)) return; const g=16, x0=Math.floor((r.left-pad)/g)*g, y0=Math.floor((r.top-pad)/g)*g, x1=Math.ceil((r.right+pad)/g)*g, y1=Math.ceil((r.bottom+pad)/g)*g;
     rs.push([x0,y0,x1-x0,y1-y0]); };   // coarse grid: the region only changes when something opens/closes, not as he sways
@@ -6055,7 +6089,7 @@ window.nixiIdleScale=k=>{ IDLE_K=k; };      // test hook: multiplies the timers
 window.nixiCorner=c=>{ corner=c; const dx=170-68*ZOOM.nk, dy=165-66*ZOOM.nk, x=c[1]==='l'?-dx:dx, y=c[0]==='t'?-dy:dy; document.body.style.setProperty('--px',x+'px'); document.body.style.setProperty('--py',y+'px'); };
 // idleActive: your own action, or something that needs you: he stays (or comes back) up. idleShowing: a passive indicator: he just doesn't shrink further.
 function idleActive(){ const on=el=>el.classList.contains('on'), B=document.body.classList;
-  return busy||!!rec||transcribing||follow||menuOn||!!pendingAppr||on(pwEl)||on(apEl)||on(ask)||on(setEl)||on(panelEl)
+  return attachmentState==='active'||busy||!!rec||transcribing||follow||menuOn||!!pendingAppr||on(pwEl)||on(apEl)||on(ask)||on(setEl)||on(panelEl)
     ||B.contains('hover')||B.contains('bar')||HS.shown()||!!downAt||hiddenNow||MIR.owner==='pending'||MIR.owner==='agent'||CP.working(); }
 function idleShowing(){ const now=performance.now();
   return playing||capOn||!!notifyRow||chip.classList.contains('act')||!!AM||(!!attnPend&&now-attnPend.at<60000)

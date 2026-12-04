@@ -126,6 +126,9 @@ CODE_SIDE = 100              # room on each side for the code panel when he swin
 BAR_SIDE = 70                # docked at the top / bottom: room either side of the notch, so his glow fades out in it
 GLIDE = 0.26                 # seconds the window takes to glide into the notch and back (quick: it should feel snappy)
 KBD_BACK_MS = 400            # after a map he waits this long before taking the keyboard on click again (#232)
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR")
+ATTACHMENT_SOCKET = (os.path.join(RUNTIME_DIR, f"nixi-companion-attachment-v1-{os.getuid()}.sock")
+                     if RUNTIME_DIR and os.path.isabs(RUNTIME_DIR) else None)
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"nixi-companion-{os.getuid()}.sock")
 BALL = (170, 165)            # where the ball's centre sits inside the window (CSS px)
 CONF_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "nixi-companion", "config.json")
@@ -383,6 +386,8 @@ class NixiWindow:
         self.follow_t = None
         self.drag_t_end = None
         self.step_aside = True                  # slide out of the way of nixi's card (the page tells us)
+        self.attachment = None
+        self.attachment_serial = 0
         self.aside = None                       # while aside: {"home": (mon, x, y), "mode": side|monitor|hover, "parked": (mon, x, y)|None}
         self.dpos = None                        # drag_by: his unclamped global position while dragged
         self.grab_ball = False                  # the drag started by pulling the notch: the ball is the grab point
@@ -467,6 +472,8 @@ class NixiWindow:
         self._apply_zoom()
         if not SELFTEST:                     # (a test window must not take over the real one's socket: `nixi-companion stop`)
             threading.Thread(target=self._serve, daemon=True).start()
+            if ATTACHMENT_SOCKET and self.layer and self.hypr.ok():
+                threading.Thread(target=self._serve_attachment, daemon=True).start()
             if self.hypr.ok():
                 threading.Thread(target=self._watch_focus, daemon=True).start()
 
@@ -484,7 +491,7 @@ class NixiWindow:
 
     def _zoom_spot(self):
         """(monitor geometry, left edge on it) that caps the zoom: tracked while he's free, kept while docked or hovering."""
-        if not (self.bar or self.hover or self.hover_return) or self.zoom_spot is None:
+        if not (self.bar or self.hover or self.hover_return or getattr(self, "attachment", None)) or self.zoom_spot is None:
             x0 = self.mx + self.wide_shift
             if self.layer:
                 g = self._geom()[1]
@@ -658,6 +665,9 @@ class NixiWindow:
         return False
 
     def _save_pos(self):
+        lease = getattr(self, "attachment", None)
+        if lease and lease.get("home"):
+            return  # A scheduled legacy save must not persist the attachment spot.
         try:
             os.makedirs(os.path.dirname(POS_FILE), exist_ok=True)
             try:
@@ -702,6 +712,8 @@ class NixiWindow:
             if grab and self.win.get_visible():
                 self.win.present()
             return
+        if grab and getattr(self, "attachment", None):
+            self._attachment_suspend()
         if not grab and not self.kbd_grab:
             return
         self.kbd_gen += 1
@@ -730,6 +742,8 @@ class NixiWindow:
         if not self.layer or self.kbd_grab:
             return
         self._kbd_mode("none")
+        if getattr(self, "attachment", None) and self.attachment.get("home"):
+            return
         self.kbd_gen += 1
         generation = self.kbd_gen
 
@@ -796,6 +810,9 @@ class NixiWindow:
                 pass
         self._js(f"window.nixiLayout&&nixiLayout({self._css(self.wide_shift)},{self._css(self.top_shift)})")
         self.win.queue_draw()
+        lease = getattr(self, "attachment", None)
+        if lease and lease.get("home"):
+            self._attachment_place(acknowledge=False)
 
     def _mon_at(self, gx, gy):
         gs = [m.get_geometry() for m in self._monitors()]
@@ -837,6 +854,8 @@ class NixiWindow:
         if self.bar and not self.layer:
             log("monitor: a docked notch only moves between screens with layer-shell")
             return False
+        if getattr(self, "attachment", None):
+            self._attachment_suspend()
         self._save_pos() if self.layer else self._save_xpos()                   # remember where he was here
         g = self._monitors()[tgt[1]].get_geometry()
         try:
@@ -895,9 +914,134 @@ class NixiWindow:
                 pass
             time.sleep(2)
 
+    def _attachment_send(self, lease, message):
+        try:
+            if not lease["closed"].is_set():
+                lease["socket"].sendall((json.dumps(message) + "\n").encode(), socket.MSG_DONTWAIT)
+        except OSError:
+            try:
+                lease["socket"].shutdown(socket.SHUT_RD)
+            except OSError:
+                pass
+
+    def _attachment_page(self, lease, state):
+        self._js(f"window.nixiAttachment&&nixiAttachment({json.dumps(state)},{lease['serial']})")
+
+    def _attachment_message(self, lease, message):
+        if lease["closed"].is_set():
+            return False
+        kind = message.get("type")
+        if kind == "connect":
+            if self.attachment:
+                self._attachment_end(self.attachment)
+            self.attachment_serial += 1
+            self.attachment = lease
+            lease["serial"] = self.attachment_serial
+            self._attachment_page(lease, "probe")
+            if not self.page_ready:
+                self._attachment_send(lease, {"type": "separate"})
+        elif self.attachment is lease and kind == "detach":
+            self._attachment_restore(lease)
+        elif self.attachment is lease and kind == "geometry":
+            lease["geometry"] = message
+            self._attachment_place()
+        return False
+
+    def _attachment_measure(self, raw):
+        lease = self.attachment
+        if not lease:
+            return
+        try:
+            serial, face, _ = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if serial != lease["serial"] or lease["closed"].is_set():
+            return
+        if not aside.dimensions(face, 5) or face[2] >= face[1]:
+            lease["face"] = None
+            self._attachment_restore(lease)
+            self._attachment_send(lease, {"type": "separate"})
+            return
+        if face == lease.get("face") and self.z == lease.get("zoom"):
+            return
+        lease["face"], lease["zoom"] = face, self.z
+        self._attachment_offer(lease)
+
+    def _attachment_offer(self, lease):
+        _, y, top, gap, _ = lease["face"]
+        self._attachment_send(lease, {"type": "measure", "headroom": math.ceil((y - top) * self.z),
+                                      "gap": math.ceil(gap * self.z)})
+
+    def _attachment_place(self, acknowledge=True):
+        lease = getattr(self, "attachment", None)
+        if not lease or lease["closed"].is_set() or not lease.get("geometry") or not lease.get("face"):
+            return
+        msg = lease["geometry"]
+        home = lease.get("home") or (self.aside or {}).get("home") or self._spot()
+        output = next((i for name, i, _ in self._hmons() if name == msg["output"]), None)
+        monitor = self._geom(output)[1] if output is not None else None
+        can_attach = (self.step_aside and self.shown and not self.bar and not self.dragging and not self.pmoving
+                      and not self.kbd_grab and (lease.get("home") or self.win.get_visible())
+                      and (not self.hover or (self.aside or {}).get("mode") == "hover"))
+        parent = msg["parent"]
+        target = (aside.attachment_target(msg["card"], parent, lease["face"], self.z)
+                  if can_attach and hasattr(cairo, "Region") and monitor and output == home[0]
+                  and abs(parent[0] - monitor.width) <= 1 and abs(parent[1] - monitor.height) <= 1 else None)
+        if target is None:
+            self._attachment_restore(lease)
+            self._attachment_send(lease, {"type": "separate"})
+            return
+        first = not lease.get("home")
+        if first:
+            lease["home"], self.aside = home, None
+            if self.hover:  # The legacy placement had parked in hover mode.
+                self.set_hover(False)
+                self.hover_n += 1
+                self.hover_return = False
+            self.glide_n += 1
+            self.glide_end = 0
+        self._place(target[0] - self.wide_shift, target[1] - self.top_shift, mon=output)
+        if first:
+            self._attachment_page(lease, "active")
+            self._remap()
+        self._apply_region()
+        if acknowledge:
+            self._attachment_send(lease, {"type": "active"})
+
+    def _attachment_restore(self, lease):
+        lease.pop("geometry", None)
+        home = lease.pop("home", None)
+        if home is not None:
+            index, x, y = home
+            if index >= len(self._monitors()):
+                index = self.mon_i
+            self._place(x - self.wide_shift, y - self.top_shift, mon=index)
+            if not lease["closed"].is_set():
+                self._attachment_page(lease, "probe")
+            self._apply_region()
+            self._kbd_quiet()
+
+    def _attachment_end(self, lease):
+        if self.attachment is lease:
+            self.attachment = None
+            self._attachment_restore(lease)
+            self._attachment_page(lease, None)
+        return False
+
+    def _disable_aside(self):
+        self.step_aside = False
+        self._attachment_suspend()
+
+    def _attachment_suspend(self):
+        if getattr(self, "attachment", None) and self.attachment.get("home"):
+            self._attachment_restore(self.attachment)
+            self._attachment_send(self.attachment, {"type": "separate"})
+
     def aside_on(self, hypr=False):
         """The card opened: slide to the nearer side of this screen, beside it (or to another screen, or hover mode if there
         is no room), then re-map so he stacks above the card. `hypr`: the event came from Hyprland, so check the card's screen."""
+        if getattr(self, "attachment", None) and self.attachment.get("home"):
+            return False
         if self.aside and aside.may_return(self._spot(), self.aside["parked"]):
             return False                                           # already aside
         self.aside = None                                          # (he was moved since: start afresh)
@@ -1040,6 +1184,8 @@ class NixiWindow:
         Gtk.main_quit()
 
     def hide(self):
+        if getattr(self, "attachment", None):
+            self._attachment_suspend()
         if self.hover:
             self.cursor_hidden(False)
         self.shown = False
@@ -1070,6 +1216,8 @@ class NixiWindow:
         self._js(f"window.nixiCmd&&nixiCmd({json.dumps(name)})")
 
     def drag(self, panel=False):
+        if getattr(self, "attachment", None):
+            self._attachment_suspend()
         """Move him with the mouse. Pulling the notch away pops the blob out under the mouse; dropping the blob at a
         screen edge docks him there. panel=True: a panel's header is being dragged, so neither happens."""
         if self.hover:
@@ -1198,6 +1346,8 @@ class NixiWindow:
             self._js("window.nixiBarUnsupported&&nixiBarUnsupported()")
             return
         if edge:
+            if getattr(self, "attachment", None):
+                self._attachment_suspend()
             if not self.bar:
                 self.bar_home = (self.mon_i, self.mx + self.wide_shift, self.my + self.top_shift)
             self.bar = edge
@@ -1301,6 +1451,8 @@ class NixiWindow:
         return False
 
     def drag_by(self, dx, dy):                      # no global cursor (e.g. sway): the page sends how far you dragged
+        if getattr(self, "attachment", None):
+            self._attachment_suspend()
         if self.layer and not self.hover:
             if self.bar and not self.pmoving:
                 self.set_bar(None, to="here")             # pulling the notch away: the blob pops out right there
@@ -1336,7 +1488,9 @@ class NixiWindow:
         gw = self.win.get_window()
         if gw is None:
             return
-        if self.rects is None:                       # click-through off: the whole window takes clicks again
+        lease = getattr(self, "attachment", None)
+        attached = lease and lease.get("home")
+        if self.rects is None and not attached:       # click-through off: the whole window takes clicks again
             if self.region_on:
                 self.region_on = False
                 try:
@@ -1348,10 +1502,17 @@ class NixiWindow:
             return
         self.region_on = True
         reg = cairo.Region()
-        for rect in self.rects:
-            x, y, w, h = self._region_rect(rect)
-            if w > 0 and h > 0:
-                reg.union(cairo.RectangleInt(x, y, w, h))
+        if self.rects is None:
+            reg.union(cairo.RectangleInt(0, 0, self.cur_w, self.cur_h))
+        else:
+            for rect in self.rects:
+                x, y, w, h = self._region_rect(rect)
+                if w > 0 and h > 0:
+                    reg.union(cairo.RectangleInt(x, y, w, h))
+        if attached:
+            bottom = max(0, math.floor(lease["geometry"]["card"][1] - self.my))
+            if bottom < self.cur_h:
+                reg.subtract(cairo.RectangleInt(0, bottom, self.cur_w, self.cur_h - bottom))
         try:
             self.win.input_shape_combine_region(reg)
         except (TypeError, AttributeError):
@@ -1365,6 +1526,8 @@ class NixiWindow:
             return
         if self.hover == on:
             return
+        if on and getattr(self, "attachment", None):
+            self._attachment_suspend()
         if on and self.bar:                                        # hover mode is the blob: leave the edge first
             self.set_bar(None, glide=False)                        # (at once: the cursor-following starts here)
         home = (self.mon_i, self.mx + self.wide_shift, self.my + self.top_shift) if on else None
@@ -1545,11 +1708,16 @@ class NixiWindow:
             nonlocal load_failed
             if ev == WebKit2.LoadEvent.STARTED:
                 self.page_ready = load_failed = False
+                self._attachment_suspend()
+                if self.attachment:
+                    self.attachment.pop("face", None)
             elif ev == WebKit2.LoadEvent.FINISHED and not load_failed:
                 self.page_ready = True
                 self._tell_page()
                 self._push_zoom()
                 self._send_corner()
+                if self.attachment:
+                    self._attachment_page(self.attachment, "probe")
                 if self.actions_pending:
                     self.actions_pending = False
                     self.cmd("actions")
@@ -1605,6 +1773,9 @@ class NixiWindow:
                 why = ""
             self._js(f"window.nixiActionMonitors&&nixiActionMonitors({json.dumps(why)})")
             return
+        if msg.startswith("attachment-face:"):
+            self._attachment_measure(msg.removeprefix("attachment-face:"))
+            return
         if msg.startswith("region:"):
             try:
                 self.rects = json.loads(msg[7:])
@@ -1631,7 +1802,7 @@ class NixiWindow:
          "peek:hide": self._unmap, "peek:show": self._restore_map,
          "doze:hide": self._unmap, "doze:show": lambda: None if self.hover else self._restore_map(),
          "follow:on": lambda: setattr(self, "follow_focus", True), "follow:off": lambda: setattr(self, "follow_focus", False),
-         "aside:set-on": lambda: setattr(self, "step_aside", True), "aside:set-off": lambda: setattr(self, "step_aside", False),
+         "aside:set-on": lambda: setattr(self, "step_aside", True), "aside:set-off": self._disable_aside,
          }.get(msg, (lambda: self.go_monitor(msg[8:])) if msg.startswith("monitor:") else
                (lambda: self.set_wide((int(msg[5:].split(",")[0]), int(msg[5:].split(",")[1])), "size")) if msg.startswith("size:") else (lambda: None))()
 
@@ -1642,6 +1813,34 @@ class NixiWindow:
                 conn.sendall(b"1")
             except OSError:
                 pass  # the caller timed out; never replay a toggle
+
+    def _serve_attachment(self):
+        try:
+            os.unlink(ATTACHMENT_SOCKET)
+        except FileNotFoundError:
+            pass
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(ATTACHMENT_SOCKET)
+            os.chmod(ATTACHMENT_SOCKET, 0o600)
+            server.listen(2)
+            while True:
+                conn, _ = server.accept()
+                lease = {"socket": conn, "closed": threading.Event()}
+                try:
+                    with conn.makefile("rb") as reader:
+                        GLib.idle_add(self._attachment_message, lease, {"type": "connect"})
+                        while line := reader.readline(1026):
+                            if len(line) > 1025 or not line.endswith(b"\n"):
+                                break
+                            message = aside.attachment_frame(line)
+                            if message:
+                                GLib.idle_add(self._attachment_message, lease, message)
+                except OSError:
+                    pass
+                finally:
+                    lease["closed"].set()
+                    conn.close()
+                    GLib.idle_add(self._attachment_end, lease)
 
     def _serve(self):
         try:
@@ -1736,10 +1935,12 @@ def main():
     finally:
         if win.hover:
             win.cursor_hidden(False)
-        try:
-            os.unlink(SOCK)
-        except OSError:
-            pass
+        for address in (SOCK, ATTACHMENT_SOCKET):
+            if address:
+                try:
+                    os.unlink(address)
+                except OSError:
+                    pass
 
 
 if __name__ == "__main__":
