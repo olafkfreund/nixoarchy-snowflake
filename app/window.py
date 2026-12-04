@@ -1711,18 +1711,19 @@ class NixiWindow:
 
         def changed(_view, ev):
             nonlocal load_failed
+            lease = getattr(self, "attachment", None)
             if ev == WebKit2.LoadEvent.STARTED:
                 self.page_ready = load_failed = False
-                self._attachment_suspend()
-                if self.attachment:
-                    self.attachment.pop("face", None)
+                if lease:
+                    self._attachment_suspend()
+                    lease.pop("face", None)
             elif ev == WebKit2.LoadEvent.FINISHED and not load_failed:
                 self.page_ready = True
                 self._tell_page()
                 self._push_zoom()
                 self._send_corner()
-                if self.attachment:
-                    self._attachment_page(self.attachment, "probe")
+                if lease:
+                    self._attachment_page(lease, "probe")
                 if self.actions_pending:
                     self.actions_pending = False
                     self.cmd("actions")
