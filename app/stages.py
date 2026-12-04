@@ -105,6 +105,20 @@ def _gauges_text(stage):
 
 
 PLUGIN_ONLY = ("gauges", "headlines")   # kinds only a stage plugin may return: never from the agent's own <<stage>> block (#166 review)
+CI_STATES = {
+    "success": ("Passed", "good"),
+    "failure": ("Failed", "bad"),
+    "cancelled": ("Cancelled", "neutral"),
+    "action_required": ("Action required", "pending"),
+    "neutral": ("Neutral", "neutral"),
+    "skipped": ("Skipped", "neutral"),
+    "stale": ("Stale", "neutral"),
+    "startup_failure": ("Startup failed", "bad"),
+    "timed_out": ("Timed out", "bad"),
+    "queued": ("Queued", "pending"),
+    "running": ("Running", "pending"),
+    "unavailable": ("CI status unavailable", "neutral"),
+}
 
 
 def validate(obj, plugin_ok=None):
@@ -178,6 +192,15 @@ def validate(obj, plugin_ok=None):
             clean = {"title": headline, "source": source, "at": None if at is not None and at > time.time() + 600 else at}
             if news_url_ok(item.get("url")):
                 clean["url"] = item["url"]
+            ci = item.get("ci")
+            if len(items) == 1 and isinstance(ci, dict):
+                status, commit = ci.get("status"), ci.get("commit")
+                if isinstance(status, str) and status in CI_STATES:
+                    label, tone = CI_STATES[status]
+                    if status == "unavailable" and commit is None and "url" not in clean:
+                        clean["ci"] = {"status": status, "label": label, "tone": tone}
+                    elif status != "unavailable" and isinstance(commit, str) and re.fullmatch(r"[0-9a-fA-F]{7}", commit):
+                        clean["ci"] = {"status": status, "label": label, "tone": tone, "commit": commit}
             out["items"].append(clean)
         return out
     if kind == "gauges":

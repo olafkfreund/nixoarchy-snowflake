@@ -354,6 +354,30 @@ body.bar #mailPop,body.hover #mailPop,body.calm #mailPop{display:none}
 @media (prefers-reduced-motion:reduce){#stg.term *{animation:none!important;transition:none!important}}
 #stg.term.fixed{--bg:#14161b;--fg:#d7dae0;--a:#61afef;--r:#e06c75;--g:#98c379;--y:#e5c07b}   /* a light or low-contrast theme: a fixed dark palette (#166) */
 #stg .prd{display:none}
+#stg.ci-card{--sbg:#0d1117;--sfg:#e6edf3;--sdim:#a8b3c1;--sline:#404b5a;--ci-chip:#21262d;
+  --ci-accent:#79b8ff;--ci-action-ink:#0d1117;--ci-good:#7ee787;--ci-bad:#ff8d86;--ci-pending:#e3b341;
+  width:340px;min-height:0;border:1px solid var(--sline);border-radius:10px;box-shadow:0 10px 28px #0009;
+  font:14px/1.45 system-ui,sans-serif}
+:root.ci-light #stg.ci-card{--sbg:#fff;--sfg:#1f2328;--sdim:#505c69;--sline:#c6cdd5;--ci-chip:#eff2f5;
+  --ci-accent:#0960b8;--ci-action-ink:#fff;--ci-good:#116329;--ci-bad:#a40e26;--ci-pending:#754d00}
+#stg.ci-card header{padding:10px 14px;border-bottom:1px solid var(--sline)}
+#stg.ci-card h2{font:650 16px/1.3 system-ui,sans-serif;letter-spacing:normal;color:var(--sfg)}
+#stg.ci-card .prd,#stg.ci-card .ul,#stg.ci-card .fn:empty{display:none}
+#stg.ci-card .bd{padding:12px 14px}
+#stg.ci-card .ci-status{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700;overflow-wrap:anywhere}
+#stg.ci-card .ci-icon{display:grid;place-items:center;flex:none;width:20px;height:20px;border:1px solid currentColor;
+  border-radius:50%;font:700 13px/1 system-ui,sans-serif}
+#stg.ci-card .ci-status.good{color:var(--ci-good)}
+#stg.ci-card .ci-status.bad{color:var(--ci-bad)}
+#stg.ci-card .ci-status.pending{color:var(--ci-pending)}
+#stg.ci-card .ci-meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;margin-top:8px;color:var(--sdim);font-size:13px}
+#stg.ci-card .ci-commit{margin:0;padding:2px 6px;border-radius:5px;background:var(--ci-chip);color:var(--sfg);font-size:13px}
+#stg.ci-card footer{padding:9px 14px}
+#stg.ci-card .sb{border:1px solid var(--sline);border-radius:6px;padding:5px 11px}
+#stg.ci-card .sb:hover:not(:disabled){background:var(--ci-chip);color:var(--sfg)}
+#stg.ci-card .ci-open,#stg.ci-card .ci-open:hover:not(:disabled){border-color:var(--ci-accent);background:var(--ci-accent);color:var(--ci-action-ink)}
+#stg.ci-card .ci-open:hover:not(:disabled){text-decoration:underline}
+#stg.ci-card button:focus-visible{outline:2px solid var(--ci-accent);outline-offset:2px}
 #stg.press{--sbg:#faf7f0;--sfg:#1c1a17;--sdim:#544e46;--sline:#1c1a1726;width:340px;min-height:0;border-radius:4px;
   background:var(--sbg);color:var(--sfg);border:1px solid #1c1a1738;box-shadow:0 10px 28px #000a;transform-origin:50% 0}
 #stg.press.l{--sx:14px}
@@ -1336,6 +1360,7 @@ function applyLambdas(t){   // lambdas: blue (dark ones) and cyan (light ones), 
   for(const id in c) document.querySelectorAll(`#${id} stop`).forEach((e,i)=>e.setAttribute('stop-color',c[id][i])); }
 function applyThemeVars(t){   // the desktop theme's colours for the notch, panels and text (null = the built-in dark ones)
   const st=document.documentElement.style, lt=t&&t.mode==='light';
+  document.documentElement.classList.toggle('ci-light',!!lt);
   const v=t?{'--notch':lt?shade(t.background,-.1):t.darker_background,'--panel':t.background,'--panel2':t.lighter_background,'--text':t.foreground,
     '--dim':t.dark_foreground||t.muted||t.foreground,'--line':t.selection||t.lighter_background,
     '--tbg':t.background,'--ink':t.foreground,'--inksh':t.darker_background,'--tacc':t.accent,'--tred':t.red,'--tgreen':t.green,'--tyellow':t.yellow}:{};   // the bubble: the terminal's own colours
@@ -3644,9 +3669,10 @@ function stageBtn(label,fn,dis){ const b=hx('button','sb',label); b.type='button
 function stageBuild(ev){
   const bd=$('#stgBd'), acts=$('#stgActs'), fn=$('#stgFn'); bd.textContent=''; acts.textContent=''; fn.textContent='';
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
+  const ci=press&&ev.items?.length===1&&ev.items[0].ci;
   mailCardDrop(true); waPairStop();
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
-  stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
+  stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':ci?'ci-card':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
   if(sky) stageSky(ev,bd,fn);
   else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
@@ -3669,6 +3695,7 @@ function stageBuild(ev){
   else if(ev.kind==='wa_summary') stageWaSummary(ev,bd,acts,fn);
   else if(ev.kind==='wa_new') stageWaNew(ev,bd,acts,fn);
   else if(gau) stageGauges(ev,bd,acts,fn);
+  else if(ci) stageCi(ev,bd,acts,fn);
   else if(press) stagePress(ev,bd,acts,fn);
   else if(cal) stageCal(ev,bd,acts,fn);
   else if(stat) stageStat(ev,bd,acts,fn);
@@ -4238,7 +4265,10 @@ function gaugeLoop(){ const r=gaugeRef; if(!r) return;   // paused (not stopped)
   if(++r.n>=24) gaugeStop(); }
 function pressAge(at){ if(typeof at!=='number'||!(at>0)) return 'time unknown';
   const s=Math.max(0,Date.now()/1000-at); return s<60?'just now':s<3600?`${s/60|0} min ago`:s<86400?`${s/3600|0} h ago`:`${s/86400|0} d ago`; }
-function pressAges(){ const I=(stg&&stg.items)||[]; stgEl.querySelectorAll('.prw:not(.pvc) .prm').forEach((m,i)=>{ const it=I[i], a=it&&'at' in it?it.at:(m.dataset.at?+m.dataset.at:null), s=(it&&it.source)||m.dataset.source||'', t=(s?s+' \u00b7 ':'')+pressAge(a); if(m.textContent!==t) m.textContent=t; }); }
+const ciAge=at=>at==null?'Time unknown':pressAge(at);
+function pressAges(){ const I=(stg&&stg.items)||[], age=stgEl.querySelector('.ci-age');
+  if(age){ const text=ciAge(I[0]?.at); if(age.textContent!==text) age.textContent=text; }
+  stgEl.querySelectorAll('.prw:not(.pvc) .prm').forEach((m,i)=>{ const it=I[i], a=it&&'at' in it?it.at:(m.dataset.at?+m.dataset.at:null), s=(it&&it.source)||m.dataset.source||'', t=(s?s+' \u00b7 ':'')+pressAge(a); if(m.textContent!==t) m.textContent=t; }); }
 function pressWatch(clips,bd,fn,anim){ stgEl.querySelector('.prws')?.remove(); if(!clips||!clips.length) return;
   const sec=hx('div','prws'+(anim&&!REDUCED.matches?' go':'')); sec.appendChild(hx('div','prwh','Watch'));
   clips.forEach((c,i)=>{ const row=hx('div','it prw pvc'), pw=hx('div','pw'), im=hx('img','po'), tx=hx('div','tx'); row.style.setProperty('--i',i);
@@ -4251,6 +4281,19 @@ function pressUpdate(ev){ if(!stg||stg.kind!=='headlines'||ev.kind!=='headlines'
   stg.clips=ev.clips; stgUse=performance.now(); pressWatch(ev.clips,$('#stgBd'),$('#stgFn'),true); }
 const DATE_LOCALES={en:'en-GB',nb:'nb-NO',pl:'pl-PL'};
 const pressDate=()=>new Date().toLocaleDateString(info.date_locale||DATE_LOCALES[info.lang_active]||'en-GB',{weekday:'short',day:'numeric',month:'short'});
+function stageCi(ev,bd,acts,fn){
+  const {ci,source,at,open}=ev.items[0];
+  const status=hx('div','ci-status'), icon=hx('span','ci-icon',{good:'✓',bad:'×',pending:'…',neutral:'–'}[ci.tone]);
+  status.classList.add(ci.tone); icon.setAttribute('aria-hidden','true');
+  status.append(icon,hx('span','ci-label',ci.label));
+  const meta=hx('div','ci-meta');
+  if(ci.commit) meta.append(hx('code','ci-commit',ci.commit));
+  meta.append(hx('span','ci-source',source));
+  if(ci.status!=='unavailable') meta.append(hx('span','ci-age',ciAge(at)));
+  bd.append(status,meta);
+  if(open){ const button=stageBtn('View run',b=>stageOpen(b,fn,open,'open')); button.classList.add('ci-open'); acts.append(button); }
+  if(ev.copy) acts.append(stageBtn('Copy',b=>stageAct('copy',ev.copy,b)));
+}
 function stagePress(ev,bd,acts,fn){
   $('#stgDt').textContent=pressDate();
   (ev.items||[]).forEach((it,i)=>{ const row=hx('div','it prw'), tx=hx('div','tx'), m=hx('div','prm'); row.style.setProperty('--i',i);

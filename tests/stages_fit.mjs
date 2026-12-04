@@ -68,6 +68,60 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   check(want > 0 && inside && clear, `${fn} / ${pn}`, `box ${[l, tp, r, b].map(v => v.toFixed(0))} in ${W}x${H}, Nixi ${strip}`);
 }
 
+// CI Watch uses the same stage actions and a scoped presentation.
+{
+  const ciCard = (status, label, tone, at = null) => {
+    const known = status !== "unavailable";
+    return {t:"stage", v:1, kind:"headlines", title:"Nixi CI", copy:"ci1", items:[{
+      title:known ? `${label} · abcdef0` : label, source:"GitHub Actions", at,
+      ci:known ? {status,label,tone,commit:"abcdef0"} : {status,label,tone},
+      ...(known ? {open:"run1"} : {}),
+    }]};
+  };
+  for (const mode of ["dark", "light"]) {
+    await ev(`applyThemeVars({mode:'${mode}',background:'${mode === "light" ? "#fff" : "#0d1117"}'}); return 1`);
+    for (const [status,label,tone] of [["failure","Failed","bad"],["success","Passed","good"],
+      ["queued","Queued","pending"],["running","Running","pending"],["unavailable","CI status unavailable","neutral"]]) {
+      const known=status!=="unavailable";
+      await show(ciCard(status,label,tone), w => 0);
+      for (const width of [1140, 340]) {
+        await view(width);
+        await ev("window.nixiLayout(0,0); return 1");
+        const r = await ev(`const f=$('#stg'), card=f.getBoundingClientRect(), bg=lumOf(getComputedStyle(f).backgroundColor);
+          const nodes=[...f.querySelectorAll('.ci-label,.ci-icon,.ci-commit,.ci-source,.ci-age,.sb')];
+          const measured=nodes.map(n=>{ const s=getComputedStyle(n), bbox=n.getBoundingClientRect();
+            const front=lumOf(s.color), own=s.backgroundColor==='rgba(0, 0, 0, 0)'?bg:lumOf(s.backgroundColor);
+            return [(Math.max(front,own)+.05)/(Math.min(front,own)+.05),bbox.left>=card.left&&bbox.right<=card.right&&bbox.top>=card.top&&bbox.bottom<=card.bottom]; });
+          return {label:f.querySelector('.ci-label')?.textContent,symbol:f.querySelector('.ci-icon')?.textContent,
+            commit:f.querySelector('.ci-commit')?.textContent, age:f.querySelector('.ci-age')?.textContent,
+            dark:bg<.2, actions:[...f.querySelectorAll('.sb')].map(n=>n.textContent).join(','),
+            fits:card.left>=-1&&card.right<=innerWidth+1&&card.bottom<=innerHeight&&measured.every(x=>x[1]),
+            contrast:Math.min(...measured.map(x=>x[0])), date:getComputedStyle($('#stgDt')).display};`);
+        check(r.label===label && !!r.symbol && r.commit===(known?"abcdef0":undefined) &&
+          r.age===(known?"Time unknown":undefined) && r.actions===(known?"View run,Copy":"Copy") &&
+          r.dark===(mode==="dark") && r.fits && r.contrast>=4.5 && r.date==="none",
+        `CI ${mode}/${width}: ${label}, fits with contrast ≥ 4.5`, JSON.stringify(r));
+      }
+    }
+  }
+  await show(ciCard("failure","Failed","bad"), w => 0);
+  await ev("$('#stgX').focus(); return 1");
+  for (const type of ["keyDown","keyUp"]) await send("Input.dispatchKeyEvent", {type,key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  const focus = await ev("return [document.activeElement.textContent,getComputedStyle(document.activeElement).outlineStyle]");
+  check(focus[0]==="View run" && focus[1]==="solid", "CI: keyboard focus reaches View run with a visible outline", JSON.stringify(focus));
+  const restore = await ev(`stageTick(); stageHide(true); stageRestore(); $('#stgDt').textContent=pressDate();
+    return [$('.ci-commit').textContent,$('.ci-age').textContent,getComputedStyle($('#stgDt')).display];`);
+  check(restore.join() === "abcdef0,Time unknown,none", "CI: tick and restore preserve commit and unknown age", JSON.stringify(restore));
+  await ev("stg.items[0].at=Math.floor(Date.now()/1000)-120; stageTick(); return 1");
+  check(await ev("return $('.ci-age').textContent==='2 min ago' && $('.ci-commit').textContent==='abcdef0'"), "CI: tick updates age only");
+  await show(ciCard("unavailable","CI status unavailable","neutral"), w => 0);
+  check(await ev("return !$('#stg .ci-commit') && !$('#stg .ci-open')"), "CI: unavailable clears the commit and run action");
+  await show(FIX.headlines, w => 0);
+  check(await ev("return $('#stg').classList.contains('press') && !$('#stg').classList.contains('ci-card') && getComputedStyle($('#stgDt')).display!=='none'"),
+    "CI: news restores its headline style and date");
+  await ev("applyThemeVars(null); return 1");
+}
+
 // markup in a field is text
 { await show({ ...FIX.facts, title: "<b>x</b>", points: ["<b>y</b>", "<img src=x onerror=window.__pwn=1>"], source: "<i>s</i>" }, w => 0);
   const r = await ev(`const f=document.getElementById('stg'); return [f.querySelectorAll('b,i,img').length, document.getElementById('stgT').textContent, f.textContent.includes('<b>y</b>'), !!window.__pwn]`);

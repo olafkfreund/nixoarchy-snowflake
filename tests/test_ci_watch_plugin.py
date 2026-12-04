@@ -64,6 +64,7 @@ class CIWatchTest(unittest.TestCase):
         self.assertEqual(item, {
             "title": "Passed · abcdef0", "source": "GitHub Actions",
             "at": 1704067200, "url": RUN_URL,
+            "ci": {"status": "success", "label": "Passed", "tone": "good", "commit": "abcdef0"},
         })
         connect.assert_called_once()
         self.assertEqual(connect.call_args.args, ("api.github.com",))
@@ -78,20 +79,33 @@ class CIWatchTest(unittest.TestCase):
         self.assertNotIn("authorization", {key.lower() for key in request.call_args.kwargs["headers"]})
 
     def test_run_status_labels_and_missing_timestamp(self):
-        for status, conclusion, label in (
-            ("completed", "failure", "Failed"),
-            ("queued", None, "Queued"),
-            ("in_progress", None, "Running"),
-            ("completed", "cancelled", "Cancelled"),
-        ):
+        cases = [("completed", key, key, label) for key, label in ci_watch.CONCLUSIONS.items()]
+        cases += [("queued", None, "queued", "Queued"), ("in_progress", None, "running", "Running")]
+        self.assertEqual(set(stages.CI_STATES), {case[2] for case in cases} | {"unavailable"})
+        for status, conclusion, key, label in cases:
             with self.subTest(status=status, conclusion=conclusion):
-                run = dict(RUN, status=status, conclusion=conclusion, created_at=None)
+                run = dict(RUN, status=status, conclusion=conclusion, created_at=None, head_sha=RUN["head_sha"].upper())
                 item, _ = self.card({"workflow_runs": [run]})
                 self.assertEqual((item["title"], item["at"], item["url"]),
-                                 (f"{label} · abcdef0", None, RUN_URL))
+                                 (f"{label} · ABCDEF0", None, RUN_URL))
+                self.assertEqual((item["ci"]["status"], item["ci"]["label"], item["ci"]["commit"]),
+                                 (key, label, "ABCDEF0"))
+
+    def test_malformed_ci_keeps_validated_headline_fields(self):
+        row = {"title": "Passed · abcdef0", "source": "GitHub Actions", "at": None, "url": RUN_URL}
+        stage = {"v": 1, "kind": "headlines", "title": "Nixi CI"}
+        for ci in ([], {"status": []}, {"status": "invented", "commit": "abcdef0"},
+                   {"status": "success", "commit": "abcdefgh"}, {"status": "unavailable"}):
+            with self.subTest(ci=ci):
+                got = stages.validate(dict(stage, items=[dict(row, ci=ci)]))
+                self.assertEqual(got["items"], [row])
+        ci = {"status": "success", "commit": "abcdef0"}
+        self.assertEqual(stages.validate(dict(stage, items=[dict(row, ci=ci), row]))["items"], [row, row])
+        self.assertIsNone(stages.validate(dict(stage, items=[dict(row, ci=ci)]), plugin_ok=lambda _: True))
 
     def test_unavailable_has_no_run_link(self):
-        unavailable = {"title": "CI status unavailable", "source": "GitHub Actions", "at": None}
+        unavailable = {"title": "CI status unavailable", "source": "GitHub Actions", "at": None,
+                       "ci": {"status": "unavailable", "label": "CI status unavailable", "tone": "neutral"}}
         for runs in ([], [None], [{}], *([dict(RUN, **fields)] for fields in (
             {"id": "30433642"}, {"id": True}, {"id": 0}, {"head_sha": "invalid"},
             {"status": "unknown"}, {"conclusion": ["success"]}, {"conclusion": None},
