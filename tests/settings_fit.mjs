@@ -704,9 +704,9 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   // heavy rain's small extra clouds land on the marks once the sky has moved aside (Codex, PR #44), so they go while a mark is up
   const extras = await ev("const skies=['snow','rain','clear','partly','cloudy'].map(k=>[k,sitOn[k]]), wasH=SIT.heavy, wasL=lowFx, wasOn=wxOn; skies.forEach(([k])=>sitOn[k]=k==='rain'); SIT.heavy=true; lowFx=false; const shown=on=>{ wxOn=on; wxStep(1,1); const op=+(WX.ex[0].getAttribute('opacity')||0), d=WX.ex[0].getAttribute('display'); return d!=='none'&&op>0; }; const a=shown(false), b=shown(true); skies.forEach(([k,v])=>sitOn[k]=v); SIT.heavy=wasH; lowFx=wasL; wxOn=wasOn; return [a,b]");
   check(extras[0] === true && extras[1] === false, "weather: heavy rain's small clouds leave while a mark is up", JSON.stringify(extras));
-  const clear = await ev("sitOn.clear=true; AM={from:'claude',kind:'ask',t0:0,until:performance.now()+9000}; const r=wxAside(performance.now()); AM=null; sitOn.clear=false; return r");
+  const clear = await ev("clearInterval(__weatherHold); const [day,clear]=[SIT.day,sitOn.clear]; SIT.day=true; sitOn.clear=true; AM={from:'claude',kind:'ask',t0:0,until:performance.now()+9000}; const r=wxAside(performance.now()); AM=null; SIT.day=day; sitOn.clear=clear; return r");
   check(clear === false, "weather: a clear sky stays put under a mark", String(clear));
-  await ev("clearInterval(__weatherHold); SIT.weather=null; sitOn.rain=false; renderCue(); return 1"); }
+  await ev("SIT.weather=null; sitOn.rain=false; renderCue(); return 1"); }
 // The Look sample has its own character, size and cues, even when real events fill the stage.
 { const sample = await ev(`settings(true,'look'); const el=$('#lookSample'); el.open=true;
     const snapshot=()=>JSON.stringify([info.look,info.size,LOOK,SIT,sitOn,AMB,AM,attnPend,rec,transcribing]);

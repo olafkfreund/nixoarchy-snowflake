@@ -8,6 +8,7 @@
 #   nixi-companion hover      toggle hover mode (he floats next to your mouse)
 #   nixi-companion ptt-down / nixi-companion ptt-up   push-to-talk: bind to a key's press and release (Hyprland: bind / bindr)
 #   nixi-companion show|hide|quit
+#   nixi-companion action --available|settings|history|mute
 #   nixi-companion actions    open the action picker
 #   nixi-companion size up|down|reset   change the companion zoom from a key bind
 #   nixi-companion doctor     check mic, voice and Claude Code
@@ -34,12 +35,47 @@ with socket.socket(socket.AF_UNIX) as s:
     s.sendall(b"actions")' "$SOCK" 2>/dev/null; then exit 0; fi
   fi
 fi
-ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion"; mkdir -p "$ROOT"   # first run under Nix: nothing else creates it
+ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion"
 # the app lives in your home folder (./install.sh) or next to this launcher (system-wide: /usr/bin → /usr/share/nixi-companion)
 SHARE="$(cd "$(dirname "$(readlink -f "$0")")/../share/nixi-companion" 2>/dev/null && pwd || true)"
 if [ -d "$ROOT/app" ] || [ -z "$SHARE" ] || [ ! -d "$SHARE/app" ]; then APP="$ROOT/app"; else APP="$SHARE/app"; fi
 PY="$ROOT/venv/bin/python"; LOG="$ROOT/server.log"
 if [ -n "${NIXI_COMPANION_APP:-}" ] && [ -n "${NIXI_COMPANION_PYTHON:-}" ]; then APP="$NIXI_COMPANION_APP"; PY="$NIXI_COMPANION_PYTHON"; fi
+native_python(){
+  local c
+  for c in "${NIXI_COMPANION_PYTHON:-/usr/bin/python3}" /usr/bin/python; do
+    if [ -x "$c" ] && "$c" -B -c "import gi, sys
+gi.require_version('Gtk','3.0')
+gi.require_version('WebKit2','4.1')
+from gi.repository import WebKit2
+if sys.argv[1] == 'action':
+    from gi.repository import Gtk
+    sys.exit(not Gtk.init_check([])[0])" "$1" >/dev/null 2>&1; then
+      echo "$c"; return 0
+    fi
+    [ -z "${NIXI_COMPANION_PYTHON:-}" ] || break
+  done
+  return 1
+}
+ACTION=""
+if [ "${1:-}" = action ]; then
+  if [ "$#" != 2 ] || [[ ! "$2" =~ ^(--available|settings|history|mute)$ ]]; then
+    echo "usage: nixi-companion action --available|settings|history|mute" >&2; exit 2
+  fi
+  if [ "${NIXI_COMPANION_BROWSER:-0}" = 1 ] || [ ! -x "$PY" ] || [ ! -f "$APP/desktop-actions-v1" ]; then
+    echo "Nixi desktop actions require the native GTK/WebKit companion and a graphical session." >&2; exit 1
+  fi
+  # The Nix wrapper supplies GTK/WebKit, so menu enumeration only needs a display.
+  if [ "$2" = --available ] && [[ "$APP" = /nix/store/* ]]; then
+    [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; exit $?
+  fi
+  if ! SP="$(native_python action)"; then
+    echo "Nixi desktop actions require the native GTK/WebKit companion and a graphical session." >&2; exit 1
+  fi
+  [ "$2" != --available ] || exit 0
+  ACTION="action:$2"
+fi
+mkdir -p "$ROOT"
 # an agent's hook says it needs you: tell the running companion, never start it, never fail (hooks must not break an agent)
 #   nixi-companion attention --from claude [--hook [{json}]] [message words…]    (--hook: the agent's JSON, as the last argument or on stdin)
 if [ "${1:-}" = attention ]; then shift; FROM=agent
@@ -295,9 +331,10 @@ if ! up; then
 fi
 
 CMD="${1:-toggle}"
-case "$CMD" in toggle|show|hide|quit|restart|listen|look|live|hover|hover-on|hover-off|actions) ;;
-  *) echo "usage: nixi-companion [listen|look|live|hover|show|hide|quit|actions|size up|down|reset|monitor next|prev|focused|stop|doctor|diagnostics|stress|render|restart|log|server]" >&2; exit 2 ;; esac
+case "$CMD" in action|toggle|show|hide|quit|restart|listen|look|live|hover|hover-on|hover-off|actions) ;;
+  *) echo "usage: nixi-companion [listen|look|live|hover|show|hide|quit|actions|action <id>|size up|down|reset|monitor next|prev|focused|stop|doctor|diagnostics|stress|render|restart|log|server]" >&2; exit 2 ;; esac
 [ "$CMD" = restart ] && CMD=show
+[ -z "$ACTION" ] || CMD="$ACTION"
 FIRST="$CMD"; [ "$FIRST" = toggle ] && FIRST=show
 
 # Preferred: a native see-through window that's just the little guy (system python + GTK + WebKit).
@@ -320,17 +357,21 @@ hypr_rules(){
   done
 }
 if [ "${NIXI_COMPANION_BROWSER:-0}" != 1 ]; then
-  SP="${NIXI_COMPANION_PYTHON:-}"
+  if [ -z "$ACTION" ]; then SP="${NIXI_COMPANION_PYTHON:-}"; fi
   if [ -z "$SP" ]; then
-    for c in /usr/bin/python3 /usr/bin/python; do
-      if [ -x "$c" ] && "$c" -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import WebKit2" >/dev/null 2>&1; then SP="$c"; break; fi
-    done
+    SP="$(native_python window || true)"
   fi
   if [ -n "$SP" ]; then
     # one launcher at a time: two restarts at once (a deploy and a session) each saw no window and each started one
-    command -v flock >/dev/null 2>&1 && { exec 9>"$ROOT/window.lock"; flock -w 10 9 || true; }
+    if command -v flock >/dev/null 2>&1; then
+      exec 9>"$ROOT/window.lock"
+      if ! flock -w 10 9 && [ -n "$ACTION" ]; then echo "Nixi window launcher is busy" >&2; exit 1; fi
+    fi
     # already running → just send it show/hide/toggle
-    if winalive && [ -S "$SOCK" ]; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$CMD"; fi
+    if [ -n "$ACTION" ]; then
+      if winalive; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$ACTION"; fi
+      FIRST=show   # retry render startup safely; send the action only after the socket exists
+    elif winalive && [ -S "$SOCK" ]; then exec "$SP" "$APP/window.py" "${URL}?native=1" "$CMD"; fi
     [ "$CMD" = hide ] || [ "$CMD" = quit ] && exit 0
     killbrowser
     hypr_rules
@@ -349,7 +390,14 @@ if [ "${NIXI_COMPANION_BROWSER:-0}" != 1 ]; then
       echo "[nixi] window: starting (render mode: $MODE)" >>"$LOG"
       env "${env[@]}" setsid -f "$SP" "$APP/window.py" "${URL}?native=1" "$FIRST" >>"$LOG" 2>&1 </dev/null 9>&-   # (the window must not keep the launch lock)
       for _ in $(seq 25); do sleep 0.1; done
-      if winalive; then echo "$MODE" > "$ROOT/window.mode"; exit 0; fi
+      if winalive || { [ -n "$ACTION" ] && [ -S "$SOCK" ]; }; then
+        echo "$MODE" > "$ROOT/window.mode"
+        if [ -n "$ACTION" ]; then
+          for _ in $(seq 60); do [ -S "$SOCK" ] && break; sleep 0.1; done
+          exec "$SP" "$APP/window.py" "${URL}?native=1" "$ACTION"
+        fi
+        exit 0
+      fi
       echo "[nixi] window died in mode $MODE" >>"$LOG"
     done
     rm -f "$ROOT/window.mode"

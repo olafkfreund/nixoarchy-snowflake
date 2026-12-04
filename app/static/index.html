@@ -573,7 +573,7 @@ input[type=range]{accent-color:var(--acc)}
   opacity:0;transform:translateY(16px) scale(.92);pointer-events:none;transition:opacity .45s var(--ease),transform .7s var(--ease)}
 #ask.on{opacity:1;transform:none;pointer-events:auto}
 #ask.picking{display:grid;grid-template-columns:auto minmax(0,1fr) auto;height:auto;padding:6px;border-radius:14px;transition:none;z-index:21}
-#actionList{grid-column:1/-1;display:grid;gap:2px}
+#actionList{grid-column:1/-1;display:grid;gap:2px;max-height:min(16rem,45vh);overflow-y:auto}
 #actionList[hidden]{display:none}
 #actionList [role=option]{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px;
   padding:6px 8px;border-radius:8px;cursor:pointer}
@@ -1238,7 +1238,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <form id="ask" autocomplete="off">
   <div id="actionList" role="listbox" aria-label="Nixi actions" hidden></div>
   <button id="clipB" class="round nx" type="button" title="Attach a screenshot (right-click: clipboard)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
-  <input id="input" spellcheck="false" placeholder="ask anything…" aria-label="Ask Nixi" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="actionList">
+  <input id="input" spellcheck="false" placeholder="/ for actions · ask anything…" aria-label="Ask Nixi" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="actionList">
   <button id="go" class="round" type="submit" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
 </form>
 
@@ -4421,7 +4421,7 @@ function hideAsk(){ if(picker) closeActions();
   post('/api/follow',{act:'hold',on:false}).catch(()=>{});
   ask.classList.remove('on'); input.blur(); if(!pwReq) native('kbd:release'); sendRegion(true); }
 ask.addEventListener('submit',e=>{ e.preventDefault();
-  if(picker?.matches.length) return invokeAction(picker.matches[picker.index].id);
+  if(picker?.matches[picker.index]) return invokeAction(picker.matches[picker.index].id);
   agentStop(); const v=input.value; hideAsk(); input.value=''; send(v); });
 
 /* ================= attachments: screenshots & clipboard ================= */
@@ -4490,6 +4490,7 @@ function cardPlace(){   // centred on him, below his arms (reach, as CP.geo), in
 const agentName=n=>({claude:'Claude',codex:'Codex',agy:'agy'}[n]||String(n||'').replace(/^./,c=>c.toUpperCase()));
 function nextApproval(){
   pendingAppr=apprQ.shift()||null;
+  if(picker) renderActions();
   if(pendingAppr) remClose();
   document.body.classList.toggle('appr',!!pendingAppr); apEl.classList.toggle('on',!!pendingAppr);
   if(!pendingAppr){ cardWant=[0,0]; sizeWindow(); return; }
@@ -5720,6 +5721,12 @@ setInterval(()=>{ if(info.lang_status||(setEl.classList.contains('on')&&(info.vo
 /* ================= action picker ================= */
 const actionList=$('#actionList');
 let picker=null, actionKey='';
+function localActionWhy(){ return pwReq?'Finish the password request first':pendingAppr?'Answer the approval request first':''; }
+const DESKTOP_ACTIONS=[
+  {id:'settings',label:()=> 'Nixi Settings',terms:['preferences'],shortcut:'Ctrl+,',run:()=>slash('/settings')},
+  {id:'history',label:()=> 'Nixi History',terms:['past chats'],shortcut:'Ctrl+H',run:()=>slash('/history')},
+  {id:'mute',label:()=> 'Nixi Voice Mute Toggle',terms:['unmute','silence'],shortcut:'Ctrl+M',run:()=>slash('/mute')},
+].map(a=>({...a,why:localActionWhy}));
 const ACTIONS=[
   {id:'waiting-agent', label:()=> 'Open waiting agent',
     why:()=>attnPend&&performance.now()-attnPend.at<=60000?'':'No agent is waiting', run:attnJump},
@@ -5729,6 +5736,7 @@ const ACTIONS=[
     why:()=>info.cwd?'':'Loading settings…', run:()=>setSetting({reactions:!info.reactions})},
   {id:'next-monitor', label:()=> 'Switch to next monitor',
     why:p=>p.monitor, run:()=>native('monitor:next')},
+  ...DESKTOP_ACTIONS,
 ];
 function actionWhy(a,p){
   if(!TOKEN) return 'Connect to Nixi to use actions';
@@ -5747,21 +5755,30 @@ async function actionPlugins(){
 }
 function renderActions(move=0){
   const p=picker, term=input.value.slice(1).trim().toLowerCase();
-  p.matches=term==='status'?[]:ACTIONS.filter(a=>(a.id+' '+a.label()).toLowerCase().includes(term));  // /status is the existing chat status command
+  const score=a=>{
+    const names=[a.id,a.label().toLowerCase(),...(a.terms||[])];
+    if(names.includes(term)) return 0;
+    if(names.some(name=>name.startsWith(term))) return 1;
+    return names.some(name=>name.includes(term))?2:3;
+  };
+  p.matches=term==='status'?[]:ACTIONS.filter(a=>score(a)<3).sort((a,b)=>score(a)-score(b));  // /status is the chat status command
   const count=p.matches.length;
-  p.index=count?(Math.min(p.index,count-1)+move+count)%count:0;
+  if(!count||(!term&&p.index<0&&!move)) p.index=-1;
+  else if(p.index<0&&move) p.index=move>0?0:count-1;
+  else p.index=(Math.max(0,Math.min(p.index,count-1))+move+count)%count;
   actionList.replaceChildren();
   input.removeAttribute('aria-activedescendant');
   for(const [i,a] of p.matches.entries()){
     const row=document.createElement('div'), key=document.createElement('kbd'), why=actionWhy(a,p);
     row.id='action-'+a.id; row.dataset.action=a.id; row.setAttribute('role','option');
     row.setAttribute('aria-selected',String(i===p.index)); row.setAttribute('aria-disabled',String(!!why));
-    row.append(a.label()); key.textContent='/'+a.id; row.append(key);
+    row.append(a.label()); key.textContent=a.shortcut||'/'+a.id; row.append(key);
     if(why){ const reason=document.createElement('small'); reason.textContent=why; row.append(reason); }
     actionList.append(row);
     if(i===p.index) input.setAttribute('aria-activedescendant',row.id);
   }
   if(!count){ const empty=document.createElement('span'); empty.setAttribute('role','status'); empty.textContent='No matching actions'; actionList.append(empty); }
+  if(p.index>=0) actionList.children[p.index].scrollIntoView({block:'nearest'});
   sendRegion(true);
 }
 function openActions(launcher=false){
@@ -5772,7 +5789,7 @@ function openActions(launcher=false){
   }
   const wasOpen=ask.classList.contains('on'), focus=document.activeElement;
   const inSlash=!launcher&&wasOpen&&focus===input&&input.value.startsWith('/');
-  const p=picker={wasOpen,launcher,focus,draft:inSlash?'':input.value,index:0,
+  const p=picker={wasOpen,launcher,focus,draft:inSlash?'':input.value,index:launcher?0:-1,
     monitor:NATIVE?'Checking monitors…':'Available in the Nixi window'};
   showAsk(inSlash?input.value:'/',true,launcher);
   ask.classList.add('picking'); actionList.hidden=false; input.setAttribute('aria-expanded','true');
@@ -5807,9 +5824,10 @@ async function invokeAction(id){
   if(a.plugin) return send(a.phrase,{action:a.plugin});
   return a.run();
 }
-input.addEventListener('input',()=>{
+input.addEventListener('input',e=>{
+  if(e.isComposing) return;
   if(input.value.startsWith('/')){
-    if(picker){ picker.index=0; renderActions(); }
+    if(picker){ picker.index=-1; renderActions(); }
     else openActions();
   } else if(picker){
     const value=input.value;
@@ -5818,7 +5836,7 @@ input.addEventListener('input',()=>{
 });
 ask.addEventListener('keydown',e=>{
   if(!picker||e.isComposing||!['ArrowDown','ArrowUp','Escape','Enter'].includes(e.key)) return;
-  if(e.key==='Enter'&&!picker.matches.length) return;
+  if(e.key==='Enter'&&!picker.matches[picker.index]) return;
   e.preventDefault(); e.stopPropagation();
   if(e.key==='Escape'){ actionKey=e.key; return exitActions(); }
   if(e.key==='Enter'){
@@ -5874,7 +5892,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }
@@ -5886,12 +5904,23 @@ function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted
 
 // hidden (Esc, hide, closing him) = fully off: he stops talking and the server closes the mic — no "hey Nixi" until
 // he's shown again (Start menu, your hotkey, or `nixi-companion`)
-window.nixiHidden=()=>{ hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
-window.nixiShown=(listen=true)=>{ hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
-  post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(pendingAppr||busy) return;
-  if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(!picker) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
+let showCycle=0;
+window.nixiHidden=()=>{ showCycle++; hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
+window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
+  post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(cycle!==showCycle||pendingAppr||busy) return;
+  if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!picker&&!pendingAppr&&!pwReq) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
 window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
+  if(c.startsWith('action:')){
+    const a=DESKTOP_ACTIONS.find(action=>action.id===c.slice(7));
+    if(!a) return;
+    showCycle++;
+    await initialState;
+    if(NATIVE&&info.hover) await comeBack();
+    const why=actionWhy(a);
+    if(why) return tick(why,true);
+    return a.run();
+  }
   if(c==='actions'){ await initialState; if(NATIVE&&info.hover) await comeBack(); return openActions(true); }
   if(c==='home'){ return comeBack(); }
   if(c==='listen'){ await comeBack(); if(rec) stopRec(false); else startRec('auto'); }

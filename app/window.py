@@ -179,14 +179,16 @@ def token_script(tok, port):
     return f"if(location.origin==={json.dumps(origin)})window.__nixiT={json.dumps(tok)};", ["http://127.0.0.1/*"]
 
 
+DESKTOP_ACTIONS = ("action:settings", "action:history", "action:mute")
+
+
 def send(cmd):
     try:
-        s = socket.socket(socket.AF_UNIX)
-        s.settimeout(1)
-        s.connect(SOCK)
-        s.sendall(cmd.encode())
-        s.close()
-        return True
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(1)
+            s.connect(SOCK)
+            s.sendall(cmd.encode())
+            return cmd not in DESKTOP_ACTIONS or s.recv(1) == b"1"
     except OSError:
         return False
 
@@ -1056,14 +1058,15 @@ class NixiWindow:
 
     def cmd(self, name):
         """Something for the page to do (listen, look…) — make sure he's visible first."""
-        if name == "actions" and self.view.is_loading():
+        if name in DESKTOP_ACTIONS:
+            if not self.page_ready:
+                self.pending_actions.append(name)
+                return
+        elif name == "actions" and self.view.is_loading():
             self.actions_pending = True
             return
         if not self.win.get_visible():
-            if name == "actions":
-                self.show(announce=False)
-            else:
-                self.show()
+            self.show(announce=name != "actions" and name not in DESKTOP_ACTIONS)
         self._js(f"window.nixiCmd&&nixiCmd({json.dumps(name)})")
 
     def drag(self, panel=False):
@@ -1534,16 +1537,27 @@ class NixiWindow:
                                                        WebKit2.UserScriptInjectionTime.START, allow, None))
 
     def _start_page(self):
-        def loaded(_view, ev):
-            if ev == WebKit2.LoadEvent.FINISHED:
+        self.page_ready = False
+        self.pending_actions = []
+        load_failed = False
+
+        def changed(_view, ev):
+            nonlocal load_failed
+            if ev == WebKit2.LoadEvent.STARTED:
+                self.page_ready = load_failed = False
+            elif ev == WebKit2.LoadEvent.FINISHED and not load_failed:
+                self.page_ready = True
                 self._tell_page()
                 self._push_zoom()
                 self._send_corner()
                 if self.actions_pending:
                     self.actions_pending = False
                     self.cmd("actions")
+                pending, self.pending_actions = self.pending_actions, []
+                for name in pending:
+                    self.cmd(name)
 
-        self.view.connect("load-changed", loaded)
+        self.view.connect("load-changed", changed)
         origin = f"http://127.0.0.1:{urlparse(self.url).port}/"
 
         def retry():
@@ -1552,6 +1566,8 @@ class NixiWindow:
             return False
 
         def failed(_view, _ev, uri, err):
+            nonlocal load_failed
+            load_failed = True   # WebKit emits FINISHED after load-failed too
             if not uri.startswith(origin) or (err is not None and err.matches(WebKit2.network_error_quark(),
                                                                                 WebKit2.NetworkError.CANCELLED)):
                 return False                                       # (a newer load replaced this one: not a failure)
@@ -1619,6 +1635,14 @@ class NixiWindow:
          }.get(msg, (lambda: self.go_monitor(msg[8:])) if msg.startswith("monitor:") else
                (lambda: self.set_wide((int(msg[5:].split(",")[0]), int(msg[5:].split(",")[1])), "size")) if msg.startswith("size:") else (lambda: None))()
 
+    def _accept_action(self, cmd, conn):
+        with conn:
+            self.cmd(cmd)
+            try:
+                conn.sendall(b"1")
+            except OSError:
+                pass  # the caller timed out; never replay a toggle
+
     def _serve(self):
         try:
             os.unlink(SOCK)
@@ -1631,9 +1655,15 @@ class NixiWindow:
         while True:
             c, _ = srv.accept()
             try:
+                c.settimeout(1)
                 cmd = c.recv(64).decode().strip()
-            finally:
+            except (OSError, UnicodeError):
                 c.close()
+                continue
+            if cmd in DESKTOP_ACTIONS:
+                GLib.idle_add(self._accept_action, cmd, c)
+                continue
+            c.close()
             fn = (lambda: (self.go_monitor(cmd[8:]), False)[1]) if cmd.startswith("monitor:") else (lambda: self.socket_zoom(cmd[5:])) if cmd.startswith("zoom:") else (lambda: self.set_text(cmd[5:])) if cmd.startswith("text:") else {"toggle": self.toggle, "show": self.show, "hide": self.hide, "quit": self.quit, "rezoom": lambda: self._apply_zoom(reread=True),
                   "aside:on": self.aside_on, "aside:off": self.aside_off, "listen": lambda: self.cmd("listen"), "look": lambda: self.cmd("look"), "live": lambda: self.cmd("live"),
                   "hover": lambda: self.cmd("hover"), "hover-on": lambda: self.cmd("hover-on"),
@@ -1694,6 +1724,8 @@ def main():
         return
     if send(cmd):
         return
+    if cmd in DESKTOP_ACTIONS:
+        sys.exit("Nixi did not acknowledge the action. Check the window before retrying. After an update, restart the companion if needed.")
     if cmd in ("hide", "quit"):
         return
     win = NixiWindow(url, actions=cmd == "actions")
