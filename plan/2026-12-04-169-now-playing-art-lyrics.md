@@ -35,42 +35,59 @@ art, controls tied to the displayed player, and lyrics on demand.
 
 1. At `app/quick.py:98` and `app/server.py:1983,11386,11865`, reuse
    the music/video classification and media commands. Add music-card reads
-   in `app/media.py` and an authenticated, companion-window-only route
-   accepting fixed actions. Pick a playing music instance on open. Use the
-   full Playerctl instance identity for follow-up reads and transport,
+   in `app/media.py` and a POST route using the full companion UI token
+   and fixed actions. Keep it outside `TOOL_PATHS`. Pick a playing music
+   instance on open. Use Playerctl's `playerInstance` value for reads and
+   transport,
    including two instances of the same app. A card-owned pause retains the
    instance. On removal, invalidate it and refresh selection before accepting
    another transport action. Keep standalone media commands, spoken answers
    and system volume on their existing paths. Return track identity, title,
    artist, album, status and available asset flags independently of image or
-   lyrics I/O. Keep URLs and paths server-side. Add `tests/test_media_card.py`
+   lyrics I/O. Derive an opaque track identity from the instance and
+   track ID, media URL, title and artist, ignoring an empty or NoTrack ID.
+   Keep URLs and paths server-side. Add `tests/test_media_card.py`
    coverage for instance selection, missing metadata, transport, pause,
    removal and authentication. Run it with the existing media and
    situation suites.
    - Deps: none.
-   - Traps: Verify exact selection with the packaged Playerctl and two
+   - Traps: Isolate server tests through the existing `nixi_env` harness.
+     Verify exact selection with the packaged Playerctl and two
      D-Bus instances of one app. Do not export track details into ambient
      events, agent context or logs.
 2. Extend `app/media.py` and the window route with independent artwork and
    lyrics reads. Re-resolve media metadata on the server and verify the
    supplied player and track identity. Accept artwork only from regular
-   local files inside resolved music or known player cache roots, or HTTPS
-   on Spotify's image CDN. Follow the fixed-host, no-redirect pattern in
+   local files inside the resolved XDG Music directory, with `~/Music` as
+   the fallback, or `$XDG_CACHE_HOME/vlc/art` with `~/.cache` as the
+   cache fallback. A music directory configured as the home directory
+   falls back to `~/Music`. For remote cover art, accept HTTPS on the
+   exact host `i.scdn.co` with the default port and no userinfo.
+   Follow the fixed-host, no-redirect pattern in
    `app/stages.py:425`. Reject remote file authorities, path escapes, unsafe
    file types and non-raster formats. Bound bytes, image dimensions and
    request time, and use packaged Pillow to produce a metadata-free
-   thumbnail. Use the music icon when art is unavailable.
+   thumbnail. Return the small raster as a data URL in the authenticated
+   JSON reply, with the matched track identity and `Cache-Control: no-store`.
+   Use the music icon when art is unavailable.
    Read lyrics from `xesam:asText`, then a same-name `.lrc` or `.txt`
    beside verified local audio inside the resolved music directory.
-   Bound local reads and render timestamped lyrics as a plain transcript.
+   Bound metadata and local reads and render timestamped lyrics as a plain
+   transcript.
    Add a boolean **Online lyrics** preference using the existing settings
    path. Default it to false, including older profiles. A lyrics-view request
-   with the preference on may query the fixed LRCLIB HTTPS endpoint after a
-   local miss. Send title, artist and available album and duration. Disable
-   redirects, limit time and payload size, and distinguish empty,
+   with the server-side preference on may query `https://lrclib.net/api/get`
+   after a local miss when title, artist, album and duration are available.
+   Otherwise use `/api/search` with title and artist plus available album.
+   Accept one unambiguous result matching the supplied metadata, or report
+   a miss. Send only lookup metadata and a generic user agent. Ignore any
+   client-supplied preference. Disable redirects and disk caching, limit time
+   and payload size, keep query data out of logs, and distinguish empty,
    instrumental and provider-error results. Put red tests for escapes,
    redirect rejection, oversized inputs, local precedence and default-off
-   behavior in `tests/test_media_card.py` before the implementation, then
+   behavior in `tests/test_media_card.py` before the implementation. Test both
+   allowed local roots and the exact HTTPS host against sibling paths,
+   symlinks leaving the roots, other hosts and non-default ports, then
    record the passing run.
    - Deps: 1.
    - Traps: Do not add a generic file or URL endpoint. Read artwork and
@@ -89,7 +106,10 @@ art, controls tied to the displayed player, and lyrics on demand.
    input regions and size on expansion, dismissal and resize. Document the
    preference in `docs/GUIDE.md`. Extend `tests/react_fit.mjs` for the
    340 × 460 window, long metadata, placeholder, feedback, stale replies,
-   settings, focus and input region changes.
+   settings, focus and input region changes. Assert Escape returns from
+   lyrics and then closes the card, outside clicks still dismiss, idle
+   timeout pauses and resumes, quiet conditions hide the popup, and late
+   responses after closing cannot reopen or update it.
    - Deps: 1, 2.
    - Traps: Render metadata and lyrics as text. Preserve the existing
      compact placement and idle timeout.
@@ -97,8 +117,9 @@ art, controls tied to the displayed player, and lyrics on demand.
    microVM, use `tests/fixtures/mpris_fixture.py` with two controllable
    instances, distinctive tracks and cover data. Verify small-window fit,
    correct transport, art fallback, lyric opening and dismissal, external
-   track changes and keyboard and click-through behavior. Check the deployed
-   XWayland fallback where applicable. Save screenshots and check results
+   track changes and keyboard and click-through behavior. For deployments
+   using the XWayland fallback, repeat the same fit and input-region checks
+   in the fixture's X11 window. Save screenshots and check results
    outside the release tree and remove the test guest. Obtain and triage the
    independent diff review. Open the app PR with the three artifact links
    and `Closes #169`. Wait for green CI before merging.
@@ -117,8 +138,12 @@ art, controls tied to the displayed player, and lyrics on demand.
    to the enabled host set before acting. Restore the saved generations
    and revert the declarative pin if verification fails.
    - Deps: 4, green merged app PR and validated fleet change.
-   - Traps: Apply through the NixOS configuration. Use read-only runtime
-     checks on real desktops and follow the fleet's host coordination rules.
+   - Traps: Apply through the established Nixi fleet workflow. Confirm the
+     worktree is build-ready, including the declared theme input. Use the
+     existing p620-to-razer deployment route if razer still requires it.
+     If the compositor session is needed for service activation, resolve its
+     live session first. Coordinate before a host switch and use read-only
+     runtime checks on real desktops.
 
 ## Tests
 
@@ -150,4 +175,24 @@ Pending implementation.
 
 ## Review triage
 
-Pending plan review and post-implementation diff review.
+- claude-plan r1: 10 findings
+- claude-plan r1 F1 Full UI token is also used by browser fallback
+  => fixed (step 1 scopes the route to the full token and excludes tools).
+- claude-plan r1 F2 Image response delivery was unspecified
+  => fixed (step 2 uses a bounded data URL in a no-store JSON reply).
+- claude-plan r1 F3 Allowed artwork sources were underspecified
+  => fixed (step 2 defines and tests the local roots and HTTPS host).
+- claude-plan r1 F4 Browser dismissal and stale-load checks were incomplete
+  => fixed (step 3 lists these checks individually).
+- claude-plan r1 F5 Track and player identities were underspecified
+  => fixed (step 1 defines both and checks exact instance selection).
+- claude-plan r1 F6 Lyrics network privacy and match steps needed detail
+  => fixed (step 2 names the server flag, endpoints and data boundaries).
+- claude-plan r1 F7 Server tests need isolation from the live environment
+  => fixed (step 1 requires the existing isolated test harness).
+- claude-plan r1 F8 XWayland pass conditions were unclear
+  => fixed (step 4 repeats fit and input-region checks under X11).
+- claude-plan r1 F9 Fleet prerequisites were implicit
+  => fixed (step 5 calls them out and verifies the declared targets).
+- claude-plan r1 F10 Manager provider was unrecorded
+  => fixed (Codex manages and implements, with Claude reviewing).
