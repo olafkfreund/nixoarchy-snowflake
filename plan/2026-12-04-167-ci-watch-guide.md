@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 167
 spec: spec/2026-12-04-167-ci-watch-guide.md
 coders: {}
