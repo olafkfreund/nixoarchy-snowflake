@@ -1,7 +1,6 @@
 """Pure decisions for "Nixi steps aside while nixi's card is open" (S23); window.py does the moving."""
 
 import json
-import math
 
 CARD_BAND = 0.38      # the card is centred 38% of the way down
 CARD_MAX = 0.7        # its widest, as a share of the screen: nixi caps it there whatever its font/display scale
@@ -63,16 +62,11 @@ def attachment_values(value, count):
 def attachment_target(card, output, face, zoom):
     """The window's base origin. The transparent margins may extend off-screen."""
     x, y, w, h = card
-    cx, seam, face_top, gap, face_width = face
+    cx, seam, headroom, gap, face_width = face
     if (w <= face_width * zoom or w <= gap * zoom or x + w > output[0] + 1
-            or y + h > output[1] + 1 or y < (seam - face_top) * zoom):
+            or y + h > output[1] + 1 or y < headroom * zoom):
         return None
     return round(x + w / 2 - cx * zoom), round(y - seam * zoom)
-
-
-def dimensions(values, count):
-    return (isinstance(values, list) and len(values) == count
-            and all(type(v) in (int, float) and 0 <= v <= 32768 and math.isfinite(v) for v in values))
 
 
 def attachment_frame(line):
@@ -87,7 +81,7 @@ def attachment_frame(line):
     if message.get("type") != "geometry":
         return None
     output, parent, card = (message.get(key) for key in ("output", "parent", "card"))
-    if (isinstance(output, str) and 0 < len(output) <= 128 and dimensions(parent, 2)
-            and dimensions(card, 4) and all(parent) and all(card[2:])):
+    if (isinstance(output, str) and 0 < len(output) <= 128 and attachment_values(parent, 2)
+            and attachment_values(card, 4) and all(parent) and all(card[2:])):
         return {"type": "geometry", "output": output, "parent": parent, "card": card}
     return None

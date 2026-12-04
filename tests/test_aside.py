@@ -44,14 +44,14 @@ class AsideTest(unittest.TestCase):
 
 class AttachmentPlacementTest(unittest.TestCase):
     def test_centers_face_on_top_edge_at_companion_zoom(self):
-        measurement = (170, 242, 102, 62, 100)
+        measurement = (170, 242, 140, 62, 100)
         self.assertEqual(
             aside.attachment_target([400, 240, 800, 520], [1600, 900], measurement, 1.25),
             (588, -62),
         )
 
     def test_does_not_attach_when_face_or_frame_cannot_fit(self):
-        measurement = (170, 242, 102, 62, 100)
+        measurement = (170, 242, 140, 62, 100)
         for card in ([400, 80, 800, 520], [0, 240, 70, 300], [400, 240, 800, 800]):
             with self.subTest(card=card):
                 self.assertIsNone(aside.attachment_target(card, [1600, 900], measurement, 1.25))

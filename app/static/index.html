@@ -5995,7 +5995,8 @@ function attachmentFace(){
   const seam=skull?jaw.y+jaw.height-1:body.y+body.height-5;
   const gap=skull?jaw.width+10:Math.min(64,body.width*.45);
   const stageCenter=165*fitK;
-  return [170*fitK,stageCenter+seam*scale,stageCenter+(body.y-10)*scale,gap*scale,body.width*scale];
+  const artworkTop=$('#guy').viewBox.baseVal.y;
+  return [170*fitK,stageCenter+seam*scale,(seam-artworkTop)*scale,gap*scale,body.width*scale];
 }
 function reportAttachment(){
   if(!attachmentState) return;

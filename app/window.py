@@ -957,7 +957,7 @@ class NixiWindow:
             return
         if serial != lease["serial"] or lease["closed"].is_set():
             return
-        if not aside.dimensions(face, 5) or face[2] >= face[1]:
+        if not aside.attachment_values(face, 5) or not all(face):
             lease["face"] = None
             self._attachment_restore(lease)
             self._attachment_send(lease, {"type": "separate"})
@@ -968,8 +968,8 @@ class NixiWindow:
         self._attachment_offer(lease)
 
     def _attachment_offer(self, lease):
-        _, y, top, gap, _ = lease["face"]
-        self._attachment_send(lease, {"type": "measure", "headroom": math.ceil((y - top) * self.z),
+        _, _, headroom, gap, _ = lease["face"]
+        self._attachment_send(lease, {"type": "measure", "headroom": math.ceil(headroom * self.z),
                                       "gap": math.ceil(gap * self.z)})
 
     def _attachment_place(self, acknowledge=True):

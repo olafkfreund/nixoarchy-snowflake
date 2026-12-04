@@ -818,7 +818,7 @@ class AttachmentRoomTests(unittest.TestCase):
 
     @staticmethod
     def make_lease():
-        return {"closed": Mock(is_set=lambda: False), "serial": 1, "face": [170, 242, 102, 62, 100]}
+        return {"closed": Mock(is_set=lambda: False), "serial": 1, "face": [170, 242, 140, 62, 100]}
 
     def geometry(self, output="DP-1"):
         return {"type": "geometry", "output": output, "parent": [1280, 720], "card": [280, 210, 720, 430]}
@@ -844,7 +844,7 @@ class AttachmentRoomTests(unittest.TestCase):
         w._attachment_end(old)
         new = self.make_lease()
         w._attachment_message(new, {"type": "connect"})
-        w._attachment_measure(json.dumps([1, [170, 243, 102, 62, 100], 1]))
+        w._attachment_measure(json.dumps([1, [170, 243, 141, 62, 100], 1]))
         w._attachment_offer.assert_not_called()
         w._attachment_message(old, self.geometry())
         w._attachment_end(old)

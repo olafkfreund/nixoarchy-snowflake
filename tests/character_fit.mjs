@@ -140,13 +140,14 @@ if (mode === "attachment") {
       const shape=skin==='skull'?$('#body .tJaw'):$('#body > .ball');
       const b=shape.getBBox(), m=$('#body').getScreenCTM();
       const point=new DOMPoint(0,b.y+b.height-(skin==='skull'?1:5)).matrixTransform(m);
-      return {data,x:point.x,y:point.y};
+      const art=$('#body > .nix').getBoundingClientRect();
+      return {data,x:point.x,y:point.y,top:art.top};
     };
     const skull=read('skull',.75), big=read('skull',1.25), robot=read('robot',.75);
     return {skull,big,robot};`);
   for (const [skin, result] of Object.entries(r)) {
-    const [x, y, top, gap, width] = result.data;
-    check(Math.abs(x-result.x)<1 && Math.abs(y-result.y)<3 && top<y && gap>0 && gap<width,
+    const [x, y, headroom, gap, width] = result.data;
+    check(Math.abs(x-result.x)<1 && Math.abs(y-result.y)<3 && y-headroom<=result.top && gap>0 && gap<width,
       `${skin} face and frame join in the same coordinates`, JSON.stringify(result));
   }
   check(r.big.data[3] > r.skull.data[3] && r.big.data[1] > r.skull.data[1],
