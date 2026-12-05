@@ -256,8 +256,22 @@ check(videoQuiet.every(row=>row.slice(1).every(Boolean)), 'video TV hides in mee
 
 await click(5, 5);                                   // (a real pointer on the page first)
 await ev(`rxReset(); window.__q=[]; window.__qr={}; window.fetch0=window.fetch; const f1=window.fetch;
-  window.fetch=async(u,o)=>{ if(!/\\/api\\/quick/.test(String(u))) return f1(u,o); const t=JSON.parse(o.body).text; window.__q.push(t);
-    const r=window.__qr[t]||{handled:true,say:{"what's playing":"That's Song by Band.",pause:'Paused.',play:'Playing.','next song':'Next one.',quieter:'Volume 40 percent.',louder:'Volume 60 percent.'}[t]}; return new Response(JSON.stringify(r)); };
+  window.__track={player:'fixture.instance1',id:'one',title:'Song',artist:'Band',album:'Album',status:'Playing',can_play:true,can_pause:true,can_next:true,art_key:''};
+  window.fetch=async(u,o)=>{
+    if(String(u)==='/api/music'){
+      const request=JSON.parse(o.body), a=request.action; window.__q.push(request);
+      if(a==='pause') window.__track.status='Paused';
+      if(a==='play') window.__track.status='Playing';
+      if(a==='next') window.__track={...window.__track,id:'two',title:'Second song'};
+      const fallback=['open','refresh'].includes(a)?{status:'ok',track:window.__track}:
+        a==='lyrics'?{status:'ok',track:request.track,text:'First line\\nSecond line'}:
+        {status:'ok',message:{next:'Next track.',quieter:'Volume 40 percent.',louder:'Volume 60 percent.'}[a]};
+      const reply=typeof window.__qr[a]==='function'?await window.__qr[a](request):window.__qr[a]||fallback;
+      return new Response(JSON.stringify(reply));
+    }
+    if(!/\\/api\\/quick/.test(String(u))) return f1(u,o);
+    const t=JSON.parse(o.body).text; return new Response(JSON.stringify(window.__qr[t]||{handled:false}));
+  };
   window.__nat=[]; window.webkit={messageHandlers:{nixiui:{postMessage:m=>window.__nat.push(String(m))}}}; info.click_through=true; sit({music:true}); return 1;`);
 await sleep(3600);
 const m1 = await ev(`const cs=SIT_P.hb.getAttribute('opacity'); return {rx:RX&&RX.id, has:RXS.has('music'), hb:+cs, chip:!$('#musChip').hidden, card:!$('#musCard').hidden, sp:document.querySelectorAll('#rxFront .sp').length>0, cl:$('#stage').classList.contains('r-music')};`);
@@ -277,26 +291,26 @@ await ev(`window.__say.length=0; return 1;`);
 const chipAt = await centre("$('#musChip')");
 await click(...chipAt);
 const c1 = await ev(`const c=$('#musCard'); return {open:!c.hidden, said:c.querySelector('.mt').textContent, q:[...window.__q], say:window.__say.length};`);
-eq([c1.open, c1.said, c1.q, c1.say], [true, "That's Song by Band.", ["what's playing"], 0], "card: a click opens it and asks what's playing; nothing is spoken");
+eq([c1.open, c1.said, c1.q, c1.say], [true, "Song", [{action:"open"}], 0], "card: opens with structured track metadata and no speech");
 const regionCovers = async sel => ev(`const rs=window.__nat.filter(m=>m.startsWith('region:')).pop(); const R=(rs&&JSON.parse(rs.slice(7)))||[]; const r=document.querySelector('${sel}').getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2; return R.some(([a,b,w,h])=>x>=a&&x<=a+w&&y>=b&&y<=b+h);`);
 check(await regionCovers("#musChip") && await regionCovers("#musCard"), "card: sendRegion covers the chip and the card");
-for (const [label, phrase, say] of [["Next", "next song", "Next one."], ["Quieter", "quieter", "Volume 40 percent."], ["Louder", "louder", "Volume 60 percent."]]) {
+for (const [label, phrase, say] of [["Next", "next", "Next track."], ["Quieter", "quieter", "Volume 40 percent."], ["Louder", "louder", "Volume 60 percent."]]) {
   const at = await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.textContent==='${label}')`);
   await click(...at);
-  const r = await ev(`return [window.__q.at(-1), $('#musCard .mt').textContent];`);
-  eq(r, [phrase, say], `card: ${label} posts "${phrase}" and shows the answer`);
+  const r = await ev(`return [window.__q.findLast(q=>q.action==='${phrase}')?.action, $('#musCard .mf').textContent, $('#musCard .mt').textContent];`);
+  eq(r, [phrase, say, "Second song"], `card: ${label} shows feedback alongside the current track`);
 }
-await ev(`window.__qr.louder={handled:false}; return 1;`);
+await ev(`window.__qr.louder={status:'error'}; return 1;`);
 await click(...await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.textContent==='Louder')`));
-eq(await ev(`return [$('#musCard .mt').textContent, window.__say.length];`), ["I couldn't do that.", 0], "card: an unhandled answer shows the fixed line");
+eq(await ev(`return [$('#musCard .mf').textContent, window.__say.length];`), ["Couldn’t do that.", 0], "card: an unhandled answer shows the fixed line");
 await ev(`delete window.__qr.louder; return 1;`);
 // Pause: the card and chip stay with Play when the music stops, until Play
 await click(...await centre(`$('#musCard .mp')`));
-eq(await ev(`return [window.__q.at(-1), $('#musCard .mp').textContent];`), ["pause", "Play"], "card: Pause posts pause and turns into Play");
+eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').textContent];`), ["pause", "Play"], "card: Pause posts pause and turns into Play");
 const kept = await ev(`sitOn.music=false; sitSeen.music=false; RXS.delete('music'); sit({music:false}); rxCheck(); await new Promise(r=>setTimeout(r,100)); return [!$('#musCard').hidden, !$('#musChip').hidden, $('#musCard .mp').textContent];`);
 eq(kept, [true, true, "Play"], "card: after its own Pause the card and chip stay with Play");
 await click(...await centre(`$('#musCard .mp')`));
-eq(await ev(`return [window.__q.at(-1), $('#musCard .mp').textContent];`), ["play", "Pause"], "card: Play posts play");
+eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').textContent];`), ["play", "Pause"], "card: Play posts play");
 const gone = await ev(`rxCheck(); await new Promise(r=>setTimeout(r,100)); return [$('#musCard').hidden, $('#musChip').hidden];`);
 eq(gone, [true, true], "card: music stopping on its own closes the card and the chip");
 // the close paths
@@ -309,16 +323,35 @@ await reopen(); await click(810, 610);
 eq(await ev(`return $('#musCard').hidden;`), true, "card: a click elsewhere closes it");
 await reopen();
 const side = await ev(`const c=$('#musCard'); const o=[]; for(const sd of ['r','l']){ stgState='open'; stgSide=sd; musClose(); musOpen(); o.push(c.style.left); } stgState='closed'; return o;`);
-check(side[0] !== "350px" && side[1] !== "-220px", "card: it opens on the side away from a board", side);
+check(side[0] !== "350px" && side[1] !== "-234px", "card: it opens on the side away from a board", side);
 await reopen(); await sleep(15600);
 eq(await ev(`return $('#musCard').hidden;`), true, "card: 15 s idle closes it");
 // a long answer stays three lines, so the card fits the 160px left below top:300 in the 340x460 window (Codex, #71)
 const LONG = "That's " + "A very long song title ".repeat(13) + "by Band.";
-await ev(`window.__qr["what's playing"]={handled:true,say:${JSON.stringify(LONG)}}; return 1;`);
+await ev(`window.__track.title=${JSON.stringify(LONG)}; return 1;`);
 await reopen(); await sleep(300);
 const tall = await ev(`const c=$('#musCard'), t=c.querySelector('.mt'); const r=c.getBoundingClientRect(), b=[...c.querySelectorAll('.mbs button')].map(x=>x.getBoundingClientRect().bottom-r.top); return {h:r.height, b:Math.max(...b), title:t.title};`);
 check(tall.h <= 160 && tall.b <= 160 && tall.title === LONG, "card: a long answer is clamped and the buttons stay within 160px; the full answer is its title", tall);
-await ev(`delete window.__qr["what's playing"]; musClose(); return 1;`);
+await ev(`window.__track.title='Second song'; musClose(); return 1;`);
+await reopen();
+await click(...await centre("$('#musCard .mly')"));
+check(await regionCovers("#musicLyrics"), "lyrics: expanded input region covers the lyrics panel");
+eq(await ev(`return [musReading(), mus('.words').textContent, document.activeElement.className, mus('.cover img').hidden];`),
+  [true, "First line\nSecond line", "mback", true], "lyrics: shows local words and focuses Back");
+await sleep(15200);
+eq(await ev(`return musReading()&&musShown();`), true, "lyrics: reading suspends idle dismissal");
+await esc();
+eq(await ev(`return [musReading(),musShown(),document.activeElement.className];`), [false,true,"mly"],
+  "lyrics: Escape returns to the compact card");
+await esc();
+eq(await ev(`return musShown();`), false, "lyrics: second Escape closes the compact card");
+await reopen();
+await ev(`window.__qr.lyrics=()=>new Promise(resolve=>{window.__lateLyrics=resolve;}); return 1;`);
+await click(...await centre("$('#musCard .mly')"));
+await esc(); await esc();
+await ev(`window.__lateLyrics({status:'ok',track:window.__track.id,text:'STALE'}); delete window.__qr.lyrics; return 1;`);
+eq(await ev(`return [musShown(),mus('.words').textContent,$('#musicOnlineLyricsSw').checked];`),
+  [false,"",false], "lyrics: late replies cannot reopen the card and online lookup defaults off");
 for (const [name, js] of Object.entries({ fullscreen: "sit({fullscreen:true})", "notch": "document.body.classList.add('bar')", "meeting": "sit({meeting:true})", "hover": "document.body.classList.add('hover')" })) {
   await reopen(); await ev(`${js}; await new Promise(r=>setTimeout(r,100)); return 1;`);
   eq(await ev(`return [$('#musCard').hidden, $('#musChip').hidden];`), [true, true], `card: ${name} closes the card and hides the chip`);
@@ -368,7 +401,7 @@ const still = await pulse();
 check(!(parseFloat(still.slice(6))>1.01), "reduced motion: the speakers do not pulse", still);
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 // (i) closing the card by hand after its own Pause takes the chip with it; music resuming elsewhere resets the button
-const paused = async () => { await ev(`rxReset(); sit({music:true}); sitOn.music=true; sitSeen.music=true; RXS.add('music'); rxCheck(); return 1;`);
+const paused = async () => { await ev(`rxReset(); window.__track.status="Playing"; sit({music:true}); sitOn.music=true; sitSeen.music=true; RXS.add('music'); rxCheck(); return 1;`);
   await click(...await centre("$('#musChip')")); await click(...await centre("$('#musCard .mp')"));
   await ev(`sitOn.music=false; sitSeen.music=false; RXS.delete('music'); sit({music:false}); rxCheck(); return 1;`); };
 await paused();
@@ -378,7 +411,12 @@ eq(await ev(`return [$('#musChip').hidden, $('#musCard').hidden];`), [true, true
 await paused(); await click(810, 610);
 eq(await ev(`return [$('#musChip').hidden, $('#musCard').hidden];`), [true, true], "after Pause, a click elsewhere takes the chip with it");
 await paused();
-const back = await ev(`sit({music:true}); sitOn.music=true; sitSeen.music=true; RXS.add('music'); rxCheck(); const b=$('#musCard .mp'); return [b.textContent, b.dataset.p, musKeep];`);
+const back = await ev(`window.__track.status="Playing"; sit({music:true}); sitOn.music=true; sitSeen.music=true; RXS.add('music'); rxCheck();
+  const b=$('#musCard .mp');
+  for(let n=0;n<20&&b.dataset.p!=='pause';n++){
+    await musRefresh(); await new Promise(resolve=>setTimeout(resolve,30));
+  }
+  return [b.textContent, b.dataset.p, musKeep];`);
 eq(back, ["Pause", "pause", false], "after Pause, music playing again from outside resets the button to Pause");
 await ev(`rxReset(); window.fetch=window.fetch0; return 1;`);
 
