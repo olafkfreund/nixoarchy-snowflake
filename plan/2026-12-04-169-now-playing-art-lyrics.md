@@ -186,6 +186,15 @@ saved generations on switched hosts and verify the previous Nixi revision.
 - 3: `python3 -B .github/ci/run_tests.py test_react_fit.py` →
   browser suite passed, including lyrics idle behavior, keyboard dismissal,
   stale replies and the compact window.
+- 4: `nix build --no-link --print-out-paths .#default` → packaged build
+  succeeded.
+- 4: `mirror-vm nixi-now-playing-169` → the Wayland guest opened the art
+  card and scrollable lyrics. An external track change refreshed the
+  lyrics title, Escape returned to the compact card, the missing image
+  showed the music icon, and Next reached only fixture instance 1.
+  A click through the transparent layer reached Foot.
+- 4: `mirror-vm nixi-now-playing-169` → the XWayland window showed the
+  album art and the lyrics pane within its input region.
 
 ## Review triage
 
@@ -210,3 +219,4 @@ saved generations on switched hosts and verify the previous Nixi revision.
   => fixed (step 5 calls them out and verifies the declared targets).
 - claude-plan r1 F10 Manager provider was unrecorded
   => fixed (Codex manages and implements, with Claude reviewing).
+- claude-diff r1: not obtained (timed_out)

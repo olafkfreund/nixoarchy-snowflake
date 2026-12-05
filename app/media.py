@@ -1,6 +1,7 @@
 """Local Now Playing metadata and bounded, on-demand artwork and lyrics."""
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -182,7 +183,7 @@ def artwork(url):
             out = io.BytesIO()
             clean.save(out, "JPEG", quality=85)
         return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except (OSError, ValueError, http.client.HTTPException, Image.DecompressionBombError):
         return None
 
 
@@ -218,7 +219,7 @@ def lyrics(track, online):
         result = json.loads(download(f"https://lrclib.net/api/{endpoint}?" + urlencode(fields), 200_000))
     except urllib.error.HTTPError as err:
         return {"status": "missing" if err.code == 404 else "error"}
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return {"status": "error"}
     rows = result if not exact and isinstance(result, list) else [result]
     matches = [row for row in rows if isinstance(row, dict) and all(

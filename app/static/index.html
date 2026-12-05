@@ -583,6 +583,7 @@ input[type=range]{accent-color:var(--acc)}
 #musCard .mbs{display:flex;flex-wrap:wrap;gap:5px}
 #musCard .mf{margin:6px 0 0;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #musCard .lyrics-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#musCard .lyrics-track{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #musCard .words{margin:8px 0 0;max-height:145px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 #musCard [hidden],#musCard[hidden],#musChip[hidden]{display:none}
 #remChip{position:absolute;right:calc(14px + 156px * (1 - var(--nk)));top:calc(232px - 67px * (1 - var(--nk)));z-index:9;display:flex;gap:5px;padding:6px;border-radius:12px;background:var(--panel);border:1px solid var(--edge);box-shadow:0 6px 18px #0008}
@@ -2422,7 +2423,8 @@ function musRender(track){
   for(const [sel,text] of [['.mt',track?.title||(track?'Untitled track':'No track available')],['.ma',track?.artist||''],['.ml',track?.album||'']]){
     const e=mus(sel); e.textContent=text; e.title=text;
   }
-  mus('.lyrics-track').textContent=[track?.title,track?.artist].filter(Boolean).join(' · ');
+  const lyricsTrack=mus('.lyrics-track');
+  lyricsTrack.title=lyricsTrack.textContent=[track?.title,track?.artist].filter(Boolean).join(' · ');
   if(changed||artChanged){
     musImage(null);
     if(track?.art_key) musArt(musEpoch,track);
