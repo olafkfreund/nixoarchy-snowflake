@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 169
 spec: spec/2026-12-04-169-now-playing-art-lyrics.md
 coders: {}
