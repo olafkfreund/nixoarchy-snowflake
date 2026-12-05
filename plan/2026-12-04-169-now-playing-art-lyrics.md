@@ -167,11 +167,25 @@ saved generations on switched hosts and verify the previous Nixi revision.
 
 ## Deviations
 
-None yet.
+- Step 1 takes the full instance names from `playerctl --list-all` and
+  uses the exact D-Bus owner for reads and transport. The existing spoken
+  commands in `app/quick.py` stay on their current path.
 
 ## Evidence
 
-Pending implementation.
+- 1: `run_tests.py test_media_card.py test_media_phrases.py test_situation.py`
+  → media route, existing media commands, and ambient situation suites passed.
+- 1: `dbus-run-session` with `tests/fixtures/mpris_fixture.py` and packaged
+  Python → two same-name instances reported distinct full identities.
+  Pause and Next reached only the selected owner.
+- 2 red: `python3 -B .github/ci/run_tests.py test_media_card.py` →
+  two asset and lyrics tests failed because the media module was missing.
+- 2: `python3 -B .github/ci/run_tests.py test_media_card.py` →
+  six tests passed for token scope, paths, bounds, exact transport, local
+  lyric precedence, online lookup fields and stale artwork.
+- 3: `python3 -B .github/ci/run_tests.py test_react_fit.py` →
+  browser suite passed, including lyrics idle behavior, keyboard dismissal,
+  stale replies and the compact window.
 
 ## Review triage
 

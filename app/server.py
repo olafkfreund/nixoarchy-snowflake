@@ -58,6 +58,7 @@ import meetingai  # noqa: E402
 import day  # noqa: E402
 import lang  # noqa: E402
 import eleven  # noqa: E402
+import media  # noqa: E402
 import quick  # noqa: E402
 import recall  # noqa: E402
 import stages  # noqa: E402
@@ -274,7 +275,7 @@ DEFAULTS = {
     "whatsapp_on": False,
     "mail_on": False, "mail_accounts": [], "mail_model": "",       # hear and answer mail (#210): off, no address, no summaries
     "notify_sound": True, "notify_app_overrides": {}, "look_meeting": False, "look_music": False,
-    "look_beat": False, "notify_speak_subject": False,
+    "look_beat": False, "notify_speak_subject": False, "music_online_lyrics": False,
     "look_fullscreen": False, "react_load": False, "react_break": False, "react_welcome": False,
     "workout": [], "water_every": 0,
     "look_coding": False, "look_night": False, "look_weather": False, "look_party": False, "react_quips": False,
@@ -305,7 +306,7 @@ DEFAULTS = {
 
 LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mic_cmd", "cwd", "claude_bin",
                         "extra_args", "piper_voice", "projects", "voice_prompt", "quick_actions", "workout",
-                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode"))
+                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode", "music_online_lyrics"))
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
@@ -1982,17 +1983,12 @@ def location_suggest(q, urlopen=None):
 
 def media_kind(lines):
     """Classify playing MPRIS rows without retaining their URLs or titles."""
-    domains = ("youtube.com", "youtu.be", "twitch.tv", "vimeo.com", "netflix.com")
     music = video = False
     for line in lines:
         name, status, url, _ = (line.split("\t", 3) + [""] * 4)[:4]
         if status != "Playing":
             continue
-        try:
-            host = (urlsplit(url).hostname or "").lower()
-        except ValueError:
-            host = ""
-        if name.lower() in ("freetube", "grayjay") or any(host == d or host.endswith("." + d) for d in domains):
+        if media.is_video(name, url):
             video = True
         else:
             music = True
@@ -6736,7 +6732,7 @@ def clamp01(x):
 MEDIA_PHRASES = {"pause", "play", "next song", "quieter", "louder", "what's playing"}
 NOTIFY_FLAGS = ("proactive", "reactions", "news_watch", "notifications_takeover", "notify_details", "notify_sound", "look_meeting", "look_music",
                 "look_fullscreen", "react_load", "react_break", "react_welcome",
-                "look_coding", "look_night", "look_weather", "look_party", "react_quips", "look_beat", "notify_speak_subject")
+                "look_coding", "look_night", "look_weather", "look_party", "react_quips", "look_beat", "notify_speak_subject", "music_online_lyrics")
 NOTIFY_CATS = ("mail", "chat", "meeting", "video", "download", "other")
 PRESET_LOOK = ("look_meeting", "look_coding", "look_night", "look_weather")
 LOOK_PRESETS = {
@@ -11752,7 +11748,7 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 for key in ("wake_word", "notify_done", "popup_done", "code_panel", "hover", "click_through", "autostart", "listen_on_show",
                             "barge_in", "sfx", "update_check", "auto_compact", "full_text", "lean", "follow_focus", "step_aside", "answer_stages", "peers_on", "agent_approvals", "peers_asked", "ambient_system", "ambient_calendar", "ambient_weather", *NOTIFY_FLAGS):
-                    if key in b:
+                    if key in b and (key != "music_online_lyrics" or isinstance(b[key], bool)):
                         upd[key] = bool(b[key])
                 if "answer_stages" in b and not b["answer_stages"]:
                     stages_off()
@@ -11862,6 +11858,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(state_info())
             if p == "/api/events":
                 return self.events()
+            if p == "/api/music":
+                request = json.loads(self._body() or b"{}")
+                return self._json(media.request(request, CFG.get("music_online_lyrics") is True))
             if p == "/api/quick":
                 body = json.loads(self._body() or b"{}")
                 stage_request.set(request_id(body))

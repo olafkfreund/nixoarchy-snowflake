@@ -349,6 +349,18 @@ Instead of floating, it can **merge into an edge of your screen** as a black not
 - **Where it works:** Linux with layer-shell (Hyprland, sway, KDE Plasma, river, niri…) and X11 or GNOME (through
   XWayland). On sway there is no global mouse position, so push it past the edge to dock it.
 
+## Now Playing
+
+Open the ♪ music chip while music plays. The card shows the title, artist,
+album, and available cover. **Pause**, **Play**, and **Next** control the
+displayed player. **Quieter** and **Louder** adjust system volume.
+
+Select **Lyrics** to read the track's lyrics when the player or a matching
+local lyric file provides them. **Online lyrics** in Settings is off by
+default. If you turn it on, opening Lyrics can send the track title, artist,
+and available album and duration to LRCLIB when local lyrics are missing.
+Select **Back** or press Escape to return to the track.
+
 ## Workflow controls
 
 Type `/` in the existing type box, or open **Nixi Actions** from the Omarchy launcher. Use the arrow keys to pick an
