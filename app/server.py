@@ -11367,6 +11367,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False}, 403)
             token = (parse_qs(urlparse(self.path).query).get("token") or [None])[0]
             return self._json(wa_thread(token))
+        if p == "/api/connectors":                 # the MCP servers Light mode may load (#172): names and statuses only
+            if not secrets.compare_digest(self.headers.get("X-Nixi-Token") or "", TOKEN):
+                return self._json({"ok": False}, 403)
+            refresh = (parse_qs(urlparse(self.path).query).get("refresh") or [""])[0] == "1"
+            items = mcp_servers(ST.cwd, refresh=refresh)
+            return self._json({"items": items, "ok": MCP.snap[2] and MCP.snap[0] == ST.cwd,
+                               "lean": bool(CFG.get("lean", True)), "picked": list(CFG.get("connectors") or [])})
         if p.startswith("/api/icon/"):             # app icons: only ids the server handed out, re-checked on every read (#142)
             f = Icons.served.get(p[10:]) if re.fullmatch(r"[0-9a-f]{16}", p[10:]) else None
             data = None
@@ -12693,6 +12700,8 @@ def main():
     Desk.start()
     if not BRIDGED:
         Updates.start()
+        if CFG.get("lean", True) and CFG.get("connectors"):    # (nothing picked: no `claude mcp list` at start)
+            mcp_refresh_bg(ST.cwd)
     srv = ThreadingHTTPServer(("127.0.0.1", int(CFG["port"])), Handler)
     try:                                       # where askpass.py finds us if sudo cleaned its environment (owner-only)
         rt = DATA_DIR / "runtime.json"

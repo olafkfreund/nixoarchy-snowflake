@@ -79,7 +79,7 @@ semble: semble serve - ✘ Failed to connect
 NAMES = ["claude.ai Google Calendar", "claude.ai Spotify", "claude.ai Microsoft 365", "plugin:pdf-viewer:pdf", "semble"]
 
 
-class ConnectorCommandTest(_ServerEnv):
+class _ConnectorBase(_ServerEnv):
     def setUp(self):
         s = self.server
         self.cwd = s.ST.cwd
@@ -107,6 +107,8 @@ class ConnectorCommandTest(_ServerEnv):
         deny = c[c.index("--disallowedTools") + 1].split(",") if "--disallowedTools" in c else None
         return c, deny
 
+
+class ConnectorCommandTest(_ConnectorBase):
     def test_parse_keeps_only_names_and_statuses(self):
         items, run = self.run_list()
         self.assertEqual([i["name"] for i in items], NAMES)
@@ -196,6 +198,45 @@ class ConnectorCommandTest(_ServerEnv):
         self.assertEqual(m("claude.ai Google Calendar"), "mcp__claude_ai_Google_Calendar")
         self.assertEqual(m("plugin:pdf-viewer:pdf"), "mcp__plugin_pdf-viewer_pdf")
         self.assertEqual(m("semble"), "mcp__semble")
+
+
+class ConnectorEndpointTest(_ConnectorBase):
+    def get(self, path, token=None):
+        s = self.server
+        h = object.__new__(s.Handler)
+        h.path = path
+        h.headers = {"X-Nixi-Token": s.TOKEN if token is None else token}
+        h._host_ok = lambda: True
+        h._json = mock.Mock()
+        h.do_GET()
+        return h._json.call_args.args
+
+    def test_no_token_is_refused_without_running_the_list(self):
+        with mock.patch.object(self.server, "mcp_servers") as ms:
+            for tok in ("", "wrong"):
+                body, code = self.get("/api/connectors?refresh=1", tok)
+                self.assertEqual(code, 403)
+                self.assertNotIn("items", body)
+            ms.assert_not_called()
+
+    def test_with_token_names_statuses_and_picked(self):
+        s = self.server
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        self.run_list()
+        with mock.patch.object(s.subprocess, "run") as run:
+            (body,) = self.get("/api/connectors")
+            run.assert_not_called()                           # (cached for this folder: no new run)
+        self.assertEqual([i["name"] for i in body["items"]], NAMES)
+        self.assertEqual(body["picked"], ["claude.ai Spotify"])
+        self.assertIs(body["ok"], True)
+        self.assertIs(body["lean"], True)
+        self.assertNotIn("example", json.dumps(body))
+        self.assertNotIn("/x/y.js", json.dumps(body))
+        r = mock.Mock(returncode=1, stdout="", stderr="")
+        with mock.patch.object(s.subprocess, "run", return_value=r) as run:
+            (body,) = self.get("/api/connectors?refresh=1")
+            run.assert_called_once()
+        self.assertEqual((body["items"], body["ok"]), ([], False))
 
 
 if __name__ == "__main__":
