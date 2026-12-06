@@ -242,3 +242,5 @@ Light mode goes back to `--strict-mcp-config` for everyone.
 - codex-diff r1 F3 Settings kept one list for a minute regardless of folder, and a late reply could fill the row after a switch => fixed (c72bc0f)
 - codex-diff r1 F4 a 21st pick was silently refused while the box stayed ticked, and the focus guard skipped the redraw => fixed (c72bc0f)
 - codex-diff r1 F5 two callers could both start a background refresh before either took the lock => fixed (c72bc0f)
+- codex-diff r2: 1 finding (the GitHub @codex review on 6b03561)
+- codex-diff r2 F1 Settings never fetched the list again on reopen: renderConn looked for an "open" class but settings() sets "on", and closing did not reset the state => fixed (tests/settings_fit.mjs: a reopen check, red on the old page with one fetch, green with two)
