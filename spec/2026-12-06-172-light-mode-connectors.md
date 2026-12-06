@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 172
 intent: intent/2026-12-06-172-light-mode-connectors.md
 ---
