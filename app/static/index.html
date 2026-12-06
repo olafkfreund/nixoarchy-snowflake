@@ -1213,6 +1213,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row nx"><div class="t">Claude model</div><div class="h">Auto uses the fast model for quick questions and the full one for real work.</div><div class="seg" id="modelChips"></div>
         <div class="t sub">Thinking effort</div><div class="h">Higher thinks harder on real work, but is slower and uses more of your plan. “default” leaves it to Claude.</div><div class="seg" id="effortChips"></div>
         <label class="tg" style="margin-top:12px;padding-top:12px;border-top:1px solid #1c1c1c"><input type="checkbox" id="leanSw"><span class="sw"></span><span class="l">Light mode<small>Only the tools he needs (files, commands, web), not your other skills or plugins. Every chat starts about half the size, so it uses far less of your plan.</small></span></label>
+        <div id="connRow" hidden><div class="t sub">Connectors in Light mode</div><div class="h">Tick the ones he may still use. Each makes every chat bigger: Spotify adds about 7k tokens, Calendar or Drive about 13k. “Ask me first” asks before each one runs, “Just do it” runs them without asking, and “Look, don’t touch” never gets them.</div><div id="connList"></div></div>
         <div class="t sub">Stop when usage hits this amount<span class="pct" id="costVal"></span></div>
         <div class="h">If one request costs this much, he stops it. All the way left = no limit.</div>
         <input type="range" id="costIn" min="0" max="20" step="0.5" style="width:100%"></div>
@@ -4888,7 +4889,7 @@ function whenQuiet(fn){ const t0=performance.now();
 /* ================= panels: history, memory, quick actions ================= */
 const panelEl=$('#panel'); let panelKind=null;
 const ago=ts=>{ const s=Date.now()/1000-ts; return s<60?'just now':s<3600?`${s/60|0} min ago`:s<86400?`${s/3600|0} h ago`:`${s/86400|0} d ago`; };
-let pnMoved=false, setW=0, setH=0, setWasOpen=false, setFocusBack=null;
+let pnMoved=false, setW=0, setH=0, setWasOpen=false, setFocusBack=null, setOpens=0;
 function setDefaultSize(){ return [Math.min(560,(((screen&&screen.availWidth)||1920)/ZOOM.page)-40), Math.min(680,Math.round(0.85*(((screen&&screen.availHeight)||1080)/ZOOM.page)))]; }
 function setSyncVars(){ if(!setW||!setH){ try{ const s=JSON.parse(localStorage.getItem('nixi.setSize')); if(Array.isArray(s)&&s.length===2&&s.every(n=>Number.isFinite(n)&&n>=420)) [setW,setH]=s; }catch(e){} if(!setW||!setH) [setW,setH]=setDefaultSize(); } setEl.style.setProperty('--setW',setW+'px'); setEl.style.setProperty('--setH',setH+'px'); }
 function panelSize(prevFocus){ const sOn=setEl.classList.contains('on'), pOn=panelEl.classList.contains('on');
@@ -5262,7 +5263,7 @@ setCorner.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(
   e.preventDefault(); const d=e.shiftKey?64:16, maxW=Math.max(420,screen.availWidth/ZOOM.page-40), maxH=Math.max(420,Math.round(screen.availHeight/ZOOM.page*.85));
   setResize(Math.round(clamp(setW+(e.key==='ArrowLeft'?-d:e.key==='ArrowRight'?d:0),420,maxW)),
     Math.round(clamp(setH+(e.key==='ArrowUp'?-d:e.key==='ArrowDown'?d:0),420,maxH))); setSaveSize(); });
-function settings(on,tab){ const prevFocus=on&&!setWasOpen?document.activeElement:undefined;
+function settings(on,tab){ const prevFocus=on&&!setWasOpen?document.activeElement:undefined; if(on&&!setWasOpen) setOpens++;
   setEl.classList.toggle('on',on);
   if(on){ if(NATIVE) native('rezoom'); menu(false); hideAsk(); panelEl.classList.remove('on'); panelKind=null;
     if(tab) showTab(tab); else try{ showTab(localStorage.getItem('nixi.tab')||'look'); }catch(e){ showTab('look'); } }
@@ -5408,6 +5409,26 @@ function mailDraw(){ const box=$('#mailAccts'), sel=$('#mailModel'); if(!box||!i
   names.forEach(a=>{ const l=hx('label','tg'), i=hx('input'), sp=hx('span','sw'), t=hx('span','l',a); i.type='checkbox'; i.checked=have.includes(a); i.dataset.mailAcct=a; l.appendChild(i); l.appendChild(sp); l.appendChild(t); box.appendChild(l); });
   const cur=info.mail_model||'', ms=[...new Set([...mailOpt.models,...(cur?[cur]:[])])]; sel.textContent='';
   [['','None'],...ms.map(m=>[m,m])].forEach(([v,l])=>{ const o=hx('option',null,l); o.value=v; sel.appendChild(o); }); sel.value=cur; }
+// #172: the servers `claude mcp list` shows for the chat's folder. Fetched again on each Settings open and on a folder
+// change; a reply for another folder, or an older request, is dropped.
+let connItems=null, connDir=null, connSeq=0, connOpen=0;
+function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info.lean===false;
+  const reopened=setOpens!==connOpen; connOpen=setOpens;   // each time Settings opens
+  if(row.hidden) return;
+  if(reopened||connDir!==info.cwd){ const seq=++connSeq, dir=info.cwd; connDir=dir; connItems=null;
+    tokenReady.then(()=>fetch('/api/connectors?refresh=1',{headers:hdr()})).then(r=>r.json()).then(j=>{ if(seq===connSeq&&dir===info.cwd){ connItems=j.items||[]; connDraw(); } }).catch(()=>{}); }
+  connDraw(); }
+function connDraw(){ const box=$('#connList'); if(!box) return;
+  const focus=box.contains(document.activeElement)?document.activeElement.dataset.conn:null;      // (keep focus on the switch just clicked)
+  const have=info.connectors||[], listed=connItems||[], full=have.length>=20;
+  const items=[...listed,...have.filter(n=>!listed.some(i=>i.name===n)).map(name=>({name,status:'missing'}))];
+  box.textContent='';
+  if(!items.length) box.appendChild(hx('div','h',connItems?'No connectors or MCP servers found.':'Looking…'));
+  if(full) box.appendChild(hx('div','h','20 is the most. Turn one off to pick another.'));
+  items.forEach(({name,status})=>{ const l=hx('label','tg'), i=hx('input'), t=hx('span','l',name), note={needs_auth:'needs sign-in',failed:'not reachable',missing:'not listed now'}[status];
+    i.type='checkbox'; i.checked=have.includes(name); i.dataset.conn=name; i.disabled=!i.checked&&(full||name.length>64);
+    if(note) t.appendChild(hx('small',null,note)); l.append(i,hx('span','sw'),t); box.appendChild(l);
+    if(name===focus) i.focus(); }); }
 function renderBreakSettings(){
   const enabled=!!info.react_break, list=$('#workoutList'); list.replaceChildren();
   const entries=Array.isArray(info.workout)?info.workout:[];
@@ -5551,7 +5572,7 @@ function renderSettings(){
     updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
-  renderMail(); renderPhone();
+  renderMail(); renderPhone(); renderConn();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
   { const e=$('#reactSw'); e.disabled=!info.proactive; e.closest('.row').style.opacity=info.proactive?'':'.5';   // (needs Proactive)
     const off=[['look_music','Headphones for music'],['look_meeting','Tie in meetings'],['look_weather','Dress for the weather'],['react_load','Notice a busy machine'],['react_break','Remind me to move']].filter(([k])=>!info[k]).map(x=>x[1]);
@@ -5908,6 +5929,9 @@ setEl.addEventListener('change',e=>{
   if(id==='mailSw') setSetting({mail_on:on}).then(()=>{ mailOptT=0; renderMail(); });
   if(id==='mailModel') setSetting({mail_model:e.target.value});
   if(e.target.dataset&&e.target.dataset.mailAcct) setSetting({mail_accounts:$$('#mailAccts input:checked').map(c=>c.dataset.mailAcct)});
+  if(e.target.dataset&&e.target.dataset.conn){ const picked=$$('#connList input:checked').map(c=>c.dataset.conn);
+    if(picked.length>20){ e.target.checked=false; return; }
+    setSetting({connectors:picked}).then(connDraw); }
   if(id==='popupSw') setSetting({popup_done:on});
   if(id==='updSw') setSetting({update_check:on}).then(renderUpdate);
   if(id==='peersSw') setSetting({peers_on:on});
