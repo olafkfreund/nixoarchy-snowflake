@@ -199,9 +199,29 @@ Light mode goes back to `--strict-mcp-config` for everyone.
 
 ## Deviations
 
-None yet.
+- **Step 2, `--disallowedTools` form:** the deny-list goes in one comma-joined argument instead of one argument per
+  server, so the variadic flag can't swallow a later argument. Checked live on p620 (Claude Code 2.1.337), with
+  every server but Spotify denied: only `mcp__claude_ai_Spotify__*` loaded (13 tools in all), and the first turn was
+  23,761 tokens.
+- **Step 3, start-up refresh:** `main` runs `claude mcp list` at start only when Light mode is on and something is
+  picked. With nothing picked, nothing new runs at start (intent: no change until the user chooses).
+- **Step 4, Settings text:** it names the page's trust levels ("Ask me first", "Just do it", "Look, don't touch").
+  Mechanic and Guide are nixi bridge modes, and a bridged companion doesn't build this command, so Mechanic isn't
+  named.
+- **Steps 1 to 3, test runner:** the tests import `test_speakable`, so they run with `tests/` as the top level:
+  `python3 -B -m unittest discover -s tests -p <file>`, as `.github/ci/run_tests.py` does.
 
 ## Evidence
+
+- 1: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → before the change 5 tests: failures=3, errors=2 (KeyError 'connectors'); after: Ran 5 tests, OK (52adba5)
+- 1: `nix develop -c python3 -B -m unittest discover -s tests -p test_shared_settings.py` → Ran 48 tests, OK
+- 2 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → errors=9, AttributeError: module 'server' has no attribute 'MCP'
+- 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 14 tests, OK (f3f0d5d)
+- 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_approvals.py` → Ran 17 tests, OK
+- 2: `claude -p --tools <LEAN> --disable-slash-commands --exclude-dynamic-system-prompt-sections --disallowedTools <49 servers, comma-joined>` → MCP tools ['claude_ai_Spotify'], 13 tools, first turn 23,761 tokens
+- 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → before the change 403 test failed (404 != 403); after: Ran 16 tests, OK (dd33a91)
+- 4: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → Ran 1 test, OK (the four connectors checks included) (1491826)
+- 5: `nix develop -c python3 -B -m unittest discover -s tests -p test_docs_names.py` → Ran 8 tests, OK (b4ee6e6)
 
 ## Review triage
 
