@@ -222,6 +222,9 @@ Light mode goes back to `--strict-mcp-config` for everyone.
 - 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → before the change 403 test failed (404 != 403); after: Ran 16 tests, OK (dd33a91)
 - 4: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → Ran 1 test, OK (the four connectors checks included) (1491826)
 - 5: `nix develop -c python3 -B -m unittest discover -s tests -p test_docs_names.py` → Ran 8 tests, OK (b4ee6e6)
+- 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → after the diff review fixes, Ran 18 tests, OK (c72bc0f)
+- 2: `_mcp_parse` on this machine's real `claude mcp list` output → 50 servers parsed (46 connected, 3 failed, 1 needs sign-in)
+- 4: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → after the diff review fixes, Ran 1 test, OK (cap check included) (c72bc0f)
 
 ## Review triage
 
@@ -232,3 +235,9 @@ Light mode goes back to `--strict-mcp-config` for everyone.
 - codex-plan r1 F4 [blocker] fail-closed tests skipped the real parser, partial output, a non-zero exit and a timeout after success => fixed (plan/2026-12-06-172-light-mode-connectors.md)
 - codex-plan r1 F5 Guide mode with Light mode off was undefined => fixed (spec/2026-12-06-172-light-mode-connectors.md)
 - codex-plan r1 F6 pytest is not installed and the fit and docs checks did not prove the new row => fixed (plan/2026-12-06-172-light-mode-connectors.md)
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 [blocker] build_cmd checked the list against ST.cwd and Popen read ST.cwd again, so a folder change mid-launch could mix two folders => fixed (c72bc0f)
+- codex-diff r1 F2 [blocker] the parser took the header by prefix anywhere and any text before ": " as a name, so a diagnostic line could become a name and a header-like row was skipped => fixed (c72bc0f)
+- codex-diff r1 F3 Settings kept one list for a minute regardless of folder, and a late reply could fill the row after a switch => fixed (c72bc0f)
+- codex-diff r1 F4 a 21st pick was silently refused while the box stayed ticked, and the focus guard skipped the redraw => fixed (c72bc0f)
+- codex-diff r1 F5 two callers could both start a background refresh before either took the lock => fixed (c72bc0f)
