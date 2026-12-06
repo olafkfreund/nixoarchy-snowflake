@@ -185,6 +185,8 @@ DEFAULTS = {
     # light mode: only the tools a voice assistant needs (files, shell, web), no skills / MCP servers / sub-agents.
     # Halves what every chat re-sends to Claude (about 25k → 13k tokens). Turn it off to give him all your tools.
     "lean": True,
+    # Light mode only: the MCP servers and claude.ai connectors (names as `claude mcp list` prints them) it still loads (#172)
+    "connectors": [],
     # stop a runaway job: Claude gives up once one request has cost this much (0 = no limit)
     "max_cost_usd": 3,
     # and tidy up the chat at this many tokens, however big Claude's window is (a long chat is re-read on every turn)
@@ -339,6 +341,7 @@ SHARED_RULES = {
     **{k: ("list_str",) for k in ("agent_voice_mute", "notify_speak")},
     **{k: ("dict_str",) for k in ("voice_by_lang", "voice_by_character")},
     "look": ("look_dict",),
+    "connectors": ("connector_list",),
     "notify_app_overrides": ("notify_app_dict",),
 }
 
@@ -367,6 +370,9 @@ def _shared_value(value, rule):
         return isinstance(value, str) and (value == "random" or re.fullmatch(r"#[0-9a-fA-F]{6}", value) is not None)
     if kind == "list_str":
         return isinstance(value, list) and all(isinstance(x, str) for x in value)
+    if kind == "connector_list":
+        return isinstance(value, list) and len(value) <= 20 and all(
+            isinstance(x, str) and 0 < len(x) <= 64 and not stages._CTRL.search(x) for x in value)
     if kind == "dict_str":
         return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
     if kind == "notify_app_dict":
@@ -426,6 +432,8 @@ def load_config():
                 print("[nixi] stt_hint: old default replaced", file=sys.stderr)
             if not _shared_value(user.get("notify_app_overrides"), SHARED_RULES["notify_app_overrides"]):
                 user.pop("notify_app_overrides", None)
+            if "connectors" in user and not _shared_value(user["connectors"], SHARED_RULES["connectors"]):
+                user.pop("connectors")
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -11203,7 +11211,7 @@ def state_info():
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
-        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "max_cost_usd": CFG.get("max_cost_usd") or 0,
+        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "connectors": list(CFG.get("connectors") or []), "max_cost_usd": CFG.get("max_cost_usd") or 0,
         "compact_tokens": CFG.get("compact_tokens") or 0, "root": bool(CFG.get("root_mode")), "root_ok": True,
 
         "wake_word": bool(CFG.get("wake_word")), "notify_done": bool(CFG.get("notify_done")),
@@ -11760,6 +11768,8 @@ class Handler(BaseHTTPRequestHandler):
                     upd["phone_on"] = bool(b["phone_on"])
                 if "whatsapp_on" in b and WA_CONFIG:
                     upd["whatsapp_on"] = bool(b["whatsapp_on"])
+                if "connectors" in b and _shared_value(b["connectors"], SHARED_RULES["connectors"]):
+                    upd["connectors"] = list(b["connectors"])
                 ma = b.get("mail_accounts")
                 if isinstance(ma, list) and len(ma) <= 5 and all(isinstance(x, str) and MAIL_ADDR.fullmatch(x) for x in ma):
                     upd["mail_accounts"] = list(dict.fromkeys(ma))
