@@ -225,6 +225,7 @@ Light mode goes back to `--strict-mcp-config` for everyone.
 - 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → after the diff review fixes, Ran 18 tests, OK (c72bc0f)
 - 2: `_mcp_parse` on this machine's real `claude mcp list` output → 50 servers parsed (46 connected, 3 failed, 1 needs sign-in)
 - 4: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → after the diff review fixes, Ran 1 test, OK (cap check included) (c72bc0f)
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 110/110 files passed (c72bc0f)
 
 ## Review triage
 
