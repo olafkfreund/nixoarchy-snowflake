@@ -6993,6 +6993,8 @@ class MCP:
     """The MCP servers `claude mcp list` showed for one folder (#172). Only names and statuses are kept, never logged.
     snap = (folder, [{"name", "status"}], ok, when), replaced whole so readers never see half an update."""
     lock = threading.Lock()
+    guard = threading.Lock()                    # (guards `pending`: one background refresh at a time)
+    pending = False
     snap = (None, [], False, 0.0)
 
 
@@ -7002,18 +7004,20 @@ def _mcp_tool_prefix(name):
 
 
 def _mcp_parse(out):
-    """All or nothing: every line must read `<name>: <url or command> - <status>`, else None."""
+    """All or nothing: a header line, then rows `<name>: <url or command> - <✔|✘|!> <status>`, else None. A row
+    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed."""
+    lines = [x.strip() for x in out.splitlines() if x.strip()]
+    if not lines or not lines[0].startswith("Checking MCP server health"):
+        return None
     items = []
-    for line in out.splitlines():
-        line = line.strip()
-        if not line or line.startswith("Checking MCP server health"):
-            continue
+    for line in lines[1:]:
         name, sep, rest = line.partition(": ")
-        if not sep or not name or " - " not in rest or stages._CTRL.search(name):
+        where, dash, st = rest.rpartition(" - ")
+        if (not sep or not dash or not where.strip() or not re.fullmatch(r"[\w.:@/ -]{1,128}", name) or "://" in name
+                or name != name.strip() or st[:1] not in "✔✘!"):
             return None
-        st = rest.rsplit(" - ", 1)[1]
-        items.append({"name": name, "status": "connected" if "✔" in st else "needs_auth" if "Needs authentication" in st
-                      else "failed" if "✘" in st else "other"})
+        items.append({"name": name, "status": "connected" if st[0] == "✔" else "failed" if st[0] == "✘"
+                      else "needs_auth" if "Needs authentication" in st else "other"})
     return items or None
 
 
@@ -7037,19 +7041,29 @@ def mcp_servers(cwd, refresh=False):
 
 
 def mcp_refresh_bg(cwd):
-    if not MCP.lock.locked():                   # (one at a time; a second one would only wait for the lock)
-        threading.Thread(target=mcp_servers, args=(cwd, True), daemon=True).start()
+    with MCP.guard:
+        if MCP.pending:
+            return
+        MCP.pending = True
+
+    def run():
+        try:
+            mcp_servers(cwd, True)
+        finally:
+            MCP.pending = False
+    threading.Thread(target=run, daemon=True).start()
 
 
-def mcp_deny(tr):
-    """Light mode with connectors picked: the servers to deny, or None for --strict-mcp-config (no MCP at all)."""
+def mcp_deny(tr, folder):
+    """Light mode with connectors picked: the servers to deny in `folder` (where the chat will run), or None for
+    --strict-mcp-config (no MCP at all)."""
     picked = CFG.get("connectors") or []
     if not picked or tr == "readonly":          # Guide never gets connectors in Light mode
         return None
     cwd, items, ok, at = MCP.snap
-    if cwd != ST.cwd or time.time() - at > 3600:
-        mcp_refresh_bg(ST.cwd)
-    if not ok or not items or cwd != ST.cwd:
+    if cwd != folder or time.time() - at > 3600:
+        mcp_refresh_bg(folder)
+    if not ok or not items or cwd != folder:
         return None
     return [_mcp_tool_prefix(i["name"]) for i in items if i["name"] not in picked]
 
@@ -7067,7 +7081,9 @@ def pick_auto(said, extra, follow):
     return CFG.get("auto_model") or "haiku"
 
 
-def build_cmd(binary, partial):
+def build_cmd(binary, partial, folder=None):
+    """`folder` is where the chat runs: pass the one given to Popen, so the connector check and the launch agree."""
+    folder = ST.cwd if folder is None else folder
     c = [binary, "-p", "--output-format", "stream-json", "--verbose"]
     if partial:
         c.append("--include-partial-messages")
@@ -7086,7 +7102,7 @@ def build_cmd(binary, partial):
     if CFG.get("effort") in EFFORTS:
         c += ["--effort", CFG["effort"]]
     if CFG.get("lean", True):
-        deny = mcp_deny(tr)
+        deny = mcp_deny(tr, folder)
         if deny is None:
             c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
                   "--exclude-dynamic-system-prompt-sections"]
@@ -7193,7 +7209,8 @@ def run_claude(prompt, emit, partial):
     if CFG.get("root_mode"):
         env["SUDO_ASKPASS"] = str(APP_DIR / "askpass.py")
     env["NIXI_COMPANION_PORT"], env["NIXI_COMPANION_TOKEN"] = str(CFG["port"]), TOOL_TOKEN   # (the limited one: every command Claude runs sees it)
-    proc = subprocess.Popen(build_cmd(binary, partial), cwd=ST.cwd, env=env, stdin=subprocess.PIPE,
+    folder = ST.cwd                              # (read once: a folder change mid-launch can't mix two folders' connectors)
+    proc = subprocess.Popen(build_cmd(binary, partial, folder), cwd=folder, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                             encoding="utf-8", errors="replace", **spawn_kw())
     ST.proc = proc

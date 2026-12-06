@@ -842,21 +842,26 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
       items:[{name:'claude.ai Spotify',status:'connected'},{name:'claude.ai Gmail',status:'needs_auth'},{name:'semble',status:'failed'}]}))):realFetch(u,o);
     setSetting=async b=>{ saves.push(structuredClone(b)); Object.assign(info,b); renderSettings(); return true; };
     try{
-      info.lean=true; info.connectors=['claude.ai Spotify']; connT=0; connItems=null; settings(true,'brain'); renderSettings();
+      info.lean=true; info.connectors=['claude.ai Spotify']; connDir=null; connItems=null; settings(true,'brain'); renderSettings();
       for(let i=0;i<80&&$$('#connList input').length<3;i++) await new Promise(r=>setTimeout(r,25));
       const shown=!$('#connRow').hidden, names=$$('#connList input').map(i=>i.dataset.conn), picked=$$('#connList input:checked').map(i=>i.dataset.conn);
       const status=$('#connList').textContent.includes('needs sign-in');
-      settings(false); settings(true,'brain'); renderSettings();
+      settings(false); renderSettings(); settings(true,'brain'); renderSettings();
+      for(let i=0;i<80&&$$('#connList input').length<3;i++) await new Promise(r=>setTimeout(r,25));
       const reopened=$$('#connList input:checked').map(i=>i.dataset.conn);
       document.querySelector('[data-conn="semble"]').click(); await new Promise(r=>setTimeout(r,0));
       const sent=saves.at(-1)?.connectors;
+      const many=Array.from({length:20},(_,k)=>'s'+k); info.connectors=many; connDraw();
+      const capped=$$('#connList input:not(:checked)').every(i=>i.disabled)&&$$('#connList input:checked').every(i=>!i.disabled);
+      info.connectors=['claude.ai Spotify'];
       info.lean=false; renderSettings(); const hidden=$('#connRow').hidden;
-      settings(false); return {shown,names,picked,status,reopened,sent,hidden};
+      settings(false); return {shown,names,picked,status,reopened,sent,capped,hidden};
     }finally{ setSetting=original; window.fetch=realFetch; info.lean=true; info.connectors=[]; }`);
   check(r.shown&&r.names.length===3&&JSON.stringify(r.picked)==='["claude.ai Spotify"]'&&r.status,"connectors row shows in Light mode with names and states",JSON.stringify(r));
   check(JSON.stringify(r.reopened)==='["claude.ai Spotify"]',"the picked connector is still on after reopening Settings",JSON.stringify(r));
   check(JSON.stringify(r.sent)==='["claude.ai Spotify","semble"]',"toggling a connector saves the whole list",JSON.stringify(r));
-  check(r.hidden,"the connectors row hides when Light mode is off",JSON.stringify(r)); }
+  check(r.hidden,"the connectors row hides when Light mode is off",JSON.stringify(r));
+  check(r.capped,"at 20 picked, the others can't be ticked but the picked ones can be turned off",JSON.stringify(r)); }
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});

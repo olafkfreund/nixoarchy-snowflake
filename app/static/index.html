@@ -5409,19 +5409,26 @@ function mailDraw(){ const box=$('#mailAccts'), sel=$('#mailModel'); if(!box||!i
   names.forEach(a=>{ const l=hx('label','tg'), i=hx('input'), sp=hx('span','sw'), t=hx('span','l',a); i.type='checkbox'; i.checked=have.includes(a); i.dataset.mailAcct=a; l.appendChild(i); l.appendChild(sp); l.appendChild(t); box.appendChild(l); });
   const cur=info.mail_model||'', ms=[...new Set([...mailOpt.models,...(cur?[cur]:[])])]; sel.textContent='';
   [['','None'],...ms.map(m=>[m,m])].forEach(([v,l])=>{ const o=hx('option',null,l); o.value=v; sel.appendChild(o); }); sel.value=cur; }
-let connItems=null, connT=0;                // #172: the servers `claude mcp list` shows, refreshed when Settings draws (at most once a minute)
-function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info.lean===false; if(row.hidden) return;
-  if(!connT||performance.now()-connT>60000){ connT=performance.now();
-    tokenReady.then(()=>fetch('/api/connectors?refresh=1',{headers:hdr()})).then(r=>r.json()).then(j=>{ connItems=j.items||[]; connDraw(); }).catch(()=>{}); }
+// #172: the servers `claude mcp list` shows for the chat's folder. Fetched again on each Settings open and on a folder
+// change; a reply for another folder, or an older request, is dropped.
+let connItems=null, connDir=null, connSeq=0, connOpen=false;
+function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info.lean===false;
+  const open=setEl.classList.contains('open'), reopened=open&&!connOpen; connOpen=open;
+  if(row.hidden) return;
+  if(reopened||connDir!==info.cwd){ const seq=++connSeq, dir=info.cwd; connDir=dir; connItems=null;
+    tokenReady.then(()=>fetch('/api/connectors?refresh=1',{headers:hdr()})).then(r=>r.json()).then(j=>{ if(seq===connSeq&&dir===info.cwd){ connItems=j.items||[]; connDraw(); } }).catch(()=>{}); }
   connDraw(); }
-function connDraw(){ const box=$('#connList'); if(!box||box.contains(document.activeElement)) return;     // (don't redraw under a click)
-  const have=info.connectors||[], listed=connItems||[];
+function connDraw(){ const box=$('#connList'); if(!box) return;
+  const focus=box.contains(document.activeElement)?document.activeElement.dataset.conn:null;      // (keep focus on the switch just clicked)
+  const have=info.connectors||[], listed=connItems||[], full=have.length>=20;
   const items=[...listed,...have.filter(n=>!listed.some(i=>i.name===n)).map(name=>({name,status:'missing'}))];
   box.textContent='';
   if(!items.length) box.appendChild(hx('div','h',connItems?'No connectors or MCP servers found.':'Looking…'));
+  if(full) box.appendChild(hx('div','h','20 is the most. Turn one off to pick another.'));
   items.forEach(({name,status})=>{ const l=hx('label','tg'), i=hx('input'), t=hx('span','l',name), note={needs_auth:'needs sign-in',failed:'not reachable',missing:'not listed now'}[status];
-    i.type='checkbox'; i.checked=have.includes(name); i.dataset.conn=name; i.disabled=name.length>64&&!i.checked;
-    if(note) t.appendChild(hx('small',null,note)); l.append(i,hx('span','sw'),t); box.appendChild(l); }); }
+    i.type='checkbox'; i.checked=have.includes(name); i.dataset.conn=name; i.disabled=!i.checked&&(full||name.length>64);
+    if(note) t.appendChild(hx('small',null,note)); l.append(i,hx('span','sw'),t); box.appendChild(l);
+    if(name===focus) i.focus(); }); }
 function renderBreakSettings(){
   const enabled=!!info.react_break, list=$('#workoutList'); list.replaceChildren();
   const entries=Array.isArray(info.workout)?info.workout:[];
@@ -5922,7 +5929,9 @@ setEl.addEventListener('change',e=>{
   if(id==='mailSw') setSetting({mail_on:on}).then(()=>{ mailOptT=0; renderMail(); });
   if(id==='mailModel') setSetting({mail_model:e.target.value});
   if(e.target.dataset&&e.target.dataset.mailAcct) setSetting({mail_accounts:$$('#mailAccts input:checked').map(c=>c.dataset.mailAcct)});
-  if(e.target.dataset&&e.target.dataset.conn) setSetting({connectors:$$('#connList input:checked').map(c=>c.dataset.conn)});
+  if(e.target.dataset&&e.target.dataset.conn){ const picked=$$('#connList input:checked').map(c=>c.dataset.conn);
+    if(picked.length>20){ e.target.checked=false; return; }
+    setSetting({connectors:picked}).then(connDraw); }
   if(id==='popupSw') setSetting({popup_done:on});
   if(id==='updSw') setSetting({update_check:on}).then(renderUpdate);
   if(id==='peersSw') setSetting({peers_on:on});

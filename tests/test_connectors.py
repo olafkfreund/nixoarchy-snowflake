@@ -87,7 +87,7 @@ class _ConnectorBase(_ServerEnv):
         s.CFG.update(lean=True, trust="ask", root_mode=False, model="sonnet", connectors=[])
         s.MCP.snap = (None, [], False, 0.0)
         for p in (mock.patch.object(s, "claude_bin", return_value="/bin/claude"),
-                  mock.patch.object(s, "mcp_refresh_bg"),                 # no background threads in tests
+                  self.__dict__.setdefault("mcp_bg", mock.patch.object(s, "mcp_refresh_bg")),   # no background threads in tests
                   mock.patch.object(s, "hooks_file", return_value="h.json"),
                   mock.patch.object(s, "send_hooks_file", return_value="s.json"),
                   mock.patch.object(s, "readonly_settings_file", return_value="r.json"),
@@ -115,6 +115,8 @@ class ConnectorCommandTest(_ConnectorBase):
         self.assertEqual([i["status"] for i in items], ["connected", "connected", "needs_auth", "connected", "failed"])
         self.assertTrue(all(set(i) == {"name", "status"} for i in items))
         self.assertNotIn("example", repr(items))
+        items, _ = self.run_list(out=LIST + "Checking MCP server health x: https://a - ✔ Connected\n")
+        self.assertEqual(items[-1]["name"], "Checking MCP server health x")   # (a header-like name is a server, never skipped)
         args, kw = run.call_args
         self.assertEqual(args[0], ["/bin/claude", "mcp", "list"])
         self.assertEqual((kw["cwd"], kw["timeout"]), (self.cwd, 30))
@@ -124,7 +126,10 @@ class ConnectorCommandTest(_ConnectorBase):
         import subprocess
         self.server.CFG["connectors"] = ["claude.ai Spotify"]
         for bad in ({"out": LIST + "this line has no status\n"}, {"code": 1}, {"exc": subprocess.TimeoutExpired("claude", 30)},
-                    {"exc": OSError("gone")}, {"out": "Checking MCP server health…\n\n"}, {"out": LIST + "bad\x07name: x - ✔ Connected\n"}):
+                    {"exc": OSError("gone")}, {"out": "Checking MCP server health…\n\n"}, {"out": LIST + "bad\x07name: x - ✔ Connected\n"},
+                    {"out": LIST + "Error talking to https://x.example/a: timeout - retry\n"},
+                    {"out": LIST.replace("Checking MCP server health…\n", "")},
+                    {"out": LIST + "new: https://a - ⏸ Pending\n"}):
             self.run_list()
             self.assertTrue(self.server.MCP.snap[2])
             items, _ = self.run_list(**bad)
@@ -192,6 +197,39 @@ class ConnectorCommandTest(_ConnectorBase):
             self.assertEqual(before, after, tr)
             for flag in ("--strict-mcp-config", "--disallowedTools", "--tools"):
                 self.assertNotIn(flag, after)
+
+    def test_folder_is_read_once_for_check_and_launch(self):
+        s = self.server
+        self.run_list()
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        c = s.build_cmd("/bin/claude", False, "/other")              # the list is for ST.cwd, the launch is elsewhere
+        self.assertIn("--strict-mcp-config", c)
+        seen = {}
+
+        def build(binary, partial, folder=None):
+            seen["folder"] = folder
+            s.ST.cwd = "/changed"                                     # a folder change lands mid-launch
+            return ["x"]
+
+        def popen(argv, cwd=None, **kw):
+            seen["cwd"] = cwd
+            raise OSError("stop here")
+        with mock.patch.object(s, "build_cmd", side_effect=build), mock.patch.object(s.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(s.ST, "cwd", self.cwd):
+            with self.assertRaises(OSError):
+                s.run_claude("hi", lambda **k: None, False)
+        self.assertEqual((seen["folder"], seen["cwd"]), (self.cwd, self.cwd))
+
+    def test_one_background_refresh_at_a_time(self):
+        s = self.server
+        self.mcp_bg.stop()
+        started = []
+        with mock.patch.object(s.threading, "Thread", side_effect=lambda **kw: started.append(kw) or mock.Mock()):
+            s.MCP.pending = False
+            s.mcp_refresh_bg("/a")
+            s.mcp_refresh_bg("/a")
+        s.MCP.pending = False
+        self.assertEqual(len(started), 1)
 
     def test_mapping(self):
         m = self.server._mcp_tool_prefix
