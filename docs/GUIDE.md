@@ -712,6 +712,20 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `react_break` | `false` | After an hour unlocked he suggests a stretch. A lock of five minutes or more counts as a break |
 | `react_welcome` | `false` | After half an hour away: how many notifications came in, and your next meeting if the calendar is on |
 | `react_quips` | `false` | Now and then a short line about the weather, the hour or a long session. Never spoken |
+| `connectors` | `[]` | With Light mode (`lean`) on, the MCP servers and claude.ai connectors Claude may still load, by the name `claude mcp list` prints (`"claude.ai Spotify"`). Up to 20. Set in Settings → Brain |
+
+### Connectors in Light mode
+
+Light mode loads no MCP servers or claude.ai connectors. Tick some under Settings → Brain → Connectors in Light mode
+and only those load:
+
+- **Size:** each one makes every chat bigger. Spotify adds about 7k tokens, Google Calendar or Drive about 13k, on top
+  of Light mode's 16k. Light mode off loads everything, about 49k.
+- **Per folder:** the list comes from `claude mcp list` in the chat's project folder. Until it is found for the current
+  folder, or when it fails, no connector loads.
+- **Trust:** "Ask me first" asks before each connector action runs. "Just do it" runs them without asking.
+  "Look, don't touch" never gets them in Light mode.
+- **Sign-in** stays with Claude: a connector that shows "needs sign-in" is fixed in Claude Code, not here.
 
 ## Commands
 
