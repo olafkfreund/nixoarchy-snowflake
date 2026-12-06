@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 172
 intent: intent/2026-12-06-172-light-mode-connectors.md
 ---
@@ -64,8 +64,15 @@ plugin MCP servers. There's one list, as Claude Code itself shows it.
 - **Fail closed:** if the cache is empty or the last refresh failed, use `--strict-mcp-config` (no connectors). A
   picked name that is no longer listed is ignored.
 
-**Guide mode (intent question 3).** Guide (read-only, `--permission-mode plan`) never gets connectors. It always keeps
-`--strict-mcp-config`, so it can't reach a connector that writes.
+**Guide mode (intent question 3).** In Light mode, Guide (read-only, `--permission-mode plan`) never gets connectors:
+it always keeps `--strict-mcp-config`, so it can't reach a connector that writes. With Light mode off, Guide is
+unchanged from today: everything loads, as it already does, and plan mode governs writes. This change touches only
+the Light mode command. (Clarified after the plan review, r1 F5.)
+
+**Per project folder (plan review r1 F1).** Chats run in the current project folder (`ST.cwd`), and `claude mcp list`
+can differ per folder (project `.mcp.json`). The server list is therefore found in that folder and kept with it. A
+list found for another folder never builds a deny-list: until a list for the current folder is ready, the command
+fails closed (`--strict-mcp-config`).
 
 **Read-only first? No separate read-only switch (intent question 3).** The trust levels already cover it:
 

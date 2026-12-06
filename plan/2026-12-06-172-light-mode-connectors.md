@@ -17,7 +17,8 @@ files:
   - app/static/index.html
   - docs/GUIDE.md
   - tests/test_connectors.py  # new: setting, mapping, build_cmd, endpoint
-  - tests/settings_fit.mjs  # only if the new row needs a fit case
+  - tests/settings_fit.mjs  # the connectors row case
+  - spec/2026-12-06-172-light-mode-connectors.md  # Guide with Light mode off, per folder (plan review r1)
 dependencies: []
 ---
 
@@ -43,8 +44,12 @@ The manager does every step, in order, in one session. Each builds on the one be
   - Add `--disallowedTools` with `mcp__<mapped>` for every listed server that isn't picked.
   - **Mapping:** `claude.ai X` → `claude_ai_X`, then `plugin:a:b` → `plugin_a_b`, then any character outside
     `[A-Za-z0-9_-]` → `_`.
-- **Fail closed:** with nothing picked, an empty or failed list, or Guide mode (`trust() == "readonly"`), the flags
-  are exactly today's, `--strict-mcp-config` included. A picked name that isn't listed is ignored.
+- **Fail closed:** with nothing picked, an empty or failed list, a list found for a different project folder, or Guide
+  mode (`trust() == "readonly"`), the Light mode flags are exactly today's, `--strict-mcp-config` included. A picked
+  name that isn't listed is ignored.
+- **Per folder:** the list is found with `cwd=ST.cwd` and kept with that folder. A folder change means strict mode
+  until a list for the new folder is ready.
+- **Light mode off:** unchanged. Everything loads, Guide included, as today.
 - **No read-only switch:** "Ask me first" already gates `mcp__.*` (`hooks_file`). "Just do it" runs connector tools
   without asking, and Settings says so.
 - **Settings:** a "Connectors" row under Light mode, hidden while Light mode is off. One switch per server with its
@@ -55,66 +60,119 @@ The manager does every step, in order, in one session. Each builds on the one be
 
 ## Steps
 
+Tests run with the repo's dev shell (pytest isn't installed):
+`nix develop -c python3 -B -m unittest tests.test_connectors -v`.
+
 1. **The setting.** `app/server.py`:
    - Add `"connectors": [],` to `DEFAULTS` next to `"lean": True` (line 187).
-   - Add `"connectors": ("connector_list",),` to the settings schema next to `"look": ("look_dict",),` (line 341).
+   - Add `"connectors": ("connector_list",),` to the shared settings schema next to `"look": ("look_dict",),` (line
+     341).
    - In `_shared_value` (line 355), add a `connector_list` kind: a list of at most 20 entries, each a `str` of 1 to 64
      characters with no control characters (use `stages._CTRL`, as `plugins._bad` does).
-   - **Verify:** new `tests/test_connectors.py` validation cases pass: a non-list, 21 entries, a 65-character name and
-     a name with `\n` are rejected, and `["claude.ai Spotify"]` is accepted. Also run
-     `python3 -m pytest tests/test_shared_settings.py`.
+   - **The local loader (around line 429):** a `connectors` value that fails `_shared_value(..., ("connector_list",))`
+     is dropped, which leaves the default.
+   - **The settings POST (around line 11749):** when `connectors` is in the body and passes the same check,
+     `upd["connectors"] = list(b["connectors"])`. An invalid value is ignored, so the previous choice stays.
+   - **`state_info()` (around line 11206):** add `"connectors": list(CFG.get("connectors") or [])`, so a reopened
+     Settings, and the POST response that `setSetting` puts in `info`, both carry the saved choice.
+   - **Verify:** `tests/test_connectors.py` covers these cases:
+     - Validation rejects a non-list, 21 entries, a 65-character name and a name with `\n`, and accepts
+       `["claude.ai Spotify"]`.
+     - A POST of `["claude.ai Spotify"]` saves it, and a later `state_info()` returns it.
+     - An invalid POST leaves the earlier choice in place.
+     - A bad value in the config file loads as `[]`.
+
+     Also run `nix develop -c python3 -B -m unittest tests.test_shared_settings`.
    - Deps: none
    - Traps: import the server only through the `nixi_env` pattern in `tests/test_approvals.py` (lines 34-51). Tests
      must never import the server under the real HOME (#176).
 2. **The server list and the command.** `app/server.py`, next to `LEAN_TOOLS` (line 6981) and in `build_cmd` (line
    6997):
-   - `_mcp_tool_prefix(name)`: the mapping above.
-   - `MCP` cache: names, statuses, the time of the last refresh and an ok flag, plus a lock.
-   - `mcp_servers(refresh=False)`: runs `[claude_bin(), "mcp", "list"]` with a 30 s timeout, parses lines of the form
-     `<name>: <rest> - <status>` (status text after the last ` - `), and stores names and statuses only. On any error
-     it stores ok=False and keeps no list.
-   - **In `build_cmd`:** replace the lean branch (line 7015) as follows. The command is today's, except when
-     `CFG["connectors"]` is non-empty, `trust() != "readonly"` and the cache is ok and non-empty. In that case it
-     omits `--strict-mcp-config` and adds `--disallowedTools` followed by the unpicked servers' prefixes.
-   - If the cache is older than an hour, start a background refresh but build with what is there. A stale list is
-     used; an empty list fails closed.
-   - **Red check (before the edit):** the new `build_cmd` tests in `tests/test_connectors.py` fail. They cover four
-     cases: Spotify picked with a fake server list (no strict flag, every other server denied), nothing picked
-     (today's command), an empty or failed cache (strict), and Guide mode (strict). Mapping cases cover a claude.ai,
-     a plugin and a plain name.
-   - **Verify (after the edit):** they pass, and `python3 -m pytest tests/test_approvals.py` still passes.
+   - `_mcp_tool_prefix(name)`: the mapping in the decisions.
+   - **`MCP` cache:** the folder the list was found in, the names with their statuses, the time it was found, an ok
+     flag and a lock.
+   - **`mcp_servers(cwd, refresh=False)`:**
+     - Runs `[claude_bin(), "mcp", "list"]` with `cwd=cwd`, a 30 s timeout and no shell.
+     - **Parsing:** every non-empty line after the header (`Checking MCP server health…`) must have the form
+       `<name>: <rest> - <status>`. The name is the text before the first `": "` that is followed by a URL or a
+       command, and the status is the text after the last `" - "`.
+     - **Statuses** map to `connected`, `needs_auth`, `failed` or `other`, matched by `✔`, "Needs authentication" or
+       `✘`. Nothing else is kept: no URLs and no commands.
+     - **All or nothing:** any line that doesn't parse, a non-zero exit, a timeout or an empty list sets ok=False and
+       clears the list, including a list that succeeded before.
+   - **In `build_cmd`:** the lean branch (line 7015) builds today's flags unless all of these hold:
+     - `CFG["connectors"]` is non-empty;
+     - `trust() != "readonly"`;
+     - the cache is ok and non-empty;
+     - the cache's folder equals `ST.cwd`.
+
+     When they all hold, it omits `--strict-mcp-config` and adds `--disallowedTools` followed by the unpicked servers'
+     prefixes. If the cache is for another folder or more than an hour old, start one background refresh for
+     `ST.cwd` (it can't start twice, because of the lock).
+   - **Red check (before the edit):** the new tests in `tests/test_connectors.py` fail. With `subprocess.run`
+     patched, they cover:
+     - **Parsing:** real-shaped output with `claude.ai Google Calendar: https://… - ✔ Connected`,
+       `plugin:pdf-viewer:pdf: node /x/y.js - ✔ Connected`, `semble: semble serve - ✘ Failed to connect` and a
+       `! Needs authentication` line. Only names and the four statuses come back.
+     - **Failures:** a line that doesn't parse, a non-zero exit, and a timeout after an earlier success each leave
+       ok=False, and `build_cmd` is strict.
+     - **Commands:**
+       - With Spotify picked and a good list for `ST.cwd`, there's no strict flag and every other server is denied,
+         with the right prefixes.
+       - With nothing picked, the command is today's.
+       - With the list for another folder, it's strict.
+       - Guide with Light mode on is strict.
+       - Guide with Light mode off matches today's command.
+     - **Mapping:** a claude.ai, a plugin and a plain name.
+   - **Verify (after the edit):** they pass, and `nix develop -c python3 -B -m unittest tests.test_approvals` still
+     passes.
    - Deps: 1
    - Traps:
-     - Patch `subprocess` in tests: no real `claude` runs in tests.
-     - Don't log the server list or `claude mcp list` output.
-     - `send_hooks_file` (the "Just do it" trust level) matches only Bash, so connector tools there run without
-       asking. That's by design; don't widen it.
+     - No real `claude` runs in tests.
+     - Don't log the list or the command's output.
+     - `send_hooks_file` (the "Just do it" trust level) matches only Bash, by design.
 3. **The endpoint and the refresh.** `app/server.py`:
-   - In `do_GET` (line 11278), next to `/api/plugins` (line 12074), add `/api/connectors`. It returns
-     `{"items": [{"name", "status"}], "ok": bool, "lean": bool}`, refreshing first when `?refresh=1`.
-   - In `main` (line 12511), start one background `mcp_servers(refresh=True)` thread, the way the other start-up
-     threads are started (line 12599).
-   - The settings `POST` already validates through the schema from step 1, so no handler change is needed there.
-   - **Verify:** a `tests/test_connectors.py` endpoint test with a patched `mcp_servers`. The full suite passes:
-     `python3 -m pytest tests -q`.
+   - In `do_GET` (line 11278), add `/api/connectors` with the private-route token check used by `/api/wa/thread`
+     (line 11286: `X-Nixi-Token` against `TOKEN`, 403 otherwise).
+   - It returns `{"items": [{"name", "status"}], "ok": bool, "lean": bool, "picked": [...]}` for `ST.cwd`, refreshing
+     first when `?refresh=1`.
+   - In `main` (line 12511), start one background `mcp_servers(ST.cwd, refresh=True)` thread, like the start-up
+     threads at line 12599.
+   - **Verify:** `tests/test_connectors.py` endpoint tests:
+     - Without the token, the request gets 403 and `mcp_servers` isn't called.
+     - With the token, the response has names, statuses and `picked`, and no URLs or commands.
+
+     Then run the full suite with `nix develop -c python3 -B -m unittest discover -s tests`.
    - Deps: 2
-   - Traps: the endpoint is local only, like the others (127.0.0.1). Return names and statuses only, never URLs or
-     commands.
+   - Traps: send the window token from the page the way other private GETs do.
 4. **The Settings row.** `app/static/index.html`, after the Light mode switch (line 1215):
    - Add a `#connRow`, hidden unless Light mode is on (follow `leanSw` at lines 5551 and 5918).
-   - It loads `/api/connectors?refresh=1` when Settings opens.
-   - It shows one switch per server, named and with its status. The switches save `connectors` through
-     `setSetting`.
-   - It shows the cost line and the "Just do it runs them without asking" note.
-   - Server names are inserted as text, never as HTML.
-   - **Verify:** `python3 -m pytest tests/test_settings_fit.py` passes. If the row isn't covered yet, add a case to
-     `tests/settings_fit.mjs`.
+   - It loads `/api/connectors?refresh=1` with the token when Settings opens.
+   - It shows one switch per server, named and with its status. Each switch is checked from `info.connectors` and
+     saves the full list through `setSetting({connectors})`.
+   - It shows the cost line, the "Just do it runs them without asking" note, and that "Ask me first" and "Mechanic"
+     ask first.
+   - Names are set with `textContent`, never `innerHTML`.
+   - **Verify:** add a case to `tests/settings_fit.mjs` with a fake `/api/connectors` answer (three servers, one
+     picked). The case checks four things:
+     - the row shows when Light mode is on;
+     - the picked switch is on after reopening Settings;
+     - toggling one sends the new list;
+     - the row hides when Light mode is off.
+
+     Run it through `nix develop -c python3 -B -m unittest tests.test_settings_fit`.
    - Deps: 3
-   - Traps: browser tests run headless with `--disable-gpu`. Never preview in the user's GPU Chrome (it crashed
-     Hyprland twice).
-5. **Docs.** `docs/GUIDE.md`: add `connectors` to the settings reference table, and a short "Connectors in Light
-   mode" note covering the cost line, Guide mode and the trust levels.
-   - **Verify:** `python3 -m pytest tests/test_docs_names.py`.
+   - Traps: browser tests are headless with `--disable-gpu`. Never preview in the user's GPU Chrome.
+5. **Docs.** `docs/GUIDE.md`:
+   - Add `connectors` to the settings reference table.
+   - Add a short "Connectors in Light mode" note:
+     - the cost line;
+     - per folder;
+     - Guide gets none in Light mode;
+     - "Ask me first" and "Mechanic" ask first;
+     - "Just do it" doesn't.
+   - **Verify:** `nix develop -c python3 -B -m unittest tests.test_docs_names` passes. Then read the new table row and
+     note against these decisions.
    - Deps: 4
    - Traps: none.
 
@@ -128,11 +186,11 @@ The manager does every step, in order, in one session. Each builds on the one be
 ## Tests
 
 ```bash
-python3 -m pytest tests/test_connectors.py tests/test_approvals.py tests/test_shared_settings.py tests/test_settings_fit.py tests/test_docs_names.py -q
-python3 -m pytest tests -q
+nix develop -c python3 -B -m unittest tests.test_connectors tests.test_approvals tests.test_shared_settings tests.test_settings_fit tests.test_docs_names -v
+nix develop -c python3 -B -m unittest discover -s tests
 ```
 
-Expected: all pass. `test_connectors.py` fails before steps 1 and 2.
+Expected: all pass. `tests.test_connectors` fails before steps 1 and 2.
 
 ## Rollback
 
@@ -146,3 +204,11 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 6 findings
+- codex-plan r1 F1 [blocker] one cache for every project folder; a list from another folder could build the deny-list => fixed (plan/2026-12-06-172-light-mode-connectors.md)
+- codex-plan r1 F2 [blocker] the settings POST, local loader and state_info were not wired, so a save would not survive reopening => fixed (plan/2026-12-06-172-light-mode-connectors.md)
+- codex-plan r1 F3 [blocker] the endpoint was placed in do_POST and had no window-token check => fixed (plan/2026-12-06-172-light-mode-connectors.md)
+- codex-plan r1 F4 [blocker] fail-closed tests skipped the real parser, partial output, a non-zero exit and a timeout after success => fixed (plan/2026-12-06-172-light-mode-connectors.md)
+- codex-plan r1 F5 Guide mode with Light mode off was undefined => fixed (spec/2026-12-06-172-light-mode-connectors.md)
+- codex-plan r1 F6 pytest is not installed and the fit and docs checks did not prove the new row => fixed (plan/2026-12-06-172-light-mode-connectors.md)
