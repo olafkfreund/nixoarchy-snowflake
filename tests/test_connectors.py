@@ -55,6 +55,7 @@ class ConnectorSettingTest(_ServerEnv):
     def test_bad_file_value_loads_as_empty(self):
         s = self.server
         saved = s.CONF_PATH.read_text() if s.CONF_PATH.exists() else None
+        s.CONF_PATH.parent.mkdir(parents=True, exist_ok=True)     # (another class may have removed the temp HOME)
         try:
             s.CONF_PATH.write_text(json.dumps({"connectors": ["ok", "bad\x07"]}))
             self.assertEqual(s.load_config()["connectors"], [])
@@ -65,6 +66,136 @@ class ConnectorSettingTest(_ServerEnv):
                 s.CONF_PATH.unlink(missing_ok=True)
             else:
                 s.CONF_PATH.write_text(saved)
+
+
+LIST = """Checking MCP server health…
+
+claude.ai Google Calendar: https://calendar.example/mcp - ✔ Connected
+claude.ai Spotify: https://spotify.example/mcp - ✔ Connected
+claude.ai Microsoft 365: https://m365.example/mcp - ! Needs authentication
+plugin:pdf-viewer:pdf: node /x/y.js --stdio - ✔ Connected
+semble: semble serve - ✘ Failed to connect
+"""
+NAMES = ["claude.ai Google Calendar", "claude.ai Spotify", "claude.ai Microsoft 365", "plugin:pdf-viewer:pdf", "semble"]
+
+
+class ConnectorCommandTest(_ServerEnv):
+    def setUp(self):
+        s = self.server
+        self.cwd = s.ST.cwd
+        self.saved = {k: s.CFG.get(k) for k in ("connectors", "lean", "trust", "root_mode", "model")}
+        s.CFG.update(lean=True, trust="ask", root_mode=False, model="sonnet", connectors=[])
+        s.MCP.snap = (None, [], False, 0.0)
+        for p in (mock.patch.object(s, "claude_bin", return_value="/bin/claude"),
+                  mock.patch.object(s, "mcp_refresh_bg"),                 # no background threads in tests
+                  mock.patch.object(s, "hooks_file", return_value="h.json"),
+                  mock.patch.object(s, "send_hooks_file", return_value="s.json"),
+                  mock.patch.object(s, "readonly_settings_file", return_value="r.json"),
+                  mock.patch.object(s, "memory_prompt", return_value="")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: (s.CFG.update(self.saved), setattr(s.MCP, "snap", (None, [], False, 0.0))))
+
+    def run_list(self, out=LIST, code=0, exc=None):
+        r = mock.Mock(returncode=code, stdout=out, stderr="")
+        with mock.patch.object(self.server.subprocess, "run", side_effect=exc, return_value=r) as run:
+            items = self.server.mcp_servers(self.cwd, refresh=True)
+        return items, run
+
+    def flags(self):
+        c = self.server.build_cmd("/bin/claude", False)
+        deny = c[c.index("--disallowedTools") + 1].split(",") if "--disallowedTools" in c else None
+        return c, deny
+
+    def test_parse_keeps_only_names_and_statuses(self):
+        items, run = self.run_list()
+        self.assertEqual([i["name"] for i in items], NAMES)
+        self.assertEqual([i["status"] for i in items], ["connected", "connected", "needs_auth", "connected", "failed"])
+        self.assertTrue(all(set(i) == {"name", "status"} for i in items))
+        self.assertNotIn("example", repr(items))
+        args, kw = run.call_args
+        self.assertEqual(args[0], ["/bin/claude", "mcp", "list"])
+        self.assertEqual((kw["cwd"], kw["timeout"]), (self.cwd, 30))
+        self.assertFalse(kw.get("shell"))
+
+    def test_failures_clear_the_list_and_fail_closed(self):
+        import subprocess
+        self.server.CFG["connectors"] = ["claude.ai Spotify"]
+        for bad in ({"out": LIST + "this line has no status\n"}, {"code": 1}, {"exc": subprocess.TimeoutExpired("claude", 30)},
+                    {"exc": OSError("gone")}, {"out": "Checking MCP server health…\n\n"}, {"out": LIST + "bad\x07name: x - ✔ Connected\n"}):
+            self.run_list()
+            self.assertTrue(self.server.MCP.snap[2])
+            items, _ = self.run_list(**bad)
+            self.assertEqual(items, [], bad)
+            self.assertFalse(self.server.MCP.snap[2], bad)
+            c, deny = self.flags()
+            self.assertIn("--strict-mcp-config", c, bad)
+            self.assertIsNone(deny, bad)
+
+    def test_spotify_picked_denies_every_other_server(self):
+        s = self.server
+        self.run_list()
+        s.CFG["connectors"] = ["claude.ai Spotify", "gone since"]      # a picked name no longer listed is ignored
+        c, deny = self.flags()
+        self.assertNotIn("--strict-mcp-config", c)
+        self.assertEqual(deny, ["mcp__claude_ai_Google_Calendar", "mcp__claude_ai_Microsoft_365",
+                                "mcp__plugin_pdf-viewer_pdf", "mcp__semble"])
+        for keep in ("--tools", s.LEAN_TOOLS, "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections"):
+            self.assertIn(keep, c)
+
+    def test_nothing_picked_is_todays_command(self):
+        s = self.server
+        self.run_list()
+        c, deny = self.flags()
+        i = c.index("--tools")
+        self.assertEqual(c[i:i + 5], ["--tools", s.LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
+                                      "--exclude-dynamic-system-prompt-sections"])
+        self.assertIsNone(deny)
+
+    def test_list_for_another_folder_is_strict_and_refreshes(self):
+        s = self.server
+        self.run_list()
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        s.MCP.snap = ("/elsewhere",) + s.MCP.snap[1:]
+        c, deny = self.flags()
+        self.assertIn("--strict-mcp-config", c)
+        self.assertIsNone(deny)
+        s.mcp_refresh_bg.assert_called_with(s.ST.cwd)
+
+    def test_old_list_still_used_but_refreshed(self):
+        s = self.server
+        self.run_list()
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        s.MCP.snap = s.MCP.snap[:3] + (s.MCP.snap[3] - 3700,)
+        c, deny = self.flags()
+        self.assertIsNotNone(deny)
+        s.mcp_refresh_bg.assert_called_with(s.ST.cwd)
+
+    def test_guide_in_light_mode_is_strict(self):
+        s = self.server
+        self.run_list()
+        s.CFG.update(connectors=["claude.ai Spotify"], trust="readonly")
+        c, deny = self.flags()
+        self.assertIn("--strict-mcp-config", c)
+        self.assertIsNone(deny)
+
+    def test_light_mode_off_is_unchanged(self):
+        s = self.server
+        self.run_list()
+        for tr in ("readonly", "ask", "trust"):
+            s.CFG.update(lean=False, trust=tr, connectors=[])
+            before = s.build_cmd("/bin/claude", False)
+            s.CFG["connectors"] = ["claude.ai Spotify"]
+            after = s.build_cmd("/bin/claude", False)
+            self.assertEqual(before, after, tr)
+            for flag in ("--strict-mcp-config", "--disallowedTools", "--tools"):
+                self.assertNotIn(flag, after)
+
+    def test_mapping(self):
+        m = self.server._mcp_tool_prefix
+        self.assertEqual(m("claude.ai Google Calendar"), "mcp__claude_ai_Google_Calendar")
+        self.assertEqual(m("plugin:pdf-viewer:pdf"), "mcp__plugin_pdf-viewer_pdf")
+        self.assertEqual(m("semble"), "mcp__semble")
 
 
 if __name__ == "__main__":

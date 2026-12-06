@@ -6989,6 +6989,71 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 LEAN_TOOLS = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch"
 
 
+class MCP:
+    """The MCP servers `claude mcp list` showed for one folder (#172). Only names and statuses are kept, never logged.
+    snap = (folder, [{"name", "status"}], ok, when), replaced whole so readers never see half an update."""
+    lock = threading.Lock()
+    snap = (None, [], False, 0.0)
+
+
+def _mcp_tool_prefix(name):
+    """The tool prefix Claude Code gives a server: claude.ai X → mcp__claude_ai_X, plugin:a:b → mcp__plugin_a_b."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
+
+def _mcp_parse(out):
+    """All or nothing: every line must read `<name>: <url or command> - <status>`, else None."""
+    items = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line or line.startswith("Checking MCP server health"):
+            continue
+        name, sep, rest = line.partition(": ")
+        if not sep or not name or " - " not in rest or stages._CTRL.search(name):
+            return None
+        st = rest.rsplit(" - ", 1)[1]
+        items.append({"name": name, "status": "connected" if "✔" in st else "needs_auth" if "Needs authentication" in st
+                      else "failed" if "✘" in st else "other"})
+    return items or None
+
+
+def mcp_servers(cwd, refresh=False):
+    """The servers Claude Code would load in `cwd`. A failure clears the list, so the command fails closed."""
+    with MCP.lock:
+        if not refresh and MCP.snap[0] == cwd and MCP.snap[2]:
+            return list(MCP.snap[1])
+        binary, items = claude_bin(), None
+        if binary:
+            env = dict(os.environ)
+            env["PATH"] = str(Path.home() / ".local" / "bin") + os.pathsep + env.get("PATH", "")
+            try:
+                r = subprocess.run([binary, "mcp", "list"], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                items = _mcp_parse(r.stdout) if r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                items = None
+        MCP.snap = (cwd, items or [], bool(items), time.time())
+        return list(MCP.snap[1])
+
+
+def mcp_refresh_bg(cwd):
+    if not MCP.lock.locked():                   # (one at a time; a second one would only wait for the lock)
+        threading.Thread(target=mcp_servers, args=(cwd, True), daemon=True).start()
+
+
+def mcp_deny(tr):
+    """Light mode with connectors picked: the servers to deny, or None for --strict-mcp-config (no MCP at all)."""
+    picked = CFG.get("connectors") or []
+    if not picked or tr == "readonly":          # Guide never gets connectors in Light mode
+        return None
+    cwd, items, ok, at = MCP.snap
+    if cwd != ST.cwd or time.time() - at > 3600:
+        mcp_refresh_bg(ST.cwd)
+    if not ok or not items or cwd != ST.cwd:
+        return None
+    return [_mcp_tool_prefix(i["name"]) for i in items if i["name"] not in picked]
+
+
 WORKISH = re.compile(r"\b(code|files?|fix|bug|commit|tests?|run|build|refactor|install|folder|project|git|error|script|"
                      r"function|write|edit|create|make|deploy|server|repo|update|delete|rename|search|find|package|"
                      r"config|open|move|copy|download|change|add|remove|set|screen|look|read|check|debug)\b", re.I)
@@ -7021,8 +7086,14 @@ def build_cmd(binary, partial):
     if CFG.get("effort") in EFFORTS:
         c += ["--effort", CFG["effort"]]
     if CFG.get("lean", True):
-        c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
-              "--exclude-dynamic-system-prompt-sections"]
+        deny = mcp_deny(tr)
+        if deny is None:
+            c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
+                  "--exclude-dynamic-system-prompt-sections"]
+        else:
+            c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections"]
+            if deny:
+                c += ["--disallowedTools", ",".join(deny)]
     if float(CFG.get("max_cost_usd") or 0) > 0:
         c += ["--max-budget-usd", str(CFG["max_cost_usd"])]
     sp = CFG["voice_prompt"] or ""
