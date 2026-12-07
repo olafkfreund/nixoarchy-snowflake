@@ -86,7 +86,9 @@ class _ConnectorBase(_ServerEnv):
         self.saved = {k: s.CFG.get(k) for k in ("connectors", "lean", "trust", "root_mode", "model")}
         s.CFG.update(lean=True, trust="ask", root_mode=False, model="sonnet", connectors=[])
         s.MCP.snap = (None, [], False, 0.0)
+        self.real_find_claude = s.find_claude
         for p in (mock.patch.object(s, "claude_bin", return_value="/bin/claude"),
+                  mock.patch.object(s, "find_claude", return_value="/bin/claude"),
                   self.__dict__.setdefault("mcp_bg", mock.patch.object(s, "mcp_refresh_bg")),   # no background threads in tests
                   mock.patch.object(s, "hooks_file", return_value="h.json"),
                   mock.patch.object(s, "send_hooks_file", return_value="s.json"),
@@ -169,14 +171,22 @@ class ConnectorCommandTest(_ConnectorBase):
         self.assertIsNone(deny)
         s.mcp_refresh_bg.assert_called_with(s.ST.cwd)
 
-    def test_old_list_still_used_but_refreshed(self):
+    def test_old_list_is_strict_and_refreshed(self):
         s = self.server
         self.run_list()
         s.CFG["connectors"] = ["claude.ai Spotify"]
         s.MCP.snap = s.MCP.snap[:3] + (s.MCP.snap[3] - 3700,)
         c, deny = self.flags()
-        self.assertIsNotNone(deny)
+        self.assertIn("--strict-mcp-config", c)            # (#175: a server added since could load unpicked)
+        self.assertIsNone(deny)
         s.mcp_refresh_bg.assert_called_with(s.ST.cwd)
+
+    def test_standalone_still_denies_ai_mirror(self):
+        s = self.server
+        self.run_list(out=LIST + "ai-mirror: ai-mirror mcp - ✔ Connected\n")
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        c, deny = self.flags()
+        self.assertIn("mcp__ai-mirror", deny)
 
     def test_guide_in_light_mode_is_strict(self):
         s = self.server
@@ -275,6 +285,163 @@ class ConnectorEndpointTest(_ConnectorBase):
             (body,) = self.get("/api/connectors?refresh=1")
             run.assert_called_once()
         self.assertEqual((body["items"], body["ok"]), ([], False))
+
+
+class NixiModeLightTest(_ConnectorBase):
+    """#175: Light mode in Nixi mode: the setting and what Bridge.env() hands the bridge."""
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        self.saved["nixi_lean"] = s.CFG.get("nixi_lean")
+        s.CFG["nixi_lean"] = True
+        self.conf = {"agent": "", "trust": "mechanic"}
+        for p in (mock.patch.object(s, "BRIDGED", True),
+                  mock.patch.object(s, "nixi_conf", side_effect=lambda: dict(self.conf)),
+                  mock.patch.dict(s.os.environ, {}, clear=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        s.os.environ.pop("NIXI_CWD", None)
+        self.folder = s.bridge_folder()
+        self.cwd = self.folder                                 # (run_list lists the bridge's folder)
+
+    def env(self):
+        return self.server.Bridge().env()
+
+    def test_off_sets_nothing_and_drops_stale_values(self):
+        s = self.server
+        s.CFG["nixi_lean"] = False
+        s.os.environ.update(NIXI_LEAN="1", NIXI_LEAN_DENY='["mcp__x"]')
+        e = self.env()
+        self.assertNotIn("NIXI_LEAN", e)
+        self.assertNotIn("NIXI_LEAN_DENY", e)
+        self.assertNotIn("NIXI_CWD", e)
+
+    def test_other_agents_get_nothing(self):
+        for agent in ("codex", "opencode"):
+            self.conf["agent"] = agent
+            self.assertNotIn("NIXI_LEAN", self.env(), agent)
+        for agent in ("claude", ""):
+            self.conf["agent"] = agent
+            self.assertEqual(self.env()["NIXI_LEAN"], "1", agent)
+
+    def test_strict_cases_leave_the_deny_list_unset(self):
+        s = self.server
+        e = self.env()                                         # nothing picked
+        self.assertEqual((e["NIXI_LEAN"], e["NIXI_CWD"]), ("1", self.folder))
+        self.assertNotIn("NIXI_LEAN_DENY", e)
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())         # no list yet
+        s.mcp_refresh_bg.assert_called_with(self.folder)
+        self.run_list()
+        self.conf["trust"] = "guide"
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())         # Guide
+        self.conf["trust"] = "mechanic"
+        s.MCP.snap = s.MCP.snap[:3] + (s.MCP.snap[3] - 3700,)
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())         # over an hour old
+        s.MCP.snap = ("/elsewhere",) + s.MCP.snap[1:3] + (s.time.time(),)
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())         # another folder
+
+    def test_spotify_only_and_all_picked(self):
+        s = self.server
+        self.run_list(out=LIST + "ai-mirror: ai-mirror mcp - ✔ Connected\n")
+        s.CFG["connectors"] = ["claude.ai Spotify"]
+        deny = json.loads(self.env()["NIXI_LEAN_DENY"])
+        self.assertEqual(deny, [s._mcp_tool_prefix(n) for n in NAMES if n != "claude.ai Spotify"])
+        self.assertNotIn("mcp__ai-mirror", deny)               # nixi's own server, never denied in Nixi mode
+        s.CFG["connectors"] = list(NAMES)
+        self.assertEqual(self.env()["NIXI_LEAN_DENY"], "[]")   # all picked: deny none
+
+    def test_folder_follows_the_bridge(self):
+        s = self.server
+        home = s.Path.home()
+        (home / ".config").mkdir(parents=True, exist_ok=True)
+        nixi = home / ".config" / "nixi"
+        if nixi.is_dir():
+            nixi.rmdir()
+        self.assertEqual(s.bridge_folder(), str(home))
+        nixi.write_text("a file still counts, as existsSync does")
+        try:
+            self.assertEqual(s.bridge_folder(), str(nixi))
+        finally:
+            nixi.unlink()
+        s.os.environ["NIXI_CWD"] = "rel/dir"
+        self.assertEqual(s.bridge_folder(), s.os.path.join(s.ST.cwd, "rel/dir"))
+        s.os.environ["NIXI_CWD"] = "/abs/dir"
+        self.assertEqual(self.env()["NIXI_CWD"], "/abs/dir")
+
+    def test_setting_is_a_json_bool_only(self):
+        s = self.server
+        self.assertIs(s.DEFAULTS["nixi_lean"], False)
+        self.assertIn("nixi_lean", s.SHARED_OK)
+        h = object.__new__(s.Handler)
+        h.path, h.headers, h._host_ok, h._json = "/api/settings", {"X-Nixi-Token": s.TOKEN}, (lambda: True), mock.Mock()
+        with mock.patch.object(s.quick, "projects", return_value={}):
+            for body, want in (({"nixi_lean": False}, False), ({"nixi_lean": "true"}, False), ({"nixi_lean": 1}, False),
+                               ({"nixi_lean": True}, True), ({"nixi_lean": "false"}, True)):
+                h._body = lambda b=body: json.dumps(b).encode()
+                h.do_POST()
+                self.assertIs(s.CFG["nixi_lean"], want, body)
+                self.assertIs(s.state_info()["nixi_lean"], want)
+        saved = s.CONF_PATH.read_text() if s.CONF_PATH.exists() else None
+        s.CONF_PATH.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            for bad in ("false", 1, None):
+                s.CONF_PATH.write_text(json.dumps({"nixi_lean": bad}))
+                self.assertIs(s.load_config()["nixi_lean"], False, bad)
+        finally:
+            s.CONF_PATH.unlink(missing_ok=True) if saved is None else s.CONF_PATH.write_text(saved)
+
+    def test_discovery_finds_claude_in_nixi_mode(self):
+        s = self.server
+        stub = s.Path.home() / "claude-stub"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o700)
+        self.addCleanup(stub.unlink)
+        self.saved["claude_bin"] = s.CFG.get("claude_bin")
+        s.CFG["claude_bin"] = str(stub)
+        with mock.patch.object(s, "claude_bin", wraps=lambda: None), \
+                mock.patch.object(s, "find_claude", self.real_find_claude):   # (the real lookup; launches stay guarded)
+            r = mock.Mock(returncode=0, stdout=LIST, stderr="")
+            with mock.patch.object(s.subprocess, "run", return_value=r) as run:
+                items = s.mcp_servers(self.folder, refresh=True)
+        self.assertEqual(run.call_args.args[0], [str(stub), "mcp", "list"])
+        self.assertEqual([i["name"] for i in items], NAMES)
+
+    def test_untrusted_folder_rows_are_listed(self):
+        # The bridge's folder is one Claude was never run in: local servers show "Not checked" there (live, #175).
+        out = LIST + "ai-mirror: ai-mirror mcp - - Not checked (folder not trusted; run `claude` here)\n" \
+                     "nixos: /nix/store/x/bin/mcp-nixos - - Not checked (folder not trusted; run `claude` here)\n"
+        items, _ = self.run_list(out=out)
+        self.assertEqual([i["name"] for i in items], NAMES + ["ai-mirror", "nixos"])
+        self.assertEqual([i["status"] for i in items[-2:]], ["unchecked", "unchecked"])
+        self.server.CFG["connectors"] = ["claude.ai Spotify"]
+        self.assertIn("mcp__nixos", json.loads(self.env()["NIXI_LEAN_DENY"]))   # unpicked, so denied
+        items, _ = self.run_list(out=LIST + "nixos: x - - Checked later\n")
+        self.assertEqual(items, [])                          # (any other dash status still fails closed)
+
+    def test_only_ai_mirror_picked_is_strict(self):
+        s = self.server
+        self.run_list(out="Checking MCP server health…\n\nai-mirror: ai-mirror mcp - ✔ Connected\n")
+        s.CFG["connectors"] = ["ai-mirror"]
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())       # nothing the user can see is picked
+
+    def test_one_agent_reading_per_launch(self):
+        s = self.server
+        reads = iter([{"agent": "claude", "trust": "mechanic"}, {"agent": "codex", "trust": "mechanic"}] * 3)
+        with mock.patch.object(s, "nixi_conf", side_effect=lambda: next(reads)):
+            e = self.env()
+        self.assertEqual((e.get("NIXI_AGENT"), e.get("NIXI_LEAN")), ("claude", "1"))
+
+    def test_endpoint_lists_the_bridge_folder_without_ai_mirror(self):
+        s = self.server
+        self.run_list(out=LIST + "ai-mirror: ai-mirror mcp - ✔ Connected\n")
+        s.CFG["connectors"] = ["ai-mirror", "claude.ai Spotify"]
+        (body,) = ConnectorEndpointTest.get(self, "/api/connectors")
+        self.assertEqual([i["name"] for i in body["items"]], NAMES)
+        self.assertIs(body["ok"], True)
+        self.assertIs(body["lean"], True)
+        self.assertEqual(body["picked"], ["claude.ai Spotify"])
 
 
 if __name__ == "__main__":

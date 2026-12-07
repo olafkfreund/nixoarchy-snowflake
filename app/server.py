@@ -187,6 +187,8 @@ DEFAULTS = {
     "lean": True,
     # Light mode only: the MCP servers and claude.ai connectors (names as `claude mcp list` prints them) it still loads (#172)
     "connectors": [],
+    # Light mode in Nixi mode (#175): the bridge starts each new chat with the same few tools and the picked connectors
+    "nixi_lean": False,
     # stop a runaway job: Claude gives up once one request has cost this much (0 = no limit)
     "max_cost_usd": 3,
     # and tidy up the chat at this many tokens, however big Claude's window is (a long chat is re-read on every turn)
@@ -312,7 +314,7 @@ LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mi
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
-        "lean", "partial_messages", "mic_auto", "update_check", "stt_prewarm", "eleven_on", "wake_word",
+        "lean", "nixi_lean", "partial_messages", "mic_auto", "update_check", "stt_prewarm", "eleven_on", "wake_word",
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
         "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
@@ -434,6 +436,8 @@ def load_config():
                 user.pop("notify_app_overrides", None)
             if "connectors" in user and not _shared_value(user["connectors"], SHARED_RULES["connectors"]):
                 user.pop("connectors")
+            if not isinstance(user.get("nixi_lean", False), bool):     # a JSON boolean only: "false" must not turn it on
+                user.pop("nixi_lean")
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -6864,6 +6868,11 @@ def change_notification_app(app, fields):
 def claude_bin():
     if BRIDGED:                                  # nixi mode: the agent is reached only through the bridge
         return None
+    return find_claude()
+
+
+def find_claude():
+    """Where the claude CLI is, ignoring Nixi mode: only for `claude mcp list` (#175), never to start a chat."""
     b = CFG["claude_bin"]
     found = shutil.which(b)
     if found:
@@ -7005,7 +7014,8 @@ def _mcp_tool_prefix(name):
 
 def _mcp_parse(out):
     """All or nothing: a header line, then rows `<name>: <url or command> - <✔|✘|!> <status>`, else None. A row
-    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed."""
+    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed. In a folder
+    Claude was never trusted in (nixi's, #175) local servers read `- - Not checked (folder not trusted; …)`: listed."""
     lines = [x.strip() for x in out.splitlines() if x.strip()]
     if not lines or not lines[0].startswith("Checking MCP server health"):
         return None
@@ -7014,10 +7024,10 @@ def _mcp_parse(out):
         name, sep, rest = line.partition(": ")
         where, dash, st = rest.rpartition(" - ")
         if (not sep or not dash or not where.strip() or not re.fullmatch(r"[\w.:@/ -]{1,128}", name) or "://" in name
-                or name != name.strip() or st[:1] not in "✔✘!"):
+                or name != name.strip() or not (st[:1] in "✔✘!" and st or st.startswith("Not checked (folder not trusted"))):
             return None
         items.append({"name": name, "status": "connected" if st[0] == "✔" else "failed" if st[0] == "✘"
-                      else "needs_auth" if "Needs authentication" in st else "other"})
+                      else "unchecked" if st[0] == "N" else "needs_auth" if "Needs authentication" in st else "other"})
     return items or None
 
 
@@ -7026,7 +7036,7 @@ def mcp_servers(cwd, refresh=False):
     with MCP.lock:
         if not refresh and MCP.snap[0] == cwd and MCP.snap[2]:
             return list(MCP.snap[1])
-        binary, items = claude_bin(), None
+        binary, items = find_claude(), None    # (Nixi mode lists too: the bridge's Light mode needs it, #175)
         if binary:
             env = dict(os.environ)
             env["PATH"] = str(Path.home() / ".local" / "bin") + os.pathsep + env.get("PATH", "")
@@ -7061,9 +7071,10 @@ def mcp_deny(tr, folder):
     if not picked or tr == "readonly":          # Guide never gets connectors in Light mode
         return None
     cwd, items, ok, at = MCP.snap
-    if cwd != folder or time.time() - at > 3600:
+    stale = time.time() - at > 3600
+    if cwd != folder or stale:
         mcp_refresh_bg(folder)
-    if not ok or not items or cwd != folder:
+    if not ok or not items or cwd != folder or stale:       # (#175: a server added since could load unpicked)
         return None
     return [_mcp_tool_prefix(i["name"]) for i in items if i["name"] not in picked]
 
@@ -7301,6 +7312,34 @@ def run_claude(prompt, emit, partial):
     return "done"
 
 
+NIXI_OWN_MCP = "ai-mirror"      # nixi attaches its own desktop control under this name: never offered or denied in Nixi mode
+
+
+def bridge_folder():
+    """The folder nixi's bridge runs its agent in (bridge.js's own rule), absolute: NIXI_CWD, else ~/.config/nixi if it
+    exists, else HOME. Bridge.start() runs the bridge in ST.cwd, so a relative NIXI_CWD is taken from there."""
+    if os.environ.get("NIXI_CWD"):
+        return os.path.join(ST.cwd, os.environ["NIXI_CWD"])
+    nixi = Path.home() / ".config" / "nixi"
+    return str(nixi) if os.path.exists(nixi) else str(Path.home())
+
+
+def nixi_lean_env(conf):
+    """Light mode for the bridge (#175), from one reading of nixi's config: {} when off or another agent; else NIXI_LEAN,
+    NIXI_CWD and, unless strict, the deny-list of the servers not picked. Guide, nothing picked but nixi's own, no list,
+    a stale one or one for another folder leaves it unset."""
+    if CFG.get("nixi_lean") is not True or conf.get("agent") not in (None, "", "claude"):
+        return {}
+    folder = bridge_folder()
+    e = {"NIXI_LEAN": "1", "NIXI_CWD": folder}
+    if not [n for n in CFG.get("connectors") or [] if n != NIXI_OWN_MCP] or conf.get("trust") != "mechanic":
+        return e                                             # strict (unknown trust is Guide, as trust_nixi() says)
+    deny = mcp_deny("ask", folder)
+    if deny is not None:
+        e["NIXI_LEAN_DENY"] = json.dumps([d for d in deny if d != _mcp_tool_prefix(NIXI_OWN_MCP)])    # [] = deny none
+    return e
+
+
 class Bridge:
     """One nixi bridge process per conversation (JSON lines in and out). Started on the first prompt."""
     NOT_PASSED = ("NIXI_COMPANION_TOKEN", "NIXI_COMPANION_PORT", "SUDO_ASKPASS")    # the bridge's agent must never see these
@@ -7316,6 +7355,9 @@ class Bridge:
             e.pop(name, None)
             if c.get("agent") and isinstance(c.get(k), str) and c[k]:        # all unset when `agent` is empty
                 e[name] = c[k]
+        for name in ("NIXI_LEAN", "NIXI_LEAN_DENY"):
+            e.pop(name, None)                                    # never a stale value from our own environment
+        e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
         return e
 
     def alive(self):
@@ -11299,7 +11341,7 @@ def state_info():
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
-        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "connectors": list(CFG.get("connectors") or []), "max_cost_usd": CFG.get("max_cost_usd") or 0,
+        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "connectors": list(CFG.get("connectors") or []), "nixi_lean": CFG.get("nixi_lean") is True, "max_cost_usd": CFG.get("max_cost_usd") or 0,
         "compact_tokens": CFG.get("compact_tokens") or 0, "root": bool(CFG.get("root_mode")), "root_ok": True,
 
         "wake_word": bool(CFG.get("wake_word")), "notify_done": bool(CFG.get("notify_done")),
@@ -11388,9 +11430,15 @@ class Handler(BaseHTTPRequestHandler):
             if not secrets.compare_digest(self.headers.get("X-Nixi-Token") or "", TOKEN):
                 return self._json({"ok": False}, 403)
             refresh = (parse_qs(urlparse(self.path).query).get("refresh") or [""])[0] == "1"
-            items = mcp_servers(ST.cwd, refresh=refresh)
-            return self._json({"items": items, "ok": MCP.snap[2] and MCP.snap[0] == ST.cwd,
-                               "lean": bool(CFG.get("lean", True)), "picked": list(CFG.get("connectors") or [])})
+            folder = bridge_folder() if BRIDGED else ST.cwd
+            items = mcp_servers(folder, refresh=refresh)
+            picked = list(CFG.get("connectors") or [])
+            if BRIDGED:                                          # (#175: nixi's own ai-mirror is not a connector here)
+                items = [i for i in items if i["name"] != NIXI_OWN_MCP]
+                picked = [n for n in picked if n != NIXI_OWN_MCP]
+            return self._json({"items": items, "ok": MCP.snap[2] and MCP.snap[0] == folder,
+                               "lean": CFG.get("nixi_lean") is True if BRIDGED else bool(CFG.get("lean", True)),
+                               "picked": picked})
         if p.startswith("/api/icon/"):             # app icons: only ids the server handed out, re-checked on every read (#142)
             f = Icons.served.get(p[10:]) if re.fullmatch(r"[0-9a-f]{16}", p[10:]) else None
             data = None
@@ -11865,6 +11913,8 @@ class Handler(BaseHTTPRequestHandler):
                     upd["whatsapp_on"] = bool(b["whatsapp_on"])
                 if "connectors" in b and _shared_value(b["connectors"], SHARED_RULES["connectors"]):
                     upd["connectors"] = list(b["connectors"])
+                if isinstance(b.get("nixi_lean"), bool):
+                    upd["nixi_lean"] = b["nixi_lean"]
                 ma = b.get("mail_accounts")
                 if isinstance(ma, list) and len(ma) <= 5 and all(isinstance(x, str) and MAIL_ADDR.fullmatch(x) for x in ma):
                     upd["mail_accounts"] = list(dict.fromkeys(ma))
@@ -12719,6 +12769,8 @@ def main():
         Updates.start()
         if CFG.get("lean", True) and CFG.get("connectors"):    # (nothing picked: no `claude mcp list` at start)
             mcp_refresh_bg(ST.cwd)
+    elif CFG.get("nixi_lean") is True and CFG.get("connectors"):
+        mcp_refresh_bg(bridge_folder())
     srv = ThreadingHTTPServer(("127.0.0.1", int(CFG["port"])), Handler)
     try:                                       # where askpass.py finds us if sudo cleaned its environment (owner-only)
         rt = DATA_DIR / "runtime.json"

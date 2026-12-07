@@ -865,6 +865,32 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   check(r.hidden,"the connectors row hides when Light mode is off",JSON.stringify(r));
   check(r.capped,"at 20 picked, the others can't be ticked but the picked ones can be turned off",JSON.stringify(r)); }
 
+// #175: Light mode in Nixi mode: its own switch, the connectors row moves under it, the rest of the Claude block stays hidden.
+{ const r=await ev(`const original=setSetting, realFetch=window.fetch, saves=[], wasBridge=info.bridge;
+    window.fetch=(u,o)=>String(u).startsWith('/api/connectors')?Promise.resolve(new Response(JSON.stringify({ok:true,lean:true,picked:[],
+      items:[{name:'claude.ai Spotify',status:'connected'}]}))):realFetch(u,o);
+    setSetting=async b=>{ saves.push(structuredClone(b)); Object.assign(info,b); renderSettings(); return true; };
+    const vis=el=>!!el&&el.getClientRects().length>0;
+    try{
+      info.bridge=true; document.body.classList.add('nixi'); info.nixi_lean=true; info.connectors=['ai-mirror','claude.ai Spotify'];
+      settings(true,'brain'); renderSettings();
+      for(let i=0;i<80&&$$('#connList input').length<1;i++) await new Promise(r=>setTimeout(r,25));
+      const sw=vis($('#nixiLeanSw').closest('label')), on=$('#nixiLeanSw').checked, row=vis($('#connRow')), inNixi=$('#connRow').parentNode.id==='nixiLeanRow';
+      const hiddenClaude=!vis($('#modelChips'))&&!vis($('#effortChips'))&&!vis($('#costIn'))&&!vis($('#leanSw').closest('label'));
+      const names=$$('#connList input').map(i=>i.dataset.conn), trustText=$('#connTrust').textContent;
+      $('#nixiLeanSw').click(); await new Promise(r=>setTimeout(r,0));
+      const sent=saves.at(-1), offHidden=$('#connRow').hidden;
+      info.bridge=false; document.body.classList.remove('nixi'); info.lean=true; renderSettings();
+      const back=$('#leanSw').closest('label').nextElementSibling===$('#connRow'), swGone=!vis($('#nixiLeanSw').closest('label'))&&vis($('#leanSw').closest('label')), ownText=$('#connTrust').textContent;
+      settings(false); return {sw,on,row,inNixi,hiddenClaude,names,trustText,sent,offHidden,back,swGone,ownText};
+    }finally{ setSetting=original; window.fetch=realFetch; info.bridge=wasBridge; document.body.classList.toggle('nixi',!!wasBridge);
+      info.nixi_lean=false; info.connectors=[]; renderSettings(); }`);
+  check(r.sw&&r.on&&r.row&&r.inNixi,"Nixi mode: the Light mode switch shows, with the connectors row under it",JSON.stringify(r));
+  check(r.hiddenClaude,"Nixi mode: model, effort, cost and the standalone switch stay hidden",JSON.stringify(r));
+  check(JSON.stringify(r.names)==='["claude.ai Spotify"]'&&r.trustText.startsWith('At Guide'),"Nixi mode: nixi's ai-mirror is not offered, and the trust text names nixi's levels",JSON.stringify(r));
+  check(JSON.stringify(r.sent)==='{"nixi_lean":false}'&&r.offHidden,"the Nixi switch saves nixi_lean and hides the row when off",JSON.stringify(r));
+  check(r.back&&r.swGone&&r.ownText.startsWith('“Ask me first”'),"outside Nixi mode the row is back under Light mode, with the page's own trust text",JSON.stringify(r)); }
+
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
 console.log(`settings fit: ${checks} checks, ${fails.length} failed`);
