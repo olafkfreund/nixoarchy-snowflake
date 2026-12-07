@@ -251,6 +251,8 @@ None yet.
 - 3: app/static/index.html, tests/settings_fit.mjs
 - 3 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` on the page before step 3 → FAILED: TypeError reading 'closest' of null (no #nixiLeanSw)
 - 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → OK
+- 4: docs/GUIDE.md
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 110/110 files passed (steps 1–4)
 
 ## Review triage
 

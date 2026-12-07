@@ -12,6 +12,7 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 > of this guide. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
+> Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
 
 ## Talking to it
 
@@ -713,6 +714,7 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `react_welcome` | `false` | After half an hour away: how many notifications came in, and your next meeting if the calendar is on |
 | `react_quips` | `false` | Now and then a short line about the weather, the hour or a long session. Never spoken |
 | `connectors` | `[]` | With Light mode (`lean`) on, the MCP servers and claude.ai connectors Claude may still load, by the name `claude mcp list` prints (`"claude.ai Spotify"`). Up to 20. Set in Settings → Brain |
+| `nixi_lean` | `false` | Nixi mode only: Light mode for the chats nixi's bridge starts (the same few tools, plus the picked `connectors`). From the next new chat. Set in Settings → Brain |
 
 ### Connectors in Light mode
 
@@ -722,10 +724,21 @@ and only those load:
 - **Size:** each one makes every chat bigger. Spotify adds about 7k tokens, Google Calendar or Drive about 13k, on top
   of Light mode's 16k. Light mode off loads everything, about 49k.
 - **Per folder:** the list comes from `claude mcp list` in the chat's project folder. Until it is found for the current
-  folder, or when it fails, no connector loads.
+  folder, when it fails, or when it is more than an hour old, no connector loads. A server you add is on the list (and
+  so blocked unless you pick it) from the next check, at most an hour later.
 - **Trust:** "Ask me first" asks before each connector action runs. "Just do it" runs them without asking.
   "Look, don't touch" never gets them in Light mode.
 - **Sign-in** stays with Claude: a connector that shows "needs sign-in" is fixed in Claude Code, not here.
+
+**In Nixi mode** Light mode has its own switch (`nixi_lean`, off by default) at the top of Settings → Brain, with the
+same connectors list under it:
+
+- **When:** it applies from your next new chat; a chat that has started keeps its tools.
+- **Trust:** at Guide he gets no connectors. At Mechanic they follow your Mechanic setting: he asks first, unless you
+  allowed everything.
+- **nixi's own desktop control** (`ai-mirror`) is not a connector here: nixi attaches it at Mechanic whatever you pick.
+- **Where:** only the companion's Settings has the switch; nixi's own card starts its chats as before. It needs a nixi
+  bridge with Light mode (olafkfreund/nixi-nixarchy#243); an older one ignores it.
 
 ## Commands
 
