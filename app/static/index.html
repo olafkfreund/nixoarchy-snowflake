@@ -2289,8 +2289,8 @@ const wornSkin=L=>bodyFits(CHARACTERS[L.character]||CHARACTERS.snowflake,String(
 function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sitBack'),$('#sitFront')]){
   for(const root of roots) for(const e of root.querySelectorAll('.anc')){
     const [dx,dy]=character.anchors[e.dataset.a]||[0,0]; e.setAttribute('transform',`translate(${dx} ${dy})`);
-    // Keep the Skull's knot below the jaw even at the limits of its swing.
-    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 85) scale(.65) translate(0 -58)':'');
+    // Place the Skull's knot against the base of the skull, below the moving teeth.
+    if(e.dataset.fit==='tie') e.firstElementChild.setAttribute('transform',character===CHARACTERS.skull?'translate(0 82) scale(.65) translate(0 -58)':'');
     e.style.display=bodyFits(character,e.dataset.fit||'')?'':'none'; }
 }
 // ---- reactions (#208): a short silent animation for what he senses. The art is REACT; it goes into #rxSky / #rxBack / #rxFront.
@@ -3148,7 +3148,9 @@ function frame(ts){
     const put=(el,x,ax,ay,rot)=>{ el.setAttribute('opacity',clamp(x,0,1).toFixed(2)); el.setAttribute('transform',`translate(${ax} ${ay})${rot?` rotate(${rot.toFixed(2)})`:''} scale(${(.7+.3*x).toFixed(3)}) translate(${-ax} ${-ay})`); };
     const lift=(el,x)=>{ put(el,x,0,-4); el.setAttribute('transform',`translate(0 ${(-32*L).toFixed(1)}) scale(${(1-.08*L).toFixed(3)}) `+el.getAttribute('transform')); };   // (lifted onto the forehead while he talks, so his eyes stay visible)
     const off=!(sitOn.meeting||sitOn.music||sitOn.fullscreen||sitOn.coding||tp||tn||tb||ts6)&&Math.max(a,b,c,g,pa,ni,bnn,scc,pch,pf)<.002;
-    if(!(off&&sitSettled)){ put(SIT_P.tie,a,0,58,w); put(SIT_P.hb,boomPainted()?0:b,0,-4,G.sitW.x*.25); put(SIT_P.hf,boomPainted()?0:b,0,-4,G.sitW.x*.25); sitSettled=off;   // (the boombox stands in for the headphones while it shows)
+    // Keep the corners of the Skull's knot from swinging up into the jaw.
+    const tieSwing=BODY===CHARACTERS.skull?clamp(w,-4,4):w;
+    if(!(off&&sitSettled)){ put(SIT_P.tie,a,0,58,tieSwing); put(SIT_P.hb,boomPainted()?0:b,0,-4,G.sitW.x*.25); put(SIT_P.hf,boomPainted()?0:b,0,-4,G.sitW.x*.25); sitSettled=off;   // (the boombox stands in for the headphones while it shows)
       lift(SIT_P.sh,c); put(SIT_P.gl,g,0,-4); put(SIT_P.nc,ni,0,-84,w*.5); put(SIT_P.ph,pa,0,-84,w*.3);
       put(SIT_P.bn,bnn,0,-84,ww*.5-8*wn); put(SIT_P.sc,scc,0,50); SIT_P.scT.setAttribute('transform',`rotate(${(-(ww*.6)+8*wn).toFixed(2)} 40 50)`);
       const el=propOn?ts-propOn.t0:0, prop=(Q,x,ax,ay,f)=>{ if(x>.002){ put(Q.g,x,ax,ay); Q.on=true; f(Q); } else if(Q.on){ Q.g.setAttribute('opacity','0'); Q.on=false; } };   // (a prop writes only while it shows)
