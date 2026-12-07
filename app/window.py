@@ -491,7 +491,9 @@ class NixiWindow:
 
     def _zoom_spot(self):
         """(monitor geometry, left edge on it) that caps the zoom: tracked while he's free, kept while docked or hovering."""
-        if not (self.bar or self.hover or self.hover_return or getattr(self, "attachment", None)) or self.zoom_spot is None:
+        attachment = getattr(self, "attachment", None)
+        attached = attachment and attachment.get("home")
+        if self.zoom_spot is None or not (self.bar or self.hover or self.hover_return or attached):
             x0 = self.mx + self.wide_shift
             if self.layer:
                 g = self._geom()[1]

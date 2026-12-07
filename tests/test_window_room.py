@@ -570,6 +570,16 @@ class RoomTest(unittest.TestCase):
                 w.zoom_spot = None                   # nothing cached: computed even when not free
                 self.assertEqual(w._zoom_spot(), (w.mon, 540))
 
+    def test_zoom_spot_freezes_only_during_actual_attachment(self):
+        w = zoom_window(window_methods("_zoom_spot"), x0=100)
+        w.attachment = {}
+        self.assertEqual(w._zoom_spot(), (w.mon, 100))
+        w.mx = 200
+        self.assertEqual(w._zoom_spot(), (w.mon, 200))
+        w.attachment["home"] = (0, 200, 0)
+        w.mx = 500
+        self.assertEqual(w._zoom_spot(), (w.mon, 200))
+
     def test_zoom_spot_window_mode_is_monitor_relative(self):
         ns = window_methods("_zoom_spot")
         w = zoom_window(ns, x0=2000, layer=False)

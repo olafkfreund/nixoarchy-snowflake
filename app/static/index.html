@@ -2469,6 +2469,7 @@ async function musAsk(action){
 function musOpen(){
   const c=$('#musCard'); if(musShown()) return musClose();
   c.hidden=false; ++musEpoch;
+  reportAttachment();
   $('#musicLyrics').hidden=true; mus('.music-summary').hidden=false;
   musRender(null); musFeedback(''); mus('.mt').textContent='Reading player…';
   musTouch(); musRefresh(); musTimer=setInterval(musRefresh,1500);
@@ -2501,7 +2502,7 @@ function setCharacter(id){
   document.querySelectorAll('#body>.bfront').forEach(g=>art(g,'front'));
   document.querySelectorAll('#body>ellipse').forEach(e=>e.setAttribute('display',next.gloss?'':'none'));
   BODY=next; rxPaint();
-  requestAnimationFrame(reportAttachment);
+  if(attachmentState) requestAnimationFrame(reportAttachment);
   if(SIT_P) SIT_P.bd.querySelectorAll('path').forEach(p=>p.setAttribute('d',BODY.band));
   const [dx,dy]=BODY.anchors.base;
   $('#shadow').setAttribute('cx',dx); $('#shadow').setAttribute('cy',108+dy); $('#shadow').setAttribute('rx',BODY.shadow);
@@ -6188,7 +6189,7 @@ function attachmentFace(){
 }
 function reportAttachment(){
   if(!attachmentState) return;
-  const blocked=document.body.matches('.pnl,.appr,.pw');
+  const blocked=document.body.matches('.pnl,.appr,.pw,.menu')||$('#ask').classList.contains('on')||musShown();
   const face=blocked?null:attachmentFace();
   if(face) document.body.style.setProperty('--attachment-edge', (face[1]/fitK)+'px');
   const report=JSON.stringify([attachmentSerial,face,ZOOM.page]);
