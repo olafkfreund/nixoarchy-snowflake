@@ -69,7 +69,11 @@ Revert the commit; the exact match returns.
 - 1 red: `python3 -B -m unittest test_character_fit.CharacterFit.test_robot` with the old exact check and `G.gx.v=3` injected before the checked frame → FAIL robot: head sway … rotate(-7.01)
 - 1: the same run with the new check and the same injection → OK
 - 1: the same run with the new check and the page's head factor `G.sitW.x*.25` → `*.2` (reverted) → FAIL robot: head sway … rotate(-5.60)
+- 1: d892a2c (NaN fix); `node -e` predicate probe → 7.00/7.02/-7.01 ok; 7..00, 7.06, -5.60 and no rotate are faults
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py` (at d892a2c) → 1/1 files passed
 
 ## Review triage
 
-None yet.
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 a head angle that does not parse (rotate(7..00)) gave NaN, and NaN > .05 is false, so it passed => fixed (d892a2c)
+- codex-diff r1 F2 the full test_character_fit.py run was not yet recorded => fixed (plan/2026-12-07-146-robot-cup-sway-flake.md: 1/1 files passed at d892a2c)
