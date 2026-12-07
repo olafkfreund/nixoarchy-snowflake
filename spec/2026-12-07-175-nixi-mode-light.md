@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 175
 intent: intent/2026-12-07-175-nixi-mode-light.md
 ---
