@@ -251,6 +251,7 @@ step meets a hand-off condition. Two repos: the bridge in olafkfreund/nixi-nixar
 - 3: app/static/index.html, tests/settings_fit.mjs
 - 3 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` on the page before step 3 → FAILED: TypeError reading 'closest' of null (no #nixiLeanSw)
 - 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → OK
+- 2: real `claude mcp list` in ~/.config/nixi parsed by `_mcp_parse` → 50 servers (35 unchecked, 13 connected, 1 needs auth, 1 failed); before 77a4f0e → None
 - 4: docs/GUIDE.md
 - 2 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` (review r1 tests first) → FAILED (failures=2, errors=1)
 - 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 29 tests, OK (072aac9)
