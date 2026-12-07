@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 146
 spec: spec/2026-12-07-146-robot-cup-sway-flake.md
 tiers:
