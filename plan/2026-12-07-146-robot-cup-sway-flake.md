@@ -61,11 +61,14 @@ Revert the commit; the exact match returns.
 
 ## Deviations
 
-None yet.
+- Step 1: the regex sits inside a template literal that the test evaluates in the page, so its backslashes are doubled in the source (`/rotate\\((-?[\\d.]+)\\)/`). The first try with single backslashes failed the injected run.
 
 ## Evidence
 
-None yet.
+- 1: 7f251ac (tests/character_fit.mjs)
+- 1 red: `python3 -B -m unittest test_character_fit.CharacterFit.test_robot` with the old exact check and `G.gx.v=3` injected before the checked frame → FAIL robot: head sway … rotate(-7.01)
+- 1: the same run with the new check and the same injection → OK
+- 1: the same run with the new check and the page's head factor `G.sitW.x*.25` → `*.2` (reverted) → FAIL robot: head sway … rotate(-5.60)
 
 ## Review triage
 
