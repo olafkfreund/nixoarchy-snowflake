@@ -105,6 +105,7 @@ body.bar.e-right #stage{transform:translate(136px,68px) scale(.46)}
    glass — the edge swells toward it, a neck forms, the ball is drawn in and absorbed — and back out a drop swells out
    of the notch, its neck stretches thin and snaps, and it wobbles round. The real ball parts are hidden meanwhile. */
 body.nixi .nx{display:none!important}
+body:not(.nixi) .nxo{display:none!important}
 body.bar #body>.ball,body.bar #body>ellipse,body.bar #orbBack,body.bar #orbFront,body.bar #workW,body.bar #haloW,body.bar #raysW,
 body.bar #vring,body.bar #agentMark,body.bar #mirMk,body.bar #micBars,body.bar #shadow,body.bar #accBack,body.bar #sitBack,body.bar #accFront,body.bar #sitFront,body.bar #liveTag,
 body.goohide #body>.ball,body.goohide #body>ellipse,body.goohide #orbBack,body.goohide #orbFront,body.goohide #haloW,
@@ -1210,10 +1211,11 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
     <!-- ================= BRAIN ================= -->
     <div class="tab" id="panel-brain" role="tabpanel" aria-labelledby="tab-brain" data-tab="brain">
       <div class="row"><div class="t">How much can he do on his own?</div><div class="opts" id="trustOpts"></div></div>
+      <div class="row nxo" id="nixiLeanRow"><label class="tg"><input type="checkbox" id="nixiLeanSw"><span class="sw"></span><span class="l">Light mode<small>Only the tools he needs (files, commands, web), not your other skills or plugins. Every chat starts much smaller, so it uses far less of your plan. Applies from your next new chat.</small></span></label></div>
       <div class="row nx"><div class="t">Claude model</div><div class="h">Auto uses the fast model for quick questions and the full one for real work.</div><div class="seg" id="modelChips"></div>
         <div class="t sub">Thinking effort</div><div class="h">Higher thinks harder on real work, but is slower and uses more of your plan. “default” leaves it to Claude.</div><div class="seg" id="effortChips"></div>
         <label class="tg" style="margin-top:12px;padding-top:12px;border-top:1px solid #1c1c1c"><input type="checkbox" id="leanSw"><span class="sw"></span><span class="l">Light mode<small>Only the tools he needs (files, commands, web), not your other skills or plugins. Every chat starts about half the size, so it uses far less of your plan.</small></span></label>
-        <div id="connRow" hidden><div class="t sub">Connectors in Light mode</div><div class="h">Tick the ones he may still use. Each makes every chat bigger: Spotify adds about 7k tokens, Calendar or Drive about 13k. “Ask me first” asks before each one runs, “Just do it” runs them without asking, and “Look, don’t touch” never gets them.</div><div id="connList"></div></div>
+        <div id="connRow" hidden><div class="t sub">Connectors in Light mode</div><div class="h">Tick the ones he may still use. Each makes every chat bigger: Spotify adds about 7k tokens, Calendar or Drive about 13k. <span id="connTrust">“Ask me first” asks before each one runs, “Just do it” runs them without asking, and “Look, don’t touch” never gets them.</span></div><div id="connList"></div></div>
         <div class="t sub">Stop when usage hits this amount<span class="pct" id="costVal"></span></div>
         <div class="h">If one request costs this much, he stops it. All the way left = no limit.</div>
         <input type="range" id="costIn" min="0" max="20" step="0.5" style="width:100%"></div>
@@ -5412,7 +5414,14 @@ function mailDraw(){ const box=$('#mailAccts'), sel=$('#mailModel'); if(!box||!i
 // #172: the servers `claude mcp list` shows for the chat's folder. Fetched again on each Settings open and on a folder
 // change; a reply for another folder, or an older request, is dropped.
 let connItems=null, connDir=null, connSeq=0, connOpen=0;
-function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info.lean===false;
+const CONN_TRUST={own:'“Ask me first” asks before each one runs, “Just do it” runs them without asking, and “Look, don’t touch” never gets them.',
+  nixi:'At Guide he gets none. At Mechanic they follow your Mechanic setting: he asks first, unless you allowed everything.'};
+function renderConn(){ const row=$('#connRow'); if(!row) return;
+  const bridged=!!info.bridge, leanLabel=$('#leanSw').closest('label');      // #175: in Nixi mode the row sits under nixi's Light mode switch
+  if(bridged){ if(row.parentNode!==$('#nixiLeanRow')) $('#nixiLeanRow').appendChild(row); }
+  else if(leanLabel.nextElementSibling!==row) leanLabel.after(row);
+  $('#connTrust').textContent=CONN_TRUST[bridged?'nixi':'own'];
+  row.hidden=bridged?info.nixi_lean!==true:info.lean===false;
   const reopened=setOpens!==connOpen; connOpen=setOpens;   // each time Settings opens
   if(row.hidden) return;
   if(reopened||connDir!==info.cwd){ const seq=++connSeq, dir=info.cwd; connDir=dir; connItems=null;
@@ -5420,7 +5429,7 @@ function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info
   connDraw(); }
 function connDraw(){ const box=$('#connList'); if(!box) return;
   const focus=box.contains(document.activeElement)?document.activeElement.dataset.conn:null;      // (keep focus on the switch just clicked)
-  const have=info.connectors||[], listed=connItems||[], full=have.length>=20;
+  const have=(info.connectors||[]).filter(n=>!(info.bridge&&n==='ai-mirror')), listed=connItems||[], full=have.length>=20;    // (nixi's own, in Nixi mode)
   const items=[...listed,...have.filter(n=>!listed.some(i=>i.name===n)).map(name=>({name,status:'missing'}))];
   box.textContent='';
   if(!items.length) box.appendChild(hx('div','h',connItems?'No connectors or MCP servers found.':'Looking…'));
@@ -5569,7 +5578,7 @@ function renderSettings(){
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
-    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false};
+    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn();
@@ -5940,6 +5949,7 @@ setEl.addEventListener('change',e=>{
   if(id==='compactSw') setSetting({auto_compact:on});
   if(id==='costIn') setSetting({max_cost_usd:+e.target.value||0}).then(()=>tick(+e.target.value?'a request stops at $'+e.target.value:'no usage limit'));
   if(id==='leanSw') setSetting({lean:on}).then(()=>tick(on?'light mode: fewer tools, less usage':'all your tools on'));
+  if(id==='nixiLeanSw') setSetting({nixi_lean:on}).then(()=>tick(on?'light mode from your next new chat':'all your tools from your next new chat'));
   if(id==='codeSw'){ setSetting({code_panel:on}); if(!on) CP.hide(); }
   if(id==='micSel') setSetting({mic_device:e.target.value}).then(()=>tick('microphone changed'));
   if(id==='linkSw'){ const L=curLook(); const patch={link:on}; if(on){ patch.pupR=L.pupL; patch.whiteR=L.whiteL; } setLook(patch).then(()=>selectPart(pkPart.replace('R','L'))); }

@@ -248,6 +248,9 @@ None yet.
 - 2: app/server.py, tests/test_connectors.py (this commit)
 - 2 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` (tests first) → FAILED (failures=1, errors=7): the stale list still used, and no bridge_folder/nixi_lean
 - 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 26 tests, OK
+- 3: app/static/index.html, tests/settings_fit.mjs
+- 3 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` on the page before step 3 → FAILED: TypeError reading 'closest' of null (no #nixiLeanSw)
+- 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → OK
 
 ## Review triage
 
