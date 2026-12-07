@@ -241,7 +241,10 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1: olafkfreund/nixi-nixarchy 8bdfcbf (PR #243): bridge/lean.js, bridge/lean.test.js, bridge/lean-bridge.test.js, bridge/bridge.js
+- 1 red: `node --test lean.test.js lean-bridge.test.js` (helper written, bridge not wired) → 4 fail: deny-list, strict, Guide strict, ai-mirror under strict
+- 1: `node --test lean.test.js lean-bridge.test.js` → 13 pass, 0 fail
+- 1: `(cd bridge && node --test ./*.test.js)` → 304 pass, 0 fail; `python3 tools/test_nixi.py` → all checks passed
 
 ## Review triage
 
