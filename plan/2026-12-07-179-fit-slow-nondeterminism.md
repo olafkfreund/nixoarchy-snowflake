@@ -139,4 +139,9 @@ None yet.
 
 ## Review triage
 
-None yet.
+- codex-plan r1: 5 findings
+- codex-plan r1 F1 [blocker] the gaze hook overwrites the random dart before the eye springs (index.html:3028-3029), so a dart can't cause the einstein gaze-down failure; the spec's cause is wrong => deferred: back to the spec, owner decision
+- codex-plan r1 F2 [blocker] each manual frame(ts) schedules another requestAnimationFrame(frame), so the loop leaves hundreds of live callbacks and a clock ahead of the native one => deferred: back to the spec, owner decision
+- codex-plan r1 F3 [blocker] the starting state and clock still vary: lastTs inherits the live phase, talkGaze draws random values, poke() expiry uses performance.now() against the synthetic clock, and one happy sample passes => deferred: back to the spec, owner decision
+- codex-plan r1 F4 the pixel dump should follow the comparison's pass/fail (size mismatch, music opacity, allowed snowflake differences) => deferred: back to the spec, owner decision
+- codex-plan r1 F5 the proofs lose their evidence: passing runs don't print the gaps, the local loop lacks NIXI_FIT_ARTIFACTS, and || break hides a failed run => deferred: back to the spec, owner decision
