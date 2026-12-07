@@ -257,6 +257,7 @@ step meets a hand-off condition. Two repos: the bridge in olafkfreund/nixi-nixar
 - 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 29 tests, OK (072aac9)
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 110/110 files passed (steps 1–4)
 - 4: same runner after review r1 and the parser fix → 110/110 files passed
+- post-merge 4 (baseline, Light mode off): first-turn input tokens (input + cache read + cache creation) of the five latest Nixi-mode chats in ~/.claude/projects/-home-olafkfreund--config-nixi → 48252 (2026-12-07), 64126, 44823, 42722, 41763; model claude-opus-5-5
 
 ## Review triage
 
