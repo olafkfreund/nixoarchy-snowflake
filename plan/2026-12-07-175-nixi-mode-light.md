@@ -252,6 +252,8 @@ None yet.
 - 3 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` on the page before step 3 → FAILED: TypeError reading 'closest' of null (no #nixiLeanSw)
 - 3: `nix develop -c python3 -B -m unittest discover -s tests -p test_settings_fit.py` → OK
 - 4: docs/GUIDE.md
+- 2 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` (review r1 tests first) → FAILED (failures=2, errors=1)
+- 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 29 tests, OK (072aac9)
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 110/110 files passed (steps 1–4)
 
 ## Review triage
@@ -264,3 +266,7 @@ None yet.
 - codex-plan r1 F5 the companion lacked the spec's Claude-only gate => fixed (plan/2026-12-07-175-nixi-mode-light.md: set only for agent "claude" or empty, with tests)
 - codex-plan r1 F6 the live check could not give the spec's three-way comparison => fixed (plan/2026-12-07-175-nixi-mode-light.md: off, nothing picked, Spotify, all through the bridge and counted from its transcripts)
 - codex-plan r1 F7 nixi_lean validation copied lean's bool() coercion, and the Mechanic wording promised asking under YOLO => fixed (plan/2026-12-07-175-nixi-mode-light.md: JSON booleans only; wording follows the permission setting)
+- codex-diff r1: 3 findings
+- codex-diff r1 F1 [blocker] discovery called claude_bin(), which is None in Nixi mode, so the connector list always failed and every chat stayed strict => fixed (072aac9)
+- codex-diff r1 F2 a saved ai-mirror-only pick passed the empty-picks check and gave NIXI_LEAN_DENY=[] (deny none) => fixed (072aac9)
+- codex-diff r1 F3 Bridge.env() read nixi's config twice, so an agent change mid-launch could give NIXI_AGENT=claude without Light mode => fixed (072aac9)
