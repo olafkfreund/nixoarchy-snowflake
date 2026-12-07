@@ -86,7 +86,9 @@ class _ConnectorBase(_ServerEnv):
         self.saved = {k: s.CFG.get(k) for k in ("connectors", "lean", "trust", "root_mode", "model")}
         s.CFG.update(lean=True, trust="ask", root_mode=False, model="sonnet", connectors=[])
         s.MCP.snap = (None, [], False, 0.0)
+        self.real_find_claude = s.find_claude
         for p in (mock.patch.object(s, "claude_bin", return_value="/bin/claude"),
+                  mock.patch.object(s, "find_claude", return_value="/bin/claude"),
                   self.__dict__.setdefault("mcp_bg", mock.patch.object(s, "mcp_refresh_bg")),   # no background threads in tests
                   mock.patch.object(s, "hooks_file", return_value="h.json"),
                   mock.patch.object(s, "send_hooks_file", return_value="s.json"),
@@ -388,6 +390,36 @@ class NixiModeLightTest(_ConnectorBase):
                 self.assertIs(s.load_config()["nixi_lean"], False, bad)
         finally:
             s.CONF_PATH.unlink(missing_ok=True) if saved is None else s.CONF_PATH.write_text(saved)
+
+    def test_discovery_finds_claude_in_nixi_mode(self):
+        s = self.server
+        stub = s.Path.home() / "claude-stub"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o700)
+        self.addCleanup(stub.unlink)
+        self.saved["claude_bin"] = s.CFG.get("claude_bin")
+        s.CFG["claude_bin"] = str(stub)
+        with mock.patch.object(s, "claude_bin", wraps=lambda: None), \
+                mock.patch.object(s, "find_claude", self.real_find_claude):   # (the real lookup; launches stay guarded)
+            r = mock.Mock(returncode=0, stdout=LIST, stderr="")
+            with mock.patch.object(s.subprocess, "run", return_value=r) as run:
+                items = s.mcp_servers(self.folder, refresh=True)
+        self.assertEqual(run.call_args.args[0], [str(stub), "mcp", "list"])
+        self.assertEqual([i["name"] for i in items], NAMES)
+
+    def test_only_ai_mirror_picked_is_strict(self):
+        s = self.server
+        self.run_list(out="Checking MCP server health…\n\nai-mirror: ai-mirror mcp - ✔ Connected\n")
+        s.CFG["connectors"] = ["ai-mirror"]
+        self.assertNotIn("NIXI_LEAN_DENY", self.env())       # nothing the user can see is picked
+
+    def test_one_agent_reading_per_launch(self):
+        s = self.server
+        reads = iter([{"agent": "claude", "trust": "mechanic"}, {"agent": "codex", "trust": "mechanic"}] * 3)
+        with mock.patch.object(s, "nixi_conf", side_effect=lambda: next(reads)):
+            e = self.env()
+        self.assertEqual((e.get("NIXI_AGENT"), e.get("NIXI_LEAN")), ("claude", "1"))
 
     def test_endpoint_lists_the_bridge_folder_without_ai_mirror(self):
         s = self.server

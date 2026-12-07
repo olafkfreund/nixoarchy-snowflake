@@ -6868,6 +6868,11 @@ def change_notification_app(app, fields):
 def claude_bin():
     if BRIDGED:                                  # nixi mode: the agent is reached only through the bridge
         return None
+    return find_claude()
+
+
+def find_claude():
+    """Where the claude CLI is, ignoring Nixi mode: only for `claude mcp list` (#175), never to start a chat."""
     b = CFG["claude_bin"]
     found = shutil.which(b)
     if found:
@@ -7030,7 +7035,7 @@ def mcp_servers(cwd, refresh=False):
     with MCP.lock:
         if not refresh and MCP.snap[0] == cwd and MCP.snap[2]:
             return list(MCP.snap[1])
-        binary, items = claude_bin(), None
+        binary, items = find_claude(), None    # (Nixi mode lists too: the bridge's Light mode needs it, #175)
         if binary:
             env = dict(os.environ)
             env["PATH"] = str(Path.home() / ".local" / "bin") + os.pathsep + env.get("PATH", "")
@@ -7318,14 +7323,17 @@ def bridge_folder():
     return str(nixi) if os.path.exists(nixi) else str(Path.home())
 
 
-def nixi_lean_env():
-    """Light mode for the bridge (#175): {} when off or another agent; else NIXI_LEAN, NIXI_CWD and, unless strict, the
-    deny-list of the servers not picked. Guide, no list, a stale one or one for another folder leaves it unset."""
-    if CFG.get("nixi_lean") is not True or nixi_conf().get("agent") not in (None, "", "claude"):
+def nixi_lean_env(conf):
+    """Light mode for the bridge (#175), from one reading of nixi's config: {} when off or another agent; else NIXI_LEAN,
+    NIXI_CWD and, unless strict, the deny-list of the servers not picked. Guide, nothing picked but nixi's own, no list,
+    a stale one or one for another folder leaves it unset."""
+    if CFG.get("nixi_lean") is not True or conf.get("agent") not in (None, "", "claude"):
         return {}
     folder = bridge_folder()
     e = {"NIXI_LEAN": "1", "NIXI_CWD": folder}
-    deny = mcp_deny("readonly" if trust_nixi() == "guide" else "ask", folder)
+    if not [n for n in CFG.get("connectors") or [] if n != NIXI_OWN_MCP] or conf.get("trust") != "mechanic":
+        return e                                             # strict (unknown trust is Guide, as trust_nixi() says)
+    deny = mcp_deny("ask", folder)
     if deny is not None:
         e["NIXI_LEAN_DENY"] = json.dumps([d for d in deny if d != _mcp_tool_prefix(NIXI_OWN_MCP)])    # [] = deny none
     return e
@@ -7348,7 +7356,7 @@ class Bridge:
                 e[name] = c[k]
         for name in ("NIXI_LEAN", "NIXI_LEAN_DENY"):
             e.pop(name, None)                                    # never a stale value from our own environment
-        e.update(nixi_lean_env())
+        e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
         return e
 
     def alive(self):
