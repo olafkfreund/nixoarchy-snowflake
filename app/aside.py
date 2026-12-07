@@ -1,5 +1,7 @@
 """Pure decisions for "Nixi steps aside while nixi's card is open" (S23); window.py does the moving."""
 
+import json
+
 CARD_BAND = 0.38      # the card is centred 38% of the way down
 CARD_MAX = 0.7        # its widest, as a share of the screen: nixi caps it there whatever its font/display scale
 VISIBLE_W = 220       # how much of his 340px strip is him
@@ -49,3 +51,37 @@ def target(mon_w, mon_h, x, w, h, strip=10):
 def may_return(now, parked):
     """Go back only if he is still where we put him (not dragged or moved while aside)."""
     return parked is not None and tuple(now) == tuple(parked)
+
+
+
+def attachment_values(value, count):
+    return (isinstance(value, list) and len(value) == count
+            and all(type(v) in (int, float) and 0 <= v <= 32768 for v in value))
+
+
+def attachment_target(card, output, face, zoom):
+    """The window's base origin. The transparent margins may extend off-screen."""
+    x, y, w, h = card
+    cx, seam, headroom, gap, face_width = face
+    if (w <= face_width * zoom or w <= gap * zoom or x + w > output[0] + 1
+            or y + h > output[1] + 1 or y < headroom * zoom):
+        return None
+    return round(x + w / 2 - cx * zoom), round(y - seam * zoom)
+
+
+def attachment_frame(line):
+    try:
+        message = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(message, dict):
+        return None
+    if message.get("type") == "detach":
+        return {"type": "detach"}
+    if message.get("type") != "geometry":
+        return None
+    revision, output, parent, card = (message.get(key) for key in ("revision", "output", "parent", "card"))
+    if (type(revision) is int and 0 <= revision <= 2**53-1 and isinstance(output, str) and 0 < len(output) <= 128 and attachment_values(parent, 2)
+            and attachment_values(card, 4) and all(parent) and all(card[2:])):
+        return {"type": "geometry", "revision": revision, "output": output, "parent": parent, "card": card}
+    return None

@@ -570,6 +570,16 @@ class RoomTest(unittest.TestCase):
                 w.zoom_spot = None                   # nothing cached: computed even when not free
                 self.assertEqual(w._zoom_spot(), (w.mon, 540))
 
+    def test_zoom_spot_freezes_only_during_actual_attachment(self):
+        w = zoom_window(window_methods("_zoom_spot"), x0=100)
+        w.attachment = {}
+        self.assertEqual(w._zoom_spot(), (w.mon, 100))
+        w.mx = 200
+        self.assertEqual(w._zoom_spot(), (w.mon, 200))
+        w.attachment["home"] = (0, 200, 0)
+        w.mx = 500
+        self.assertEqual(w._zoom_spot(), (w.mon, 200))
+
     def test_zoom_spot_window_mode_is_monitor_relative(self):
         ns = window_methods("_zoom_spot")
         w = zoom_window(ns, x0=2000, layer=False)
@@ -790,6 +800,69 @@ class RoomTest(unittest.TestCase):
                                  [("set_wide", 1)] + ([("set_bar", 1)] if bar else []))
                 w._apply_region.assert_called_once_with()
 
+
+class AttachmentRoomTests(unittest.TestCase):
+    def setUp(self):
+        self.ns = window_methods("_attachment_place", "_attachment_restore", "_attachment_end",
+                                 "_attachment_message", "_attachment_measure", "_spot")
+        self.ns["aside"] = aside
+        self.ns["cairo"] = SimpleNamespace(Region=object)
+        self.w = w = zoom_window(self.ns, x0=700)
+        self.home = (0, 930, 260)
+        w.attachment_serial = 1
+        w.attachment = self.lease = self.make_lease()
+        w.aside = {"home": self.home, "mode": "side", "glide": 7, "parked": None}
+        w.glide_n, w.glide_end = 7, 100
+        w.step_aside = w.shown = w.page_ready = True
+        w.dragging = w.pmoving = w.kbd_grab = False
+        w.win.get_visible = lambda: True
+        w._hmons = lambda: [("DP-1", 0, True)]
+        w._monitors = lambda: [w.mon]
+        w._place = Mock()
+        w._save_pos = Mock()
+        w._remap = Mock()
+        w._kbd_quiet = Mock()
+        w._attachment_page = Mock()
+        w._attachment_send = Mock()
+        w._attachment_offer = Mock()
+
+    @staticmethod
+    def make_lease():
+        return {"closed": Mock(is_set=lambda: False), "serial": 1, "revision": 1, "face": [170, 242, 140, 62, 100]}
+
+    def geometry(self, output="DP-1"):
+        return {"type": "geometry", "revision": 1, "output": output, "parent": [1280, 720], "card": [280, 210, 720, 430]}
+
+    def test_legacy_glide_is_cancelled_and_resize_restores_original_home(self):
+        w = self.w
+        w._attachment_message(self.lease, self.geometry())
+        self.assertIsNone(w.aside)
+        self.assertEqual(w.glide_n, 8)
+        w._place.assert_called_with(470, -32, mon=0)
+        w._remap.assert_called_once()
+        w.wide_shift, w.top_shift = 90, 25
+        w._attachment_place()
+        w._place.assert_called_with(380, -57, mon=0)
+        w._attachment_end(self.lease)
+        w._place.assert_called_with(840, 235, mon=0)
+        w._save_pos.assert_not_called()
+        self.assertIsNone(w.attachment)
+
+    def test_old_owner_and_wrong_output_cannot_move_new_placement(self):
+        w = self.w
+        old = self.lease
+        w._attachment_end(old)
+        new = self.make_lease()
+        w._attachment_message(new, {"type": "connect"})
+        w._attachment_measure(json.dumps([1, [170, 243, 141, 62, 100], 1]))
+        w._attachment_offer.assert_not_called()
+        w._attachment_message(old, self.geometry())
+        w._attachment_end(old)
+        w._attachment_message(new, {**self.geometry(), "revision": 0})
+        w._attachment_message(new, self.geometry("DP-2"))
+        w._place.assert_not_called()
+        self.assertIs(w.attachment, new)
+        w._attachment_send.assert_called_with(new, {"type": "separate"})
 
 class NativeFocusTests(unittest.TestCase):
     def setUp(self):

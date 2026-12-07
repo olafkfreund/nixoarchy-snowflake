@@ -127,6 +127,44 @@ if (mode === "plugpage") {
   await done(tab);
 }
 
+if (mode === "attachment") {
+  const tab = await Tab.open();
+  await tab.go(url);
+  const r = await tab.ev(`
+    const read = (skin, scale) => {
+      setCharacter(skin);
+      ZOOM.nk=scale;
+      document.documentElement.style.setProperty('--nk', scale);
+      nixiAttachment('active', 1);
+      const data=attachmentFace();
+      const shape=skin==='skull'?$('#body .tJaw'):$('#body > .ball');
+      const b=shape.getBBox(), m=$('#body').getScreenCTM();
+      const point=new DOMPoint(0,b.y+b.height-(skin==='skull'?1:5)).matrixTransform(m);
+      const art=$('#body > .nix').getBoundingClientRect();
+      return {data,x:point.x,y:point.y,top:art.top};
+    };
+    const skull=read('skull',.75), big=read('skull',1.25), robot=read('robot',.75);
+    const reports=[];
+    window.webkit={messageHandlers:{nixiui:{postMessage:msg=>{
+      if(msg.startsWith('attachment-face:')) reports.push(JSON.parse(msg.slice(16))[1]!==null);
+    }}}};
+    document.body.classList.add('menu'); reportAttachment();
+    document.body.classList.remove('menu'); reportAttachment();
+    $('#musCard').hidden=false; reportAttachment();
+    $('#musCard').hidden=true; reportAttachment();
+    return {skins:{skull,big,robot},reports};`);
+  for (const [skin, result] of Object.entries(r.skins)) {
+    const [x, y, headroom, gap, width] = result.data;
+    check(Math.abs(x-result.x)<1 && Math.abs(y-result.y)<3 && y-headroom<=result.top && gap>0 && gap<width,
+      `${skin} face and frame join in the same coordinates`, JSON.stringify(result));
+  }
+  check(r.skins.big.data[3] > r.skins.skull.data[3] && r.skins.big.data[1] > r.skins.skull.data[1],
+    "companion scale updates the gap and the vertical attachment point");
+  check(JSON.stringify(r.reports) === '[false,true,false,true]',
+    "opening the menu or Now Playing suspends attachment until it closes", JSON.stringify(r.reports));
+  await done(tab);
+}
+
 // ---------- the per-character cases ----------
 const newFace = mode === "new";
 if (mode !== "char" && !newFace) { console.log("usage: character_fit.mjs <cdp> <url> (char|new) <id> | pixels <base-url>"); process.exit(2); }
