@@ -245,6 +245,9 @@ None yet.
 - 1 red: `node --test lean.test.js lean-bridge.test.js` (helper written, bridge not wired) → 4 fail: deny-list, strict, Guide strict, ai-mirror under strict
 - 1: `node --test lean.test.js lean-bridge.test.js` → 13 pass, 0 fail
 - 1: `(cd bridge && node --test ./*.test.js)` → 304 pass, 0 fail; `python3 tools/test_nixi.py` → all checks passed
+- 2: app/server.py, tests/test_connectors.py (this commit)
+- 2 red: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` (tests first) → FAILED (failures=1, errors=7): the stale list still used, and no bridge_folder/nixi_lean
+- 2: `nix develop -c python3 -B -m unittest discover -s tests -p test_connectors.py` → Ran 26 tests, OK
 
 ## Review triage
 
