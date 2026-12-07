@@ -574,10 +574,21 @@ input[type=range]{accent-color:var(--acc)}
 #phoneDone{position:absolute;top:10px;right:10px;z-index:10;pointer-events:auto;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:999px;cursor:pointer}
 #phoneDone[hidden]{display:none} body.bar #phoneDone,body.peek #phoneDone,body.hover #phoneDone{display:none}   /* (where the chip hides, so does its button) */
 #musChip{position:absolute;left:calc(296px - 126px * (1 - var(--nk)));top:calc(196px - 31px * (1 - var(--nk)));z-index:9;width:30px;height:26px;padding:0;border-radius:999px;font:14px var(--mono);color:var(--tint);cursor:pointer;background:color-mix(in srgb,var(--panel) 87%,transparent);border:1px solid var(--edge)}
-#musCard{position:absolute;top:150px;width:210px;z-index:9;padding:8px 10px;border-radius:12px;font:12px var(--mono);color:var(--text);background:var(--panel);border:1px solid var(--edge)}
-#musCard .mh{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px} #musCard .mt{flex:1;min-height:16px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}   /* (three lines at most: the buttons stay inside the 460px window) */
-#musCard button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--edge);border-radius:8px;padding:3px 8px;cursor:pointer}
-#musCard .mbs{display:flex;flex-wrap:wrap;gap:6px} #musCard[hidden],#musChip[hidden]{display:none}
+#musCard{position:absolute;top:150px;width:224px;box-sizing:border-box;z-index:9;padding:10px;border-radius:12px;font:13px system-ui,sans-serif;color:var(--text);background:var(--panel);border:1px solid var(--edge);box-shadow:0 6px 24px #0005}
+#musCard .mh{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}
+#musCard .cover{position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;overflow:hidden;border-radius:7px;background:var(--panel2);color:var(--tint);font-size:20px}
+#musCard .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#musCard .track{flex:1;min-width:0} #musCard .track span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#musCard .mt{font-weight:650} #musCard .ma,#musCard .ml{font-size:12px} #musCard .ml{opacity:.78}
+#musCard button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--edge);border-radius:7px;padding:3px 7px;cursor:pointer}
+#musCard button:focus-visible,#musCard .words:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
+#musCard button:disabled{opacity:.55;cursor:default}
+#musCard .mbs{display:flex;flex-wrap:wrap;gap:5px}
+#musCard .mf{margin:6px 0 0;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#musCard .lyrics-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#musCard .lyrics-track{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#musCard .words{margin:8px 0 0;max-height:145px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+#musCard [hidden],#musCard[hidden],#musChip[hidden]{display:none}
 #remChip{position:absolute;right:calc(14px + 156px * (1 - var(--nk)));top:calc(232px - 67px * (1 - var(--nk)));z-index:9;display:flex;gap:5px;padding:6px;border-radius:12px;background:var(--panel);border:1px solid var(--edge);box-shadow:0 6px 18px #0008}
 #remChip button{font:11px var(--mono);color:var(--text);background:var(--panel2);border:1px solid var(--edge);border-radius:8px;padding:4px 7px;cursor:pointer;white-space:nowrap}
 #remChip[hidden],body.bar #remChip,body.hover #remChip,body.calm #remChip,body.peek #remChip,body.appr #remChip{display:none}
@@ -1022,8 +1033,22 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <div id="chip"></div>
 <button id="phoneDone" type="button" hidden></button>
 <button id="musChip" type="button" aria-label="Music controls" hidden>♪</button>
-<div id="musCard" role="dialog" aria-label="Music controls" hidden><div class="mh"><span class="mt"></span><button class="mx" type="button" aria-label="Close">×</button></div>
-  <div class="mbs"><button type="button" class="mp" data-p="pause">Pause</button><button type="button" data-p="next song">Next</button><button type="button" data-p="quieter">Quieter</button><button type="button" data-p="louder">Louder</button></div></div>
+<div id="musCard" role="dialog" aria-label="Now Playing" hidden>
+  <div class="music-summary">
+    <div class="mh">
+      <div class="cover" aria-hidden="true">♪<img alt="" hidden></div>
+      <div class="track"><span class="mt"></span><span class="ma"></span><span class="ml"></span></div>
+      <button class="mx" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="mbs"><button type="button" class="mp" data-p="pause">Pause</button><button type="button" class="mn" data-p="next">Next</button><button type="button" data-p="quieter">Quieter</button><button type="button" data-p="louder">Louder</button><button type="button" class="mly" aria-controls="musicLyrics">Lyrics</button></div>
+    <p class="mf" role="status" hidden></p>
+  </div>
+  <section id="musicLyrics" aria-label="Lyrics" hidden>
+    <div class="lyrics-head"><strong>Lyrics</strong><button type="button" class="mback">Back</button></div>
+    <div class="lyrics-track"></div>
+    <p class="words" role="region" aria-label="Track lyrics" aria-live="polite" tabindex="0"></p>
+  </section>
+</div>
 <div id="remChip" role="group" aria-label="Reminder options" hidden><button type="button" data-rem="10">10 min</button><button type="button" data-rem="30">30 min</button><button type="button" data-rem="done">Done</button></div>
 <section id="stg" role="dialog" aria-labelledby="stgT" aria-hidden="true" inert><header><button class="hb" id="stgBack" aria-label="Previous answer" hidden>←</button><h2 id="stgT"></h2><span class="prd" id="stgDt"></span><button class="hb" id="stgX" aria-label="Close">✕</button></header><svg class="ul" viewBox="0 0 160 8" aria-hidden="true"><path pathLength="1" d="M2 5 C 40 1, 90 8, 158 3"/></svg><div class="bd" id="stgBd"></div><footer><div class="fn" id="stgFn"></div><div class="acts" id="stgActs"></div></footer></section>
 <button id="stgTab" aria-label="Show the answer again" inert></button><div id="chalk" aria-hidden="true"></div><svg id="pop" viewBox="0 0 34 40" aria-hidden="true"><path d="M5 14L8 38H26L29 14Z" fill="#fff" stroke="#b3261e" stroke-width="2"/><path d="M11 14L12 38M17 14V38M23 14L22 38" stroke="#b3261e" stroke-width="2.5"/><g fill="#fff6d8" stroke="#d9b45b"><circle cx="10" cy="11" r="5"/><circle cx="18" cy="8" r="6"/><circle cx="25" cy="12" r="5"/></g></svg><svg id="wtc" viewBox="0 0 34 44" aria-hidden="true"><path d="M17 6C9 -2 3 4 9 14" fill="none" stroke="#b98b4e" stroke-width="2"/><rect x="14" y="5" width="6" height="5" rx="1" fill="#c99a5b" stroke="#6b4a2b"/><circle cx="17" cy="27" r="14" fill="#fffdf6" stroke="#6b4a2b" stroke-width="2.5"/><path d="M17 27V18M17 27L24 31" stroke="#2a2824" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="27" r="1.6" fill="#b3261e"/></svg><svg id="hat" viewBox="0 0 64 40" aria-hidden="true"><ellipse cx="32" cy="32" rx="30" ry="7" fill="#b98b4e" stroke="#6b4a2b" stroke-width="2"/><path d="M14 31C14 12 22 5 32 5S50 12 50 31Z" fill="#c99a5b" stroke="#6b4a2b" stroke-width="2"/><path d="M15 26Q32 31 49 26L50 31Q32 36 14 31Z" fill="#7a3b2a"/></svg>
@@ -1114,6 +1139,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="lookMeetSw"><span class="sw"></span><span class="l">Tie in meetings<small>He puts on a tie while Meeting Mode is on or a calendar item is a minute away.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookMusicSw"><span class="sw"></span><span class="l">Headphones for music<small>He wears headphones while a player is playing.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookBeatSw"><span class="sw"></span><span class="l">Pulse to the beat<small>He listens to what's playing (not your mic) while music plays. Needs headphones for music.</small></span></label></div>
+      <div class="row"><label class="tg"><input type="checkbox" id="musicOnlineLyricsSw"><span class="sw"></span><span class="l">Online lyrics<small>When you open Lyrics and no local lyrics are available, send track details to LRCLIB.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="lookFsSw"><span class="sw"></span><span class="l">Shades in fullscreen<small>He puts on shades while a window is fullscreen.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="reactLoadSw"><span class="sw"></span><span class="l">React to the machine<small>A sweat drop when the CPU works hard; a word when memory runs low, a service fails, a disk is nearly full or the network drops.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="reactBreakSw"><span class="sw"></span><span class="l">Remind me to move<small>After an hour unlocked he suggests a stretch. A lock of five minutes or more counts as a break. Nothing watches your keyboard.</small></span></label></div>
@@ -1190,6 +1216,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row nx"><div class="t">Claude model</div><div class="h">Auto uses the fast model for quick questions and the full one for real work.</div><div class="seg" id="modelChips"></div>
         <div class="t sub">Thinking effort</div><div class="h">Higher thinks harder on real work, but is slower and uses more of your plan. “default” leaves it to Claude.</div><div class="seg" id="effortChips"></div>
         <label class="tg" style="margin-top:12px;padding-top:12px;border-top:1px solid #1c1c1c"><input type="checkbox" id="leanSw"><span class="sw"></span><span class="l">Light mode<small>Only the tools he needs (files, commands, web), not your other skills or plugins. Every chat starts about half the size, so it uses far less of your plan.</small></span></label>
+        <div id="connRow" hidden><div class="t sub">Connectors in Light mode</div><div class="h">Tick the ones he may still use. Each makes every chat bigger: Spotify adds about 7k tokens, Calendar or Drive about 13k. “Ask me first” asks before each one runs, “Just do it” runs them without asking, and “Look, don’t touch” never gets them.</div><div id="connList"></div></div>
         <div class="t sub">Stop when usage hits this amount<span class="pct" id="costVal"></span></div>
         <div class="h">If one request costs this much, he stops it. All the way left = no limit.</div>
         <input type="range" id="costIn" min="0" max="20" step="0.5" style="width:100%"></div>
@@ -2302,29 +2329,167 @@ function rxSignals(hot,low,trk){   // the situation handler: load and memory sta
   if(SIT.ram_low&&!low){ RXS.add('memory'); rxPlay('memory'); } if(!SIT.ram_low) RXS.delete('memory');
   if(SIT.track!==trk&&sitOn.music) rxPlay('music');   // a new track: the boombox bops again
   rxCheck(); }
-// the music chip and card: textContent only, the answers are shown and never spoken, nothing goes to the agent
-let musIdle=0;
-const musBox=()=>RXS.has('music')&&rxState('music');   // music is still on
+// The open card owns its media requests. Ambient events carry no track details.
+let musIdle=0, musTimer=0, musEpoch=0, musLyricsEpoch=0, musTrack=null;
+let musRefreshing=false, musCommand=false;
+const musBox=()=>RXS.has('music')&&rxState('music');
 const boomPainted=()=>rxShown==='music';
-function musSync(){ const chipEl=$('#musChip'); if(!chipEl) return; const ans=stageFocus(performance.now())==='answer'&&$('#musCard').hidden, show=!ans&&(musBox()||(musKeep&&rxState('music')));
-  const was=!chipEl.hidden; chipEl.hidden=!show; if(!show){ if(!ans||!rxState('music')||!musBox()&&!musKeep){ musClose(); musKeep=false; } } else{ const b=$('#musCard .mp'); b.textContent=musKeep?'Play':'Pause'; b.dataset.p=musKeep?'play':'pause'; } if(was!==show) sendRegion(true); }
-function musClose(){ const c=$('#musCard'); if(!c||c.hidden) return; c.hidden=true; clearTimeout(musIdle); if(musKeep){ musKeep=false; musSync(); } sendRegion(true); }   // (closed by hand after its Pause: the chip goes with it)
-function musSay(t){ const e=$('#musCard .mt'); e.textContent=t; e.title=t; }
-function musTouch(){ clearTimeout(musIdle); musIdle=setTimeout(musClose,15000); }
-async function musAsk(phrase){ musTouch(); let q=null;
-  try{ q=await (await post('/api/quick',{text:phrase})).json(); }catch(e){}
-  if(!q||!q.handled){ musSay("I couldn't do that."); return; }
-  musSay(q.say||''); if(phrase==='pause'){ musKeep=true; } else if(phrase==='play'){ musKeep=false; }
-  $('#musCard .mp').dataset.p=musKeep?'play':'pause'; $('#musCard .mp').textContent=musKeep?'Play':'Pause'; }
-function musOpen(){ const c=$('#musCard'); if(!c.hidden) return musClose();
-  const roomL=layoutX/fitK, roomR=innerWidth/fitK-layoutX-340, boardL=stgState!=='closed'&&stgSide==='l', boardR=stgState!=='closed'&&stgSide!=='l';   // (the side away from a board)
-  const side=!boardL&&roomL>=220?'l':!boardR&&roomR>=220?'r':null; c.style.left=side==='l'?'-220px':side==='r'?'350px':'70px'; c.style.top=side?'150px':'300px';
-  c.hidden=false; musSay(''); musAsk("what's playing"); sendRegion(true); }
-{ const card=$('#musCard'); $('#musChip').addEventListener('click',e=>{ e.stopPropagation(); musOpen(); });
-  card.querySelector('.mx').addEventListener('click',e=>{ e.stopPropagation(); musClose(); });
-  card.querySelectorAll('.mbs button').forEach(b=>b.addEventListener('click',e=>{ e.stopPropagation(); musAsk(b.dataset.p); }));
-  addEventListener('keydown',e=>{ if(e.key==='Escape'&&!card.hidden){ e.preventDefault(); e.stopImmediatePropagation(); musClose(); } });   // (only the card closes: not him, a request or an approval)
-  addEventListener('pointerdown',e=>{ if(!card.hidden&&!e.target.closest('#musCard,#musChip')) musClose(); }, true); }
+const mus=sel=>$('#musCard '+sel);
+const musShown=()=>!$('#musCard').hidden;
+const musReading=()=>!$('#musicLyrics').hidden;
+function musSync(){
+  const chip=$('#musChip'), was=!chip.hidden;
+  const allowed=rxState('music')&&(musBox()||musKeep);
+  const blocked=!musShown()&&stageFocus(performance.now())==='answer';
+  chip.hidden=!allowed||blocked;
+  if(!allowed){ musKeep=false; musClose(); }
+  if(was!==!chip.hidden) sendRegion(true);
+}
+function musPlace(){
+  if(!musShown()) return;
+  const c=$('#musCard'), width=c.offsetWidth, gutter=10;
+  const roomL=layoutX/fitK, roomR=innerWidth/fitK-layoutX-340;
+  const boardL=stgState!=='closed'&&stgSide==='l', boardR=stgState!=='closed'&&stgSide!=='l';
+  const side=!boardL&&roomL>=width+gutter?'l':!boardR&&roomR>=width+gutter?'r':null;
+  c.style.left=(side==='l'?-width-gutter:side==='r'?340+gutter:70)+'px';
+  const height=(innerHeight-layoutY)/fitK;
+  const top=side?150:musReading()?200:300;
+  c.style.top=Math.max(4,Math.min(top,height-c.offsetHeight-4))+'px';
+  sendRegion(true);
+}
+function musFeedback(text){
+  const e=mus('.mf'); e.textContent=text; e.hidden=!text;
+  musPlace();
+}
+function musImage(src){
+  const image=mus('.cover img'); image.hidden=true; image.removeAttribute('src');
+  if(typeof src==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)) image.src=src;
+}
+function musButtons(){
+  const pause=mus('.mp'), paused=musTrack?.status==='Paused'||musKeep;
+  pause.textContent=paused?'Play':'Pause'; pause.dataset.p=paused?'play':'pause';
+  pause.disabled=!musTrack||musCommand||!(paused?musTrack.can_play:musTrack.can_pause);
+  mus('.mn').disabled=!musTrack||musCommand||!musTrack.can_next;
+  mus('.mly').disabled=!musTrack;
+}
+function musTouch(){
+  clearTimeout(musIdle);
+  if(musShown()&&!musReading()) musIdle=setTimeout(musClose,15000);
+}
+function musClose(){
+  if(!musShown()) return;
+  $('#musCard').hidden=true;
+  ++musEpoch; ++musLyricsEpoch;
+  clearTimeout(musIdle); clearInterval(musTimer);
+  musTrack=null; musRefreshing=false; musCommand=false;
+  musImage(null); mus('.words').textContent='';
+  if(musKeep){ musKeep=false; musSync(); }
+  sendRegion(true);
+}
+async function musRequest(action, track){
+  try{
+    const body=track?{action,player:track.player,track:track.id}:{action};
+    return await (await post('/api/music',body)).json();
+  }catch(e){ return {status:'error'}; }
+}
+function musCurrent(epoch,track){
+  return musShown()&&musEpoch===epoch&&(!track||track.id===musTrack?.id);
+}
+async function musArt(epoch,track){
+  const reply=await musRequest('art',track);
+  if(musCurrent(epoch,track)&&musTrack.art_key===track.art_key&&reply.track===track.id) musImage(reply.art);
+}
+async function musLyrics(){
+  const epoch=musEpoch, read=++musLyricsEpoch, track=musTrack, words=mus('.words');
+  words.textContent=track?'Loading lyrics…':'No track available.';
+  words.scrollTop=0; musPlace();
+  if(!track) return;
+  const reply=await musRequest('lyrics',track);
+  if(!musCurrent(epoch,track)||!musReading()||read!==musLyricsEpoch) return;
+  if(reply.status==='stale') return;
+  const result=reply.track===track.id?reply.status:'error';
+  words.textContent=result==='ok'?reply.text:result==='instrumental'?'Instrumental track.':
+    result==='missing'?'Lyrics unavailable.':'Couldn’t load lyrics.';
+  musPlace();
+}
+function musShowLyrics(on){
+  if(!musShown()||(on&&!musTrack)) return;
+  ++musLyricsEpoch;
+  $('#musicLyrics').hidden=!on;
+  mus('.music-summary').hidden=on;
+  musTouch(); musPlace();
+  if(on){ musLyrics(); mus('.mback').focus(); }
+  else{ mus('.words').textContent=''; (mus('.mly').disabled?mus('.mx'):mus('.mly')).focus(); }
+}
+function musRender(track){
+  const changed=musTrack?.id!==track?.id, artChanged=musTrack?.art_key!==track?.art_key;
+  if(musTrack?.status==='Paused'&&track?.status==='Playing') musKeep=false;
+  musTrack=track;
+  for(const [sel,text] of [['.mt',track?.title||(track?'Untitled track':'No track available')],['.ma',track?.artist||''],['.ml',track?.album||'']]){
+    const e=mus(sel); e.textContent=text; e.title=text;
+  }
+  const lyricsTrack=mus('.lyrics-track');
+  lyricsTrack.title=lyricsTrack.textContent=[track?.title,track?.artist].filter(Boolean).join(' · ');
+  if(changed||artChanged){
+    musImage(null);
+    if(track?.art_key) musArt(musEpoch,track);
+  }
+  if(changed&&musReading()) musLyrics();
+  musButtons(); musPlace();
+}
+async function musRefresh(){
+  if(!musShown()||musRefreshing||musCommand) return;
+  const epoch=musEpoch, old=musTrack; musRefreshing=true;
+  let reply=await musRequest(old?'refresh':'open',old);
+  if(!musCurrent(epoch,old)) return;
+  if(old&&reply.status==='missing'){
+    musKeep=false; musRender(null);
+    reply=await musRequest('open');
+    if(!musCurrent(epoch)) return;
+  }
+  musRefreshing=false;
+  if(reply.track||reply.status==='missing') musRender(reply.track||null);
+  else if(!old) musFeedback('Couldn’t read the player.');
+}
+async function musAsk(action){
+  if(!musShown()||musCommand) return;
+  const epoch=musEpoch, track=musTrack; musCommand=true;
+  musTouch(); musButtons();
+  const reply=await musRequest(action,track);
+  if(!musCurrent(epoch)) return;
+  musCommand=false;
+  if(reply.status==='ok'){
+    if(action==='pause') musKeep=true;
+    if(action==='play') musKeep=false;
+  }
+  musFeedback(reply.message||(reply.status==='stale'?'Track changed.':'Couldn’t do that.'));
+  musButtons();
+  if(['play','pause','next'].includes(action)) musRefresh();
+}
+function musOpen(){
+  const c=$('#musCard'); if(musShown()) return musClose();
+  c.hidden=false; ++musEpoch;
+  $('#musicLyrics').hidden=true; mus('.music-summary').hidden=false;
+  musRender(null); musFeedback(''); mus('.mt').textContent='Reading player…';
+  musTouch(); musRefresh(); musTimer=setInterval(musRefresh,1500);
+}
+{
+  const card=$('#musCard'), chip=$('#musChip');
+  chip.addEventListener('click',e=>{ e.stopPropagation(); musOpen(); });
+  mus('.mx').addEventListener('click',e=>{ e.stopPropagation(); musClose(); chip.focus(); });
+  card.querySelectorAll('button[data-p]').forEach(b=>b.addEventListener('click',e=>{ e.stopPropagation(); musAsk(b.dataset.p); }));
+  mus('.mly').addEventListener('click',e=>{ e.stopPropagation(); musShowLyrics(true); });
+  mus('.mback').addEventListener('click',e=>{ e.stopPropagation(); musShowLyrics(false); });
+  mus('.cover img').addEventListener('load',e=>{ e.target.hidden=false; });
+  mus('.cover img').addEventListener('error',e=>{ e.target.hidden=true; });
+  addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||!musShown()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if(musReading()) musShowLyrics(false);
+    else{ musClose(); chip.focus(); }
+  });
+  addEventListener('pointerdown',e=>{ if(musShown()&&!e.target.closest('#musCard,#musChip')) musClose(); },true);
+}
 document.addEventListener('visibilitychange',()=>rxCheck());
 new MutationObserver(()=>rxCheck()).observe(document.body,{attributes:true,attributeFilter:['class']});
 function setCharacter(id){
@@ -3416,7 +3581,7 @@ function onEvent(ev){
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
   else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
-  else if(ev.t==='situation'){ const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track; SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; const call0=SIT.phone_call; SIT.phone_call=!!ev.phone_call; if(SIT.phone_call&&!call0) shush();   /* (a call starts: the page's own speech stops too, review) */ if(ev.music&&!SIT.music) musKeep=false; SIT.music=!!ev.music; /* (music started again: the card's own Pause is over) */ SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked; if(SIT.locked&&stg?.kind==='meeting_note') stageHide(false); SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
+  else if(ev.t==='situation'){ const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track; SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; const call0=SIT.phone_call; SIT.phone_call=!!ev.phone_call; if(SIT.phone_call&&!call0) shush();   /* (a call starts: the page's own speech stops too, review) */ SIT.music=!!ev.music; /* (the card observes its selected player's resume independently) */ SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked; if(SIT.locked&&stg?.kind==='meeting_note') stageHide(false); SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
     if(ev.weather==='snow'&&SIT.weather!=='snow'&&info.look_weather&&!quietNow()) poke('excited',1800);      // he loves snow: once, when it starts
     SIT.video=!!ev.video; SIT.weather=ev.weather||null; remSync(); rxSignals(hot0,low0,trk0); }
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
@@ -4729,7 +4894,7 @@ function whenQuiet(fn){ const t0=performance.now();
 /* ================= panels: history, memory, quick actions ================= */
 const panelEl=$('#panel'); let panelKind=null;
 const ago=ts=>{ const s=Date.now()/1000-ts; return s<60?'just now':s<3600?`${s/60|0} min ago`:s<86400?`${s/3600|0} h ago`:`${s/86400|0} d ago`; };
-let pnMoved=false, setW=0, setH=0, setWasOpen=false, setFocusBack=null;
+let pnMoved=false, setW=0, setH=0, setWasOpen=false, setFocusBack=null, setOpens=0;
 function setDefaultSize(){ return [Math.min(560,(((screen&&screen.availWidth)||1920)/ZOOM.page)-40), Math.min(680,Math.round(0.85*(((screen&&screen.availHeight)||1080)/ZOOM.page)))]; }
 function setSyncVars(){ if(!setW||!setH){ try{ const s=JSON.parse(localStorage.getItem('nixi.setSize')); if(Array.isArray(s)&&s.length===2&&s.every(n=>Number.isFinite(n)&&n>=420)) [setW,setH]=s; }catch(e){} if(!setW||!setH) [setW,setH]=setDefaultSize(); } setEl.style.setProperty('--setW',setW+'px'); setEl.style.setProperty('--setH',setH+'px'); }
 function panelSize(prevFocus){ const sOn=setEl.classList.contains('on'), pOn=panelEl.classList.contains('on');
@@ -5103,7 +5268,7 @@ setCorner.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(
   e.preventDefault(); const d=e.shiftKey?64:16, maxW=Math.max(420,screen.availWidth/ZOOM.page-40), maxH=Math.max(420,Math.round(screen.availHeight/ZOOM.page*.85));
   setResize(Math.round(clamp(setW+(e.key==='ArrowLeft'?-d:e.key==='ArrowRight'?d:0),420,maxW)),
     Math.round(clamp(setH+(e.key==='ArrowUp'?-d:e.key==='ArrowDown'?d:0),420,maxH))); setSaveSize(); });
-function settings(on,tab){ const prevFocus=on&&!setWasOpen?document.activeElement:undefined;
+function settings(on,tab){ const prevFocus=on&&!setWasOpen?document.activeElement:undefined; if(on&&!setWasOpen) setOpens++;
   setEl.classList.toggle('on',on);
   if(on){ if(NATIVE) native('rezoom'); menu(false); hideAsk(); panelEl.classList.remove('on'); panelKind=null;
     if(tab) showTab(tab); else try{ showTab(localStorage.getItem('nixi.tab')||'look'); }catch(e){ showTab('look'); } }
@@ -5249,6 +5414,26 @@ function mailDraw(){ const box=$('#mailAccts'), sel=$('#mailModel'); if(!box||!i
   names.forEach(a=>{ const l=hx('label','tg'), i=hx('input'), sp=hx('span','sw'), t=hx('span','l',a); i.type='checkbox'; i.checked=have.includes(a); i.dataset.mailAcct=a; l.appendChild(i); l.appendChild(sp); l.appendChild(t); box.appendChild(l); });
   const cur=info.mail_model||'', ms=[...new Set([...mailOpt.models,...(cur?[cur]:[])])]; sel.textContent='';
   [['','None'],...ms.map(m=>[m,m])].forEach(([v,l])=>{ const o=hx('option',null,l); o.value=v; sel.appendChild(o); }); sel.value=cur; }
+// #172: the servers `claude mcp list` shows for the chat's folder. Fetched again on each Settings open and on a folder
+// change; a reply for another folder, or an older request, is dropped.
+let connItems=null, connDir=null, connSeq=0, connOpen=0;
+function renderConn(){ const row=$('#connRow'); if(!row) return; row.hidden=info.lean===false;
+  const reopened=setOpens!==connOpen; connOpen=setOpens;   // each time Settings opens
+  if(row.hidden) return;
+  if(reopened||connDir!==info.cwd){ const seq=++connSeq, dir=info.cwd; connDir=dir; connItems=null;
+    tokenReady.then(()=>fetch('/api/connectors?refresh=1',{headers:hdr()})).then(r=>r.json()).then(j=>{ if(seq===connSeq&&dir===info.cwd){ connItems=j.items||[]; connDraw(); } }).catch(()=>{}); }
+  connDraw(); }
+function connDraw(){ const box=$('#connList'); if(!box) return;
+  const focus=box.contains(document.activeElement)?document.activeElement.dataset.conn:null;      // (keep focus on the switch just clicked)
+  const have=info.connectors||[], listed=connItems||[], full=have.length>=20;
+  const items=[...listed,...have.filter(n=>!listed.some(i=>i.name===n)).map(name=>({name,status:'missing'}))];
+  box.textContent='';
+  if(!items.length) box.appendChild(hx('div','h',connItems?'No connectors or MCP servers found.':'Looking…'));
+  if(full) box.appendChild(hx('div','h','20 is the most. Turn one off to pick another.'));
+  items.forEach(({name,status})=>{ const l=hx('label','tg'), i=hx('input'), t=hx('span','l',name), note={needs_auth:'needs sign-in',failed:'not reachable',missing:'not listed now'}[status];
+    i.type='checkbox'; i.checked=have.includes(name); i.dataset.conn=name; i.disabled=!i.checked&&(full||name.length>64);
+    if(note) t.appendChild(hx('small',null,note)); l.append(i,hx('span','sw'),t); box.appendChild(l);
+    if(name===focus) i.focus(); }); }
 function renderBreakSettings(){
   const enabled=!!info.react_break, list=$('#workoutList'); list.replaceChildren();
   const entries=Array.isArray(info.workout)?info.workout:[];
@@ -5388,11 +5573,11 @@ function renderSettings(){
   }
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
-    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
+    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
     updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
-  renderMail(); renderPhone();
+  renderMail(); renderPhone(); renderConn();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
   { const e=$('#reactSw'); e.disabled=!info.proactive; e.closest('.row').style.opacity=info.proactive?'':'.5';   // (needs Proactive)
     const off=[['look_music','Headphones for music'],['look_meeting','Tie in meetings'],['look_weather','Dress for the weather'],['react_load','Notice a busy machine'],['react_break','Remind me to move']].filter(([k])=>!info[k]).map(x=>x[1]);
@@ -5741,7 +5926,7 @@ setEl.addEventListener('change',e=>{
   if(id==='meetingaiSw') setSetting({meetingai_on:on});
   if(id==='ambCalSw') setSetting({ambient_calendar:on});
   if(id==='ambWxSw') setSetting({ambient_weather:on});
-  { const k={proactiveSw:'proactive',newsWatchSw:'news_watch',reactSw:'reactions',takeoverSw:'notifications_takeover',detailsSw:'notify_details',nsoundSw:'notify_sound',lookMeetSw:'look_meeting',lookMusicSw:'look_music',lookBeatSw:'look_beat',speakSubjSw:'notify_speak_subject',lookFsSw:'look_fullscreen',reactLoadSw:'react_load',reactBreakSw:'react_break',reactWelcomeSw:'react_welcome',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',lookPartySw:'look_party',reactQuipsSw:'react_quips'}[id]; if(k) setSetting({[k]:on}); }
+  { const k={proactiveSw:'proactive',newsWatchSw:'news_watch',reactSw:'reactions',takeoverSw:'notifications_takeover',detailsSw:'notify_details',nsoundSw:'notify_sound',lookMeetSw:'look_meeting',lookMusicSw:'look_music',lookBeatSw:'look_beat',musicOnlineLyricsSw:'music_online_lyrics',speakSubjSw:'notify_speak_subject',lookFsSw:'look_fullscreen',reactLoadSw:'react_load',reactBreakSw:'react_break',reactWelcomeSw:'react_welcome',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',lookPartySw:'look_party',reactQuipsSw:'react_quips'}[id]; if(k) setSetting({[k]:on}); }
   if(id==='clickSw') setSetting({click_through:on}).then(()=>sendRegion(true));
   if(id==='notifySw') setSetting({notify_done:on});
   if(id==='phoneSw') setSetting({phone_on:on}).then(renderPhone);
@@ -5749,6 +5934,9 @@ setEl.addEventListener('change',e=>{
   if(id==='mailSw') setSetting({mail_on:on}).then(()=>{ mailOptT=0; renderMail(); });
   if(id==='mailModel') setSetting({mail_model:e.target.value});
   if(e.target.dataset&&e.target.dataset.mailAcct) setSetting({mail_accounts:$$('#mailAccts input:checked').map(c=>c.dataset.mailAcct)});
+  if(e.target.dataset&&e.target.dataset.conn){ const picked=$$('#connList input:checked').map(c=>c.dataset.conn);
+    if(picked.length>20){ e.target.checked=false; return; }
+    setSetting({connectors:picked}).then(connDraw); }
   if(id==='popupSw') setSetting({popup_done:on});
   if(id==='updSw') setSetting({update_check:on}).then(renderUpdate);
   if(id==='peersSw') setSetting({peers_on:on});
@@ -6025,8 +6213,8 @@ function fit(){ const k=Math.min(1, innerWidth/340, innerHeight/460); fitK=k>0.9
   reportAttachment();
   if(NATIVE&&fitK<1) console.log(`[nixi] window is ${innerWidth}x${innerHeight} (expected 340x460) — scaling the page to fit`); }
 // the window widened for a panel: it grew to the left by ox px, so shift the page back and he stays exactly where he was
-window.nixiLayout=(ox,oy)=>{ layoutX=+ox; layoutY=+oy; fit(); cardPlace(); stagePlace(); HS.place(); sendRegion(true); requestAnimationFrame(moveInd); };
-addEventListener('resize',()=>{ fit(); cardPlace(); stagePlace(); sendRegion(true); moveInd(); }); fit();
+window.nixiLayout=(ox,oy)=>{ layoutX=+ox; layoutY=+oy; fit(); cardPlace(); stagePlace(); musPlace(); HS.place(); sendRegion(true); requestAnimationFrame(moveInd); };
+addEventListener('resize',()=>{ fit(); cardPlace(); stagePlace(); musPlace(); sendRegion(true); moveInd(); }); fit();
 if(NATIVE){ native('wide:off'); sizeWindow(); }   // (a reload forgets any panel: the window must not keep its size)
 function sendRegion(force){
   calmCheck();

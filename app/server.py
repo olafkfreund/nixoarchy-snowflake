@@ -58,6 +58,7 @@ import meetingai  # noqa: E402
 import day  # noqa: E402
 import lang  # noqa: E402
 import eleven  # noqa: E402
+import media  # noqa: E402
 import quick  # noqa: E402
 import recall  # noqa: E402
 import stages  # noqa: E402
@@ -184,6 +185,8 @@ DEFAULTS = {
     # light mode: only the tools a voice assistant needs (files, shell, web), no skills / MCP servers / sub-agents.
     # Halves what every chat re-sends to Claude (about 25k → 13k tokens). Turn it off to give him all your tools.
     "lean": True,
+    # Light mode only: the MCP servers and claude.ai connectors (names as `claude mcp list` prints them) it still loads (#172)
+    "connectors": [],
     # stop a runaway job: Claude gives up once one request has cost this much (0 = no limit)
     "max_cost_usd": 3,
     # and tidy up the chat at this many tokens, however big Claude's window is (a long chat is re-read on every turn)
@@ -274,7 +277,7 @@ DEFAULTS = {
     "whatsapp_on": False,
     "mail_on": False, "mail_accounts": [], "mail_model": "",       # hear and answer mail (#210): off, no address, no summaries
     "notify_sound": True, "notify_app_overrides": {}, "look_meeting": False, "look_music": False,
-    "look_beat": False, "notify_speak_subject": False,
+    "look_beat": False, "notify_speak_subject": False, "music_online_lyrics": False,
     "look_fullscreen": False, "react_load": False, "react_break": False, "react_welcome": False,
     "workout": [], "water_every": 0,
     "look_coding": False, "look_night": False, "look_weather": False, "look_party": False, "react_quips": False,
@@ -305,7 +308,7 @@ DEFAULTS = {
 
 LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mic_cmd", "cwd", "claude_bin",
                         "extra_args", "piper_voice", "projects", "voice_prompt", "quick_actions", "workout",
-                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode"))
+                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode", "music_online_lyrics"))
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
@@ -338,6 +341,7 @@ SHARED_RULES = {
     **{k: ("list_str",) for k in ("agent_voice_mute", "notify_speak")},
     **{k: ("dict_str",) for k in ("voice_by_lang", "voice_by_character")},
     "look": ("look_dict",),
+    "connectors": ("connector_list",),
     "notify_app_overrides": ("notify_app_dict",),
 }
 
@@ -366,6 +370,9 @@ def _shared_value(value, rule):
         return isinstance(value, str) and (value == "random" or re.fullmatch(r"#[0-9a-fA-F]{6}", value) is not None)
     if kind == "list_str":
         return isinstance(value, list) and all(isinstance(x, str) for x in value)
+    if kind == "connector_list":
+        return isinstance(value, list) and len(value) <= 20 and all(
+            isinstance(x, str) and 0 < len(x) <= 64 and not stages._CTRL.search(x) for x in value)
     if kind == "dict_str":
         return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
     if kind == "notify_app_dict":
@@ -425,6 +432,8 @@ def load_config():
                 print("[nixi] stt_hint: old default replaced", file=sys.stderr)
             if not _shared_value(user.get("notify_app_overrides"), SHARED_RULES["notify_app_overrides"]):
                 user.pop("notify_app_overrides", None)
+            if "connectors" in user and not _shared_value(user["connectors"], SHARED_RULES["connectors"]):
+                user.pop("connectors")
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -1982,17 +1991,12 @@ def location_suggest(q, urlopen=None):
 
 def media_kind(lines):
     """Classify playing MPRIS rows without retaining their URLs or titles."""
-    domains = ("youtube.com", "youtu.be", "twitch.tv", "vimeo.com", "netflix.com")
     music = video = False
     for line in lines:
         name, status, url, _ = (line.split("\t", 3) + [""] * 4)[:4]
         if status != "Playing":
             continue
-        try:
-            host = (urlsplit(url).hostname or "").lower()
-        except ValueError:
-            host = ""
-        if name.lower() in ("freetube", "grayjay") or any(host == d or host.endswith("." + d) for d in domains):
+        if media.is_video(name, url):
             video = True
         else:
             music = True
@@ -6736,7 +6740,7 @@ def clamp01(x):
 MEDIA_PHRASES = {"pause", "play", "next song", "quieter", "louder", "what's playing"}
 NOTIFY_FLAGS = ("proactive", "reactions", "news_watch", "notifications_takeover", "notify_details", "notify_sound", "look_meeting", "look_music",
                 "look_fullscreen", "react_load", "react_break", "react_welcome",
-                "look_coding", "look_night", "look_weather", "look_party", "react_quips", "look_beat", "notify_speak_subject")
+                "look_coding", "look_night", "look_weather", "look_party", "react_quips", "look_beat", "notify_speak_subject", "music_online_lyrics")
 NOTIFY_CATS = ("mail", "chat", "meeting", "video", "download", "other")
 PRESET_LOOK = ("look_meeting", "look_coding", "look_night", "look_weather")
 LOOK_PRESETS = {
@@ -6985,6 +6989,85 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 LEAN_TOOLS = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch"
 
 
+class MCP:
+    """The MCP servers `claude mcp list` showed for one folder (#172). Only names and statuses are kept, never logged.
+    snap = (folder, [{"name", "status"}], ok, when), replaced whole so readers never see half an update."""
+    lock = threading.Lock()
+    guard = threading.Lock()                    # (guards `pending`: one background refresh at a time)
+    pending = False
+    snap = (None, [], False, 0.0)
+
+
+def _mcp_tool_prefix(name):
+    """The tool prefix Claude Code gives a server: claude.ai X → mcp__claude_ai_X, plugin:a:b → mcp__plugin_a_b."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
+
+def _mcp_parse(out):
+    """All or nothing: a header line, then rows `<name>: <url or command> - <✔|✘|!> <status>`, else None. A row
+    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed."""
+    lines = [x.strip() for x in out.splitlines() if x.strip()]
+    if not lines or not lines[0].startswith("Checking MCP server health"):
+        return None
+    items = []
+    for line in lines[1:]:
+        name, sep, rest = line.partition(": ")
+        where, dash, st = rest.rpartition(" - ")
+        if (not sep or not dash or not where.strip() or not re.fullmatch(r"[\w.:@/ -]{1,128}", name) or "://" in name
+                or name != name.strip() or st[:1] not in "✔✘!"):
+            return None
+        items.append({"name": name, "status": "connected" if st[0] == "✔" else "failed" if st[0] == "✘"
+                      else "needs_auth" if "Needs authentication" in st else "other"})
+    return items or None
+
+
+def mcp_servers(cwd, refresh=False):
+    """The servers Claude Code would load in `cwd`. A failure clears the list, so the command fails closed."""
+    with MCP.lock:
+        if not refresh and MCP.snap[0] == cwd and MCP.snap[2]:
+            return list(MCP.snap[1])
+        binary, items = claude_bin(), None
+        if binary:
+            env = dict(os.environ)
+            env["PATH"] = str(Path.home() / ".local" / "bin") + os.pathsep + env.get("PATH", "")
+            try:
+                r = subprocess.run([binary, "mcp", "list"], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                items = _mcp_parse(r.stdout) if r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                items = None
+        MCP.snap = (cwd, items or [], bool(items), time.time())
+        return list(MCP.snap[1])
+
+
+def mcp_refresh_bg(cwd):
+    with MCP.guard:
+        if MCP.pending:
+            return
+        MCP.pending = True
+
+    def run():
+        try:
+            mcp_servers(cwd, True)
+        finally:
+            MCP.pending = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+def mcp_deny(tr, folder):
+    """Light mode with connectors picked: the servers to deny in `folder` (where the chat will run), or None for
+    --strict-mcp-config (no MCP at all)."""
+    picked = CFG.get("connectors") or []
+    if not picked or tr == "readonly":          # Guide never gets connectors in Light mode
+        return None
+    cwd, items, ok, at = MCP.snap
+    if cwd != folder or time.time() - at > 3600:
+        mcp_refresh_bg(folder)
+    if not ok or not items or cwd != folder:
+        return None
+    return [_mcp_tool_prefix(i["name"]) for i in items if i["name"] not in picked]
+
+
 WORKISH = re.compile(r"\b(code|files?|fix|bug|commit|tests?|run|build|refactor|install|folder|project|git|error|script|"
                      r"function|write|edit|create|make|deploy|server|repo|update|delete|rename|search|find|package|"
                      r"config|open|move|copy|download|change|add|remove|set|screen|look|read|check|debug)\b", re.I)
@@ -6998,7 +7081,9 @@ def pick_auto(said, extra, follow):
     return CFG.get("auto_model") or "haiku"
 
 
-def build_cmd(binary, partial):
+def build_cmd(binary, partial, folder=None):
+    """`folder` is where the chat runs: pass the one given to Popen, so the connector check and the launch agree."""
+    folder = ST.cwd if folder is None else folder
     c = [binary, "-p", "--output-format", "stream-json", "--verbose"]
     if partial:
         c.append("--include-partial-messages")
@@ -7017,8 +7102,14 @@ def build_cmd(binary, partial):
     if CFG.get("effort") in EFFORTS:
         c += ["--effort", CFG["effort"]]
     if CFG.get("lean", True):
-        c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
-              "--exclude-dynamic-system-prompt-sections"]
+        deny = mcp_deny(tr, folder)
+        if deny is None:
+            c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--strict-mcp-config",
+                  "--exclude-dynamic-system-prompt-sections"]
+        else:
+            c += ["--tools", LEAN_TOOLS, "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections"]
+            if deny:
+                c += ["--disallowedTools", ",".join(deny)]
     if float(CFG.get("max_cost_usd") or 0) > 0:
         c += ["--max-budget-usd", str(CFG["max_cost_usd"])]
     sp = CFG["voice_prompt"] or ""
@@ -7118,7 +7209,8 @@ def run_claude(prompt, emit, partial):
     if CFG.get("root_mode"):
         env["SUDO_ASKPASS"] = str(APP_DIR / "askpass.py")
     env["NIXI_COMPANION_PORT"], env["NIXI_COMPANION_TOKEN"] = str(CFG["port"]), TOOL_TOKEN   # (the limited one: every command Claude runs sees it)
-    proc = subprocess.Popen(build_cmd(binary, partial), cwd=ST.cwd, env=env, stdin=subprocess.PIPE,
+    folder = ST.cwd                              # (read once: a folder change mid-launch can't mix two folders' connectors)
+    proc = subprocess.Popen(build_cmd(binary, partial, folder), cwd=folder, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                             encoding="utf-8", errors="replace", **spawn_kw())
     ST.proc = proc
@@ -11207,7 +11299,7 @@ def state_info():
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
-        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "max_cost_usd": CFG.get("max_cost_usd") or 0,
+        "trust": trust_nixi() if BRIDGED else trust(), "model": CFG["model"] or "default", "effort": CFG.get("effort") or "", "lean": bool(CFG.get("lean", True)), "connectors": list(CFG.get("connectors") or []), "max_cost_usd": CFG.get("max_cost_usd") or 0,
         "compact_tokens": CFG.get("compact_tokens") or 0, "root": bool(CFG.get("root_mode")), "root_ok": True,
 
         "wake_word": bool(CFG.get("wake_word")), "notify_done": bool(CFG.get("notify_done")),
@@ -11292,6 +11384,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False}, 403)
             token = (parse_qs(urlparse(self.path).query).get("token") or [None])[0]
             return self._json(wa_thread(token))
+        if p == "/api/connectors":                 # the MCP servers Light mode may load (#172): names and statuses only
+            if not secrets.compare_digest(self.headers.get("X-Nixi-Token") or "", TOKEN):
+                return self._json({"ok": False}, 403)
+            refresh = (parse_qs(urlparse(self.path).query).get("refresh") or [""])[0] == "1"
+            items = mcp_servers(ST.cwd, refresh=refresh)
+            return self._json({"items": items, "ok": MCP.snap[2] and MCP.snap[0] == ST.cwd,
+                               "lean": bool(CFG.get("lean", True)), "picked": list(CFG.get("connectors") or [])})
         if p.startswith("/api/icon/"):             # app icons: only ids the server handed out, re-checked on every read (#142)
             f = Icons.served.get(p[10:]) if re.fullmatch(r"[0-9a-f]{16}", p[10:]) else None
             data = None
@@ -11752,7 +11851,7 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 for key in ("wake_word", "notify_done", "popup_done", "code_panel", "hover", "click_through", "autostart", "listen_on_show",
                             "barge_in", "sfx", "update_check", "auto_compact", "full_text", "lean", "follow_focus", "step_aside", "answer_stages", "peers_on", "agent_approvals", "peers_asked", "ambient_system", "ambient_calendar", "ambient_weather", *NOTIFY_FLAGS):
-                    if key in b:
+                    if key in b and (key != "music_online_lyrics" or isinstance(b[key], bool)):
                         upd[key] = bool(b[key])
                 if "answer_stages" in b and not b["answer_stages"]:
                     stages_off()
@@ -11764,6 +11863,8 @@ class Handler(BaseHTTPRequestHandler):
                     upd["phone_on"] = bool(b["phone_on"])
                 if "whatsapp_on" in b and WA_CONFIG:
                     upd["whatsapp_on"] = bool(b["whatsapp_on"])
+                if "connectors" in b and _shared_value(b["connectors"], SHARED_RULES["connectors"]):
+                    upd["connectors"] = list(b["connectors"])
                 ma = b.get("mail_accounts")
                 if isinstance(ma, list) and len(ma) <= 5 and all(isinstance(x, str) and MAIL_ADDR.fullmatch(x) for x in ma):
                     upd["mail_accounts"] = list(dict.fromkeys(ma))
@@ -11862,6 +11963,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(state_info())
             if p == "/api/events":
                 return self.events()
+            if p == "/api/music":
+                request = json.loads(self._body() or b"{}")
+                return self._json(media.request(request, CFG.get("music_online_lyrics") is True))
             if p == "/api/quick":
                 body = json.loads(self._body() or b"{}")
                 stage_request.set(request_id(body))
@@ -12613,6 +12717,8 @@ def main():
     Desk.start()
     if not BRIDGED:
         Updates.start()
+        if CFG.get("lean", True) and CFG.get("connectors"):    # (nothing picked: no `claude mcp list` at start)
+            mcp_refresh_bg(ST.cwd)
     srv = ThreadingHTTPServer(("127.0.0.1", int(CFG["port"])), Handler)
     try:                                       # where askpass.py finds us if sudo cleaned its environment (owner-only)
         rt = DATA_DIR / "runtime.json"
