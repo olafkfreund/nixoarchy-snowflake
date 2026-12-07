@@ -220,7 +220,7 @@ if (ID !== "snowflake" && (!newFace || await ev("return BODY.fits.has('headphone
         frame(ts);
         const left=SIT_P.cL.getAttribute('transform'), head=SIT_P.hf.getAttribute('transform');
         if(lift&&bt&&(!left.includes('rotate(-20.00)')||!left.includes('scale(1.070)'))) out.push([gaze,lift,sway,bt,'left cup '+left]);
-        if(Math.abs(sway)===28&&(m=>!m||Math.abs(+m[1]-Math.sign(sway)*7)>.05)(head.match(/rotate\\((-?[\\d.]+)\\)/))) out.push(   // (±0.05°: other springs step in the same frame, #146)
+        if(Math.abs(sway)===28&&(m=>!(m&&Math.abs(+m[1]-Math.sign(sway)*7)<=.05))(head.match(/rotate\\((-?[\\d.]+)\\)/))) out.push(   // (±0.05°: other springs step in the same frame, #146)
           [gaze,lift,sway,bt,'head sway '+head]);
         const marks=[...document.querySelectorAll('#body .avoid')].map(bodyBox);
         for(const [side,cu] of [['left',SIT_P.cL],['right',SIT_P.cR]]){
