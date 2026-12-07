@@ -408,6 +408,18 @@ class NixiModeLightTest(_ConnectorBase):
         self.assertEqual(run.call_args.args[0], [str(stub), "mcp", "list"])
         self.assertEqual([i["name"] for i in items], NAMES)
 
+    def test_untrusted_folder_rows_are_listed(self):
+        # The bridge's folder is one Claude was never run in: local servers show "Not checked" there (live, #175).
+        out = LIST + "ai-mirror: ai-mirror mcp - - Not checked (folder not trusted; run `claude` here)\n" \
+                     "nixos: /nix/store/x/bin/mcp-nixos - - Not checked (folder not trusted; run `claude` here)\n"
+        items, _ = self.run_list(out=out)
+        self.assertEqual([i["name"] for i in items], NAMES + ["ai-mirror", "nixos"])
+        self.assertEqual([i["status"] for i in items[-2:]], ["unchecked", "unchecked"])
+        self.server.CFG["connectors"] = ["claude.ai Spotify"]
+        self.assertIn("mcp__nixos", json.loads(self.env()["NIXI_LEAN_DENY"]))   # unpicked, so denied
+        items, _ = self.run_list(out=LIST + "nixos: x - - Checked later\n")
+        self.assertEqual(items, [])                          # (any other dash status still fails closed)
+
     def test_only_ai_mirror_picked_is_strict(self):
         s = self.server
         self.run_list(out="Checking MCP server health…\n\nai-mirror: ai-mirror mcp - ✔ Connected\n")

@@ -7014,7 +7014,8 @@ def _mcp_tool_prefix(name):
 
 def _mcp_parse(out):
     """All or nothing: a header line, then rows `<name>: <url or command> - <✔|✘|!> <status>`, else None. A row
-    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed."""
+    that doesn't read like that (a warning, a new format) fails the whole list, so the command fails closed. In a folder
+    Claude was never trusted in (nixi's, #175) local servers read `- - Not checked (folder not trusted; …)`: listed."""
     lines = [x.strip() for x in out.splitlines() if x.strip()]
     if not lines or not lines[0].startswith("Checking MCP server health"):
         return None
@@ -7023,10 +7024,10 @@ def _mcp_parse(out):
         name, sep, rest = line.partition(": ")
         where, dash, st = rest.rpartition(" - ")
         if (not sep or not dash or not where.strip() or not re.fullmatch(r"[\w.:@/ -]{1,128}", name) or "://" in name
-                or name != name.strip() or st[:1] not in "✔✘!"):
+                or name != name.strip() or not (st[:1] in "✔✘!" and st or st.startswith("Not checked (folder not trusted"))):
             return None
         items.append({"name": name, "status": "connected" if st[0] == "✔" else "failed" if st[0] == "✘"
-                      else "needs_auth" if "Needs authentication" in st else "other"})
+                      else "unchecked" if st[0] == "N" else "needs_auth" if "Needs authentication" in st else "other"})
     return items or None
 
 

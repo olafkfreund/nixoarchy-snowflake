@@ -237,7 +237,7 @@ step meets a hand-off condition. Two repos: the bridge in olafkfreund/nixi-nixar
 
 ## Deviations
 
-None yet.
+- Step 2, the parser: in the bridge's folder (`~/.config/nixi`, which Claude was never trusted in) `claude mcp list` prints every local server as `<name>: <cmd> - - Not checked (folder not trusted; run `claude` here)`. #172's parser rejected that row, so the whole list failed and Nixi-mode Light mode would always be strict. Found by running the real command there after review r1. `_mcp_parse` now accepts exactly that status as `unchecked` (still listed, so still denied unless picked); any other unknown status still fails the list. The page notes it as "not checked yet".
 
 ## Evidence
 

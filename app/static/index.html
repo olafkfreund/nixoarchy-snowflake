@@ -5434,7 +5434,7 @@ function connDraw(){ const box=$('#connList'); if(!box) return;
   box.textContent='';
   if(!items.length) box.appendChild(hx('div','h',connItems?'No connectors or MCP servers found.':'Looking…'));
   if(full) box.appendChild(hx('div','h','20 is the most. Turn one off to pick another.'));
-  items.forEach(({name,status})=>{ const l=hx('label','tg'), i=hx('input'), t=hx('span','l',name), note={needs_auth:'needs sign-in',failed:'not reachable',missing:'not listed now'}[status];
+  items.forEach(({name,status})=>{ const l=hx('label','tg'), i=hx('input'), t=hx('span','l',name), note={needs_auth:'needs sign-in',failed:'not reachable',missing:'not listed now',unchecked:'not checked yet'}[status];
     i.type='checkbox'; i.checked=have.includes(name); i.dataset.conn=name; i.disabled=!i.checked&&(full||name.length>64);
     if(note) t.appendChild(hx('small',null,note)); l.append(i,hx('span','sw'),t); box.appendChild(l);
     if(name===focus) i.focus(); }); }
