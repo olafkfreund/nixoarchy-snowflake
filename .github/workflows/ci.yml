@@ -51,3 +51,12 @@ jobs:
           sudo mount --bind "$env_bin" /usr/bin/env
           git rev-parse --verify origin/main   # the character baseline needs it; fail here, not as a skip later
       - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py test_accessories_fit.py test_new_character_fit.py
+        env:
+          NIXI_FIT_ARTIFACTS: ${{ runner.temp }}/fit-artifacts   # what a failing pixel, eye or tie check saw (#179)
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fit-artifacts
+          path: ${{ runner.temp }}/fit-artifacts
+          retention-days: 7
+          if-no-files-found: ignore
