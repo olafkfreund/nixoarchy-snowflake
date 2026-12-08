@@ -173,6 +173,7 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 
 - Step 2 proofs: the skull gap forcing moved the tie's first part 8 units up, not 4, to be sure to cross the limit; the gaps came out at -3.05 to -3.28.
 - Step 2 proofs: `SIT.music=true; sitOn.music=true;` alone didn't draw the headphones in the idle state, so the pixel-difference proof also sets `info.look_music=true; info.look_beat=false;` like the music state does. Its first run passed and the evidence-error proof didn't reach the build, so both were run again with the stronger forcing.
+- Step 2 proofs: the opacity-only proof set 0.5 on both pages, not 0.5/1, so the pixels stay identical and only the opacity condition fails; it can't show which page gave which value.
 - Step 2: the skull's printed result now carries `happy` (the happy-reading count) as well; `samples` stays out of it.
 
 ## Evidence
@@ -191,6 +192,9 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 - 2: proof skull visibility (one tie part hidden) → FAIL in-frame at all three labels, and the gap check still prints ok at all three (1.8, 2.19, 1.69)
 - 2: proof variable unset (einstein forcing) → the same FAIL message; nothing written
 - 2: every evidence PNG decodes (22 files)
+- 2: e0e0b54 (tests/character_fit.mjs: per-file captures, einstein-only eye sampling)
+- 2: proof mask error (pixel difference, mask throws) → FAIL idle 5946 px; `evidence not written: snowflake-idle/diff.png: forced mask error`; mine.png, base.png and counts.json kept, counts.json maskError "forced mask error"
+- 2: proof screenshot error (skull gap, shot throws) → FAIL the gap at all three labels; `evidence not written: skull-<label>/page.png: forced shot error` three times; all three samples.json kept
 - 3: 62dccf4 (.github/workflows/ci.yml)
 - 3: `actionlint .github/workflows/ci.yml` → no findings
 
@@ -209,3 +213,7 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 - codex-plan r2 F4 einstein evidence lacked talkGaze use, and the screenshot showed the end of the run under a state's name => fixed (plan step 2: a read-only copy of talk, never calling talkGaze(); the screenshot named page-end.png)
 - codex-plan r2 F5 the proofs didn't tell several outcomes apart, and SIT.music alone doesn't force music => fixed (plan step 2: nine-row proof table with controlled inputs; music forced with sitOn.music too)
 - codex-plan r2 F6 the CI check only exercised the success path => fixed (plan step 3: a temporary forced-failure commit on the PR proves the upload; the empty-folder path is recorded as not run, per the action's ignore setting)
+- codex-diff r1: 3 findings
+- codex-diff r1 F1 [blocker] one failed capture (a screenshot or the mask) discarded the evidence already built, because the whole build threw => fixed (e0e0b54: each lazy file fails on its own; proofs "mask error" and "screenshot error")
+- codex-diff r1 F2 the CI upload and the full-suite run weren't verified yet => fixed (plan steps 3 and 4: run after the review, recorded under Evidence)
+- codex-diff r1 F3 the eye sampling ran for every character, while the plan names einstein => fixed (e0e0b54: sampling only when the variable is set and the character is einstein)
