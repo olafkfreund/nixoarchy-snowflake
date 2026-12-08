@@ -653,7 +653,6 @@ if (newFace) {
         const __ev=${JSON.stringify(!!EV)}, evs=[], safe=f=>{ try{ return f(); }catch(e){ return 'error: '+e.message; } };   // (#179: never throws into the check)
         const rec=(kind,fit)=>{ if(__ev) evs.push({kind, fit:safe(()=>[...fit]), lastTs:safe(()=>lastTs), now:safe(()=>performance.now()), prevMood:safe(()=>prevMood),
           transientUntil:safe(()=>transientUntil), tilt:safe(()=>[G.tilt.x,G.tilt.v]), gx:safe(()=>[G.gx.x,G.gx.v]), gy:safe(()=>[G.gy.x,G.gy.v])}); };
-        SIT_P.tie.querySelector('path').setAttribute('transform','translate(0,-8)');   // TEMPORARY (#179 plan step 3): force the gap failure to prove the CI upload; reverted next commit
         const rest=tieFit(), bounce=[]; rec('rest',rest);
         if(!${reduced}) {
           poke('happy',1500);
