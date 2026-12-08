@@ -584,7 +584,8 @@ input[type=range]{accent-color:var(--acc)}
 #musCard button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--edge);border-radius:7px;padding:3px 7px;cursor:pointer}
 #musCard button:focus-visible,#musCard .words:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
 #musCard button:disabled{opacity:.55;cursor:default}
-#musCard .mbs{display:flex;flex-wrap:wrap;gap:5px}
+#musCard .mbs{display:flex;flex-wrap:nowrap;gap:5px}
+#musCard .mbs button{flex:1 1 0;height:30px;padding:0;display:grid;place-items:center}
 #musCard .mf{margin:6px 0 0;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #musCard .lyrics-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 #musCard .lyrics-track{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -1041,7 +1042,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="track"><span class="mt"></span><span class="ma"></span><span class="ml"></span></div>
       <button class="mx" type="button" aria-label="Close">×</button>
     </div>
-    <div class="mbs"><button type="button" class="mp" data-p="pause">Pause</button><button type="button" class="mn" data-p="next">Next</button><button type="button" data-p="quieter">Quieter</button><button type="button" data-p="louder">Louder</button><button type="button" class="mly" aria-controls="musicLyrics">Lyrics</button></div>
+    <div class="mbs"><button type="button" class="mp" data-p="pause" aria-label="Pause" title="Pause"></button><button type="button" class="mn" data-p="next" aria-label="Next" title="Next"></button><button type="button" data-p="quieter" aria-label="Quieter" title="Quieter"></button><button type="button" data-p="louder" aria-label="Louder" title="Louder"></button><button type="button" class="mly" aria-controls="musicLyrics" aria-label="Lyrics" title="Lyrics"></button></div>
     <p class="mf" role="status" hidden></p>
   </div>
   <section id="musicLyrics" aria-label="Lyrics" hidden>
@@ -2337,6 +2338,12 @@ let musRefreshing=false, musCommand=false;
 const musBox=()=>RXS.has('music')&&rxState('music');
 const boomPainted=()=>rxShown==='music';
 const mus=sel=>$('#musCard '+sel);
+// the card's controls are icons (#180); each keeps its words as its name and tooltip
+const MUS_IC={pause:'<path d="M4 3h3v10H4zM9 3h3v10H9z"/>', play:'<path d="M5 3l8 5-8 5z"/>', next:'<path d="M3 3l7 5-7 5zM11 3h2v10h-2z"/>',
+  quieter:'<path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  louder:'<path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6 6 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  lyrics:'<path d="M2 3h12v2H2zM2 7h10v2H2zM2 11h7v2H2z"/>'};
+const musIcon=(b,k,label)=>{ b.innerHTML=`<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" focusable="false">${MUS_IC[k]}</svg>`; b.setAttribute('aria-label',label); b.title=label; };
 const musShown=()=>!$('#musCard').hidden;
 const musReading=()=>!$('#musicLyrics').hidden;
 function musSync(){
@@ -2369,7 +2376,7 @@ function musImage(src){
 }
 function musButtons(){
   const pause=mus('.mp'), paused=musTrack?.status==='Paused'||musKeep;
-  pause.textContent=paused?'Play':'Pause'; pause.dataset.p=paused?'play':'pause';
+  musIcon(pause,paused?'play':'pause',paused?'Play':'Pause'); pause.dataset.p=paused?'play':'pause';
   pause.disabled=!musTrack||musCommand||!(paused?musTrack.can_play:musTrack.can_pause);
   mus('.mn').disabled=!musTrack||musCommand||!musTrack.can_next;
   mus('.mly').disabled=!musTrack;
@@ -2482,6 +2489,7 @@ function musOpen(){
   mus('.mx').addEventListener('click',e=>{ e.stopPropagation(); musClose(); chip.focus(); });
   card.querySelectorAll('button[data-p]').forEach(b=>b.addEventListener('click',e=>{ e.stopPropagation(); musAsk(b.dataset.p); }));
   mus('.mly').addEventListener('click',e=>{ e.stopPropagation(); musShowLyrics(true); });
+  for(const [sel,k,label] of [['.mp','pause','Pause'],['.mn','next','Next'],['[data-p=quieter]','quieter','Quieter'],['[data-p=louder]','louder','Louder'],['.mly','lyrics','Lyrics']]) musIcon(mus(sel),k,label);
   mus('.mback').addEventListener('click',e=>{ e.stopPropagation(); musShowLyrics(false); });
   mus('.cover img').addEventListener('load',e=>{ e.target.hidden=false; });
   mus('.cover img').addEventListener('error',e=>{ e.target.hidden=true; });
