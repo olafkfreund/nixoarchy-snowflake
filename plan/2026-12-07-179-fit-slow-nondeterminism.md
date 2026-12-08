@@ -3,12 +3,12 @@ status: draft
 issue: 179
 spec: spec/2026-12-07-179-fit-slow-nondeterminism.md
 tiers:
-  1: "standard — new fixed-clock sampling logic in one test case, with a red/green check"
-  2: "standard — same pattern for the skull bounce; may expose a real art fault (stop rule below)"
-  3: "standard — failure-only screenshot dump plus a CI upload step; checked by a forced difference"
-  4: "light — runs and records the loops, no code"
+  1: "light — a returned value and one helper in one test file, with the existing suite as check"
+  2: "standard — failure-only evidence for three checks, new page-side sampling data; forced-failure checks"
+  3: "light — one env line and one upload step in one workflow file; checked by the PR's run"
+  4: "light — runs and records, no code"
 reviewers:
-  - codex (plan)  # agent-team on, and the steps are not all light
+  - codex (plan)  # agent-team on, and step 2 is standard
   - codex (diff)  # a provider other than the implementer (Claude, the manager)
 files:
   - plan/2026-12-07-179-fit-slow-nondeterminism.md
@@ -18,75 +18,91 @@ dependencies:
   - .github/workflows/ci.yml  # adds actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 (v7.0.2)
 ---
 
-# Plan: Make the character fit checks deterministic
+# Plan: Make every flaky character fit failure leave its evidence
 
-The manager does every step; there are no hand-offs. All the code is in `tests/character_fit.mjs` and CI.
+The manager does every step; there are no hand-offs.
 
 ## Approved decisions
 
-- **einstein eyes and skull tie:** a fixed clock.
-  - **Park the random timers:** set `nextBlink`, `nextFidAt`, `saccadeAt` and `idleSwapAt` to `1e15`, as the pixel
-    mode does at `:72-73`.
-  - **Step the page by hand:** call `frame(ts)` on a 16 ms clock instead of waiting in real time.
-  - **Read in the same pass:** the frames and the readings run in one synchronous loop with no `await` between them,
-    so the page's own animation loop can't step in. (JavaScript runs one task at a time.)
-- **Skull stop rule:** if the fixed clock shows a minimum gap under 1, the art is at fault. The check stays strict, and
-  the manager stops and reports to the owner. No widening.
-- **Pixels: evidence first, not a fix.**
-  - When a state differs, the check writes both screenshots and a diff mask to `$NIXI_FIT_ARTIFACTS`.
-  - CI uploads that folder only on failure, kept 7 days.
-  - The fix comes later in #179, under a new spec.
-- **Ruled out:** retries, looser thresholds and guessed pixel fixes.
+- **No fixes.** This task changes no check's threshold, timing or pass condition.
+- **A failing check leaves evidence:** the pixel comparison, the einstein eyes and the skull tie write what they saw
+  to `$NIXI_FIT_ARTIFACTS`.
+  - **The trigger** is the check's own pass/fail result.
+  - **Unset variable:** nothing is written.
+  - **Errors:** writing the evidence never throws. An error is logged as `evidence not written: …`, and the check's
+    result stands.
+- **What each check saves:**
+  - **pixels:** both PNGs, a diff mask PNG and a JSON line with the counts, both image sizes and the music opacities.
+    If the sizes differ, both PNGs and no mask.
+  - **einstein:** a JSON file with every sample's eye boxes, `lastTs`, `performance.now()`, `prevMood`,
+    `transientUntil`, the `G.gx` and `G.gy` springs (`x`, `v`), the lid and blink state, and the gaze hook's value.
+    Plus one screenshot.
+  - **skull:** a JSON file with every sample's gap and visibility, `lastTs`, `prevMood`, the `G.tilt`, `G.gx` and
+    `G.gy` springs, and the count of happy samples. Plus one screenshot.
+- **CI:** `fit-slow` sets the variable to `${{ runner.temp }}/fit-artifacts`, and uploads that folder on failure with
+  `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2), kept 7 days.
 
 ## Steps
 
-1. **einstein eyes:** `tests/character_fit.mjs:228-244` (the `states` loop in the eyes case).
-   - **The settle:** in place of `await new Promise(r=>setTimeout(r,1400))` (`:233`), add
-     `let ts=lastTs; const step=n=>{ for(let k=0;k<n;k++){ ts+=16; nextBlink=nextFidAt=saccadeAt=idleSwapAt=1e15; frame(ts); } }; step(88);`.
-   - **The samples:** in place of the 60 ms wait between them (`await new Promise(r=>setTimeout(r,60))`), use
-     `step(4)`.
-   - **Nothing else changes:** the state setup, the hit test and the pushed message stay as they are.
+1. **The helper:** `tests/character_fit.mjs:40`.
+   - **`check` returns `ok`.** Today it returns nothing, and no caller uses its return value.
+   - **Add `evidence(name, files)`.** `files` maps a file name to a `Buffer` or a string.
+     - It does nothing when `process.env.NIXI_FIT_ARTIFACTS` is unset.
+     - Otherwise it runs `mkdirSync(dir, {recursive: true})` and writes each file as
+       `<name, made file-safe>-<file>`.
+     - It's wrapped in `try/catch`, and logs `evidence not written: <message>` on error.
+   - **Add `shot(tab)`:** returns a `Buffer` of `Page.captureScreenshot` PNG data, or `null` on error.
 
-   **Proofs** (temporary, never committed; run `CharacterFit.test_einstein`, or the method the test file names for
-   einstein):
-   - **Red:** in the old code, add `saccadeAt=0;` before the sample loop for "gaze down". Run it 3 times: the check
-     fails at least once, or the forced dart shows in the eye box. Record which.
-   - **Fixed:** the new code with the same line passes 3 out of 3.
-   - **Real fault:** the new code with `gazeHook=()=>[0,30]` for "gaze down" fails.
-
-   Verify by `nix develop .#ci -c python3 -B -m unittest test_character_fit.CharacterFit.test_einstein` (from
-   `tests/`) → OK.
+   Verify by `nix develop .#ci -c python3 -B -m unittest test_character_fit.CharacterFit.test_robot` (from `tests/`)
+   → OK. Nothing else changes, so a passing case proves the helper is inert.
    Deps: none
+   Traps: none.
+
+2. **The evidence:** `tests/character_fit.mjs`, at three checks.
+   - **pixels** (`:88-94`): keep the comparison eval as it is. When `check(...)` returns false, run one more eval in
+     the `cmp` tab.
+     - **Same size:** it rebuilds both bitmaps and paints a mask, red where the channel difference passes the state's
+       threshold and transparent elsewhere. It returns `convertToBlob()` as base64.
+     - **Different sizes:** it returns null.
+     - Then call `evidence(`${pixelId}-${name}`, {...})` with `mine.png`, `base.png`, `diff.png` (if any) and
+       `counts.json`, which holds `{off, total, worst, mineSize, baseSize, opacity}`.
+   - **einstein** (`:231-244`): inside the page eval, push a sample record per sample (`i` of 10) with the fields
+     above into `out`'s row as a sixth element.
+     - At `:244`, when the check fails, call `evidence(`${ID}-eyes-${n}`, {"samples.json": …, "page.png": await shot(tab)})`.
+     - The extra element is only read on failure, so the destructuring keeps its five names plus `samples`.
+   - **skull** (`:615-628`): inside the eval, make `rest` and each `bounce` sample a record with the fields above
+     (`tieFit()`'s `[visible, gap]` plus the state). Compute `gap` and `visible` from those records, exactly as now.
+     - Return `samples` and `happy` (the count) in `result`.
+     - When either check at `:627-628` fails, call `evidence(`skull-${label}`, {"samples.json": …, "page.png": await shot(tab)})`.
+     - The printed `JSON.stringify(result)` at `:627` would grow with the samples, so print it without them.
+
+   **Proofs** (temporary changes, never committed). Run each with
+   `NIXI_FIT_ARTIFACTS=$S/ev179/<case>` set, where `$S` is the session scratchpad:
+
+   | Case | Forced failure |
+   |---|---|
+   | pixels | `SIT.music=true;` added to the idle state for "mine" only |
+   | einstein | `[0,30]` for "gaze down" |
+   | skull | the tie moved 4 units up in the case's setup |
+
+   For each case:
+   - the named check fails with its usual message;
+   - the files appear, `samples.json` parses, and the PNGs decode;
+   - for pixels, the mask has at least one red pixel, and the snowflake idle state is captured.
+
+   Then, with the forced changes removed and the variable set, `test_einstein`, `test_skull` and
+   `test_snowflake_pixels_match_origin_main` pass, and the folders stay empty.
+
+   Verify by those three unittest methods → OK, plus the proofs recorded under `## Evidence`.
+   Deps: 1
    Traps:
-   - The code runs inside a template literal evaluated in the page, so a regex or backslash needs doubling (#146).
+   - The page code sits in a template literal, so a backslash inside it needs doubling (#146).
    - Headless `--disable-gpu` only.
+   - The evidence runs only after `check` has already recorded the failure, so it can't change a result.
 
-2. **skull tie:** `tests/character_fit.mjs:612-624` (the bounce sampling).
-   - **The bounce loop:** replace the `while(performance.now()-start<1400){ await …requestAnimationFrame… }` loop with
-     a synchronous one:
-     `let ts=lastTs; for(let k=0;k<88;k++){ ts+=16; nextBlink=nextFidAt=saccadeAt=idleSwapAt=1e15; frame(ts); if(prevMood==='happy') bounce.push(tieFit()); }`.
-   - **The rest frame:** run `rest=tieFit()` after one settle of 30 such frames, so it doesn't depend on timing either.
-
-   **Proofs:**
-   - **Deterministic:** 10 runs of `CharacterFit.test_skull` print the same minimum gap in
-     each of the three cases. Record the three gaps.
-   - **Real fault:** moving the tie 4 units up in the case's setup fails it.
-   - **Stop rule:** if the deterministic gap is under 1 in any case, commit nothing for this step. Report the gaps to
-     the owner, and wait.
-
-   Verify by `nix develop .#ci -c python3 -B -m unittest test_character_fit.CharacterFit.test_skull` → OK.
-   Deps: none
-   Traps: same as step 1.
-
-3. **Pixel evidence:** `tests/character_fit.mjs:88-94` and `.github/workflows/ci.yml:53`.
-   - **The dump:** in the comparison loop, when `r[0] > 0` and `process.env.NIXI_FIT_ARTIFACTS` is set, write three
-     files to that folder, created with `recursive: true`:
-     - `<pixelId>-<state>-mine.png`;
-     - `<pixelId>-<state>-base.png`;
-     - `<pixelId>-<state>-diff.png`, a mask of the pixels over the threshold, made in the `cmp` tab with an
-       `OffscreenCanvas` → `convertToBlob` → base64.
-   - **The CI job:** in `fit-slow`, set `env: NIXI_FIT_ARTIFACTS: ${{ runner.temp }}/fit-artifacts` on the test step.
-     Then add:
+3. **CI:** `.github/workflows/ci.yml:53`.
+   - **The variable:** on the `fit-slow` test step, add `env: { NIXI_FIT_ARTIFACTS: "${{ runner.temp }}/fit-artifacts" }`.
+   - **The upload:** after that step, add:
 
      ```yaml
      - if: failure()
@@ -94,40 +110,38 @@ The manager does every step; there are no hand-offs. All the code is in `tests/c
        with: { name: fit-artifacts, path: "${{ runner.temp }}/fit-artifacts", retention-days: 7, if-no-files-found: ignore }
      ```
 
-   **Proof:** run the pixel mode once with a temporary forced difference on "mine" only (`SIT.music=true;` in the
-   idle state). All three files appear for `snowflake-idle`, and the diff mask isn't empty. Revert.
-
-   Verify by the proof, plus `test_character_fit.CharacterFit.test_snowflake_pixels_match_origin_main` → OK.
+   Verify by the PR's `fit-slow` run. On a pass, no upload step runs. On a fail, the run's page lists `fit-artifacts`.
    Deps: none
    Traps:
-   - `$NIXI_FIT_ARTIFACTS` is read by the Node process. The Python test passes `os.environ` through (`node()` uses
-     the inherited environment), so check that it arrives.
-   - The #176 rule: no server under the real HOME. The test already uses `nixi_env`.
+   - The other actions in the file are pinned by SHA with a version comment; follow that.
+   - The Python runner passes `os.environ` to Node.
 
-4. **The whole suite:** run `test_character_fit.py` 10 times in a row locally, then the PR's `fit-slow` job once.
-   - Loop: `for i in $(seq 10); do nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py || break; done`.
-   - Record the count passed.
-   - **If the pixel comparison fails during the loop:** record the files it wrote. That's the evidence the next spec
-     needs, not a failure of this plan.
+4. **The whole suite:** run `nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py`
+   once locally, with `NIXI_FIT_ARTIFACTS` set to a new scratch folder.
+   - **Pass:** the folder stays empty.
+   - **Known flake:** if a flaky check fails, its evidence is there. Record it; that's the purpose of the change.
 
+   Then the PR's `fit-slow` job.
    Deps: 1, 2, 3
-   Traps: the runs take about 20 minutes each, so run the loop in the background.
+   Traps: about 20 minutes, so run it in the background.
 
 ## Post-merge
 
-1. Keep #179 open. When `fit-slow` next fails on the pixel comparison, download `fit-artifacts`, and write the pixel
-   fix's spec from the screenshots.
+1. Keep #179 open. When `fit-slow` next fails on one of the three checks, download `fit-artifacts` from the run, and
+   write that check's fix as a follow-up spec under #179.
 
 ## Tests
 
-- **Per check:** `CharacterFit.test_einstein`, `CharacterFit.test_skull` and
-  `CharacterFit.test_snowflake_pixels_match_origin_main` → OK.
-- **The suite:** `test_character_fit.py`, 10 passes in a row.
-- **CI:** `fit-slow` passes in the PR.
+- **Helper:** `CharacterFit.test_robot` → OK.
+- **Per check:** `test_einstein`, `test_skull` and `test_snowflake_pixels_match_origin_main` → OK, with the variable
+  set and the folder empty.
+- **Proofs:** the three forced-failure proofs above.
+- **Suite:** `test_character_fit.py` passes once locally, then the PR's `fit-slow` (or fails on a known flake and
+  leaves its evidence).
 
 ## Rollback
 
-Revert the commits. The real-time sampling returns, and nothing is uploaded on failure.
+Revert the commits. The checks are unchanged, so nothing else needs undoing.
 
 ## Deviations
 
@@ -140,8 +154,8 @@ None yet.
 ## Review triage
 
 - codex-plan r1: 5 findings
-- codex-plan r1 F1 [blocker] the gaze hook overwrites the random dart before the eye springs (index.html:3028-3029), so a dart can't cause the einstein gaze-down failure; the spec's cause is wrong => deferred: back to the spec, owner decision
-- codex-plan r1 F2 [blocker] each manual frame(ts) schedules another requestAnimationFrame(frame), so the loop leaves hundreds of live callbacks and a clock ahead of the native one => deferred: back to the spec, owner decision
-- codex-plan r1 F3 [blocker] the starting state and clock still vary: lastTs inherits the live phase, talkGaze draws random values, poke() expiry uses performance.now() against the synthetic clock, and one happy sample passes => deferred: back to the spec, owner decision
-- codex-plan r1 F4 the pixel dump should follow the comparison's pass/fail (size mismatch, music opacity, allowed snowflake differences) => deferred: back to the spec, owner decision
-- codex-plan r1 F5 the proofs lose their evidence: passing runs don't print the gaps, the local loop lacks NIXI_FIT_ARTIFACTS, and || break hides a failed run => deferred: back to the spec, owner decision
+- codex-plan r1 F1 [blocker] the gaze hook overwrites the random dart before the eye springs (index.html:3028-3029), so a dart can't cause the einstein gaze-down failure; the spec's cause was wrong => fixed (spec f82e7e4: evidence first, the dart cause recorded as refuted)
+- codex-plan r1 F2 [blocker] each manual frame(ts) schedules another requestAnimationFrame(frame), so the loop leaves hundreds of live callbacks and a clock ahead of the native one => fixed (spec f82e7e4: no hand-stepped frames in this task)
+- codex-plan r1 F3 [blocker] the starting state and clock still vary: lastTs inherits the live phase, talkGaze draws random values, poke() expiry uses performance.now() against the synthetic clock, and one happy sample passes => fixed (spec f82e7e4: no fixed clock in this task; the skull evidence records the happy-sample count and the springs)
+- codex-plan r1 F4 the pixel dump should follow the comparison's pass/fail (size mismatch, music opacity, allowed snowflake differences) => fixed (plan step 2: triggered by check()'s result; sizes and opacities in counts.json)
+- codex-plan r1 F5 the proofs lose their evidence: passing runs don't print the gaps, the local loop lacks NIXI_FIT_ARTIFACTS, and || break hides a failed run => fixed (plan steps 2 and 4: the variable is set in every proof and run; no loop)
