@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 180
 spec: spec/2026-12-08-180-music-card-icons.md
 tiers:
