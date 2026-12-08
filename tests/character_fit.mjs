@@ -102,11 +102,22 @@ if (mode === "pixels") {
   const cmp = await Tab.open();
   for (const name of [...Object.keys(STATES),'tile']) {
     const r = await cmp.ev(`const px=async b=>{ const bm=await createImageBitmap(await (await fetch('data:image/png;base64,'+b)).blob()); const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d'); c.drawImage(bm,0,0); return c.getImageData(0,0,bm.width,bm.height); };
-      const a=await px(${JSON.stringify(mine[name].png)}), b=await px(${JSON.stringify(base[name].png)}); if(a.width!==b.width||a.height!==b.height) return [-1,0,0];
+      const a=await px(${JSON.stringify(mine[name].png)}), b=await px(${JSON.stringify(base[name].png)}); const sz=[[a.width,a.height],[b.width,b.height]]; if(a.width!==b.width||a.height!==b.height) return [-1,0,0,...sz];
       let off=0, worst=0; for(let i=0;i<a.data.length;i+=4){ const d=Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2])); if(d>${pixelId === 'devil' || name === "music" ? 0 : 8}) off++; if(d>worst) worst=d; }
-      return [off,a.width*a.height,worst];`);
-    check(r[0] >= 0 && (name === "music" ? mine[name].opacity === 1 && base[name].opacity === 1 : true) && (pixelId === 'devil' || name === 'music' ? r[0] === 0 : r[0] <= r[1] * 0.0005),
-      `${pixelId} pixels match origin/main: ${name}`, `${r[0]} of ${r[1]} px off by >${pixelId === 'devil' || name === "music" ? 0 : 8} (worst ${r[2]})${name === "music" ? `, opacity ${mine[name].opacity}/${base[name].opacity}` : ""}`);
+      return [off,a.width*a.height,worst,...sz];`);
+    const lim = pixelId === 'devil' || name === "music" ? 0 : 8;
+    if (!check(r[0] >= 0 && (name === "music" ? mine[name].opacity === 1 && base[name].opacity === 1 : true) && (pixelId === 'devil' || name === 'music' ? r[0] === 0 : r[0] <= r[1] * 0.0005),
+      `${pixelId} pixels match origin/main: ${name}`, `${r[0]} of ${r[1]} px off by >${pixelId === 'devil' || name === "music" ? 0 : 8} (worst ${r[2]})${name === "music" ? `, opacity ${mine[name].opacity}/${base[name].opacity}` : ""}`)) await evidence(`${pixelId}-${name}`, async () => {
+      const mask = r[0] < 0 ? null : await cmp.ev(`const px=async b=>{ const bm=await createImageBitmap(await (await fetch('data:image/png;base64,'+b)).blob()); const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d'); c.drawImage(bm,0,0); return c.getImageData(0,0,bm.width,bm.height); };
+        const a=await px(${JSON.stringify(mine[name].png)}), b=await px(${JSON.stringify(base[name].png)}), m=new ImageData(a.width,a.height); let n=0;
+        for(let i=0;i<a.data.length;i+=4){ const d=Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2])); if(d>${lim}){ m.data[i]=255; m.data[i+3]=255; n++; } }
+        const c=new OffscreenCanvas(a.width,a.height); c.getContext('2d').putImageData(m,0,0); const u=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());
+        let s=''; for(let i=0;i<u.length;i+=32768) s+=String.fromCharCode(...u.subarray(i,i+32768)); return [btoa(s),n];`);
+      return { "mine.png": Buffer.from(mine[name].png, "base64"), "base.png": Buffer.from(base[name].png, "base64"),
+        "diff.png": mask && Buffer.from(mask[0], "base64"),
+        "counts.json": JSON.stringify({ off: r[0], total: r[1], worst: r[2], mineSize: r[3], baseSize: r[4], threshold: lim,
+          opacity: name === "music" ? [mine[name].opacity, base[name].opacity] : null, maskOff: mask && mask[1] }) };
+    });
   }
   await done(cmp);
 }
@@ -242,21 +253,30 @@ await ev("applyLook({...LOOK, character:__id}); return 1");
   const states = [["idle", "transientUntil=0; gazeHook=null;"], ["happy", "poke('happy',1e9); gazeHook=null;"], ["surprised", "poke('surprised',1e9); gazeHook=null;"],
     ["talk swell", "window.__rms=window.__rms||rms; rms=()=>1; poke('talking',1e9); gazeHook=null;"],
     ...[["left", -14, 0], ["right", 14, 0], ["up", 0, -10], ["down", 0, 10]].map(([n, x, y]) => [`gaze ${n}`, `transientUntil=0; window.gazeHook=()=>[${x},${y}];`])];
-  const r = await ev(`const c=CHARACTERS[__id], [fx,fy,fw,fh]=c.faceBox, out=[]; setCharacter(__id);
+  const r = await ev(`const c=CHARACTERS[__id], [fx,fy,fw,fh]=c.faceBox, out=[], evs={}, __ev=${JSON.stringify(!!EV)}; setCharacter(__id);
+    const safe=f=>{ try{ return f(); }catch(e){ return 'error: '+e.message; } };   // (#179: a diagnostic read never throws into the check)
     const avoid=[...document.querySelectorAll('#body .avoid')].map(e=>[e,bodyBox(e)]);
     for(const [n,js] of ${JSON.stringify(states)}){ new Function(js)(); if(js.includes('rms=')) rms=()=>1; else if(window.__rms) rms=window.__rms;
       await new Promise(r=>setTimeout(r,1400)); let u=null;
-      const hitS=new Map();
+      const hitS=new Map(); if(__ev) evs[n]=[];
       for(let i=0;i<10;i++){ for(const e of [E.pL,E.pR]){ const b=bodyBox(e); if(b[2]-b[0]<=1) continue; u=uni(u,b);
           // the eye's real shape against each .avoid's real shape (a box round a leaning oval has empty corners)
           const l=e.getBBox(); for(const [a,ab] of avoid){ if(!hit(b,ab)) continue; const m=a.getScreenCTM().inverse().multiply(e.getScreenCTM());
             for(let x=l.x;x<=l.x+l.width&&!hitS.has(a);x+=1) for(let y=l.y;y<=l.y+l.height;y+=1){ const p=new DOMPoint(x,y); if(!e.isPointInFill(p)) continue; const q=p.matrixTransform(m);
               if(a.isPointInFill(q)||a.isPointInStroke(q)){ hitS.set(a,[x,y]); break; } } } }
+        if(__ev) evs[n].push({i, L:safe(()=>bodyBox(E.pL)), R:safe(()=>bodyBox(E.pR)), lastTs:safe(()=>lastTs), now:safe(()=>performance.now()),
+          prevMood:safe(()=>prevMood), transientUntil:safe(()=>transientUntil), gx:safe(()=>[G.gx.x,G.gx.v]), gy:safe(()=>[G.gy.x,G.gy.v]),
+          hook:safe(()=>window.gazeHook?window.gazeHook(0,0,'idle',0):null), talk:safe(()=>JSON.parse(JSON.stringify(talk))),
+          openAt:safe(()=>openAt), nextBlink:safe(()=>nextBlink), lids:safe(()=>Object.fromEntries(Object.keys(S.L).map(k=>[k,[S.L[k].x,S.R[k].x]])))});
         await new Promise(r=>setTimeout(r,60)); }
       const inside=u&&u[0]>=fx-.5&&u[1]>=fy-.5&&u[2]<=fx+fw+.5&&u[3]<=fy+fh+.5, hs=[...hitS.keys()].map(e=>[e,bodyBox(e)]), hits=hs.length;
       out.push([n,!!u,inside,hits,u&&u.map(v=>+v.toFixed(1)).join(',')+hs.map(([e,b])=>' | '+e.tagName+'.'+(e.getAttribute('class')||'')+' '+b.map(v=>v.toFixed(1)).join(',')).join('')]); }
-    if(window.__rms) rms=window.__rms; gazeHook=null; transientUntil=0; return [out,avoid.length];`);
-  for (const [n, seen, inside, hits, box] of r[0]) check(seen && inside && hits === 0, `${ID}: eyes inside faceBox, clear of .avoid (${n})`, `eyes ${box}${hits ? `, ${hits} .avoid hit` : ""}`);
+    if(window.__rms) rms=window.__rms; gazeHook=null; transientUntil=0; return [out,avoid.length,evs];`);
+  let eyesFailed = false;
+  for (const [n, seen, inside, hits, box] of r[0]) if (!check(seen && inside && hits === 0, `${ID}: eyes inside faceBox, clear of .avoid (${n})`, `eyes ${box}${hits ? `, ${hits} .avoid hit` : ""}`)) {
+    eyesFailed = true; await evidence(`${ID}-eyes-${n}`, async () => ({ "samples.json": JSON.stringify(r[2][n] ?? null, null, 1) }));
+  }
+  if (eyesFailed) await evidence(`${ID}-eyes`, async () => ({ "page-end.png": await shot(tab) }));   // (taken after every state has run)
 }
 
 if (process.env.CHARACTER_ONLY === "face") await done(tab);   // (a quick run of just the face box)
@@ -627,20 +647,25 @@ if (newFace) {
         transientUntil=0; wake(); await wxSet({meeting:true,kind:${rain ? "'rain'" : "null"}});
         const cues=(!${rain}||(SKIN_PARTS.halo?.getBoundingClientRect().width>0&&
           WX.rain.g.getAttribute('display')!=='none'&&+WX.rain.g.getAttribute('opacity')>.9))&&REDUCED.matches===${reduced};
-        const rest=tieFit(), bounce=[];
+        const __ev=${JSON.stringify(!!EV)}, evs=[], safe=f=>{ try{ return f(); }catch(e){ return 'error: '+e.message; } };   // (#179: never throws into the check)
+        const rec=(kind,fit)=>{ if(__ev) evs.push({kind, fit:safe(()=>[...fit]), lastTs:safe(()=>lastTs), now:safe(()=>performance.now()), prevMood:safe(()=>prevMood),
+          transientUntil:safe(()=>transientUntil), tilt:safe(()=>[G.tilt.x,G.tilt.v]), gx:safe(()=>[G.gx.x,G.gx.v]), gy:safe(()=>[G.gy.x,G.gy.v])}); };
+        const rest=tieFit(), bounce=[]; rec('rest',rest);
         if(!${reduced}) {
           poke('happy',1500);
           const start=performance.now();
           while(performance.now()-start<1400) {
             await new Promise(r=>requestAnimationFrame(r));
-            if(prevMood==='happy') bounce.push(tieFit());
+            if(prevMood==='happy'){ bounce.push(tieFit()); rec('happy',bounce[bounce.length-1]); }
           }
         }
         const samples=[rest,...bounce];
         return {cues,motion:${reduced}||bounce.length>0,visible:samples.every(([visible])=>visible),
-          gap:Math.min(...samples.map(([,gap])=>gap))};`);
-      check(result.cues && result.motion && result.visible, "skull: both parts of the meeting tie are in frame at " + label, JSON.stringify(result));
-      check(result.gap >= 1 && result.gap <= 10, "skull: meeting tie clears the jaw at " + label, `minimum gap ${result.gap} body units`);
+          gap:Math.min(...samples.map(([,gap])=>gap)), happy:bounce.length, samples:__ev?evs:undefined};`);
+      const { samples: tieSamples, ...shown } = result;
+      const tieA = check(result.cues && result.motion && result.visible, "skull: both parts of the meeting tie are in frame at " + label, JSON.stringify(shown));
+      const tieB = check(result.gap >= 1 && result.gap <= 10, "skull: meeting tie clears the jaw at " + label, `minimum gap ${result.gap} body units`);
+      if (!(tieA && tieB)) await evidence(`skull-${label}`, async () => ({ "samples.json": JSON.stringify({ ...shown, samples: tieSamples ?? null }, null, 1), "page.png": await shot(tab) }));
     }
     await tab.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
     const ordinary = await ev(`setCharacter('snowflake');
