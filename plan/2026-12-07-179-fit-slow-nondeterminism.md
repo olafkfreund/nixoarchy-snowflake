@@ -171,6 +171,7 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 
 ## Deviations
 
+- Step 3: the forced-failure run's fast `test` job also failed, in test_action_search.py's cleanup (`OSError: [Errno 39] Directory not empty` on its Chromium profile). That file is untouched by this PR; it's another occasional flake, noted on #179.
 - Step 2 proofs: the skull gap forcing moved the tie's first part 8 units up, not 4, to be sure to cross the limit; the gaps came out at -3.05 to -3.28.
 - Step 2 proofs: `SIT.music=true; sitOn.music=true;` alone didn't draw the headphones in the idle state, so the pixel-difference proof also sets `info.look_music=true; info.look_beat=false;` like the music state does. Its first run passed and the evidence-error proof didn't reach the build, so both were run again with the stronger forcing.
 - Step 2 proofs: the opacity-only proof set 0.5 on both pages, not 0.5/1, so the pixels stay identical and only the opacity condition fails; it can't show which page gave which value.
@@ -197,6 +198,8 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 - 2: proof screenshot error (skull gap, shot throws) → FAIL the gap at all three labels; `evidence not written: skull-<label>/page.png: forced shot error` three times; all three samples.json kept
 - 3: 62dccf4 (.github/workflows/ci.yml)
 - 3: `actionlint .github/workflows/ci.yml` → no findings
+- 3: d44a0fe (temporary forced skull gap failure, reverted by e19071d) → run 48029208947 fit-slow failed as forced; artifact fit-artifacts (267933 bytes) with skull-<label>-samples.json and skull-<label>-page.png for all three labels
+- 4: `NIXI_FIT_ARTIFACTS=<new dir> nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py` (at 985f804) → 1/1 files passed; the folder was never created
 
 ## Review triage
 
