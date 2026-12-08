@@ -113,6 +113,7 @@ Revert the commits. The text buttons return.
 - 1: cf7210b (app/static/index.html)
 - 2: 7f41a9a (tests/react_fit.mjs)
 - 2: `nix develop .#ci -c python3 -B -m unittest test_react_fit` (from tests/) → Ran 1 test, OK, including "card: the five controls are icons on one row, each named and at least 24px"
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 110/110 files passed
 - 1: headless --disable-gpu screenshots of the card at Playing, Paused, no track and keyboard focus → one row of five icons in the theme's text colour, Play in place of Pause when paused, Pause/Next/Lyrics faded with no track, the focus ring on Next; card 224 × 104 px
 
 ## Review triage
