@@ -294,23 +294,26 @@ const c1 = await ev(`const c=$('#musCard'); return {open:!c.hidden, said:c.query
 eq([c1.open, c1.said, c1.q, c1.say], [true, "Song", [{action:"open"}], 0], "card: opens with structured track metadata and no speech");
 const regionCovers = async sel => ev(`const rs=window.__nat.filter(m=>m.startsWith('region:')).pop(); const R=(rs&&JSON.parse(rs.slice(7)))||[]; const r=document.querySelector('${sel}').getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2; return R.some(([a,b,w,h])=>x>=a&&x<=a+w&&y>=b&&y<=b+h);`);
 check(await regionCovers("#musChip") && await regionCovers("#musCard"), "card: sendRegion covers the chip and the card");
+const row = await ev(`const c=$('#musCard'), bs=[...c.querySelectorAll('.mbs button')].map(b=>{ const r=b.getBoundingClientRect(); return {top:Math.round(r.top), w:r.width, h:r.height, name:b.getAttribute('aria-label'), title:b.title, svg:!!b.querySelector('svg')}; });
+  return {n:bs.length, one:new Set(bs.map(b=>b.top)).size===1, big:bs.every(b=>b.w>=24&&b.h>=24), named:bs.every(b=>b.name&&b.name===b.title&&b.svg), h:Math.round(c.getBoundingClientRect().height), names:bs.map(b=>b.name)};`);
+check(row.n === 5 && row.one && row.big && row.named && row.h < 110, "card: the five controls are icons on one row, each named and at least 24px", row);
 for (const [label, phrase, say] of [["Next", "next", "Next track."], ["Quieter", "quieter", "Volume 40 percent."], ["Louder", "louder", "Volume 60 percent."]]) {
-  const at = await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.textContent==='${label}')`);
+  const at = await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.getAttribute('aria-label')==='${label}')`);
   await click(...at);
   const r = await ev(`return [window.__q.findLast(q=>q.action==='${phrase}')?.action, $('#musCard .mf').textContent, $('#musCard .mt').textContent];`);
   eq(r, [phrase, say, "Second song"], `card: ${label} shows feedback alongside the current track`);
 }
 await ev(`window.__qr.louder={status:'error'}; return 1;`);
-await click(...await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.textContent==='Louder')`));
+await click(...await centre(`[...document.querySelectorAll('#musCard .mbs button')].find(b=>b.getAttribute('aria-label')==='Louder')`));
 eq(await ev(`return [$('#musCard .mf').textContent, window.__say.length];`), ["Couldn’t do that.", 0], "card: an unhandled answer shows the fixed line");
 await ev(`delete window.__qr.louder; return 1;`);
 // Pause: the card and chip stay with Play when the music stops, until Play
 await click(...await centre(`$('#musCard .mp')`));
-eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').textContent];`), ["pause", "Play"], "card: Pause posts pause and turns into Play");
-const kept = await ev(`sitOn.music=false; sitSeen.music=false; RXS.delete('music'); sit({music:false}); rxCheck(); await new Promise(r=>setTimeout(r,100)); return [!$('#musCard').hidden, !$('#musChip').hidden, $('#musCard .mp').textContent];`);
+eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').getAttribute('aria-label')];`), ["pause", "Play"], "card: Pause posts pause and turns into Play");
+const kept = await ev(`sitOn.music=false; sitSeen.music=false; RXS.delete('music'); sit({music:false}); rxCheck(); await new Promise(r=>setTimeout(r,100)); return [!$('#musCard').hidden, !$('#musChip').hidden, $('#musCard .mp').getAttribute('aria-label')];`);
 eq(kept, [true, true, "Play"], "card: after its own Pause the card and chip stay with Play");
 await click(...await centre(`$('#musCard .mp')`));
-eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').textContent];`), ["play", "Pause"], "card: Play posts play");
+eq(await ev(`return [window.__q.findLast(q=>q.action==='pause'||q.action==='play')?.action, $('#musCard .mp').getAttribute('aria-label')];`), ["play", "Pause"], "card: Play posts play");
 const gone = await ev(`rxCheck(); await new Promise(r=>setTimeout(r,100)); return [$('#musCard').hidden, $('#musChip').hidden];`);
 eq(gone, [true, true], "card: music stopping on its own closes the card and the chip");
 // the close paths
@@ -416,7 +419,7 @@ const back = await ev(`window.__track.status="Playing"; sit({music:true}); sitOn
   for(let n=0;n<20&&b.dataset.p!=='pause';n++){
     await musRefresh(); await new Promise(resolve=>setTimeout(resolve,30));
   }
-  return [b.textContent, b.dataset.p, musKeep];`);
+  return [b.getAttribute("aria-label"), b.dataset.p, musKeep];`);
 eq(back, ["Pause", "pause", false], "after Pause, music playing again from outside resets the button to Pause");
 await ev(`rxReset(); window.fetch=window.fetch0; return 1;`);
 
