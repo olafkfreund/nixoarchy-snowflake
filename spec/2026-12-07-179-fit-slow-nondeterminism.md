@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 179
 intent: intent/2026-12-07-179-fit-slow-nondeterminism.md
 ---
