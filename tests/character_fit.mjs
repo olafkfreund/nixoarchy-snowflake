@@ -48,8 +48,10 @@ const evidence = async (name, build) => {
   const fs = await import("node:fs");
   try { fs.mkdirSync(EV, { recursive: true }); } catch (e) { console.log(`evidence not written: ${tag}: ${e.message}`); return; }
   for (const [f, data] of Object.entries(files || {})) {
-    if (data == null) continue;
-    try { fs.writeFileSync(`${EV}/${tag}-${f}`, data); } catch (e) { console.log(`evidence not written: ${tag}/${f}: ${e.message}`); }
+    let v = data;
+    if (typeof v === "function") try { v = await v(); } catch (e) { console.log(`evidence not written: ${tag}/${f}: ${e.message}`); continue; }   // (one failed capture keeps the rest)
+    if (v == null) continue;
+    try { fs.writeFileSync(`${EV}/${tag}-${f}`, v); } catch (e) { console.log(`evidence not written: ${tag}/${f}: ${e.message}`); }
   }
 };
 const shot = async tab => Buffer.from((await tab.send("Page.captureScreenshot", { format: "png" })).result.data, "base64");
@@ -108,15 +110,16 @@ if (mode === "pixels") {
     const lim = pixelId === 'devil' || name === "music" ? 0 : 8;
     if (!check(r[0] >= 0 && (name === "music" ? mine[name].opacity === 1 && base[name].opacity === 1 : true) && (pixelId === 'devil' || name === 'music' ? r[0] === 0 : r[0] <= r[1] * 0.0005),
       `${pixelId} pixels match origin/main: ${name}`, `${r[0]} of ${r[1]} px off by >${pixelId === 'devil' || name === "music" ? 0 : 8} (worst ${r[2]})${name === "music" ? `, opacity ${mine[name].opacity}/${base[name].opacity}` : ""}`)) await evidence(`${pixelId}-${name}`, async () => {
-      const mask = r[0] < 0 ? null : await cmp.ev(`const px=async b=>{ const bm=await createImageBitmap(await (await fetch('data:image/png;base64,'+b)).blob()); const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d'); c.drawImage(bm,0,0); return c.getImageData(0,0,bm.width,bm.height); };
+      let mask = null, maskErr = null;   // (a failed mask keeps the PNGs and the counts)
+      if (r[0] >= 0) try { mask = await cmp.ev(`const px=async b=>{ const bm=await createImageBitmap(await (await fetch('data:image/png;base64,'+b)).blob()); const c=new OffscreenCanvas(bm.width,bm.height).getContext('2d'); c.drawImage(bm,0,0); return c.getImageData(0,0,bm.width,bm.height); };
         const a=await px(${JSON.stringify(mine[name].png)}), b=await px(${JSON.stringify(base[name].png)}), m=new ImageData(a.width,a.height); let n=0;
         for(let i=0;i<a.data.length;i+=4){ const d=Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2])); if(d>${lim}){ m.data[i]=255; m.data[i+3]=255; n++; } }
         const c=new OffscreenCanvas(a.width,a.height); c.getContext('2d').putImageData(m,0,0); const u=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());
-        let s=''; for(let i=0;i<u.length;i+=32768) s+=String.fromCharCode(...u.subarray(i,i+32768)); return [btoa(s),n];`);
+        let s=''; for(let i=0;i<u.length;i+=32768) s+=String.fromCharCode(...u.subarray(i,i+32768)); return [btoa(s),n];`); } catch (e) { maskErr = e.message; }
       return { "mine.png": Buffer.from(mine[name].png, "base64"), "base.png": Buffer.from(base[name].png, "base64"),
-        "diff.png": mask && Buffer.from(mask[0], "base64"),
+        "diff.png": () => { if (maskErr) throw new Error(maskErr); return mask && Buffer.from(mask[0], "base64"); },
         "counts.json": JSON.stringify({ off: r[0], total: r[1], worst: r[2], mineSize: r[3], baseSize: r[4], threshold: lim,
-          opacity: name === "music" ? [mine[name].opacity, base[name].opacity] : null, maskOff: mask && mask[1] }) };
+          opacity: name === "music" ? [mine[name].opacity, base[name].opacity] : null, maskOff: mask && mask[1], maskError: maskErr }) };
     });
   }
   await done(cmp);
@@ -253,7 +256,7 @@ await ev("applyLook({...LOOK, character:__id}); return 1");
   const states = [["idle", "transientUntil=0; gazeHook=null;"], ["happy", "poke('happy',1e9); gazeHook=null;"], ["surprised", "poke('surprised',1e9); gazeHook=null;"],
     ["talk swell", "window.__rms=window.__rms||rms; rms=()=>1; poke('talking',1e9); gazeHook=null;"],
     ...[["left", -14, 0], ["right", 14, 0], ["up", 0, -10], ["down", 0, 10]].map(([n, x, y]) => [`gaze ${n}`, `transientUntil=0; window.gazeHook=()=>[${x},${y}];`])];
-  const r = await ev(`const c=CHARACTERS[__id], [fx,fy,fw,fh]=c.faceBox, out=[], evs={}, __ev=${JSON.stringify(!!EV)}; setCharacter(__id);
+  const r = await ev(`const c=CHARACTERS[__id], [fx,fy,fw,fh]=c.faceBox, out=[], evs={}, __ev=${JSON.stringify(!!EV && ID === "einstein")}; setCharacter(__id);
     const safe=f=>{ try{ return f(); }catch(e){ return 'error: '+e.message; } };   // (#179: a diagnostic read never throws into the check)
     const avoid=[...document.querySelectorAll('#body .avoid')].map(e=>[e,bodyBox(e)]);
     for(const [n,js] of ${JSON.stringify(states)}){ new Function(js)(); if(js.includes('rms=')) rms=()=>1; else if(window.__rms) rms=window.__rms;
@@ -276,7 +279,7 @@ await ev("applyLook({...LOOK, character:__id}); return 1");
   for (const [n, seen, inside, hits, box] of r[0]) if (!check(seen && inside && hits === 0, `${ID}: eyes inside faceBox, clear of .avoid (${n})`, `eyes ${box}${hits ? `, ${hits} .avoid hit` : ""}`)) {
     eyesFailed = true; await evidence(`${ID}-eyes-${n}`, async () => ({ "samples.json": JSON.stringify(r[2][n] ?? null, null, 1) }));
   }
-  if (eyesFailed) await evidence(`${ID}-eyes`, async () => ({ "page-end.png": await shot(tab) }));   // (taken after every state has run)
+  if (eyesFailed) await evidence(`${ID}-eyes`, async () => ({ "page-end.png": () => shot(tab) }));   // (taken after every state has run)
 }
 
 if (process.env.CHARACTER_ONLY === "face") await done(tab);   // (a quick run of just the face box)
@@ -665,7 +668,7 @@ if (newFace) {
       const { samples: tieSamples, ...shown } = result;
       const tieA = check(result.cues && result.motion && result.visible, "skull: both parts of the meeting tie are in frame at " + label, JSON.stringify(shown));
       const tieB = check(result.gap >= 1 && result.gap <= 10, "skull: meeting tie clears the jaw at " + label, `minimum gap ${result.gap} body units`);
-      if (!(tieA && tieB)) await evidence(`skull-${label}`, async () => ({ "samples.json": JSON.stringify({ ...shown, samples: tieSamples ?? null }, null, 1), "page.png": await shot(tab) }));
+      if (!(tieA && tieB)) await evidence(`skull-${label}`, async () => ({ "samples.json": JSON.stringify({ ...shown, samples: tieSamples ?? null }, null, 1), "page.png": () => shot(tab) }));
     }
     await tab.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
     const ordinary = await ev(`setCharacter('snowflake');
