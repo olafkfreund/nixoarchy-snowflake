@@ -171,11 +171,28 @@ Revert the commits. The checks are unchanged, so nothing else needs undoing.
 
 ## Deviations
 
-None yet.
+- Step 2 proofs: the skull gap forcing moved the tie's first part 8 units up, not 4, to be sure to cross the limit; the gaps came out at -3.05 to -3.28.
+- Step 2 proofs: `SIT.music=true; sitOn.music=true;` alone didn't draw the headphones in the idle state, so the pixel-difference proof also sets `info.look_music=true; info.look_beat=false;` like the music state does. Its first run passed and the evidence-error proof didn't reach the build, so both were run again with the stronger forcing.
+- Step 2: the skull's printed result now carries `happy` (the happy-reading count) as well; `samples` stays out of it.
 
 ## Evidence
 
-None yet.
+- 1: 5896c48 (tests/character_fit.mjs)
+- 1: `python3 -B -m unittest test_character_fit.CharacterFit.test_robot` → OK
+- 2: 7b85964 (tests/character_fit.mjs)
+- 2: `NIXI_FIT_ARTIFACTS=<new dir> python3 -B -m unittest CharacterFit.test_einstein CharacterFit.test_skull CharacterFit.test_snowflake_pixels_match_origin_main` → Ran 3 tests, OK; the folder was never created
+- 2: proof pixel difference (idle music on "mine") → FAIL idle 5946 of 156400 px; mine.png, base.png, diff.png, counts.json; maskOff 5946 = off 5946
+- 2: proof allowed difference (2×2 rect on "mine") → OK, no files
+- 2: proof size mismatch (viewport 341) → FAIL every state "-1 of 0"; mine.png, base.png, counts.json with mineSize [341,460] and baseSize [340,460]; no diff.png
+- 2: proof opacity only (0.5 on both) → FAIL music "0 of 156400 px, opacity 0.5/0.5"; counts.json opacity [0.5,0.5]
+- 2: proof evidence error (build throws, with the pixel difference) → FAIL idle printed, then `evidence not written: snowflake-idle: forced build error`, then happy, surprised, bar, music and tile print ok; summary "1 failed: snowflake pixels match origin/main: idle"; no files
+- 2: proof einstein (gaze down [0,30]) → FAIL gaze down; samples.json with 10 records, every field, no read errors; page-end.png
+- 2: proof skull gap (tie part 8 up) → FAIL the gap at all three labels (-3.05 to -3.28); samples.json happy 85 = 85 happy records (0 = 0 with reduced motion); page.png
+- 2: proof skull visibility (one tie part hidden) → FAIL in-frame at all three labels, and the gap check still prints ok at all three (1.8, 2.19, 1.69)
+- 2: proof variable unset (einstein forcing) → the same FAIL message; nothing written
+- 2: every evidence PNG decodes (22 files)
+- 3: 62dccf4 (.github/workflows/ci.yml)
+- 3: `actionlint .github/workflows/ci.yml` → no findings
 
 ## Review triage
 
