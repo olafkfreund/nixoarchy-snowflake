@@ -37,7 +37,22 @@ class Tab {
   go(url) { return this.load("Page.navigate", { url }); }
   close() { return fetch(`http://127.0.0.1:${port}/json/close/${this.t.id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {}); }
 }
-const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
+const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); return ok; };
+// what a failing check saw (#179): written only when NIXI_FIT_ARTIFACTS is set, and never throws into a check
+const EV = process.env.NIXI_FIT_ARTIFACTS || "";
+const evidence = async (name, build) => {
+  if (!EV) return;
+  const tag = String(name).replace(/[^A-Za-z0-9._-]+/g, "_");
+  let files;
+  try { files = await build(); } catch (e) { console.log(`evidence not written: ${tag}: ${e.message}`); return; }
+  const fs = await import("node:fs");
+  try { fs.mkdirSync(EV, { recursive: true }); } catch (e) { console.log(`evidence not written: ${tag}: ${e.message}`); return; }
+  for (const [f, data] of Object.entries(files || {})) {
+    if (data == null) continue;
+    try { fs.writeFileSync(`${EV}/${tag}-${f}`, data); } catch (e) { console.log(`evidence not written: ${tag}/${f}: ${e.message}`); }
+  }
+};
+const shot = async tab => Buffer.from((await tab.send("Page.captureScreenshot", { format: "png" })).result.data, "base64");
 const done = async (...tabs) => { for (const t of tabs) await t.close(); console.log(fails.length ? `\n${fails.length} failed: ${fails.join(", ")}` : "\nall ok"); process.exit(fails.length ? 1 : 0); };
 
 // ---------- the pixel comparison: the same state drawn by this page and by origin/main ----------
