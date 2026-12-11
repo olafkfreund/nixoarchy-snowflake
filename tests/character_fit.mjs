@@ -678,6 +678,52 @@ if (newFace) {
     check(ordinary[0]==="translate(0 0)"&&ordinary[1]==="", "skull: switching characters restores Snowflake's tie placement", ordinary);
     await ev("applyLook({...LOOK,skin:'none'}); await wxSet({}); return 1");
     check(await ev("return +SIT_P.tie.getAttribute('opacity')<.05"), "skull: the tie fades after the meeting ends");
+    // #184: the scarf and the tie sit under his teeth, even with the jaw at its lowest (fxJawO drops it 4 units)
+    await ev(`const jaw=()=>$('#body .tJaw');
+      window.jawLow=on=>{ jaw().style.cssText=on?'animation:none!important;transform:translateY(4px)':''; };
+      const pts=(el,n)=>{ const m=$('#body').getScreenCTM().inverse().multiply(el.getScreenCTM()), len=el.getTotalLength();
+        return Array.from({length:n},(_,i)=>el.getPointAtLength(len*i/(n-1)).matrixTransform(m)); };
+      const unit=el=>{ const m=$('#body').getScreenCTM().inverse().multiply(el.getScreenCTM()); return Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)); };
+      // the smallest gap, body units, from each tooth's painted bottom to the painted top of paths over its x-range
+      window.clears=(paths,stroke)=>{ const teeth=[...jaw().querySelectorAll('path')]; if(teeth.length!==6) return {gap:-99,n:0,teeth:teeth.length};
+        const over=paths.flatMap(el=>pts(el,200).map(q=>({x:q.x,y:q.y-stroke/2*unit(el)}))); let gap=Infinity, n=0;
+        for(const t of teeth){ const tp=pts(t,64), x0=Math.min(...tp.map(q=>q.x)), x1=Math.max(...tp.map(q=>q.x)), bottom=Math.max(...tp.map(q=>q.y))+.75*unit(t);
+          const above=over.filter(q=>q.x>=x0&&q.x<=x1); if(!above.length) continue;
+          n++; gap=Math.min(gap,Math.min(...above.map(q=>q.y))-bottom); }
+        return {gap:+gap.toFixed(2),n,teeth:teeth.length}; };
+      window.inFrame=el=>{ const r=el.getBoundingClientRect(), m=el.getScreenCTM(), s=1.25*Math.max(Math.hypot(m.a,m.b),Math.hypot(m.c,m.d));
+        return r.width>3&&r.height>3&&r.left-s>=3&&r.top-s>=3&&r.right+s<=337&&r.bottom+s<=457; };
+      window.zoomTo=async k=>{ ZOOM.nk=k; document.documentElement.style.setProperty('--nk',k); let a='';
+        for(let i=0;i<20;i++){ await wxSleep(100); const b=getComputedStyle($('#stage')).transform; if(b===a) break; a=b; } };
+      return 1`);
+    // O4: the meeting tie, jaw at its lowest
+    const tie = await ev(`await wxSet({meeting:true}); for(let i=0;i<80&&+SIT_P.tie.getAttribute('opacity')<.95;i++) await wxSleep(50);
+      jawLow(true); await raf2(); const r=clears([...SIT_P.tie.querySelectorAll('path')].slice(0,2),2.5); jawLow(false); await wxSet({}); return r;`);
+    check(tie.gap >= 1 && tie.n > 0, "skull: the tie clears his teeth with the jaw open", JSON.stringify(tie));
+    // O1, O2: the weather scarf, at two sizes, at rest and with the jaw at its lowest; in frame through a bounce
+    for (const size of [.75, 1.25]) {
+      const r = await ev(`await zoomTo(${size}); await wxSet({cold:1}); for(let i=0;i<80&&+SIT_P.sc.getAttribute('opacity')<.95;i++) await wxSleep(50);
+        const band=SIT_P.sc.querySelector('path'), out={on:+SIT_P.sc.getAttribute('opacity')>.95};
+        out.rest=clears([band],2.5); jawLow(true); await raf2(); out.low=clears([band],2.5); jawLow(false);
+        const shown=()=>+SIT_P.sc.getAttribute('opacity')>.95&&inFrame(band)&&inFrame(SIT_P.scT);
+        const tails=new Set(), frames=[shown()]; let happy=0;
+        if(!REDUCED.matches){ poke('happy',1500); const t0=performance.now();
+          while(performance.now()-t0<1400){ await new Promise(r=>requestAnimationFrame(r)); if(prevMood!=='happy') continue;
+            happy++; tails.add(SIT_P.scT.getAttribute('transform')); frames.push(shown()); } }
+        out.frame=frames.every(Boolean); out.frames=frames.length; out.happy=happy; out.swings=REDUCED.matches||(happy>0&&tails.size>1); return out;`);
+      const teeth = check(r.on && r.rest.gap >= 1 && r.rest.n === 6, `skull: the scarf clears his teeth at ${size} (rest)`, JSON.stringify(r.rest))
+        & check(r.on && r.low.gap >= 1 && r.low.n === 6, `skull: the scarf clears his teeth at ${size} (jaw open)`, JSON.stringify(r.low));
+      const look = check(r.on && r.frame && r.swings, `skull: the scarf band and tail are in frame and the tail swings at ${size}`, JSON.stringify({on:r.on,frame:r.frame,frames:r.frames,happy:r.happy,swings:r.swings}));
+      if (!(teeth && look)) await evidence(`skull-scarf-${size}`, async () => ({ "result.json": JSON.stringify(r, null, 1), "page.png": () => shot(tab) }));
+    }
+    await ev("await wxSet({}); await zoomTo(1); return 1");
+    // O3: every other character keeps its scarf at its own neck anchor
+    const others = await ev(`const bad=[];
+      for(const [k,c] of Object.entries(CHARACTERS)){ if(k==='skull'||!bodyFits(c,'scarf')) continue; setCharacter(k);
+        const [dx,dy]=c.anchors.neck||[0,0], a=SIT_P.sc.closest('.anc'), t=a.getAttribute('transform'), p=a.firstElementChild.getAttribute('transform')||'';
+        if(t!==\`translate(\${dx} \${dy})\`||p) bad.push(k+': '+t+' '+p); }
+      setCharacter('skull'); return bad;`);
+    check(others.length === 0, "skull: every other character keeps its scarf at its neck anchor", others.join(", "));
     if (fails.length) await done(tab);
   }
   const cases = [];
