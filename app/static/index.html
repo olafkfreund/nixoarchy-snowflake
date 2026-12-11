@@ -1454,7 +1454,7 @@ function drawTie(par){
 function drawSit(L){ const bk=$('#sitBack'), fr=$('#sitFront'); if(!bk||!fr) return null; bk.innerHTML=''; fr.innerHTML='';
   const acc=L.skinColor||L.pupL, R=at=>({...at,'stroke-linejoin':'round','stroke-linecap':'round'});
   const prop=(par,anchor,fit)=>sv('g',{opacity:0},sv('g',{class:'anc','data-a':anchor,'data-fit':fit},par));
-  const nc=prop(fr,'head','nightcap'), ph=prop(fr,'head','party'), bn=prop(fr,'head','beanie'), sc=sv('g',{opacity:0},sv('g',{},sv('g',{class:'anc','data-a':'neck','data-fit':'scarf'},fr)));   // (a placement group under .anc, as the tie has)   // top zone, drawn first: the headphone band passes in front
+  const nc=prop(fr,'head','nightcap'), ph=prop(fr,'head','party'), bn=prop(fr,'head','beanie'), sc=sv('g',{opacity:0},sv('g',{},sv('g',{class:'anc','data-a':'neck','data-fit':'scarf'},fr)));   // top zone, drawn first: the headphone band passes in front; the scarf has a placement group under its .anc, as the tie has
   const tie=drawTie(fr); tie.setAttribute('opacity',0);
   const hb=prop(bk,'face','headphones'), bd=sv('g',{},hb), hf=prop(fr,'face','headphones'), gl=prop(fr,'face','glasses'), sh=prop(fr,'face','shades');
   const wh=L.whiteL, pc=L.pupL, pd=shade(pc,-.3);
