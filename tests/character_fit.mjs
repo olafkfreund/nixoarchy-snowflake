@@ -718,7 +718,8 @@ if (newFace) {
     // O3: every other character keeps its scarf at its own neck anchor
     const others = await ev(`const bad=[];
       for(const [k,c] of Object.entries(CHARACTERS)){ if(k==='skull'||!bodyFits(c,'scarf')) continue; setCharacter(k);
-        const [dx,dy]=c.anchors.neck||[0,0], t=SIT_P.sc.closest('.anc').getAttribute('transform'); if(t!==\`translate(\${dx} \${dy})\`) bad.push(k+': '+t); }
+        const [dx,dy]=c.anchors.neck||[0,0], a=SIT_P.sc.closest('.anc'), t=a.getAttribute('transform'), p=a.firstElementChild.getAttribute('transform')||'';
+        if(t!==\`translate(\${dx} \${dy})\`||p) bad.push(k+': '+t+' '+p); }
       setCharacter('skull'); return bad;`);
     check(others.length === 0, "skull: every other character keeps its scarf at its neck anchor", others.join(", "));
     if (fails.length) await done(tab);
