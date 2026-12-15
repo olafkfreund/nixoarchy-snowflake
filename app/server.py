@@ -272,7 +272,7 @@ DEFAULTS = {
     "peers_asked": False,
     "step_aside": True,                     # slide out of the way while nixi's card is open
     "idle_mode": "shrink",                  # when idle: off (stay) | shrink (peek at the edge) | doze
-    "ambient_system": True, "meetingai_on": False, "ambient_calendar": False, "ambient_weather": False,
+    "ambient_system": True, "meetingai_on": False, "camera": False, "camera_device": "/dev/video0", "ambient_calendar": False, "ambient_weather": False,
     # desktop awareness (#133): all off but the per-category sound and the spoken categories
     "proactive": False, "reactions": False, "news_watch": False, "notifications_takeover": False, "notify_details": False, "notify_speak": ["meeting"], "agent_voice_mute": [],
     "phone_on": False,                                               # the phone through Flux (#231): off
@@ -310,13 +310,14 @@ DEFAULTS = {
 
 LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mic_cmd", "cwd", "claude_bin",
                         "extra_args", "piper_voice", "projects", "voice_prompt", "quick_actions", "workout",
-                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode", "music_online_lyrics"))
+                        "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode", "music_online_lyrics",
+                        "camera_device"))
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
         "lean", "nixi_lean", "partial_messages", "mic_auto", "update_check", "stt_prewarm", "eleven_on", "wake_word",
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
-        "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "ambient_calendar",
+        "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "camera", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
         "phone_on", "whatsapp_on", "mail_on", "notify_sound", "look_meeting", "look_music", "look_beat",
         "notify_speak_subject", "look_fullscreen", "react_load", "react_break", "react_welcome",
@@ -438,6 +439,8 @@ def load_config():
                 user.pop("connectors")
             if not isinstance(user.get("nixi_lean", False), bool):     # a JSON boolean only: "false" must not turn it on
                 user.pop("nixi_lean")
+            if not isinstance(user.get("camera", False), bool):        # same for the camera (#187)
+                user.pop("camera")
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -544,6 +547,7 @@ class State:
         self.lock = threading.Lock()
         self.proc = None
         self.stopped = False
+        self.cam_proc = None                         # the webcam grab while it runs, so Stop can kill it (#187)
         s = {}
         try:
             s = json.loads(STATE_PATH.read_text())
@@ -1633,6 +1637,106 @@ def capture(kind):
             raise RuntimeError("the clipboard is empty")
         return {"kind": "clip", "text": text[:12000], "label": f"clipboard ({len(text)} chars)"}
     raise RuntimeError("unknown capture")
+
+
+# ---------------------------------------------------------------- the webcam (#187): one frame, only when you ask
+CAM_MAX_BYTES = 1_000_000                                      # the bridge's limit for one image
+CAM_DEVICE_RE = re.compile(r"/dev/video\d+|/dev/v4l/by-id/[^/]+")
+
+
+def _cams_dir():
+    """$XDG_RUNTIME_DIR/nixi-companion/cam, or None without a private runtime folder (never a shared temp fallback)."""
+    rt = os.environ.get("XDG_RUNTIME_DIR") or ""
+    try:
+        if not os.path.isabs(rt) or os.stat(rt).st_uid != os.getuid() or not os.path.isdir(rt):
+            return None
+    except OSError:
+        return None
+    return Path(rt) / "nixi-companion" / "cam"
+
+
+def _cams_reset():
+    """At start: empty the frame folder (a crash can leave one). Skipped, never fatal, without a private folder."""
+    d = _cams_dir()
+    if d is None:
+        return
+    d.mkdir(parents=True, exist_ok=True)
+    d.chmod(0o700)
+    for f in d.iterdir():
+        f.unlink(missing_ok=True)
+
+
+def privacy_block():
+    """Why the camera must not look right now, or None. Fresh and fail-closed: never Ambient's flags, which the
+    reaction settings switch off."""
+    locked = Desk.locked()
+    if locked is None:
+        return "I can't tell if the screen is locked"
+    if locked:
+        return "the screen is locked"
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    now = datetime.datetime.now().astimezone()
+    if (state / "meeting-mode" / "active").exists() or any(0 < (st - now).total_seconds() <= 60 for st, _, _ in Ambient.events):
+        return "you're in a meeting"
+    if Ambient.phone_call:
+        return "you're on a call"
+    if phone_on_screen():
+        return "phone messages are on screen"
+    return None
+
+
+def capture_camera(live=False):
+    """One webcam frame for this turn → attachment dict. Raises RuntimeError with what to tell the user."""
+    if CFG.get("camera") is not True:
+        raise RuntimeError("the camera is off — turn it on in Settings")
+    d = _cams_dir()
+    if d is None:
+        raise RuntimeError("no private folder for pictures")
+    why = privacy_block()
+    if why:
+        raise RuntimeError(f"not now: {why}")
+    dev, ffmpeg = str(CFG.get("camera_device") or ""), shutil.which("ffmpeg")
+    if not CAM_DEVICE_RE.fullmatch(dev):
+        raise RuntimeError("camera_device must be /dev/videoN or /dev/v4l/by-id/…")
+    try:
+        is_cam = stat.S_ISCHR(os.stat(dev).st_mode)
+    except OSError:
+        is_cam = False
+    if not ffmpeg or not is_cam:
+        raise RuntimeError("no camera found" if ffmpeg else "no ffmpeg — can't use the camera")
+    d.mkdir(parents=True, exist_ok=True)
+    d.chmod(0o700)
+    out = d / f"cam-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.jpg"
+    try:
+        # the first frames are dark while auto-exposure settles; the device is open for this grab only, so the LED is honest
+        p = subprocess.Popen([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "v4l2", "-i", dev,
+                              "-vf", "select=gte(n\\,5)", "-frames:v", "1", "-y", str(out)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=pdeathsig_preexec)
+        ST.cam_proc = p
+        try:
+            _, err = p.communicate(timeout=8)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise RuntimeError("camera failed: timed out")
+        finally:
+            ST.cam_proc = None
+        err = (err or b"").decode(errors="replace")
+        if p.returncode != 0 or not out.exists():
+            if "busy" in err.lower():
+                raise RuntimeError("camera in use")
+            raise RuntimeError("camera failed: " + (err.strip()[-200:] or f"exit {p.returncode}"))
+        out = _shrink(out)
+        if out.stat().st_size > CAM_MAX_BYTES:
+            raise RuntimeError("the picture is too large")
+        why = privacy_block()                              # it may have changed while the camera was open
+        if why:
+            raise RuntimeError(f"not now: {why}")
+        return {"kind": "camera", "path": str(out), "label": "webcam", "live": bool(live)}
+    except BaseException:
+        out.unlink(missing_ok=True)
+        out.with_suffix(".jpg").unlink(missing_ok=True)
+        raise
 
 
 def attach_prompt(atts):
@@ -11359,7 +11463,7 @@ def state_info():
         "phone_on": CFG.get("phone_on") is True, "phone_status": phone_status(),
         "whatsapp_available": bool(WA_CONFIG), "whatsapp_on": bool(WA_CONFIG and CFG.get("whatsapp_on")),
         "phone_devices": phone_devices(),
-        "meetingai_on": CFG.get("meetingai_on") is True,
+        "meetingai_on": CFG.get("meetingai_on") is True, "camera": CFG.get("camera") is True,
         "mail_on": CFG.get("mail_on") is True, "mail_accounts": CFG.get("mail_accounts") or [], "mail_model": CFG.get("mail_model") or "",
         "agent_voice_mute": CFG.get("agent_voice_mute") or [],
         "workout": CFG.get("workout") or [], "water_every": CFG.get("water_every") or 0,
@@ -11905,6 +12009,10 @@ class Handler(BaseHTTPRequestHandler):
                     stages_off()
                 if isinstance(b.get("meetingai_on"), bool):
                     upd["meetingai_on"] = b["meetingai_on"]
+                if "camera" in b:                        # a JSON boolean only: "false" must never switch the camera on (#187)
+                    if not isinstance(b["camera"], bool):
+                        return self._json({"error": "camera must be true or false"}, 400)
+                    upd["camera"] = b["camera"]
                 if "mail_on" in b:
                     upd["mail_on"] = bool(b["mail_on"])
                 if "phone_on" in b:
@@ -12179,14 +12287,16 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.talking_until(time.monotonic() + (60 if b.get("on") else 0.8), b.get("follow", True) is not False)
                 return self._json({"ok": True})
             if p == "/api/capture":
+                b = json.loads(self._body() or b"{}")
+                kind = b.get("kind", "screen")
+                if kind == "camera":                  # the camera is taken only inside a turn you asked for (#187)
+                    return self._json({"error": "forbidden"}, 403)
                 if BRIDGED:
                     return self._json({"error": "off in nixi mode"}, 403)
                 if mail_on_screen():                  # a picture of the screen would carry the mail (#210)
                     return self._json({"error": "mail is on screen"}, 403)
                 if phone_on_screen():                 # ...or the texts and the caller (#231)
                     return self._json({"error": "phone messages are on screen"}, 403)
-                b = json.loads(self._body() or b"{}")
-                kind = b.get("kind", "screen")
                 if not full:                          # Claude's commands may look at the screen, never your clipboard
                     if kind not in ("window", "screen"):
                         return self._json({"error": "forbidden"}, 403)
@@ -12753,6 +12863,7 @@ def main():
         warm_tts()
     threading.Thread(target=_voices_then_warm, daemon=True).start()
     Wake.ensure()
+    _cams_reset()                                     # (frames a crash left behind; #187)
     Ambient.start()
     Mirror.start()
     Inbox.start()
