@@ -122,9 +122,17 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 
 ## Deviations
 
-None yet.
+- **Step 1, `app/lang/nb.json` and `app/lang/pl.json`.** `tests/test_lang.py:369` requires every English key in
+  every language file, so English alone (as planned) fails it. Both get a translated `page.cam_off` line, in the
+  style of their `phone.off` lines.
 
 ## Evidence
+
+- 1 red: new cases on the old page → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → FAILED, 9 CUT lines (the 4 longer requests, the 5 camera-off replies)
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
+- O1: tests/camera_fit.mjs (camera off: 5 local replies naming Settings → Camera; attached "read this" keeps its attachment; follow-up goes to the agent)
+- O2: tests/camera_fit.mjs (4 longer requests: one camera attachment, whole text as the prompt)
+- O3: tests/camera_fit.mjs (12 text cases incl. "look at me.txt in the project", "how do I look today's orders up?"; follow-up longer request; "look at this stack trace" carries only the window shot)
 
 ## Review triage
 
