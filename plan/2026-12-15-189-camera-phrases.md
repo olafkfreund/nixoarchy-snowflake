@@ -141,6 +141,7 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 - 2: docs/GUIDE.md (## Camera: camera-off line, longer requests in the first row, whole-request note on the second, follow-up note; read back)
 - review red: the review's cases on 28a57d6 → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → 0/1 files passed, 4 CUT lines (2 dash requests, the sudo question, the quick action)
 - review: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
+- suite: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on e7d0f82 → 113/113 files passed
 - O1: tests/camera_fit.mjs (camera off: 5 local replies naming Settings → Camera; attached "read this" keeps its attachment; follow-up goes to the agent)
 - O2: tests/camera_fit.mjs (4 longer requests: one camera attachment, whole text as the prompt)
 - O3: tests/camera_fit.mjs (12 text cases incl. "look at me.txt in the project", "how do I look today's orders up?"; follow-up longer request; "look at this stack trace" carries only the window shot)
