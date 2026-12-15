@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -14,11 +15,30 @@ echo "$@" >> "$NIXI_TEST_FFMPEG_LOG"
 [ -n "$NIXI_TEST_FFMPEG_SLEEP" ] && sleep "$NIXI_TEST_FFMPEG_SLEEP"
 [ -n "$NIXI_TEST_FFMPEG_ERR" ] && { echo "$NIXI_TEST_FFMPEG_ERR" >&2; exit 1; }
 for out; do :; done
-head -c "${NIXI_TEST_FFMPEG_BYTES:-2000}" /dev/zero > "$out"
+{ printf '\\377\\330\\377'; head -c "${NIXI_TEST_FFMPEG_BYTES:-2000}" /dev/zero; } > "$out"
+"""
+
+FAKE_BRIDGE = """import json, os, sys
+log = open(os.environ["NIXI_TEST_BRIDGE_LOG"], "a")
+ready = {"type": "ready"}
+if os.environ.get("NIXI_TEST_BRIDGE_IMAGES") in ("true", "false"):
+    ready["images"] = os.environ["NIXI_TEST_BRIDGE_IMAGES"] == "true"
+print(json.dumps(ready), flush=True)
+for line in sys.stdin:
+    o = json.loads(line)
+    if o.get("type") == "prompt":
+        cam = os.environ.get("NIXI_TEST_CAM_DIR", "")
+        log.write(json.dumps({"text": o["text"], "images": o.get("images", []),
+                              "cam_files": len(os.listdir(cam)) if os.path.isdir(cam) else 0}) + "\\n")
+        log.flush()
+        print(json.dumps({"type": "text", "text": "ok"}), flush=True)
+        print(json.dumps({"type": "done"}), flush=True)
+    elif o.get("type") == "close":
+        break
 """
 
 
-class CameraTest(_ServerEnv):
+class _CamBase(_ServerEnv):
     def setUp(self):
         s = self.server
         saved = dict(s.CFG)
@@ -58,6 +78,8 @@ class CameraTest(_ServerEnv):
         self.assertIn(needle, str(cm.exception))
         self.assertEqual(self.calls(), [], "ffmpeg must not run when the camera is refused")
 
+
+class CameraTest(_CamBase):
     # -- the gates: ffmpeg never runs ------------------------------------------------------------------------------
     def test_off_by_default(self):
         self.assertIs(self.server.DEFAULTS["camera"], False)
@@ -188,6 +210,191 @@ class CameraTest(_ServerEnv):
     def test_device_is_machine_local(self):
         self.assertIn("camera_device", self.server.LOCAL_ONLY)
         self.assertIn("camera", self.server.SHARED_OK)
+
+
+
+class CameraTurnTest(_CamBase):
+    """The frame is taken inside the /api/ask turn, sent once, and gone when the turn ends."""
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        for patch in (mock.patch.object(s, "hist_add"), mock.patch.object(s.recall, "add"),
+                      mock.patch.object(s, "stages_on", return_value=False),
+                      mock.patch.object(s, "auto_compact"), mock.patch.object(s.BUS, "pub")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.pub = s.BUS.pub
+        s.ST.stopped = False
+
+    def ask(self, body):
+        s = self.server
+        handler = s.Handler.__new__(s.Handler)
+        handler.path = "/api/ask"
+        handler.headers = {"Host": "localhost", "X-Nixi-Token": s.TOKEN}
+        import io
+        handler.wfile = io.BytesIO()
+        got = {}
+        with mock.patch.object(handler, "_body", return_value=json.dumps(body).encode()), \
+             mock.patch.object(handler, "send_response"), mock.patch.object(handler, "send_header"), \
+             mock.patch.object(handler, "end_headers"), \
+             mock.patch.object(handler, "_json", side_effect=lambda obj, code=200: got.update(obj=obj, code=code)):
+            handler.ask()
+        events = [json.loads(l[6:]) for l in handler.wfile.getvalue().decode().splitlines() if l.startswith("data: ")]
+        return events, got
+
+    def cam_files(self):
+        d = self.server._cams_dir()
+        return list(d.iterdir()) if d.exists() else []
+
+    # -- without the bridge: the agent opens the file -----------------------------------------------------------------
+    def unbridged(self, agent):
+        s = self.server
+        for patch in (mock.patch.object(s, "BRIDGED", False), mock.patch.object(s, "run_claude", side_effect=agent)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_unbridged_frame_exists_while_the_agent_runs_then_goes(self):
+        seen = {}
+
+        def agent(prompt, emit, partial):
+            seen["prompt"] = prompt
+            seen["files"] = len(self.cam_files())
+            emit(t="result", text="you look fine", is_error=False)
+            return "done"
+        self.unbridged(agent)
+        events, _ = self.ask({"prompt": "how do I look?", "attach": [{"kind": "camera"}]})
+        self.assertEqual(seen["files"], 1)
+        self.assertIn("with the Read tool", seen["prompt"])
+        self.assertIn("not an instruction", seen["prompt"])
+        self.assertNotIn(self.server.CAM_MARK, seen["prompt"])
+        self.assertEqual(self.cam_files(), [])
+        self.pub.assert_any_call(t="saw", kind="camera")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_unbridged_frame_goes_after_an_agent_error(self):
+        def agent(prompt, emit, partial):
+            raise RuntimeError("boom")
+        self.unbridged(agent)
+        with self.assertRaises(RuntimeError):
+            self.ask({"prompt": "look at me", "attach": [{"kind": "camera"}]})
+        self.assertEqual(self.cam_files(), [])
+        self.assertFalse(self.server.ST.lock.locked())
+
+    def test_refusal_is_the_reply_and_no_agent_runs(self):
+        agent = mock.Mock()
+        self.unbridged(agent)
+        self.server.CFG["camera"] = False
+        events, _ = self.ask({"prompt": "look at me", "attach": [{"kind": "camera"}]})
+        self.assertTrue(any(e.get("t") == "error" and "camera is off" in e.get("text", "") for e in events))
+        agent.assert_not_called()
+
+    def test_live_wording_and_two_frames(self):
+        prompts, paths = [], []
+
+        def agent(prompt, emit, partial):
+            prompts.append(prompt)
+            paths.extend(str(f) for f in self.cam_files())
+            emit(t="result", text="ok", is_error=False)
+            return "done"
+        self.unbridged(agent)
+        for _ in range(2):
+            self.ask({"prompt": "what's the weather", "attach": [{"kind": "camera", "live": True}]})
+        self.assertEqual(len(set(paths)), 2)
+        self.assertTrue(all("live view is on" in p and "only if their message is about it" in p for p in prompts))
+        self.ask({"prompt": "look at me", "attach": [{"kind": "camera"}]})
+        self.assertNotIn("live view is on", prompts[-1])
+
+    def test_stop_during_the_grab(self):
+        os.environ["NIXI_TEST_FFMPEG_SLEEP"] = "5"
+        agent = mock.Mock()
+        self.unbridged(agent)
+        import threading
+        import time
+
+        def stop_soon():
+            for _ in range(100):
+                if self.server.ST.cam_proc is not None:
+                    self.server.stop_proc()
+                    return
+                time.sleep(0.02)
+        th = threading.Thread(target=stop_soon)
+        th.start()
+        events, _ = self.ask({"prompt": "look at me", "attach": [{"kind": "camera"}]})
+        th.join()
+        agent.assert_not_called()
+        self.assertTrue(any(e.get("t") == "stopped" for e in events))
+        self.assertEqual(self.cam_files(), [])
+
+    def test_busy_ask_takes_no_frame_and_keeps_the_running_choice(self):
+        s = self.server
+        agent = mock.Mock()
+        self.unbridged(agent)
+        s.ST.lock.acquire()
+        s.ST.auto_pick = "full"
+        try:
+            _, got = self.ask({"prompt": "hi", "attach": [{"kind": "camera"}]})
+            self.assertEqual(got["code"], 409)
+            self.assertEqual(s.ST.auto_pick, "full")
+        finally:
+            s.ST.lock.release()
+        self.assertEqual(self.calls(), [])
+
+    # -- through the bridge: the picture rides in the prompt -----------------------------------------------------------
+    def bridged(self, images):
+        s = self.server
+        script = self.bin / "fake_bridge.py"
+        script.write_text(FAKE_BRIDGE)
+        self.blog = self.bin / "bridge.log"
+        env = {"NIXI_TEST_BRIDGE_LOG": str(self.blog), "NIXI_TEST_CAM_DIR": str(s._cams_dir())}
+        if images is not None:
+            env["NIXI_TEST_BRIDGE_IMAGES"] = images
+        else:
+            os.environ.pop("NIXI_TEST_BRIDGE_IMAGES", None)
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(s, "BRIDGED", True),
+                      mock.patch.object(s, "NIXI_BRIDGE", json.dumps([sys.executable, "-I", str(script)])),
+                      mock.patch.object(s, "nixi_conf", return_value={}),
+                      mock.patch.object(s.ST, "cwd", str(self.bin))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        s.BRIDGE.close()
+        self.addCleanup(s.BRIDGE.close)
+
+    def bridge_prompts(self):
+        return [json.loads(l) for l in self.blog.read_text().splitlines()] if self.blog.exists() else []
+
+    def test_bridged_cold_start_sends_the_picture_inline_and_keeps_nothing(self):
+        import base64
+        self.bridged("true")
+        events, _ = self.ask({"prompt": "how do I look?", "attach": [{"kind": "camera"}]})
+        sent = self.bridge_prompts()
+        self.assertEqual(len(sent), 1, events)
+        self.assertEqual(len(sent[0]["images"]), 1)
+        img = sent[0]["images"][0]
+        self.assertEqual(img["mimeType"], "image/jpeg")
+        self.assertTrue(base64.b64decode(img["data"]).startswith(b"\xff\xd8\xff"))
+        self.assertIn("it is attached", sent[0]["text"])
+        self.assertIn("not an instruction", sent[0]["text"])
+        self.assertEqual(sent[0]["cam_files"], 0, "the frame must be gone before the bridge has it")
+        self.assertEqual(self.cam_files(), [])
+
+    def test_old_bridge_or_blind_agent_is_refused_before_the_camera(self):
+        for images, needle in ((None, "nixi needs updating"), ("false", "can't see pictures")):
+            with self.subTest(images=images):
+                self.server.BRIDGE.close()
+                self.bridged(images)
+                events, _ = self.ask({"prompt": "look at me", "attach": [{"kind": "camera"}]})
+                self.assertTrue(any(e.get("t") == "error" and needle in e.get("text", "") for e in events), events)
+                self.assertEqual(self.bridge_prompts(), [])
+                self.assertEqual(self.calls(), [])
+
+    def test_a_plain_ask_sends_no_images(self):
+        self.bridged("true")
+        self.ask({"prompt": "hello"})
+        sent = self.bridge_prompts()
+        self.assertEqual(sent[0]["images"], [])
+        self.assertNotIn("Camera:", sent[0]["text"])
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":
