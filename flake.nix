@@ -161,7 +161,7 @@
           wrapper-has-sandbox-tools =
             assert nixpkgs.lib.all (
               p: nixpkgs.lib.hasInfix (builtins.unsafeDiscardStringContext (nixpkgs.lib.makeBinPath [ p ])) self.packages.${system}.nixi-companion.postFixup
-            ) [ pkgs.bubblewrap pkgs.passt pkgs.iproute2 ];
+            ) [ pkgs.bubblewrap pkgs.passt pkgs.iproute2 pkgs.hypridle ];
             pkgs.runCommand "wrapper-has-sandbox-tools" { } "touch $out";
         }
       );

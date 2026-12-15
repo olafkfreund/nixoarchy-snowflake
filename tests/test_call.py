@@ -281,7 +281,8 @@ class Wiring(Calls):
         self.assertTrue(s.Call.visible())
         self.assertTrue(s.phone_on_screen())
         s.CFG["proactive"] = False                      # (sense reads no lock state then: the handset still clears)
-        with mock.patch.object(s.Desk, "locked", lambda: True), mock.patch.object(s.Ambient, "locked", False):
+        with mock.patch.object(s.Desk, "locked", lambda: True), mock.patch.object(s.Ambient, "locked", False), \
+             mock.patch.object(s.Ambient, "presence", "unknown"):     # (#187: a presence left by an earlier test would publish too)
             s.Ambient.sense()
         self.assertFalse(s.Call.visible())
         self.ring.assert_called_with("gone")

@@ -110,7 +110,7 @@ body.bar.e-right #stage{transform:translate(136px,68px) scale(.46)}
 body.nixi .nx{display:none!important}
 body:not(.nixi) .nxo{display:none!important}
 body.bar #body>.ball,body.bar #body>ellipse,body.bar #orbBack,body.bar #orbFront,body.bar #workW,body.bar #haloW,body.bar #raysW,
-body.bar #vring,body.bar #agentMark,body.bar #mirMk,body.bar #micBars,body.bar #shadow,body.bar #accBack,body.bar #sitBack,body.bar #accFront,body.bar #sitFront,body.bar #liveTag,
+body.bar #vring,body.bar #agentMark,body.bar #mirMk,body.bar #micBars,body.bar #shadow,body.bar #accBack,body.bar #sitBack,body.bar #accFront,body.bar #sitFront,body.bar #liveTag,body.bar #camTag,
 body.goohide #body>.ball,body.goohide #body>ellipse,body.goohide #orbBack,body.goohide #orbFront,body.goohide #haloW,
 body.goohide #mirMk,body.goohide #shadow,body.goohide #accBack,body.goohide #sitBack,body.goohide #accFront,body.goohide #sitFront{opacity:0;transition:none}
 body.unfold #body>.ball,body.unfold #body>ellipse,body.unfold #shadow,body.unfold #accBack,body.unfold #sitBack,body.unfold #accFront,body.unfold #sitFront{transition:opacity .12s linear}
@@ -123,7 +123,7 @@ body.popout #body>.ball{animation:popOut .34s var(--pop)}
 body.gooing #goo{display:block}
 body.bar.bar-done #orbBack,body.bar.bar-done #orbFront,body.bar.bar-done #workW,body.bar.bar-done #haloW,body.bar.bar-done #raysW,
 body.bar.bar-done #vring,body.bar.bar-done #shadow,body.bar.bar-done #body>.ball,body.bar.bar-done #body>ellipse,
-body.bar.bar-done #accBack,body.bar.bar-done #sitBack,body.bar.bar-done #accFront,body.bar.bar-done #sitFront,body.bar.bar-done #liveTag{display:none}
+body.bar.bar-done #accBack,body.bar.bar-done #sitBack,body.bar.bar-done #accFront,body.bar.bar-done #sitFront,body.bar.bar-done #liveTag,body.bar.bar-done #camTag{display:none}
 /* talking with him: the whole notch wears his halo, bright and unmistakable.
    .hearing = he's listening to you: a thick ring that swells with your voice (--lv, 0–1, from the mic level)
    .speaking = he's answering: a strong steady pulse */
@@ -913,7 +913,7 @@ body.hover #nixiB,body.pnl #nixiB,body.appr #nixiB{display:none!important}
 #code .lines{padding:6px 12px 10px;min-height:42px;overflow:hidden}
 /* root mode: a red sticker on the side of the paper you see — so it reads the right way round even though the page is
    turned toward him */
-#liveDot{animation:liveBeat 1.6s ease-in-out infinite} @keyframes liveBeat{50%{opacity:.25}} body.hover #liveTag{display:none}
+#liveDot,.camDot{animation:liveBeat 1.6s ease-in-out infinite} @keyframes liveBeat{50%{opacity:.25}} body.hover #liveTag,body.hover #camTag{display:none}
 #code .rootb{display:none;position:absolute;top:-13px;right:-9px;font:700 9px var(--mono);letter-spacing:.12em;
   color:#fff;background:#9a0000;border-radius:6px;padding:3px 6px;box-shadow:0 0 10px #ff000066,0 2px 6px #000a}
 #code.rootmode .rootb{display:block}
@@ -1018,6 +1018,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
           <g id="mmEye" fill="none" stroke="#9ecbff" stroke-width="2" stroke-linejoin="round"><path d="M-10 0Q0-8 10 0Q0 8-10 0Z"/><circle r="2.500" fill="#9ecbff" stroke="none"/></g>
         </g>
         <g id="liveTag" transform="translate(50 58) rotate(-14)" display="none"><rect x="-21" y="-8.5" width="42" height="17" rx="6" fill="#2f8f66" stroke="#7fd6ae" stroke-width="1"/><circle id="liveDot" cx="-12" cy="0" r="2.6" fill="#fff"/><text x="4" y="3.6" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff" font-family="monospace" letter-spacing="1">LIVE</text></g>
+        <g id="camTag" transform="translate(-50 58) rotate(14)" display="none"><rect x="-21" y="-8.5" width="42" height="17" rx="6" fill="#8f2f5e" stroke="#e08ab3" stroke-width="1"/><circle class="camDot" cx="-12" cy="0" r="2.6" fill="#fff"/><text x="4" y="3.6" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff" font-family="monospace" letter-spacing="1">CAM</text></g>
         <g id="think" opacity="0"><circle class="thk" cx="64" cy="-70" r="4"/><circle class="thk" cx="79" cy="-86" r="6"/><circle class="thk" cx="99" cy="-106" r="9"/></g>
         <g id="anger" opacity="0"><path class="ang" d="M-10-3Q-3-3-3-10M3-10Q3-3 10-3M10 3Q3 3 3 10M-3 10Q-3 3-10 3"/></g>
         <path id="sweat" opacity="0" fill="#cfe8ff" d="M0-8C4-2 6 2 6 5A6 6 0 0 1-6 5C-6 2-4-2 0-8Z"/>
@@ -1122,6 +1123,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="ambSysSw"><span class="sw"></span><span class="l">System health<small>A mark on his tip when a user service fails, a glint after each new NixOS generation. Local only.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambCalSw"><span class="sw"></span><span class="l">Next calendar item (uses gog)<small>Ten minutes before, a calendar mark and the title. Asks Google Calendar every 15 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="meetingaiSw"><span class="sw"></span><span class="l">MeetingAI handoff<small>Open local notes from your calendar. Hold ordinary notifications during meetings and show counts afterwards.</small></span></label></div>
+      <div class="row"><label class="tg"><input type="checkbox" id="camSw"><span class="sw"></span><span class="l">Camera<small>Lets Nixi take a webcam picture when you ask (“look at me”, “read this”). Off by default.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambWxSw"><span class="sw"></span><span class="l">Weather look (uses omarchy weather)<small>Frost on his tips below 0 °C, a slight thaw above 28 °C. Fetches the weather every 30 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="proactiveSw"><span class="sw"></span><span class="l">Desktop companion<small>Let him notice what happens on your desktop. Everything below is off until you switch it on.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="newsWatchSw"><span class="sw"></span><span class="l">Notice new headlines<small>Every half hour, from the feeds you saved in the News plugin. Uses the internet. Only the number shows.</small></span></label></div>
@@ -3019,7 +3021,8 @@ function frame(ts){
 
   // ---- gaze: every mood has its own way of looking
   const dart=(ms,ax,ay)=>{ if(ts>dartAt){ tx=(Math.random()-.5)*ax; ty=(Math.random()-.5)*ay; dartAt=ts+ms*(.6+Math.random()*.8); } };
-  if(m==='thinking'){ tx=-3.5+Math.cos(t*.9)*2; ty=-4+Math.sin(t*1.4)*1.2; }
+  if(camLooking){ tx=Math.sin(t*.7)*.8; ty=-6; }                // the webcam is taking a look: eyes up to the lens (#187)
+  else if(m==='thinking'){ tx=-3.5+Math.cos(t*.9)*2; ty=-4+Math.sin(t*1.4)*1.2; }
   else if(m==='reading'){ const ph=(t*1.1)%1; tx=-6+Math.min(1,ph*1.25)*12; ty=-2+((t*1.1|0)%4)*1.5; }      // left→right, line by line
   else if(m==='editing'){ tx=Math.sin(t*1.3)*2.5; ty=3; }
   else if(m==='running'){ tx=4+Math.sin(t*3)*.8; ty=4.5; }
@@ -3543,6 +3546,7 @@ function onEvent(ev){
   if(ev.t==='phone'){ info.phone_status=ev.status; info.phone_devices=ev.devices||[]; renderPhone(); workChip(); return; }
   if(ev.t==='theme'){ info.theme=ev.theme; lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); return; }
   if(ev.t==='beat'){ beat=Math.max(beat,+ev.v||0); beatAt=performance.now(); return; }   // the music's kick (look_beat)
+  if(ev.t==='saw'&&ev.kind==='camera'){ camLooking=true; camTag(); wake(); return; }   // the webcam, inside your turn (#187)
   if(ev.t==='saw'){ poke('looking',1800); wake(); return; }   // Claude took a look at your screen (`nixi-companion see`)
   if(ev.t==='ctx'){ onContext(ev); return; }
   if(ev.t==='follow'){ follow=!!ev.on; hearRaw=0; if(follow) wake(); return; }
@@ -4684,6 +4688,22 @@ function setLive(on,why){
 }
 const liveOn=()=>liveUntil>Date.now();
 function toggleLive(){ const on=!liveOn(); setLive(on); say(on?pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done."):pageLine('page.live_off','Okay, I stopped looking.')); poke(on?'looking':'wink',1200); }
+// the webcam (#187): only with the Camera setting on; the server takes the picture inside the turn
+// (#187) a camera phrase must be the whole request, so "how do I look up a file?" or "look at this stack trace" stay text
+const CAM_SAY=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')(?:[,\\s]+(?:now|please|nixi|today|right now))*\\s*[.!?]*$','i');
+const LOOK_CAM=CAM_SAY('look at me|how do i look|what am i (?:wearing|holding)|read this');
+const LOOK_THIS=CAM_SAY('look at (?:this|that)');          // the screen's when the camera is off
+const CAMLIVE_ON=CAM_SAY('watch me|camera on|keep an eye on me|turn on the camera');
+const CAMLIVE_OFF=CAM_SAY('stop watching me|camera off|turn off the camera');
+const CAM_LIVE_MS=600000;                                 // fixed: talking does not extend it, live_minutes does not apply
+let camLiveUntil=0, camLiveT=null, camLooking=false;
+function camTag(){ $('#camTag').setAttribute('display',camLooking||camLiveOn()?'inline':'none'); }
+function setCamLive(on,why){
+  clearTimeout(camLiveT); camLiveUntil=on?Date.now()+CAM_LIVE_MS:0; camTag();
+  if(on) camLiveT=setTimeout(()=>setCamLive(false,'timeout'),CAM_LIVE_MS);
+  else if(why==='timeout') tick('camera view off');
+}
+const camLiveOn=()=>{ if(camLiveUntil&&info.camera!==true) setCamLive(false); return camLiveUntil>Date.now(); };   // (Camera off ends it: no resuming on re-enable)
 const CLIP_RE=/\bclipboard\b|\b(i|i've|i have|i just) (just )?copied\b|\bwhat i copied\b|\bthis (error|text) i copied\b/i;
 
 /* ================= sudo password: a card right next to him (no separate window) ================= */
@@ -4830,20 +4850,25 @@ async function send(text,opts={}){
   if(!info.bridge && (mm=text.match(MEM_DEL))){ const r=await (await post('/api/memory',{op:'del',match:mm[1].replace(/[.!]+$/,'')})).json();
     if(!current()) return;
     info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.removed?'Okay, forgotten.':"I couldn't find that in my notes — opening them so you can pick."); if(!r.removed) openPanel('memory'); return; }
+  if(info.camera && CAMLIVE_OFF.test(text)){ const was=camLiveOn(); setCamLive(false); capShow(); setYou(text); replyLocal(was?'Okay, I stopped watching you.':"I wasn't watching you."); poke('wink',1000); return; }
+  if(info.camera && CAMLIVE_ON.test(text)){ setCamLive(true); capShow(); setYou(text); replyLocal("Okay, I'm watching you for ten minutes. Say “stop watching me” when you're done."); poke('looking',1400); sfx('ok'); return; }
   if(LIVE_ON.test(text)){ setLive(true); capShow(); setYou(text); replyLocal(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return; }
   if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); replyLocal(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }
   if(CTX_TIDY.test(text)){ capShow(); setYou(text); replyLocal(pageLine('page.tidy','Okay, tidying up.')); tidyNow(); return; }
   if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; replyLocal(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
   }
   let asked=text;                            // what goes to the agent (a session summary asks with the session's text)
-  if(!atts.length && text && !opts.claude && !opts.action){
+  const free=!opts.stage&&!opts.action;
+  const camLive=free&&info.camera&&camLiveOn();
+  const cam=free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(LOOK_CAM.test(text)||LOOK_THIS.test(text))));
+  if(!atts.length && !cam && text && !opts.claude && !opts.action){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
   timing ||= startTiming();
   if(!opts.action){
-    if(!opts.stage && !atts.length && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
+    if(!opts.stage && !atts.length && !cam && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
     if(!opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
     if(liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
     if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
@@ -4851,7 +4876,7 @@ async function send(text,opts={}){
   if(!current()) return;
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
   shush(); capShow(); setYou(text||'(look at this)'); himSet('');
-  const attach=opts.stage||opts.action?[]:atts; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
+  const attach=opts.stage||opts.action?[]:[...atts,...(cam?[{kind:'camera',...(camLive?{live:true}:{})}]:[])]; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
   turnTiming=timing; busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
@@ -4879,6 +4904,7 @@ async function send(text,opts={}){
     if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
     await readSSE(res,handle);
   }catch(e){ failed=true; if(current()) himSet(e.message,true,timing); }
+  camLooking=false; camTag();
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
   for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
   if(pendingAppr&&!pendingAppr.agent){ pendingAppr=null; nextApproval(); }
@@ -4967,7 +4993,7 @@ async function openPanel(kind){
     $('#pTitle').textContent='Quick actions';
     const qa=info.quick_actions||[];
     tools.innerHTML='<button class="btn sm" id="qaEditBtn">edit</button>';
-    body.innerHTML=qa.length?`<div class="qa">${qa.map((a,i)=>`<button data-qa="${i}">${a.attach==='screen'?'📷 ':a.attach==='clipboard'?'📋 ':'⚡ '}${esc(a.label)}<small>${esc(a.prompt)}</small></button>`).join('')}</div>`
+    body.innerHTML=qa.length?`<div class="qa">${qa.map((a,i)=>`<button data-qa="${i}">${a.attach==='screen'?'📷 ':a.attach==='clipboard'?'📋 ':a.attach==='camera'?'🎥 ':'⚡ '}${esc(a.label)}<small>${esc(a.prompt)}</small></button>`).join('')}</div>`
       :'<div class="empty">No quick actions — add some in Settings → Brain.</div>';
   }
   sendRegion(true);
@@ -5009,6 +5035,7 @@ panelEl.addEventListener('click',async e=>{
   } else if(panelKind==='actions'){
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }
     const b=e.target.closest('[data-qa]'); if(!b) return; const a=(info.quick_actions||[])[+b.dataset.qa]; closePanels();
+    if(a.attach==='camera'){ endListening(); send(a.prompt,{attach:[{kind:'camera'}]}); return; }    // the server takes it (#187)
     if(a.attach){ endListening(); await shoot(a.attach); }
     send(a.prompt);
   }
@@ -5595,7 +5622,7 @@ function renderSettings(){
   }
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
-    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
+    followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
     updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
@@ -5946,6 +5973,7 @@ setEl.addEventListener('change',e=>{
   if(id==='followSw') setSetting({follow_focus:on}).then(()=>native('follow:'+(on?'on':'off')));
   if(id==='ambSysSw') setSetting({ambient_system:on});
   if(id==='meetingaiSw') setSetting({meetingai_on:on});
+  if(id==='camSw') setSetting({camera:on});
   if(id==='ambCalSw') setSetting({ambient_calendar:on});
   if(id==='ambWxSw') setSetting({ambient_weather:on});
   { const k={proactiveSw:'proactive',newsWatchSw:'news_watch',reactSw:'reactions',takeoverSw:'notifications_takeover',detailsSw:'notify_details',nsoundSw:'notify_sound',lookMeetSw:'look_meeting',lookMusicSw:'look_music',lookBeatSw:'look_beat',musicOnlineLyricsSw:'music_online_lyrics',speakSubjSw:'notify_speak_subject',lookFsSw:'look_fullscreen',reactLoadSw:'react_load',reactBreakSw:'react_break',reactWelcomeSw:'react_welcome',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',lookPartySw:'look_party',reactQuipsSw:'react_quips'}[id]; if(k) setSetting({[k]:on}); }
@@ -6151,7 +6179,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ camLiveOn(); if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }

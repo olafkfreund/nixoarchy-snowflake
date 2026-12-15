@@ -21,6 +21,7 @@
   piper-tts,
   espeak-ng,
   ffmpeg-headless,
+  hypridle,
   procps,
   util-linux,
   wireplumber,
@@ -113,6 +114,7 @@ stdenvNoCC.mkDerivation {
           piper
           espeak-ng
           ffmpeg-headless
+          hypridle # Nixi's own idle listener: at the desk or not (#187)
           procps
           util-linux # flock: one window even when two restarts race
           wireplumber
