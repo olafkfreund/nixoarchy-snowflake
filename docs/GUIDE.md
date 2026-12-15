@@ -76,7 +76,7 @@ If it isn't, he says "nixi needs updating before I can see pictures". While Came
 
 | say | |
 |---|---|
-| "look at me" · "how do I look?" · "what am I wearing?" · "what am I holding?" | one picture, and he answers about it. These may start a longer request: "look at me and tell me what you think of my shirt" |
+| "look at me" · "how do I look?" · "what am I wearing?" · "what am I holding?" · "read what I'm holding" · "look at what I'm showing you" | one picture, and he answers about it. These may start a longer request: "look at me and tell me what you think of my shirt", "how do I look, honestly?" |
 | "read this" · "look at this" | hold a note or a thing up to the camera. Say these on their own: "read this file" stays a normal question |
 | "watch me" · "camera on" | camera live view: a fresh picture with each thing you say, for 10 minutes |
 | "stop watching me" · "camera off" | ends camera live view early |

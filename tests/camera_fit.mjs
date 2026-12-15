@@ -44,7 +44,10 @@ for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing
 // (#189) a camera-only phrase may start a longer request: one camera attachment, and the whole text goes along
 for (const said of ["look at me and tell me what you think of my shirt", "how do I look today, honestly?",
                     "what am I wearing? be honest", "Hey Nixi, look at me, what do you think?",
-                    "How do I look today\u2014be honest", "look at me\u2014be honest"]) {
+                    "How do I look today\u2014be honest", "look at me\u2014be honest",
+                    "how do I look, honestly?", "How do I look, Nixi?", "read what I'm holding", "Read what I\u2019m holding.",
+                    "read what I am holding up", "look at what I'm holding and tell me what it is", "read what I'm showing you",
+                    "look at what I'm wearing"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams(), prompt:__ask[0]&&__ask[0].prompt};`);
   eq(r, { cams: [[{ kind: "camera" }]], prompt: said }, `"${said}" sends one camera attachment and the whole text`);
 }
@@ -53,7 +56,8 @@ for (const said of ["look at my screen", "read this file please", "what's the we
                     "look at this stack trace", "camera on my laptop is broken", "watch me fix this bug",
                     "how do I look for large files?", "look at me later", "what am I wearing out tonight",
                     "look at me.txt in the project", "how do I look today's orders up?",
-                    "How do I look, without sudo, for files owned by root?", "how do I look\u2014without sudo\u2014for files"]) {
+                    "How do I look, without sudo, for files owned by root?", "how do I look\u2014without sudo\u2014for files",
+                    "read what I'm holding in my clipboard history file"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams().flat().length, live:camLiveOn(), asked:__ask.length};`);
   eq(r, { cams: 0, live: false, asked: 1 }, `"${said}" goes to the agent as text, with no camera and no camera live view`);
 }

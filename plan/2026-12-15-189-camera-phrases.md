@@ -129,6 +129,13 @@ Revert the merge commit and bump nixos_config again; the server never depended o
   the phrase's end (not a comma or dash), so "How do I look, without sudo, for …" stays text. An em or en dash
   counts directly after "look at me", "what am I …" and the continuation words, with no space needed. "how do I
   look, honestly?" no longer takes a picture; it fails safe.
+- **Owner request (2026-12-15, "How do I look" or "read what I'm holding" should work).**
+  - After "how do I look", a comma counts when at most 4 more words follow ("how do I look, honestly?"). "How do I
+    look, without sudo, for files owned by root?" (7 words) stays text.
+  - New camera-only phrases that may stand alone or start a longer request: "read / look at what I'm holding (up)",
+    "read / look at what I'm showing you", "look at what I'm wearing" (I'm, Im, I’m or I am). They reach the
+    camera-off reply too, through `lookCam`.
+  - GUIDE's first row lists them.
 - **Diff review, camera off.** The camera-off reply also needs no `opts.attach`, so a camera quick action goes on
   to the server's camera check as before.
 - **Diff review, GUIDE.** The follow-up sentence says "outside camera live view", and that live view sends a
@@ -142,6 +149,8 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 - review red: the review's cases on 28a57d6 → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → 0/1 files passed, 4 CUT lines (2 dash requests, the sudo question, the quick action)
 - review: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
 - suite: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on e7d0f82 → 113/113 files passed
+- owner red: the new phrase cases on e7d0f82 → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → 7 CUT lines
+- owner: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
 - O1: tests/camera_fit.mjs (camera off: 5 local replies naming Settings → Camera; attached "read this" keeps its attachment; follow-up goes to the agent)
 - O2: tests/camera_fit.mjs (4 longer requests: one camera attachment, whole text as the prompt)
 - O3: tests/camera_fit.mjs (12 text cases incl. "look at me.txt in the project", "how do I look today's orders up?"; follow-up longer request; "look at this stack trace" carries only the window shot)

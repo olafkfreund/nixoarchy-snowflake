@@ -4695,11 +4695,14 @@ function toggleLive(){ const on=!liveOn(); setLive(on); say(on?pageLine('page.li
 const CAM_SAY=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')(?:[,\\s]+(?:now|please|nixi|today|right now))*\\s*[.!?]*$','i');
 const LOOK_CAM=CAM_SAY('look at me|how do i look|what am i (?:wearing|holding)|read this');
 // what may follow the phrase: punctuation then a space or the end (a dash needs neither), or a few words; after
-// "how do I look" only a sentence end, since "how do I look, without sudo, for …" is a how-to question
+// "how do I look" a sentence end, or a comma and at most 4 more words ("how do I look, honestly?"), since
+// "how do I look, without sudo, for …" is a how-to question
 const CAM_START=(p,stop)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')'
   +'(?:\\s*'+stop+'|\\s+(?:and|today|now|right now|honestly)(?=\\s|$|[,.!?;:-](?=\\s|$)|[\\u2014\\u2013]))','i');
-const LOOK_CAM_START=new RegExp(CAM_START('look at me|what am i (?:wearing|holding)','(?:[,.!?;:-](?=\\s|$)|[\\u2014\\u2013])').source
-  +'|'+CAM_START('how do i look','[.!?](?=\\s|$)').source,'i');
+const CAM_IM="i(?:['\\u2019]?m| am)";      // I'm, Im, I’m, I am
+const LOOK_CAM_START=new RegExp(CAM_START('look at me|what am i (?:wearing|holding)|(?:read|look at) what '+CAM_IM+' (?:holding(?: up)?|showing you)|look at what '+CAM_IM+' wearing',
+    '(?:[,.!?;:-](?=\\s|$)|[\\u2014\\u2013]|$)').source
+  +'|'+CAM_START('how do i look','(?:[.!?](?=\\s|$)|,(?=(?:\\s+\\S+){1,4}\\s*$)|$)').source,'i');
 const lookCam=(t,follow)=>LOOK_CAM.test(t)||(!follow&&LOOK_CAM_START.test(t));
 const LOOK_THIS=CAM_SAY('look at (?:this|that)');          // the screen's when the camera is off
 const CAMLIVE_ON=CAM_SAY('watch me|camera on|keep an eye on me|turn on the camera');
