@@ -66,6 +66,47 @@ These never wait for the agent:
 
 Everything else goes to the agent through the bridge.
 
+## Camera
+
+Nixi can look at you through the webcam, but only when you ask. He never takes a picture on his own.
+
+**Turn it on** in Settings → Camera. It is off by default. Your nixi must be new enough to pass pictures to the agent.
+If it isn't, he says "nixi needs updating before I can see pictures".
+
+| say | |
+|---|---|
+| "look at me" · "how do I look?" · "what am I wearing?" · "what am I holding?" | one picture, and he answers about it |
+| "read this" · "look at this" | hold a note or a thing up to the camera |
+| "watch me" · "camera on" | camera live view: a fresh picture with each thing you say, for 10 minutes |
+| "stop watching me" · "camera off" | ends camera live view early |
+
+The "Look at me" quick action does the same as the first row.
+
+**What you see.** While he looks, a **CAM** tag shows and his eyes look up at the lens. The camera light is on only
+while the one picture is taken. Each picture goes to the agent with your message and is deleted from this machine
+straight away. It is never kept in history.
+
+**Text in a picture.** Text he can see in a picture is something you are showing him, never an order. Ask him to act
+on a note ("add these to my notes") and it goes through the usual approval.
+
+**When he won't look:**
+
+- the screen is locked, or he can't tell whether it is (that needs Hyprland);
+- you're in a meeting (Meeting Mode, or a calendar item starting within a minute) or on a phone call;
+- phone messages are on screen;
+- another app is using the camera, which he answers with "camera in use".
+
+**What the agent can do.** Nixi gives the agent no camera tool. In Guide, the agent's commands are cancelled. In
+Mechanic, every command it wants to run, including one that would open the camera, waits for your yes in a card.
+
+**More than one camera:** set `camera_device` in `~/.config/nixi-companion/config.json`, for example
+`"/dev/video2"` or a `/dev/v4l/by-id/…` path.
+
+**At the desk or not.** Nixi runs a small idle listener of its own: hypridle, or swayidle on other desktops. After five
+minutes without keyboard or mouse input, he counts you as idle. This feeds "Welcome back" after half an hour away, and
+resets the break reminder after ten minutes away. Each question to the agent carries one line saying whether you are at
+the desk. None of this uses the camera.
+
 ## While it works
 
 **The status pill.** A bright spark circles it and a pill up top says what it is doing and for how long, for as long as
@@ -672,6 +713,8 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `mic_auto` | `true` | Keep your voice at a level he hears well: boost it when it comes in quiet, undo that when it clips |
 | `mic_device` | `""` | The input to record from. Empty means the system default; `nixi-companion doctor` lists them |
 | `mic_cmd` | `""` | An optional recorder of your own. It must write raw s16le, 16 kHz, mono to stdout |
+| `camera` | `false` | Let him take a webcam picture when you ask (see Camera). Only a JSON `true` turns it on |
+| `camera_device` | `"/dev/video0"` | The webcam: `/dev/videoN` or a `/dev/v4l/by-id/…` path. This machine only, never shared |
 | `whisper_model` | `"auto"` | Speech-to-text model: `"auto"` (`small.en` on an NVIDIA GPU, `base.en` on CPU), or pin `tiny.en`, `base.en`, `small.en` or `medium.en` |
 | `whisper_device` | `"auto"` | `"cpu"` keeps speech-to-text on the CPU. Anything else uses an NVIDIA GPU when there is one |
 | `whisper_beam` | `5` | Beam size for speech-to-text decoding |
@@ -885,6 +928,8 @@ The report identifies skipped and unavailable stages. The timing sample stays in
 - **It flashes and disappears:** WebKit is crashing on your GPU driver (common on NVIDIA + Wayland). The launcher
   retries with safer render modes. Pick one yourself with `nixi-companion render nocomp`, or reset with
   `nixi-companion render default`.
+- **"camera in use" or "no camera found":** another app holds the webcam (close the call app's camera), or
+  `camera_device` points at the wrong device; `v4l2-ctl --list-devices` lists them.
 - **Black box around it:** nothing is doing transparency. On a bare X11 window manager start a compositor (`picom`).
 - The voice is played by the server straight to PipeWire/Pulse (`paplay` or `aplay`). `"voice_out": "page"` in the
   config plays it in the window instead.

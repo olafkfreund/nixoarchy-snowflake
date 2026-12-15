@@ -248,10 +248,12 @@ nixi-companion restart
 - Speech-to-text: the words you say are turned into text here.
 - The local voices (Kokoro, piper, espeak).
 - Notification text. He never logs it, writes it to disk, or gives it to the agent, unless ElevenLabs speaks it (below).
+- Whether you are at the desk. It comes from keyboard and mouse idle and the screen lock, never from the camera.
 
 **Leaves your machine**
 
 - What you ask goes to the agent's provider, through nixi.
+- A webcam picture, only when you ask him to look, or while camera live view is on. It is deleted from this machine as soon as it is sent. The camera is off by default.
 - The text he speaks goes to ElevenLabs when you switch ElevenLabs on. That includes what he says about notifications, such as “New mail from …” or a subject you chose to hear. It is off by default.
 
 ## Next
