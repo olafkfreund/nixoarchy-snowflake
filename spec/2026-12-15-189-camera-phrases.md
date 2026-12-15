@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 189
 intent: intent/2026-12-15-189-camera-phrases.md
 ---
@@ -66,6 +66,27 @@ const LOOK_CAM=new RegExp(CAM_START('look at me|how do i look|what am i (?:weari
 GUIDE's Camera section: the phrases may start a longer request ("look at me and ..."), "read this" must be the
 whole request, and with Camera off Nixi says so.
 
+### Revision 2 (after the Codex plan review)
+
+These replace the matcher and the O1 condition above where they differ.
+
+- **Keep every whole-request match.** `LOOK_CAM` is the old whole-request matcher (`CAM_SAY` with all four
+  phrases, so "look at me please" and "what am I holding Nixi?" still count) **or** the new longer-request
+  matcher. The longer one only adds matches.
+- **Tighter continuation.** Punctuation counts only when a space or the end follows it, so "look at me.txt in the
+  project" stays text. A continuation word counts only when a space, punctuation or the end follows it, so "how
+  do I look today's orders up?" stays text:
+  ```js
+  +'(?:\\s*[,.!?;:\\u2014\\u2013-](?=\\s|$)|\\s+(?:and|today|now|right now|honestly)(?=[\\s,.!?;:]|$))'
+  ```
+- **Follow-ups.** Speech right after Nixi answers reaches `send()` with `follow:true` and no "hey Nixi"
+  (`app/static/index.html:3565`). The server takes the picture before the agent can answer `[ignore]` for a remark
+  that wasn't meant for Nixi (`app/server.py:12724`, `:12875`). So on a follow-up only the whole-request match
+  opens the camera (as today), and the camera-off reply is not given: the request goes to the agent as today,
+  which can ignore it.
+- **O3 means "no camera".** "look at this stack trace" still matches the screen phrases and shoots the window, as
+  today. The check asserts no camera attachment, and the screen attachment as it is today.
+
 ## Alternatives rejected
 
 - **Any request that contains a camera phrase.** "Can you look at me and the logs" is fine, but "how do I look at
@@ -90,14 +111,18 @@ whole request, and with Camera off Nixi says so.
 
 ## Verification
 
-- O1: `tests/camera_fit.mjs` (run by `tests/test_camera_fit.py`, headless Chromium with `--disable-gpu`). With
+- O1 (r2: also asserts the reply names Settings → Camera, the attached ask keeps its attachment, and a follow-up
+  "look at me" with Camera off goes to the agent):
+  `tests/camera_fit.mjs` (run by `tests/test_camera_fit.py`, headless Chromium with `--disable-gpu`). With
   Camera off: "look at me", "how do I look?", "read this", "watch me" and "look at me and tell me about my shirt"
   each send nothing to the agent and take no picture; "look at this" still shoots the window; "read this" with an
   attachment goes to the agent with it.
 - O2: the same test, Camera on: "look at me and tell me what you think of my shirt", "how do I look today,
   honestly?", "what am I wearing? be honest" and "Hey Nixi, look at me, what do you think?" each send one camera
   attachment and the whole text.
-- O3: the same test, Camera on: "how do I look up a file?", "how do I look for large files?", "look at me later",
+- O3 (r2: adds "look at me.txt in the project", "how do I look today's orders up?" and a follow-up "look at me
+  and tell me about my shirt"; "look at me please" and "what am I holding Nixi?" still take a picture): the same
+  test, Camera on: "how do I look up a file?", "how do I look for large files?", "look at me later",
   "read this file please" and "look at this stack trace" go to the agent as text with no camera; the existing
   list stays.
 - O4: post-merge on p620, by the owner: Camera on, "look at me and tell me what you think of my shirt" gets a

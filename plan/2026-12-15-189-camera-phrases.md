@@ -24,14 +24,21 @@ manager in this session (sequential, small; no `coders:`).
 
 Approved decisions:
 
-- **Camera off.** With `info.camera` off, no attachment, and `LOOK_CAM` or `CAMLIVE_ON` matching, `send()` answers
+- **Camera off.** With `info.camera` off, not a follow-up, no attachment, and a camera request or `CAMLIVE_ON`
+  matching, `send()` answers
   locally "My camera is off. Turn it on in Settings → Camera." Nothing goes to the agent and no picture is taken.
   `LOOK_THIS` ("look at this" = the screen) and `CAMLIVE_OFF` are left out, and a request with an attachment goes
   on as today.
 - **Longer requests.** A new builder `CAM_START` lets "look at me", "how do i look" and "what am i
-  (wearing|holding)" start a longer request. The phrase must be followed by the end, punctuation (`, . ! ? ; : — –
-  -`), or the word "and", "today", "now", "right now" or "honestly". "read this", `LOOK_THIS`, `CAMLIVE_ON` and
-  `CAMLIVE_OFF` stay whole-request (`CAM_SAY`). The whole text goes to the agent with the picture, as today.
+  (wearing|holding)" start a longer request. The phrase must be followed by punctuation that is itself followed by
+  a space or the end (`, . ! ? ; : — – -`), or by "and", "today", "now", "right now" or "honestly" followed by a
+  space, punctuation or the end. "read this", `LOOK_THIS`, `CAMLIVE_ON` and `CAMLIVE_OFF` stay whole-request
+  (`CAM_SAY`). The whole text goes to the agent with the picture, as today.
+- **Old matches kept (spec r2).** A camera request is the old whole-request `LOOK_CAM` (all four phrases) or the
+  new longer-request match, so "look at me please" still counts.
+- **Follow-ups (spec r2).** With `opts.follow` (speech right after he answered, no "hey Nixi"), only the
+  whole-request match opens the camera, as today, and the camera-off reply is not given: the request goes to the
+  agent, which may ignore it.
 - The reply line goes through `pageLine('page.cam_off', …)` with the key added to `app/lang/en.json`; other
   languages fall back to English (`tests/test_lang.py:440`).
 
@@ -56,18 +63,20 @@ Approved decisions:
    stub that records it.
    Skills: none
    - Comment at `:4692`: which phrases may start a longer request, and why "read this" may not.
-   - After `CAM_SAY` (`:4693`), add:
+   - After `CAM_SAY` (`:4693`), add (spec r2):
      ```js
      const CAM_START=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')'
-       +'(?:\\s*$|\\s*[,.!?;:\\u2014\\u2013-]|\\s+(?:and|today|now|right now|honestly)\\b)','i');
+       +'(?:\\s*[,.!?;:\\u2014\\u2013-](?=\\s|$)|\\s+(?:and|today|now|right now|honestly)(?=[\\s,.!?;:]|$))','i');
+     const LOOK_CAM_START=CAM_START('look at me|how do i look|what am i (?:wearing|holding)');
+     const lookCam=(t,follow)=>LOOK_CAM.test(t)||(!follow&&LOOK_CAM_START.test(t));   // a follow-up: whole request only
      ```
-   - Replace `LOOK_CAM` (`:4694`) with
-     `new RegExp(CAM_START('look at me|how do i look|what am i (?:wearing|holding)').source+'|'+CAM_SAY('read this').source,'i')`.
+     `LOOK_CAM` (`:4694`) stays as it is.
    - In `send()`, before the `LIVE_ON` line (`:4855`):
      ```js
-     if(!info.camera && !atts.length && (LOOK_CAM.test(text)||CAMLIVE_ON.test(text))){ capShow(); setYou(text);
+     if(!info.camera && !opts.follow && !atts.length && (lookCam(text,false)||CAMLIVE_ON.test(text))){ capShow(); setYou(text);
        replyLocal(pageLine('page.cam_off',"My camera is off. Turn it on in Settings → Camera.")); poke('wink',1000); return; }
      ```
+   - `:4863`: `LOOK_CAM.test(text)` becomes `lookCam(text,opts.follow)`.
    - `app/lang/en.json`: `"page.cam_off": "My camera is off. Turn it on in Settings → Camera."` next to
      `page.live_wasnt`.
    - `tests/camera_fit.mjs`:
@@ -75,12 +84,17 @@ Approved decisions:
      - Part 1, camera on, takes a picture and sends the whole text: "look at me and tell me what you think of my
        shirt", "how do I look today, honestly?", "what am I wearing? be honest", "Hey Nixi, look at me, what do you
        think?". Check one camera attachment and `__ask[0].prompt` equal to the text said.
+     - Part 1 picture list adds "look at me please" and "what am I holding Nixi?" (old matches kept).
      - Part 1 text list adds: "how do I look for large files?", "look at me later", "what am I wearing out
-       tonight".
+       tonight", "look at me.txt in the project", "how do I look today's orders up?". The check stays "no camera":
+       "look at this stack trace" still shoots the window as today, and that case asserts the full `attach` is
+       exactly the window shot.
+     - Follow-ups: with `{follow:true}`, Camera on, "look at me and tell me about my shirt" sends no camera and
+       "look at me" sends one; Camera off, "look at me" goes to the agent (`__ask.length` 1) with no local reply.
      - Part 2, camera off: "look at me", "how do I look?", "read this", "watch me" and "look at me and tell me
        about my shirt" each give `__ask.length` 0, `__cap.length` 0 and one `__said` line containing "camera is
-       off". "look at this" still shoots the window (existing case). "read this" with one attachment in `atts`
-       goes to the agent (`__ask.length` 1) with no camera. Replaces the existing `r2` case, which expected "look
+       off" and "Settings → Camera". "look at this" still shoots the window (existing case). "read this" with one attachment in `atts`
+       goes to the agent (`__ask.length` 1) with exactly that attachment and no camera. Replaces the existing `r2` case, which expected "look
        at me" to go to the agent.
 2. `docs/GUIDE.md:69-90` (## Camera): the first row says the phrases may start a longer request ("look at me and
    tell me …"); the "read this · look at this" row says they must be the whole request; one line under "Turn it
@@ -113,3 +127,10 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex r1: 5 findings
+- codex r1 F1 [blocker] "look at me.txt in the project" and "how do I look today's orders up?" match the proposed CAM_START => fixed (spec r2 and plan: punctuation and words must be followed by a space, punctuation or the end; both in the text list)
+- codex r1 F2 [blocker] a follow-up heard without "hey Nixi" can open the camera before the agent can answer [ignore] => fixed (spec r2 and plan: follow-ups use the whole-request match only and get no camera-off reply; follow-up tests)
+- codex r1 F3 "look at me please" and "what am I holding Nixi?" stop matching => fixed (spec r2 and plan: LOOK_CAM kept, the longer match only adds)
+- codex r1 F4 "look at this stack trace" still sends a screen shot, so "stays text" is ambiguous => fixed (spec r2: O3 means no camera; the case asserts the full attach is the window shot)
+- codex r1 F5 two O1 assertions pass with behaviour missing => fixed (plan: the reply must name Settings → Camera; the attached ask must keep exactly its attachment)
