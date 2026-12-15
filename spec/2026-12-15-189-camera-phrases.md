@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 189
 intent: intent/2026-12-15-189-camera-phrases.md
 ---
