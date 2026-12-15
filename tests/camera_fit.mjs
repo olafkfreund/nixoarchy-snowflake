@@ -21,7 +21,7 @@ const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT
 const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
 
 await ev(`
-  window.__ask=[]; window.__cap=[]; window.__set=[]; sfx=n=>{}; enqueue=()=>{}; say=()=>{};
+  window.__ask=[]; window.__cap=[]; window.__set=[]; sfx=n=>{}; enqueue=()=>{}; window.__said=[]; say=m=>{ __said.push(String(m)); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
     if(/\\/api\\/ask/.test(s)){ window.__ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
@@ -31,20 +31,46 @@ await ev(`
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep the flag under test
     const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,...(window.__qa?{quick_actions:window.__qa}:{})})); };
   window.T=Date.now(); Date.now=()=>window.T;
-  window.reset=()=>{ __ask.length=0; __cap.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; };
+  window.reset=()=>{ __ask.length=0; __cap.length=0; __said.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; };
   window.cams=()=>__ask.map(b=>(b.attach||[]).filter(a=>a.kind==='camera'));
   return 1;`);
 
 // 1. with the camera on, these words send one camera attachment and take no screenshot
-for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing", "what am I holding?", "read this", "look at this"]) {
+for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing", "what am I holding?", "read this", "look at this",
+                    "look at me please", "what am I holding Nixi?"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams(), cap:__cap.length};`);
   eq(r, { cams: [[{ kind: "camera" }]], cap: 0 }, `"${said}" sends one camera attachment and no screenshot`);
 }
+// (#189) a camera-only phrase may start a longer request: one camera attachment, and the whole text goes along
+for (const said of ["look at me and tell me what you think of my shirt", "how do I look today, honestly?",
+                    "what am I wearing? be honest", "Hey Nixi, look at me, what do you think?",
+                    "How do I look today\u2014be honest", "look at me\u2014be honest",
+                    "how do I look, honestly?", "How do I look, Nixi?", "read what I'm holding", "Read what I\u2019m holding.",
+                    "read what I am holding up", "look at what I'm holding and tell me what it is", "read what I'm showing you",
+                    "look at what I'm wearing"]) {
+  const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams(), prompt:__ask[0]&&__ask[0].prompt};`);
+  eq(r, { cams: [[{ kind: "camera" }]], prompt: said }, `"${said}" sends one camera attachment and the whole text`);
+}
 // ...and these do not
 for (const said of ["look at my screen", "read this file please", "what's the weather", "how do I look up a file?",
-                    "look at this stack trace", "camera on my laptop is broken", "watch me fix this bug"]) {
+                    "look at this stack trace", "camera on my laptop is broken", "watch me fix this bug",
+                    "how do I look for large files?", "look at me later", "what am I wearing out tonight",
+                    "look at me.txt in the project", "how do I look today's orders up?",
+                    "How do I look, without sudo, for files owned by root?", "how do I look\u2014without sudo\u2014for files",
+                    "read what I'm holding in my clipboard history file"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams().flat().length, live:camLiveOn(), asked:__ask.length};`);
   eq(r, { cams: 0, live: false, asked: 1 }, `"${said}" goes to the agent as text, with no camera and no camera live view`);
+}
+{ // "look at this stack trace" is still the screen's: its ask carries exactly the window shot
+  const r = await ev(`reset(); await send("look at this stack trace"); return __ask[0]&&(__ask[0].attach||[]).map(a=>a.kind);`);
+  eq(r, ["window"], "“look at this stack trace” carries only the window shot");
+}
+// (#189) a follow-up (no "hey Nixi") may be meant for someone else: only a whole-request phrase opens the camera
+{
+  const r = await ev(`reset(); await send("look at me and tell me about my shirt",{follow:true}); return {cams:cams().flat().length, asked:__ask.length};`);
+  eq(r, { cams: 0, asked: 1 }, "follow-up: a longer request goes as text, no camera");
+  const r2 = await ev(`reset(); await send("look at me",{follow:true}); return cams();`);
+  eq(r2, [[{ kind: "camera" }]], "follow-up: “look at me” alone still takes a picture");
 }
 
 // 2. with the camera off, the words behave as before: "look at this" is the screen's again
@@ -53,6 +79,22 @@ for (const said of ["look at my screen", "read this file please", "what's the we
   eq(r, { cams: 0, cap: ["window"] }, "camera off: “look at this” shoots the window as before");
   const r2 = await ev(`reset(); info.camera=false; await send("look at me"); return cams().flat().length;`);
   eq(r2, 0, "camera off: “look at me” sends no camera attachment");
+  // (#189) ...and says so itself, instead of letting the agent say it has no camera
+  for (const said of ["look at me", "how do I look?", "read this", "watch me", "look at me and tell me about my shirt"]) {
+    const r = await ev(`reset(); info.camera=false; await send(${JSON.stringify(said)});
+      return {asked:__ask.length, cap:__cap.length, off:__said.filter(s=>/camera is off/.test(s)&&/Settings → Camera/.test(s)).length};`);
+    eq(r, { asked: 0, cap: 0, off: 1 }, `camera off: "${said}" gets the camera-off reply, nothing to the agent, no picture`);
+  }
+  const r3 = await ev(`reset(); info.camera=false; atts=[{kind:'clipboard',path:'/c.png',label:'clipboard'}]; await send("read this");
+    return {asked:__ask.length, attach:__ask[0]&&(__ask[0].attach||[]).map(a=>a.kind+':'+a.path), said:__said.length};`);
+  eq(r3, { asked: 1, attach: ["clipboard:/c.png"], said: 0 }, "camera off: “read this” with an attachment goes to the agent with exactly it");
+  const r4 = await ev(`reset(); info.camera=false; await send("look at me",{follow:true}); return {asked:__ask.length, off:__said.filter(s=>/camera is off/.test(s)).length};`);
+  eq(r4, { asked: 1, off: 0 }, "camera off: a follow-up “look at me” goes to the agent, no local reply");
+  // a camera quick action brings its own attachment: it goes on to the server's camera check, whatever its words
+  const r5 = await ev(`reset(); info.camera=false; window.__qa=info.quick_actions=[{label:'Desk',prompt:'read this',attach:'camera'}]; openPanel('actions');
+    await new Promise(r=>setTimeout(r,100)); document.querySelector('[data-qa="0"]').click(); await new Promise(r=>setTimeout(r,600));
+    const n=__ask.length, off=__said.filter(s=>/camera is off/.test(s)).length; window.__qa=null; return {asked:n, off};`);
+  eq(r5, { asked: 1, off: 0 }, "camera off: a camera quick action saying “read this” still goes on, no local reply");
 }
 
 // 3. the quick action: one camera attachment through the normal send path, never /api/capture, whatever its words

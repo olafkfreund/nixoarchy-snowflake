@@ -71,16 +71,19 @@ Everything else goes to the agent through the bridge.
 Nixi can look at you through the webcam, but only when you ask. He never takes a picture on his own.
 
 **Turn it on** in Settings → Camera. It is off by default. Your nixi must be new enough to pass pictures to the agent.
-If it isn't, he says "nixi needs updating before I can see pictures".
+If it isn't, he says "nixi needs updating before I can see pictures". While Camera is off, asking him to look gets
+"My camera is off. Turn it on in Settings → Camera."
 
 | say | |
 |---|---|
-| "look at me" · "how do I look?" · "what am I wearing?" · "what am I holding?" | one picture, and he answers about it |
-| "read this" · "look at this" | hold a note or a thing up to the camera |
+| "look at me" · "how do I look?" · "what am I wearing?" · "what am I holding?" · "read what I'm holding" · "look at what I'm showing you" | one picture, and he answers about it. These may start a longer request: "look at me and tell me what you think of my shirt", "how do I look, honestly?" |
+| "read this" · "look at this" | hold a note or a thing up to the camera. Say these on their own: "read this file" stays a normal question |
 | "watch me" · "camera on" | camera live view: a fresh picture with each thing you say, for 10 minutes |
 | "stop watching me" · "camera off" | ends camera live view early |
 
-The "Look at me" quick action does the same as the first row.
+The "Look at me" quick action does the same as the first row. Right after he answers you can talk without "hey
+Nixi"; then, outside camera live view, only a phrase on its own takes a picture, so a remark meant for someone else
+doesn't. During camera live view everything you say goes with a picture.
 
 **What you see.** While he looks, a **CAM** tag shows and his eyes look up at the lens. The camera light is on only
 while the one picture is taken. Each picture goes to the agent with your message and is deleted from this machine

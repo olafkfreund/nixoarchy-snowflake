@@ -46,6 +46,7 @@
     "page.live_on": "Okay, I'm watching. Say “stop watching” when you're done.",
     "page.live_off": "Okay, I stopped looking.",
     "page.live_wasnt": "I wasn't looking.",
+    "page.cam_off": "My camera is off. Turn it on in Settings → Camera.",
     "page.tidy": "Okay, tidying up.",
     "page.voice_1": "hi! this is my new voice.",
     "page.voice_2": "how do i sound?",
