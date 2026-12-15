@@ -1646,15 +1646,20 @@ CAM_MAX_BYTES = 1_000_000                                      # the bridge's li
 CAM_DEVICE_RE = re.compile(r"/dev/video\d+|/dev/v4l/by-id/[^/]+")
 
 
-def _cams_dir():
-    """$XDG_RUNTIME_DIR/nixi-companion/cam, or None without a private runtime folder (never a shared temp fallback)."""
+def _private_runtime():
+    """$XDG_RUNTIME_DIR/nixi-companion when the runtime folder is really this user's, else None (never a temp fallback)."""
     rt = os.environ.get("XDG_RUNTIME_DIR") or ""
     try:
         if not os.path.isabs(rt) or os.stat(rt).st_uid != os.getuid() or not os.path.isdir(rt):
             return None
     except OSError:
         return None
-    return Path(rt) / "nixi-companion" / "cam"
+    return Path(rt) / "nixi-companion"
+
+
+def _cams_dir():
+    rt = _private_runtime()
+    return rt / "cam" if rt else None
 
 
 def _cams_reset():
@@ -2124,6 +2129,66 @@ def media_kind(lines):
     return music and not video, video
 
 
+class IdleWatch:
+    """Keyboard and mouse idle, from a listener of our own (#187): hypridle, else swayidle, touches a flag file after five
+    quiet minutes and removes it on the next input. No listener: presence is "unknown". Never the camera."""
+    TIMEOUT = 300
+    proc = None
+    started = None
+
+    @classmethod
+    def flag(cls):
+        rt = _private_runtime()
+        return rt / "idle" if rt else None
+
+    @classmethod
+    def argv(cls, flag):
+        q = shlex.quote(str(flag))
+        if shutil.which("hypridle"):
+            conf = flag.with_name("idle.conf")
+            conf.write_text("general {\n  inhibit_sleep = 0\n}\n"            # only the desktop's own hypridle handles sleep
+                            f"listener {{\n  timeout = {cls.TIMEOUT}\n  on-timeout = touch {q}\n  on-resume = rm -f {q}\n}}\n")
+            return ["hypridle", "-c", str(conf)]
+        if shutil.which("swayidle"):
+            return ["swayidle", "-w", "timeout", str(cls.TIMEOUT), f"touch {q}", "resume", f"rm -f {q}"]
+        return None
+
+    @classmethod
+    def alive(cls):
+        return cls.proc is not None and cls.proc.poll() is None
+
+    @classmethod
+    def ensure(cls, t):
+        """Start the listener, or restart it at most once a minute (from the ambient tick)."""
+        if cls.alive() or (cls.started is not None and t - cls.started < 60):
+            return
+        cls.started, cls.proc = t, None
+        flag = cls.flag()
+        if flag is None:
+            return
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.unlink(missing_ok=True)                          # (a stale flag would say idle)
+        argv = cls.argv(flag)
+        if argv:
+            try:
+                cls.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, preexec_fn=pdeathsig_preexec)
+            except OSError as e:
+                print(f"[nixi] idle listener: {e}", file=sys.stderr)
+
+
+def presence_line():
+    """One line of context for the agent: is the user at the computer? Nothing when we can't tell (#187)."""
+    A, t = Ambient, time.monotonic()
+    if A.presence == "active":
+        return "[At the desk: in use]"
+    if A.presence == "idle":
+        return f"[At the desk: no keyboard or mouse input for {max(5, int((t - A.idle_since) // 60))} min]"
+    if A.presence == "locked" and A.lock_since:
+        return f"[Screen locked for {int((t - A.lock_since) // 60)} min]"
+    return ""
+
+
 class Ambient:
     """Small cues for the lambda tips: failed user units / a new NixOS generation (local), the next calendar item (gog) and
     the weather (omarchy weather). Its own thread, a TTL per source, paused while he is hidden; never run from state_info()."""
@@ -2149,6 +2214,8 @@ class Ambient:
     track = 0                                                  # goes up when the followed player's track changes (#208); the title is never kept
     followed = None                                            # (player name, hash of its trackid+title) of the player being followed
     cpu_hot = ram_low = fullscreen = locked = phone_locked = False
+    presence = "unknown"                                       # active | idle | locked | unknown (#187)
+    idle_since = last_idle_len = back_at = 0.0                 # monotonic, like the lock's
     coding = night = party = False
     weather = sky = None
     storm = hot = False
@@ -2544,8 +2611,25 @@ class Ambient:
         return load, frac
 
     @classmethod
+    def presence_tick(cls, t, locked):
+        """active / idle / locked / unknown from the idle flag and the lock; an idle spell's end is an edge for Nudge."""
+        flag, idle = IdleWatch.flag(), False
+        if IdleWatch.alive() and flag is not None:
+            try:
+                age = max(0.0, time.time() - flag.stat().st_mtime)
+                idle = True
+            except OSError:
+                pass
+        was = cls.presence
+        cls.presence = "locked" if locked else "unknown" if not IdleWatch.alive() else "idle" if idle else "active"
+        if cls.presence == "idle" and was != "idle":
+            cls.idle_since = t - age - IdleWatch.TIMEOUT       # (the flag appears five minutes into the quiet)
+        elif was == "idle" and cls.presence == "active":
+            cls.last_idle_len, cls.back_at = t - cls.idle_since, t
+
+    @classmethod
     def situation(cls):
-        return {k: getattr(cls, k) for k in ("meeting", "phone_call", "music", "video", "track", "cpu_hot", "ram_low", "fullscreen", "locked", "dnd", "coding", "weather", "day", "cold", "windy", "lean", "heavy", "storm", "hot", "night", "party")}
+        return {k: getattr(cls, k) for k in ("meeting", "phone_call", "music", "video", "track", "cpu_hot", "ram_low", "fullscreen", "locked", "dnd", "coding", "weather", "day", "cold", "windy", "lean", "heavy", "storm", "hot", "night", "party", "presence")}
 
     @classmethod
     def sense(cls, now=None, proc="/proc", mono=None):
@@ -2583,7 +2667,8 @@ class Ambient:
             cls.hot_since = None
             cls.cpu_hot = cls.cpu_hot and load >= .7 * cores
         cls.ram_low = False if frac is None else frac < .10 or (cls.ram_low and frac <= .25)
-        res = Desk.locked() if on or CFG.get("whatsapp_on") else False
+        IdleWatch.ensure(t)
+        res = Desk.locked() if on or CFG.get("whatsapp_on") or IdleWatch.alive() else False
         locked = cls.locked if res is None else res                  # (no answer: no change)
         if locked and not cls.lock_since:
             cls.lock_since = t
@@ -2591,6 +2676,7 @@ class Ambient:
             cls.last_lock_len, cls.unlocked_at, cls.lock_since = t - cls.lock_since, t, 0.0
         lock_changed = locked != cls.locked
         cls.locked = locked
+        cls.presence_tick(t, locked)
         if locked and lock_changed and CFG.get("whatsapp_on"):
             wa_clear()
         if CFG.get("phone_on"):                          # (the phone's own lock edge: tracked even with proactive off)
@@ -3068,6 +3154,7 @@ class Nudge:
     next_id = int(time.time())                                # (not 0: a chip left from before a restart can't match a new reminder)
     last_sched = None
     seen_unlock = 0.0
+    seen_back = 0.0                                           # the last idle → active edge handled (#187)
     was_hot = was_low = False
     quipped = {}                                              # last value each look quip fired for
     coding_offered = 0.0                                      # the coding_since a coding quip was offered for
@@ -3094,9 +3181,9 @@ class Nudge:
             return 0
 
     @classmethod
-    def welcome(cls, wall, hist, now=None):
+    def welcome(cls, wall, hist, now=None, away=None):
         text = quip("welcome")
-        n = cls.missed(hist, wall - Ambient.last_lock_len, wall)
+        n = cls.missed(hist, wall - (Ambient.last_lock_len if away is None else away), wall)
         if n:
             text += f" {n} notification{'s' if n != 1 else ''} while you were away."
         if CFG.get("ambient_calendar"):
@@ -3142,6 +3229,14 @@ class Nudge:
                 cls.pending.pop("water", None)
             if CFG.get("react_welcome") and A.last_lock_len >= 1800:
                 cls.offer("welcome", cls.welcome(wall, hist, now), True, t)
+        if A.back_at and A.back_at != cls.seen_back:                # back at the keyboard after a quiet spell (#187)
+            cls.seen_back = A.back_at
+            if A.last_idle_len >= 600:                              # time away from the keyboard counts as a break
+                cls.active_since = A.back_at
+                cls.water_since = A.back_at
+                cls.pending.pop("water", None)
+            if CFG.get("react_welcome") and A.last_idle_len >= 1800:
+                cls.offer("welcome", cls.welcome(wall, hist, now, A.last_idle_len), True, t)
         if not CFG.get("react_break"):
             for kind in ("break", "water", "workout"):
                 cls.drop_reminder(kind)
@@ -12582,6 +12677,9 @@ class Handler(BaseHTTPRequestHandler):
                 ST.lock.release()
             return self._said(msg)
         pick = pick_auto(said, extra, follow)
+        here = presence_line() if run_cmd is None else ""
+        if here:                                                # (after routing and the model choice: context only, #187)
+            prompt = prompt + "\n\n" + here
         if not ST.lock.acquire(timeout=180 if ST.compacting else 0):    # (tidying its notes: wait, don't refuse)
             return self._json({"error": "still working on the last one"}, 409)
         ST.auto_pick = pick                                     # (only once the turn is ours: a refused ask must not change it)
