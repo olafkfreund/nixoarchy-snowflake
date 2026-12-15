@@ -299,6 +299,7 @@ DEFAULTS = {
     "quick_actions": [
         {"label": "Explain my clipboard", "prompt": "Explain what's on my clipboard in plain words. If it's an error, tell me how to fix it.", "attach": "clipboard"},
         {"label": "What's on my screen?", "prompt": "Look at my screen and tell me briefly what's going on. Point out anything that looks wrong.", "attach": "screen"},
+        {"label": "Look at me", "prompt": "Look at me through the webcam and tell me what you see.", "attach": "camera"},
         {"label": "Commit my changes", "prompt": "Look at the git changes in this folder and commit them with a clear message. Tell me what you committed."},
         {"label": "Run the tests", "prompt": "Run this project's tests. Tell me what passed and what failed, and why."},
         {"label": "What's this folder?", "prompt": "Give me a short tour of this folder: what the project is and the important files."},
@@ -12085,7 +12086,7 @@ class Handler(BaseHTTPRequestHandler):
                     for a in b["quick_actions"][:12]:
                         if isinstance(a, dict) and str(a.get("label", "")).strip() and str(a.get("prompt", "")).strip():
                             qa.append({"label": str(a["label"]).strip()[:40], "prompt": str(a["prompt"]).strip()[:1000],
-                                       **({"attach": a["attach"]} if a.get("attach") in ("screen", "clipboard") else {})})
+                                       **({"attach": a["attach"]} if a.get("attach") in ("screen", "clipboard", "camera") else {})})
                     upd["quick_actions"] = qa
                 if upd:
                     peers_changed = "peers_on" in upd and upd["peers_on"] != (CFG.get("peers_on") is True)

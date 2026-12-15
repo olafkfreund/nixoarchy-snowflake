@@ -1,0 +1,91 @@
+// Pins the page side of the webcam (#187): which words ask for the camera, the quick action, camera live view's fixed
+// ten minutes, the Settings switch.
+//   node tests/camera_fit.mjs <cdp-port> <page-url>
+// Needs a headless Chromium started with --disable-gpu (never a desktop browser, #138). Fails with `CUT <what>`, exit 1.
+// Nothing reaches an agent: fetch is stubbed for /api/ask, /api/quick, /api/capture and /api/settings.
+const [port, url] = process.argv.slice(2);
+const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pend = new Map();
+ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } });
+const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+await send("Page.enable");
+await send("Page.navigate", { url }); await sleep(4000);
+
+const fails = [];
+const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT  ${what}${got === undefined ? "" : "  → " + JSON.stringify(got)}`); } };
+const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
+
+await ev(`
+  window.__ask=[]; window.__cap=[]; window.__set=[]; sfx=n=>{}; enqueue=()=>{}; say=()=>{};
+  const f0=window.fetch.bind(window);
+  window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
+    if(/\\/api\\/ask/.test(s)){ window.__ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
+    if(/\\/api\\/capture/.test(s)){ window.__cap.push(body); return new Response(JSON.stringify({kind:body.kind,path:'/x.png',label:'screenshot'})); }
+    if(/\\/api\\/quick/.test(s)) return new Response('{}');
+    if(/\\/api\\/settings/.test(s)){ window.__set.push(body); return new Response(JSON.stringify({...info,...body})); }
+    const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep the flag under test
+    const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,...(window.__qa?{quick_actions:window.__qa}:{})})); };
+  window.T=Date.now(); Date.now=()=>window.T;
+  window.reset=()=>{ __ask.length=0; __cap.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; };
+  window.cams=()=>__ask.map(b=>(b.attach||[]).filter(a=>a.kind==='camera'));
+  return 1;`);
+
+// 1. with the camera on, these words send one camera attachment and take no screenshot
+for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing", "what am I holding?", "read this", "look at this"]) {
+  const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams(), cap:__cap.length};`);
+  eq(r, { cams: [[{ kind: "camera" }]], cap: 0 }, `"${said}" sends one camera attachment and no screenshot`);
+}
+// ...and these do not
+for (const said of ["look at my screen", "read this file please", "what's the weather"]) {
+  const r = await ev(`reset(); await send(${JSON.stringify(said)}); return cams().flat().length;`);
+  eq(r, 0, `"${said}" sends no camera attachment`);
+}
+
+// 2. with the camera off, the words behave as before: "look at this" is the screen's again
+{
+  const r = await ev(`reset(); info.camera=false; await send("look at this"); return {cams:cams().flat().length, cap:__cap.map(c=>c.kind)};`);
+  eq(r, { cams: 0, cap: ["window"] }, "camera off: “look at this” shoots the window as before");
+  const r2 = await ev(`reset(); info.camera=false; await send("look at me"); return cams().flat().length;`);
+  eq(r2, 0, "camera off: “look at me” sends no camera attachment");
+}
+
+// 3. the quick action: one camera attachment through the normal send path, never /api/capture, whatever its words
+{
+  const r = await ev(`reset(); window.__qa=info.quick_actions=[{label:'Desk',prompt:'tell me something nice',attach:'camera'}]; openPanel('actions');
+    await new Promise(r=>setTimeout(r,100)); document.querySelector('[data-qa="0"]').click(); await new Promise(r=>setTimeout(r,600));
+    return {cams:cams(), cap:__cap.length, prompt:__ask[0]&&__ask[0].prompt};`);
+  eq(r, { cams: [[{ kind: "camera" }]], cap: 0, prompt: "tell me something nice" }, "a camera quick action sends one camera attachment and no capture");
+}
+
+// 4. camera live view: each message carries a fresh live camera, the ten minutes are fixed, live_minutes does not apply
+{
+  const on = await ev(`reset(); info.live_minutes=60; await send("watch me"); return {asks:__ask.length, tag:document.querySelector('#camTag').getAttribute('display')};`);
+  eq(on, { asks: 0, tag: "inline" }, "“watch me” turns camera live view on locally and shows the CAM tag");
+  const two = await ev(`__ask.length=0; await send("what's the weather"); T+=120000; await send("and tomorrow?"); return cams();`);
+  eq(two, [[{ kind: "camera", live: true }], [{ kind: "camera", live: true }]], "two messages in camera live view send two live camera attachments");
+  const later = await ev(`__ask.length=0; for(let i=0;i<4;i++){ T+=120000; await send("still there?"); } return cams().map(c=>c.length);`);
+  eq(later, [1, 1, 1, 0], "talking does not extend camera live view: nothing after ten minutes");
+  const screenStill = await ev(`return liveOn();`);
+  eq(screenStill, false, "camera live view does not turn on screen live view");
+  const off = await ev(`reset(); await send("watch me"); __ask.length=0; setLive(true); await send("stop watching me"); return {cam:camLiveOn(), screen:liveOn(), asks:__ask.length};`);
+  eq(off, { cam: false, screen: true, asks: 0 }, "“stop watching me” turns off camera live view, not screen live view");
+  await ev(`setLive(false); return 1;`);
+}
+
+// 5. the Settings switch round-trips
+{
+  const r = await ev(`reset(); __set.length=0; const el=document.querySelector('#camSw');
+    el.checked=true; el.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,200));
+    el.checked=false; el.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,200));
+    return __set.filter(b=>'camera' in b).map(b=>b.camera);`);
+  eq(r, [true, false], "the Camera switch writes camera true, then false");
+}
+
+ws.close();
+if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
+console.log("camera fit: ok");
