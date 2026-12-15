@@ -441,8 +441,8 @@ def load_config():
                 user.pop("connectors")
             if not isinstance(user.get("nixi_lean", False), bool):     # a JSON boolean only: "false" must not turn it on
                 user.pop("nixi_lean")
-            if not isinstance(user.get("camera", False), bool):        # same for the camera (#187)
-                user.pop("camera")
+            if not isinstance(user.get("camera", False), bool):        # same for the camera (#187): a bad local value is off,
+                user["camera"] = False                                 # never a fall back to the shared true
             cfg.update(user)
             if "lang_good" not in user:
                 cfg["lang_good"] = "en"
@@ -550,6 +550,7 @@ class State:
         self.proc = None
         self.stopped = False
         self.cam_proc = None                         # the webcam grab while it runs, so Stop can kill it (#187)
+        self.cam_turn = False                        # a camera turn before the agent has the picture: Stop latches (#187)
         s = {}
         try:
             s = json.loads(STATE_PATH.read_text())
@@ -1667,10 +1668,13 @@ def _cams_reset():
     d = _cams_dir()
     if d is None:
         return
-    d.mkdir(parents=True, exist_ok=True)
-    d.chmod(0o700)
-    for f in d.iterdir():
-        f.unlink(missing_ok=True)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        d.chmod(0o700)
+        for f in d.iterdir():
+            f.unlink(missing_ok=True)
+    except OSError as e:                                # (the camera refuses later; startup goes on)
+        print(f"[nixi] camera folder: {e}", file=sys.stderr)
 
 
 def privacy_block():
@@ -1683,6 +1687,10 @@ def privacy_block():
         return "the screen is locked"
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
     now = datetime.datetime.now().astimezone()
+    if Ambient.cal_ids() and (Ambient.cal_at is None or time.monotonic() - Ambient.cal_at > 1200):
+        Ambient.fetch("cal")                            # (fresh, even with the calendar cues off)
+        if Ambient.cal_at is None or time.monotonic() - Ambient.cal_at > 1200:
+            return "I can't read your calendar"
     if (state / "meeting-mode" / "active").exists() or any(0 < (st - now).total_seconds() <= 60 for st, _, _ in Ambient.events):
         return "you're in a meeting"
     if Ambient.phone_call:
@@ -1713,6 +1721,8 @@ def capture_camera(live=False):
         raise RuntimeError("no camera found" if ffmpeg else "no ffmpeg — can't use the camera")
     d.mkdir(parents=True, exist_ok=True)
     d.chmod(0o700)
+    if ST.cam_turn and ST.stopped:
+        raise RuntimeError("stopped")
     out = d / f"cam-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.jpg"
     try:
         # the first frames are dark while auto-exposure settles; the device is open for this grab only, so the LED is honest
@@ -1739,6 +1749,8 @@ def capture_camera(live=False):
         why = privacy_block()                              # it may have changed while the camera was open
         if why:
             raise RuntimeError(f"not now: {why}")
+        if CFG.get("camera") is not True:
+            raise RuntimeError("the camera was turned off")
         return {"kind": "camera", "path": str(out), "label": "webcam", "live": bool(live)}
     except BaseException:
         out.unlink(missing_ok=True)
@@ -2163,6 +2175,7 @@ class IdleWatch:
         if cls.alive() or (cls.started is not None and t - cls.started < 60):
             return
         cls.started, cls.proc = t, None
+        Ambient.presence = "unknown"                          # (a new listener's first "active" is not the user coming back)
         flag = cls.flag()
         if flag is None:
             return
@@ -2578,7 +2591,7 @@ class Ambient:
         t = time.monotonic()
         before, glint = json.dumps(cls.data, sort_keys=True), False
         for what, every in cls.EVERY.items():
-            if not CFG.get(cls.FLAG[what], what == "sys"):
+            if not CFG.get(cls.FLAG[what], what == "sys") and not (what == "cal" and CFG.get("camera") is True):
                 cls.data[what] = [] if what == "sys" else None
                 continue
             if t >= cls.due[what]:
@@ -7880,14 +7893,18 @@ def show_agent(session, pane, turn):
         pass
 
 
-def run_bridge(prompt, emit, images=None):
-    """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done"."""
+def run_bridge(prompt, emit, images=None, expect=None):
+    """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done". A picture goes only to
+    `expect`, the bridge whose "ready" said it can see pictures (#187)."""
     with WATCH_LOCK:
         my_turn = TURN
     try:
         p = BRIDGE.start()
     except OSError as e:
         emit(t="error", text=f"Couldn't start the nixi bridge: {e}")
+        return "done"
+    if images and (p is not expect or BRIDGE.images is not True):
+        emit(t="error", text="the nixi bridge restarted — ask me to look again")
         return "done"
 
     def approve(o, w):                                   # (a worker: the card waits for you, the reader goes on)
@@ -11127,9 +11144,10 @@ def open_in_nixi(text=None):
 def stop_proc():
     APPROVALS.cancel_all()
     cam = ST.cam_proc
-    if cam and cam.poll() is None:                   # Stop while the webcam grabs: no picture, no agent (#187)
+    if ST.cam_turn or (cam and cam.poll() is None):  # Stop in a camera turn before the agent has it: no picture, no agent (#187)
         ST.stopped = True
-        cam.kill()
+        if cam and cam.poll() is None:
+            cam.kill()
     if BRIDGED:
         if BRIDGE.alive():
             ST.stopped = True
@@ -12839,17 +12857,21 @@ class Handler(BaseHTTPRequestHandler):
             if run_cmd is not None:
                 emit(t="stage_status", token=tok, state="waiting")
             images = None
+            cam_bridge = None
             if cam:                                     # the webcam: taken here, inside the turn, and gone when it ends (#187)
+                ST.cam_turn = True
                 try:
                     if BRIDGED:
                         try:
-                            BRIDGE.start()              # (its "ready" says whether it can pass a picture on)
+                            cam_bridge = BRIDGE.start()     # (its "ready" says whether it can pass a picture on)
                         except OSError as e:
                             raise RuntimeError(f"couldn't start the nixi bridge: {e}")
                         if BRIDGE.images is None:
                             raise RuntimeError("nixi needs updating before I can see pictures")
                         if BRIDGE.images is False:
                             raise RuntimeError("this agent can't see pictures")
+                    if ST.stopped:
+                        raise RuntimeError("stopped")
                     frame = capture_camera(bool(cam.get("live")))
                     if ST.stopped:
                         raise RuntimeError("stopped")
@@ -12866,8 +12888,12 @@ class Handler(BaseHTTPRequestHandler):
                     Path(frame["path"]).unlink(missing_ok=True)       # sent inline: nothing stays on disk
                     images = [{"mimeType": "image/jpeg", "data": base64.b64encode(data).decode()}]
                 prompt = prompt.replace(CAM_MARK, camera_prompt(frame, BRIDGED), 1)
+                if ST.stopped:                          # shortcut: a Stop in the instant before the agent starts is missed, as for any ask
+                    emit(t="stopped")
+                    emit(t="done")
+                    return
             for _ in range(3):
-                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images) if BRIDGED
+                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge) if BRIDGED
                      else run_claude(prompt, emit, partial))
                 if r == "retry_nopartial":
                     partial = False
@@ -12894,8 +12920,12 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"[nixi] history/quick memory: {e}", file=sys.stderr)
             emit(t="done")
         finally:
+            ST.cam_turn = False
             if frame:
-                Path(frame["path"]).unlink(missing_ok=True)
+                try:
+                    Path(frame["path"]).unlink(missing_ok=True)
+                except OSError as e:
+                    print(f"[nixi] camera frame: {e}", file=sys.stderr)
             ST.stage_run = ST.stage_run_tok = None
             with WATCH_LOCK:
                 global PHONE_WHEN_DONE

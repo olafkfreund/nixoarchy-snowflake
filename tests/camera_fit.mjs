@@ -41,9 +41,10 @@ for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing
   eq(r, { cams: [[{ kind: "camera" }]], cap: 0 }, `"${said}" sends one camera attachment and no screenshot`);
 }
 // ...and these do not
-for (const said of ["look at my screen", "read this file please", "what's the weather"]) {
-  const r = await ev(`reset(); await send(${JSON.stringify(said)}); return cams().flat().length;`);
-  eq(r, 0, `"${said}" sends no camera attachment`);
+for (const said of ["look at my screen", "read this file please", "what's the weather", "how do I look up a file?",
+                    "look at this stack trace", "camera on my laptop is broken", "watch me fix this bug"]) {
+  const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams().flat().length, live:camLiveOn(), asked:__ask.length};`);
+  eq(r, { cams: 0, live: false, asked: 1 }, `"${said}" goes to the agent as text, with no camera and no camera live view`);
 }
 
 // 2. with the camera off, the words behave as before: "look at this" is the screen's again
@@ -75,6 +76,8 @@ for (const said of ["look at my screen", "read this file please", "what's the we
   const off = await ev(`reset(); await send("watch me"); __ask.length=0; setLive(true); await send("stop watching me"); return {cam:camLiveOn(), screen:liveOn(), asks:__ask.length};`);
   eq(off, { cam: false, screen: true, asks: 0 }, "“stop watching me” turns off camera live view, not screen live view");
   await ev(`setLive(false); return 1;`);
+  const off2 = await ev(`reset(); await send("watch me"); info.camera=false; showInfo(); info.camera=true; showInfo(); __ask.length=0; await send("what's new"); return {cam:camLiveOn(), cams:cams().flat().length};`);
+  eq(off2, { cam: false, cams: 0 }, "turning Camera off ends camera live view; turning it back on does not resume it");
 }
 
 // 5. the Settings switch round-trips

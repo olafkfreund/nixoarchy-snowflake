@@ -18,7 +18,13 @@ class PresenceTest(_ServerEnv):
         self.addCleanup(lambda: (s.CFG.clear(), s.CFG.update(saved)))
         self.bin = Path(tempfile.mkdtemp(prefix="nixi-idle-bin-"))
         self.log = self.bin / "calls"
-        for patch in (mock.patch.dict(os.environ, {"PATH": str(self.bin) + ":/run/current-system/sw/bin:/usr/bin:/bin",
+        which = s.shutil.which
+
+        def fake_which(name, *a, **kw):                   # the listeners come only from the fixture folder, never the desktop's
+            if name in ("hypridle", "swayidle"):
+                return str(self.bin / name) if (self.bin / name).exists() else None
+            return which(name, *a, **kw)
+        for patch in (mock.patch.object(s.shutil, "which", side_effect=fake_which),mock.patch.dict(os.environ, {"PATH": str(self.bin) + ":/run/current-system/sw/bin:/usr/bin:/bin",
                                                    "NIXI_TEST_IDLE_LOG": str(self.log)}),
                       mock.patch.object(s.IdleWatch, "proc", None), mock.patch.object(s.IdleWatch, "started", None),
                       mock.patch.object(s.Ambient, "presence", "unknown"),
@@ -126,6 +132,19 @@ class PresenceTest(_ServerEnv):
             s.Ambient.sense()
         locked.assert_called()
         self.assertEqual(s.Ambient.presence, "locked")
+
+    def test_a_restarted_listener_is_not_the_user_coming_back(self):
+        s = self.server
+        self.live()
+        flag = s.IdleWatch.flag()
+        flag.touch()
+        s.Ambient.presence_tick(1000.0, False)
+        self.assertEqual(s.Ambient.presence, "idle")
+        self.stop_listener()                                    # it dies during the idle spell
+        s.IdleWatch.ensure(2000.0)                              # restarted: the flag is gone
+        s.Ambient.presence_tick(2000.0, False)
+        self.assertEqual(s.Ambient.presence, "active")
+        self.assertEqual(s.Ambient.back_at, 0.0)
 
     # -- what it is used for -----------------------------------------------------------------------------------------
     def idle_then_back(self, minutes):

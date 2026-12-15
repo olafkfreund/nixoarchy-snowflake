@@ -4689,10 +4689,12 @@ function setLive(on,why){
 const liveOn=()=>liveUntil>Date.now();
 function toggleLive(){ const on=!liveOn(); setLive(on); say(on?pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done."):pageLine('page.live_off','Okay, I stopped looking.')); poke(on?'looking':'wink',1200); }
 // the webcam (#187): only with the Camera setting on; the server takes the picture inside the turn
-const LOOK_CAM=/\b(?:look at me|how do i look|what am i (?:wearing|holding))\b|^(?:hey\s+nixi[,\s]+)?(?:please\s+)?(?:can you\s+)?read this\b(?!\s+(?:file|page|error|code|log))/i;
-const LOOK_THIS=/\blook at (?:this|that)\b/i;          // the screen's when the camera is off
-const CAMLIVE_ON=/^(?:hey\s+nixi[,\s]+)?(?:please\s+)?(?:watch me|camera on|keep an eye on me|turn on the camera)\b/i;
-const CAMLIVE_OFF=/^(?:hey\s+nixi[,\s]+)?(?:please\s+)?(?:stop watching me|camera off|turn off the camera)\b/i;
+// (#187) a camera phrase must be the whole request, so "how do I look up a file?" or "look at this stack trace" stay text
+const CAM_SAY=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')(?:[,\\s]+(?:now|please|nixi|today|right now))*\\s*[.!?]*$','i');
+const LOOK_CAM=CAM_SAY('look at me|how do i look|what am i (?:wearing|holding)|read this');
+const LOOK_THIS=CAM_SAY('look at (?:this|that)');          // the screen's when the camera is off
+const CAMLIVE_ON=CAM_SAY('watch me|camera on|keep an eye on me|turn on the camera');
+const CAMLIVE_OFF=CAM_SAY('stop watching me|camera off|turn off the camera');
 const CAM_LIVE_MS=600000;                                 // fixed: talking does not extend it, live_minutes does not apply
 let camLiveUntil=0, camLiveT=null, camLooking=false;
 function camTag(){ $('#camTag').setAttribute('display',camLooking||camLiveOn()?'inline':'none'); }
@@ -4701,7 +4703,7 @@ function setCamLive(on,why){
   if(on) camLiveT=setTimeout(()=>setCamLive(false,'timeout'),CAM_LIVE_MS);
   else if(why==='timeout') tick('camera view off');
 }
-const camLiveOn=()=>camLiveUntil>Date.now();
+const camLiveOn=()=>{ if(camLiveUntil&&info.camera!==true) setCamLive(false); return camLiveUntil>Date.now(); };   // (Camera off ends it: no resuming on re-enable)
 const CLIP_RE=/\bclipboard\b|\b(i|i've|i have|i just) (just )?copied\b|\bwhat i copied\b|\bthis (error|text) i copied\b/i;
 
 /* ================= sudo password: a card right next to him (no separate window) ================= */
@@ -6177,7 +6179,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ camLiveOn(); if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }
