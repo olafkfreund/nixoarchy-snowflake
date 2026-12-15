@@ -125,12 +125,22 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 - **Step 1, `app/lang/nb.json` and `app/lang/pl.json`.** `tests/test_lang.py:369` requires every English key in
   every language file, so English alone (as planned) fails it. Both get a translated `page.cam_off` line, in the
   style of their `phone.off` lines.
+- **Diff review, the matcher.** After "how do I look" only `.`, `!` or `?` followed by a space or the end counts as
+  the phrase's end (not a comma or dash), so "How do I look, without sudo, for …" stays text. An em or en dash
+  counts directly after "look at me", "what am I …" and the continuation words, with no space needed. "how do I
+  look, honestly?" no longer takes a picture; it fails safe.
+- **Diff review, camera off.** The camera-off reply also needs no `opts.attach`, so a camera quick action goes on
+  to the server's camera check as before.
+- **Diff review, GUIDE.** The follow-up sentence says "outside camera live view", and that live view sends a
+  picture with everything said.
 
 ## Evidence
 
 - 1 red: new cases on the old page → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → FAILED, 9 CUT lines (the 4 longer requests, the 5 camera-off replies)
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
 - 2: docs/GUIDE.md (## Camera: camera-off line, longer requests in the first row, whole-request note on the second, follow-up note; read back)
+- review red: the review's cases on 28a57d6 → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → 0/1 files passed, 4 CUT lines (2 dash requests, the sudo question, the quick action)
+- review: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
 - O1: tests/camera_fit.mjs (camera off: 5 local replies naming Settings → Camera; attached "read this" keeps its attachment; follow-up goes to the agent)
 - O2: tests/camera_fit.mjs (4 longer requests: one camera attachment, whole text as the prompt)
 - O3: tests/camera_fit.mjs (12 text cases incl. "look at me.txt in the project", "how do I look today's orders up?"; follow-up longer request; "look at this stack trace" carries only the window shot)
@@ -143,3 +153,9 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 - codex r1 F3 "look at me please" and "what am I holding Nixi?" stop matching => fixed (spec r2 and plan: LOOK_CAM kept, the longer match only adds)
 - codex r1 F4 "look at this stack trace" still sends a screen shot, so "stays text" is ambiguous => fixed (spec r2: O3 means no camera; the case asserts the full attach is the window shot)
 - codex r1 F5 two O1 assertions pass with behaviour missing => fixed (plan: the reply must name Settings → Camera; the attached ask must keep exactly its attachment)
+- codex-diff r1: 4 findings
+- codex-diff r1 F1 [blocker] "How do I look, without sudo, for files owned by root?" takes a picture => fixed (only a sentence end after "how do I look"; negative case)
+- codex-diff r1 F2 a camera quick action whose prompt is "read this" gets the camera-off reply => fixed (guard also checks opts.attach; quick-action case)
+- codex-diff r1 F3 GUIDE's follow-up promise ignores camera live view => fixed (qualified "outside camera live view")
+- codex-diff r1 F4 a dash after a continuation word or the phrase isn't accepted => fixed (em and en dash accepted; two positive cases)
+

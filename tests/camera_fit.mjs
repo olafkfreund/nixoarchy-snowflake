@@ -43,7 +43,8 @@ for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing
 }
 // (#189) a camera-only phrase may start a longer request: one camera attachment, and the whole text goes along
 for (const said of ["look at me and tell me what you think of my shirt", "how do I look today, honestly?",
-                    "what am I wearing? be honest", "Hey Nixi, look at me, what do you think?"]) {
+                    "what am I wearing? be honest", "Hey Nixi, look at me, what do you think?",
+                    "How do I look today\u2014be honest", "look at me\u2014be honest"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams(), prompt:__ask[0]&&__ask[0].prompt};`);
   eq(r, { cams: [[{ kind: "camera" }]], prompt: said }, `"${said}" sends one camera attachment and the whole text`);
 }
@@ -51,7 +52,8 @@ for (const said of ["look at me and tell me what you think of my shirt", "how do
 for (const said of ["look at my screen", "read this file please", "what's the weather", "how do I look up a file?",
                     "look at this stack trace", "camera on my laptop is broken", "watch me fix this bug",
                     "how do I look for large files?", "look at me later", "what am I wearing out tonight",
-                    "look at me.txt in the project", "how do I look today's orders up?"]) {
+                    "look at me.txt in the project", "how do I look today's orders up?",
+                    "How do I look, without sudo, for files owned by root?", "how do I look\u2014without sudo\u2014for files"]) {
   const r = await ev(`reset(); await send(${JSON.stringify(said)}); return {cams:cams().flat().length, live:camLiveOn(), asked:__ask.length};`);
   eq(r, { cams: 0, live: false, asked: 1 }, `"${said}" goes to the agent as text, with no camera and no camera live view`);
 }
@@ -84,6 +86,11 @@ for (const said of ["look at my screen", "read this file please", "what's the we
   eq(r3, { asked: 1, attach: ["clipboard:/c.png"], said: 0 }, "camera off: “read this” with an attachment goes to the agent with exactly it");
   const r4 = await ev(`reset(); info.camera=false; await send("look at me",{follow:true}); return {asked:__ask.length, off:__said.filter(s=>/camera is off/.test(s)).length};`);
   eq(r4, { asked: 1, off: 0 }, "camera off: a follow-up “look at me” goes to the agent, no local reply");
+  // a camera quick action brings its own attachment: it goes on to the server's camera check, whatever its words
+  const r5 = await ev(`reset(); info.camera=false; window.__qa=info.quick_actions=[{label:'Desk',prompt:'read this',attach:'camera'}]; openPanel('actions');
+    await new Promise(r=>setTimeout(r,100)); document.querySelector('[data-qa="0"]').click(); await new Promise(r=>setTimeout(r,600));
+    const n=__ask.length, off=__said.filter(s=>/camera is off/.test(s)).length; window.__qa=null; return {asked:n, off};`);
+  eq(r5, { asked: 1, off: 0 }, "camera off: a camera quick action saying “read this” still goes on, no local reply");
 }
 
 // 3. the quick action: one camera attachment through the normal send path, never /api/capture, whatever its words

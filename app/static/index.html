@@ -4694,9 +4694,12 @@ function toggleLive(){ const on=!liveOn(); setLive(on); say(on?pageLine('page.li
 // camera-only; "read this" may not ("read this file"). Not on a follow-up: it needs no "hey Nixi", so it may be for someone else
 const CAM_SAY=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')(?:[,\\s]+(?:now|please|nixi|today|right now))*\\s*[.!?]*$','i');
 const LOOK_CAM=CAM_SAY('look at me|how do i look|what am i (?:wearing|holding)|read this');
-const CAM_START=(p)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')'
-  +'(?:\\s*[,.!?;:\\u2014\\u2013-](?=\\s|$)|\\s+(?:and|today|now|right now|honestly)(?=[\\s,.!?;:]|$))','i');
-const LOOK_CAM_START=CAM_START('look at me|how do i look|what am i (?:wearing|holding)');
+// what may follow the phrase: punctuation then a space or the end (a dash needs neither), or a few words; after
+// "how do I look" only a sentence end, since "how do I look, without sudo, for …" is a how-to question
+const CAM_START=(p,stop)=>new RegExp('^(?:hey\\s+nixi[,\\s]+)?(?:(?:please|can you|could you|nixi)[,\\s]+)*(?:'+p+')'
+  +'(?:\\s*'+stop+'|\\s+(?:and|today|now|right now|honestly)(?=\\s|$|[,.!?;:-](?=\\s|$)|[\\u2014\\u2013]))','i');
+const LOOK_CAM_START=new RegExp(CAM_START('look at me|what am i (?:wearing|holding)','(?:[,.!?;:-](?=\\s|$)|[\\u2014\\u2013])').source
+  +'|'+CAM_START('how do i look','[.!?](?=\\s|$)').source,'i');
 const lookCam=(t,follow)=>LOOK_CAM.test(t)||(!follow&&LOOK_CAM_START.test(t));
 const LOOK_THIS=CAM_SAY('look at (?:this|that)');          // the screen's when the camera is off
 const CAMLIVE_ON=CAM_SAY('watch me|camera on|keep an eye on me|turn on the camera');
@@ -4858,7 +4861,7 @@ async function send(text,opts={}){
     info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.removed?'Okay, forgotten.':"I couldn't find that in my notes — opening them so you can pick."); if(!r.removed) openPanel('memory'); return; }
   if(info.camera && CAMLIVE_OFF.test(text)){ const was=camLiveOn(); setCamLive(false); capShow(); setYou(text); replyLocal(was?'Okay, I stopped watching you.':"I wasn't watching you."); poke('wink',1000); return; }
   if(info.camera && CAMLIVE_ON.test(text)){ setCamLive(true); capShow(); setYou(text); replyLocal("Okay, I'm watching you for ten minutes. Say “stop watching me” when you're done."); poke('looking',1400); sfx('ok'); return; }
-  if(!info.camera && !opts.follow && !atts.length && (lookCam(text,false)||CAMLIVE_ON.test(text))){ capShow(); setYou(text);   // (#189) not the agent's "I have no camera"
+  if(!info.camera && !opts.follow && !atts.length && !(opts.attach||[]).length && (lookCam(text,false)||CAMLIVE_ON.test(text))){ capShow(); setYou(text);   // (#189) not the agent's "I have no camera"
     replyLocal(pageLine('page.cam_off',"My camera is off. Turn it on in Settings → Camera.")); poke('wink',1000); return; }
   if(LIVE_ON.test(text)){ setLive(true); capShow(); setYou(text); replyLocal(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return; }
   if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); replyLocal(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }

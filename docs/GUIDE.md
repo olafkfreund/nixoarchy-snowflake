@@ -82,7 +82,8 @@ If it isn't, he says "nixi needs updating before I can see pictures". While Came
 | "stop watching me" · "camera off" | ends camera live view early |
 
 The "Look at me" quick action does the same as the first row. Right after he answers you can talk without "hey
-Nixi"; then only a phrase on its own takes a picture, so a remark meant for someone else doesn't.
+Nixi"; then, outside camera live view, only a phrase on its own takes a picture, so a remark meant for someone else
+doesn't. During camera live view everything you say goes with a picture.
 
 **What you see.** While he looks, a **CAM** tag shows and his eyes look up at the lens. The camera light is on only
 while the one picture is taken. Each picture goes to the agent with your message and is deleted from this machine
