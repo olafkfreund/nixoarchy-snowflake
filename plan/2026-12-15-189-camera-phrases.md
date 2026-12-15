@@ -130,6 +130,7 @@ Revert the merge commit and bump nixos_config again; the server never depended o
 
 - 1 red: new cases on the old page → `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py` → FAILED, 9 CUT lines (the 4 longer requests, the 5 camera-off replies)
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_camera_fit.py test_lang.py test_camera.py` → 3/3 files passed
+- 2: docs/GUIDE.md (## Camera: camera-off line, longer requests in the first row, whole-request note on the second, follow-up note; read back)
 - O1: tests/camera_fit.mjs (camera off: 5 local replies naming Settings → Camera; attached "read this" keeps its attachment; follow-up goes to the agent)
 - O2: tests/camera_fit.mjs (4 longer requests: one camera attachment, whole text as the prompt)
 - O3: tests/camera_fit.mjs (12 text cases incl. "look at me.txt in the project", "how do I look today's orders up?"; follow-up longer request; "look at this stack trace" carries only the window shot)
