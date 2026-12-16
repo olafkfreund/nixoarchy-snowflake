@@ -148,6 +148,9 @@ None yet.
 
 ## Evidence
 
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py` with app/server.py from HEAD → 0/1 files passed (18 failures; the standalone case passed)
+
 ## Review triage
 
 - codex-plan r1: 7 findings
