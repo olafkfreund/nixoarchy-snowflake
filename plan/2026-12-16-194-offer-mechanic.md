@@ -163,6 +163,9 @@ None yet.
 
 ## Evidence
 
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic.py` → 1/1 files passed (6 tests)
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic.py` without the server.py change → 0/1 files passed, FAILED (failures=1)
+
 ## Review triage
 
 - codex-plan r1: 6 findings

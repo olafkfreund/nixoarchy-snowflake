@@ -7985,7 +7985,10 @@ def run_bridge(prompt, emit, images=None, expect=None):
             with WATCH_LOCK:
                 w = ST.send_watch
             threading.Thread(target=approve, args=(o, w), daemon=True).start()
-        elif ty in ("notice", "status"):
+        elif ty == "status":
+            text = str(o.get("text") or "")
+            emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
+        elif ty == "notice":
             emit(t="status", text=str(o.get("text") or ""))
         elif ty == "done":
             if ST.stopped:
