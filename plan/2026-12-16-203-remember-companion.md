@@ -150,6 +150,14 @@ None yet.
 
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py` with app/server.py from HEAD → 0/1 files passed (18 failures; the standalone case passed)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py` with app/static/index.html from HEAD → 0/1 files passed (3 bridged cases cut)
+- O2: tests/test_memory_bridge.py
+- O2: tests/remember_fit.mjs
+- O4: tests/test_memory_bridge.py
+- O4: tests/remember_fit.mjs
+- O1: tests/test_memory_bridge.py
+- O3: tests/remember_fit.mjs
 
 ## Review triage
 

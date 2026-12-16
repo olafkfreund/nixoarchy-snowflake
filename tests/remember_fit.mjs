@@ -1,0 +1,85 @@
+// Pins the page side of "Remember that…" in Nixi mode and standalone mode (#203 step 2).
+//   node tests/remember_fit.mjs <cdp-port> <page-url>
+// Needs a headless Chromium started with --disable-gpu (never a desktop browser, #138). Fails with `CUT <what>`, exit 1.
+// Nothing reaches an agent: fetch is stubbed for /api/quick, /api/memory and /api/ask.
+const [port, url] = process.argv.slice(2);
+const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pend = new Map();
+ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } });
+const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+await send("Page.enable");
+await send("Page.navigate", { url }); await sleep(4000);
+
+const fails = [];
+const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT  ${what}${got === undefined ? "" : "  → " + JSON.stringify(got)}`); } };
+const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
+
+await ev(`
+  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true};
+  sfx=n=>{}; enqueue=()=>{}; say=m=>{ __said.push(String(m)); }; poke=(m,ms)=>{ __pokes.push([m,ms]); };
+  const f0=window.fetch.bind(window);
+  window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
+    if(/\\/api\\/quick/.test(s)) return new Response('{}');
+    if(/\\/api\\/memory/.test(s)){ __mem.push(body); return new Response(JSON.stringify(__memReply)); }
+    if(/\\/api\\/ask/.test(s)){ __ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
+    const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep flags under test
+    const j=await r.json(); return new Response(JSON.stringify({...j,bridge:info.bridge,memory_count:info.memory_count})); };
+  window.reset=(bridge,reply,count)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false;
+    info.bridge=bridge; __memReply=reply; if(count!==undefined) info.memory_count=count; };
+  return 1;`);
+
+// 1. bridged: "Remember that I use Thunderbird" saves via /api/memory and confirms
+{
+  const r = await ev(`reset(true, {added:true}); await send("Remember that I use Thunderbird");
+    return {mem:__mem, ask:__ask.length, said:__said, pokes:__pokes};`);
+  eq(r, { mem: [{ op: "add", text: "I use Thunderbird" }], ask: 0, said: ["Got it — I'll remember that."], pokes: [["wink", 1300]] },
+     'bridged: "Remember that I use Thunderbird" posts /api/memory add and confirms');
+}
+
+// 2. bridged: error reply is spoken with sad face, count kept, never "I already had that one!"
+{
+  const r = await ev(`reset(true, {added:false, error:"still working on the last one"}, 3); await send("Remember that I use Thunderbird");
+    return {said:__said, pokes:__pokes, count:info.memory_count};`);
+  eq(r, { said: ["still working on the last one"], pokes: [["sad", 1300]], count: 3 },
+     "bridged: error reply says the error with poke('sad', 1300) and keeps memory_count");
+}
+
+// 3. bridged: bare "Remember that." posts text "that" and speaks the server's error with sad face
+{
+  const r = await ev(`reset(true, {added:false, error:"What should I remember?"}); await send("Remember that.");
+    return {mem:__mem, said:__said, pokes:__pokes};`);
+  eq(r, { mem: [{ op: "add", text: "that" }], said: ["What should I remember?"], pokes: [["sad", 1300]] },
+     'bridged: "Remember that." posts {op:"add",text:"that"} and says the error with poke(\'sad\', 1300)');
+}
+
+// 4. bridged: questions post /api/ask and never /api/memory add
+for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"]) {
+  const r = await ev(`reset(true, {added:true}); await send(${JSON.stringify(said)});
+    return {asked:__ask.length, prompt:__ask[0]&&__ask[0].prompt, adds:__mem.filter(b=>b.op==='add').length};`);
+  eq(r, { asked: 1, prompt: said, adds: 0 }, `bridged: "${said}" posts /api/ask and never adds to /api/memory`);
+}
+
+// 5. not bridged: new fact confirms and updates memory_count
+{
+  const r = await ev(`reset(false, {added:{id:"a"}, items:[1,2]}, 0); await send("Remember that I use Thunderbird");
+    return {mem:__mem, said:__said, pokes:__pokes, count:info.memory_count};`);
+  eq(r, { mem: [{ op: "add", text: "I use Thunderbird" }], said: ["Got it — I'll remember that."], pokes: [["wink", 1300]], count: 2 },
+     "not bridged: new fact confirms and sets memory_count to 2");
+}
+
+// 6. not bridged: duplicate says "I already had that one!" with wink
+{
+  const r = await ev(`reset(false, {added:null, items:[1]}, 1); await send("Remember that I use Thunderbird");
+    return {said:__said, pokes:__pokes, count:info.memory_count};`);
+  eq(r, { said: ["I already had that one!"], pokes: [["wink", 1300]], count: 1 },
+     'not bridged: duplicate says "I already had that one!" with poke(\'wink\', 1300)');
+}
+
+ws.close();
+if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
+console.log("remember fit: ok");
