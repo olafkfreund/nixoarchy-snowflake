@@ -326,6 +326,7 @@ for (const oc of outcomes) {
     const replays=window.__reqs.filter(x=>x.path.endsWith('/api/ask')&&x.body&&x.body.prompt!=='/mechanic');
     return {
       hasOutcome:txt.includes(${JSON.stringify(oc.wantText)}),
+      okShown:!!el?.querySelector('.go-st.ok'),
       txt,
       trust:info.trust,
       stateCalls:window.__stateCalls,
@@ -335,9 +336,29 @@ for (const oc of outcomes) {
     };
   `);
   check(r.hasOutcome, `(e) ${oc.name}: card displays outcome`, r.txt);
+  check(r.okShown === (oc.nextTrust === "mechanic"), `(e) ${oc.name}: shown as ${oc.nextTrust === "mechanic" ? "confirmed" : "failed"}`, r.okShown);
   check(r.trust === oc.nextTrust && r.stateCalls >= 1, `(e) ${oc.name}: refreshes trust state to ${oc.nextTrust}`, { trust: r.trust, stateCalls: r.stateCalls });
   check(r.mechCalls === 1 && r.replays === 0 && r.grants === 0, `(e) ${oc.name}: one /mechanic request, never replays blocked action or sends grant`,
     { mechCalls: r.mechCalls, replays: r.replays, grants: r.grants });
+}
+
+// (f) Bar, calm, hover and peek: the card is not drawn and takes no clicks; it shows again in normal view
+{
+  const f = await ev(`
+    showGuideOffer(); await new Promise(r=>setTimeout(r,60));
+    const out={};
+    for(const m of ['bar','calm','hover','peek']){
+      if(m==='calm') settings(true); else document.body.classList.add(m);   // calm follows an open Settings or panel
+      sendRegion(true); await new Promise(r=>setTimeout(r,300));
+      const el=document.querySelector('#guideOffer'), r=el.getBoundingClientRect();
+      out[m]={drawn:r.height>0, visible:guideOfferVisible()};
+      if(m==='calm') settings(false); else document.body.classList.remove(m);
+    }
+    sendRegion(true); await new Promise(r=>setTimeout(r,60));
+    out.normal=document.querySelector('#guideOffer').getBoundingClientRect().height>0;
+    hideGuideOffer(); return out;`);
+  for (const m of ["bar", "calm", "hover", "peek"]) check(!f[m].drawn && !f[m].visible, `(f) ${m}: offer card is not drawn and not an input region`, f[m]);
+  check(f.normal, "(f) the card shows again in normal view", f.normal);
 }
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));

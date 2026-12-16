@@ -86,12 +86,6 @@ The approved spec, made self-contained:
 
 2. Conversation offer card and browser fit test (`app/static/index.html`, `tests/offer_mechanic_fit.mjs`, `tests/test_offer_mechanic_fit.py`):
    - **Red run required (heavy step — record as `- 2 red:` in `## Evidence`):** write `tests/offer_mechanic_fit.mjs` and
-- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_mirror_fit.py` → 1/1 files passed (off, pending, agent unchanged by Switch; calm agent bar not covered; Take control back revokes)
-- O1: tests/test_offer_mechanic.py
-- O1: tests/offer_mechanic_fit.mjs
-- O2: tests/offer_mechanic_fit.mjs
-- O3: tests/offer_mechanic_fit.mjs
-- O4: tests/mirror_fit.mjs
      `tests/test_offer_mechanic_fit.py` first and run them red before editing `app/static/index.html`, modelled on
      `tests/camera_fit.mjs` and `tests/test_camera_fit.py` (`nixi_env`, headless Chromium with `--disable-gpu`):
      - (a) Deliver two `{"t":"guide_refused","text":"Guide · not run: bash"}` SSE events in one turn while holding the
@@ -165,7 +159,7 @@ The approved spec, made self-contained:
 
 ## Deviations
 
-None yet.
+- Step 2: the offer card is not drawn in bar, calm, hover or peek modes (CSS `display:none`), and only a drawn card keeps the caption open or takes Esc. The spec did not say what the card does there; in bar mode the buttons were clipped and in calm mode they were inert. The refusal stays in the answer, and the next refusal in normal view offers again.
 
 ## Evidence
 
@@ -173,6 +167,14 @@ None yet.
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic.py` without the server.py change → 0/1 files passed, FAILED (failures=1)
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py test_browser.py` → 2/2 files passed
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py` without the index.html change → 0/1 files passed; failed: test_offer_mechanic_fit.py
+- 2 (review fixes): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py test_mirror_fit.py test_browser.py` → 3/3 files passed (adds (f) bar/calm/hover/peek and the confirmed/failed colour in (e))
+- 2 red (review fixes): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py` with the first step-2 page → 0/1 files passed ((f) bar and (f) calm)
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_mirror_fit.py` → 1/1 files passed (off, pending, agent unchanged by Switch; calm agent bar not covered; Take control back revokes)
+- O1: tests/test_offer_mechanic.py
+- O1: tests/offer_mechanic_fit.mjs
+- O2: tests/offer_mechanic_fit.mjs
+- O3: tests/offer_mechanic_fit.mjs
+- O4: tests/mirror_fit.mjs
 
 ## Review triage
 
@@ -183,3 +185,11 @@ None yet.
 - codex-plan r1 F4 post-merge copies uncommitted theme into p620 worktree => rejected: the owner's live theme is deliberately uncommitted in `~/.config/nixos`; without the copy a deploy changes the theme (standing deploy rule)
 - codex-plan r1 F5 step 2 tier understates trust boundary => fixed (plan: raised step 2 tier to `heavy`, required `- 2 red:` evidence, and added zero-trust-requests-before-click assertion)
 - codex-plan r1 F6 stale bridge line references => fixed (plan: updated bridge lines to 538, 548, 568)
+- claude-diff r1: 7 findings
+- claude-diff r1 F1 [blocker] in bar (notch) mode the card's buttons are likely clipped while their input region still swallows clicks => fixed (index.html: not drawn in bar mode; test (f); deviation recorded)
+- claude-diff r1 F2 in calm mode the card shows buttons that do nothing => fixed (index.html: not drawn in calm, hover or peek; test (f))
+- claude-diff r1 F3 a notification turning the caption off leaves an invisible open card that takes Esc => fixed (index.html: Esc and the caption timer use guideOfferVisible())
+- claude-diff r1 F4 evidence lines were pasted into step 2's text => fixed (moved under ## Evidence)
+- claude-diff r1 F5 test (e) checks only the result text, not its confirmed/failed colour => fixed (offer_mechanic_fit.mjs: okShown checked per outcome)
+- claude-diff r1 F6 "Stay at Guide" still reads that way after a confirmed switch => rejected: the button only closes the card, and the confirmed result above it says the trust level; renaming it is copy polish beyond the spec
+- claude-diff r1 F7 no automated check for Esc or outside clicks => rejected: the plan lists no such check; Esc now follows the same guideOfferVisible() the tests cover

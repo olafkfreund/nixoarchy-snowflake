@@ -214,7 +214,8 @@ body.bar #mailPop,body.hover #mailPop,body.calm #mailPop{display:none}
 #plate:has(#guideOffer:not([hidden])){flex-shrink:0;max-height:350px;overflow-y:auto}
 #guideOffer{width:100%;margin-top:4px;padding:8px 9px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);text-align:left;font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto}
 #guideOffer[hidden]{display:none}
-#cap.off #guideOffer,body.appr #guideOffer,body.pnl #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #guideOffer{pointer-events:none}
+#cap.off #guideOffer,body.appr #guideOffer,body.pnl #guideOffer{pointer-events:none}
+body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #guideOffer{display:none}   /* too small or click-through there: no dead buttons */
 #guideOffer .go-card{display:flex;flex-direction:column;gap:5px}
 #guideOffer .go-t{font-weight:600;font-size:12px;color:var(--tint)}
 #guideOffer .go-p,#guideOffer .go-d{margin:0;overflow-wrap:anywhere}
@@ -3712,7 +3713,7 @@ const nixiEl=$('#nixiB');
 nixiEl.addEventListener('click',async()=>{ try{ const j=await (await post('/api/nixi-ask',{})).json(); say(j.say||j.error||''); }catch(e){} });
 function capTick(ts){ if(!capOn){ if(kara.length) karaTick(ts); if(moreEl.classList.contains('on')&&!busy) moreEl.classList.remove('on'); if(nixiEl.classList.contains('on')&&!busy) nixiEl.classList.remove('on'); return; }
   karaTick(ts);
-  if(busy||playing||kara.length||rec||transcribing||ask.classList.contains('on')||!guideOfferEl.hidden){ quietSince=ts; return; }
+  if(busy||playing||kara.length||rec||transcribing||ask.classList.contains('on')||guideOfferVisible()){ quietSince=ts; return; }
   if(ts-quietSince>(himEl.classList.contains('err')?9000:6500)){ cap.classList.add('off'); capOn=false; } }
 function setYou(t){ youEl.textContent=t; youEl.classList.remove('pop'); youEl.offsetWidth; youEl.classList.add('pop'); }
 // ---- the shell hands a notification to the companion (#133): he reacts, shows one line, and a click opens it
@@ -4858,7 +4859,7 @@ function audioTiming(timing,delay,valid){
   const at=performance.now()+Math.max(0,delay);
   setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
 }
-const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek');
+const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek,.bar');
 guideOfferEl.addEventListener('click',e=>e.stopPropagation());
 function hideGuideOffer(){
   if(guideOfferEl.hidden && !guideOfferEl.firstChild) return;
@@ -6533,7 +6534,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
     if(busy){ stopTurn(); return; }
     if(playing) return shush();
     if(notifyRow&&notifyRow.span.isConnected) return notifyAct('dismiss');
-    if(!guideOfferEl.hidden) return hideGuideOffer();
+    if(guideOfferVisible()) return hideGuideOffer();
     if(stgOpen()) return stageClose();
     return dismiss(); }
   if(typing) return;
