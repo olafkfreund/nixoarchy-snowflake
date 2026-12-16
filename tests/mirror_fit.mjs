@@ -117,6 +117,31 @@ await run("calm: red bar on the open settings panel with its button; not when of
   out.push(__rev.calls.length===1, MIR.owner==='off'); calmCheck(); out.push(getComputedStyle(b).display==='none');
   settings(false); await new Promise(r=>setTimeout(r,500)); return out`);
 
+// The Guide offer never changes Mirror ownership and never covers "Take control back" (#194).
+await run("Guide offer leaves Mirror ownership alone; calm agent bar remains reachable", `
+  const f1=window.fetch, asks=[];   // a click on Switch must not reach a real turn: stub its /api/ask
+  window.fetch=(u,o)=>String(u).includes('/api/ask')?(asks.push(String(u)),Promise.resolve(new Response(JSON.stringify({say:'Trust set to Mechanic.'}),{status:200,headers:{'Content-Type':'application/json'}}))):f1(u,o);
+  const offer=async()=>{ showGuideOffer(); await new Promise(r=>setTimeout(r,100)); return $('#guideOffer'); };
+  const out=[];
+  try{
+    for(const owner of ['off','pending','agent']) {
+      await MS({owner,watching:false},300); const before=MIR.owner;
+      const card=await offer();
+      card.querySelector('[data-go=mechanic]').click(); await new Promise(r=>setTimeout(r,250));
+      out.push(MIR.owner===before); hideGuideOffer();
+    }
+    out.push(asks.length===3);
+    await MS({owner:'agent',watching:false},300); settings(true); document.body.classList.add('calm');
+    await new Promise(r=>setTimeout(r,500)); const btn=$('#mirBarBtn'), card=await offer();
+    const br=btn.getBoundingClientRect(), cr=card.getBoundingClientRect();
+    out.push(document.body.classList.contains('calm'), br.width>0&&br.height>0,
+      !(cr.left<br.right&&cr.right>br.left&&cr.top<br.bottom&&cr.bottom>br.top));
+    __rev.calls=[]; btn.click();   // wait for the state, not a fixed time: CI runners are slower (#202)
+    for(let i=0;i<30&&MIR.owner!=='off';i++) await new Promise(r=>setTimeout(r,100));
+    out.push(__rev.calls.some(x=>x.endsWith('/api/mirror/off')),MIR.owner==='off');
+  } finally { hideGuideOffer(); window.fetch=f1; document.body.classList.remove('calm'); settings(false); }
+  return out`);
+
 // the tip: the mirror mark wins over AM and #cue; they come back when it goes off
 await run("tip: AM and #cue yield while a mirror mark shows, and return after", `
   await MS({owner:'off',watching:false},400); AMB.cal={time:'10:00',title:'x'}; renderCue(); const cue=$('#cue');
