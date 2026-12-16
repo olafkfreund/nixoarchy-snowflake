@@ -44,6 +44,8 @@
     "session.send_say": "Jeg ber om å sende '{text}' til {title}. Sjekk kortet.",
     "page.control_back": "Kontrollen er tilbake hos deg.",
     "page.live_on": "Greit, jeg følger med. Si ifra når du er ferdig.",
+    "page.live_nixi_off": "Jeg kan ikke følge med på skjermen din i Nixi-modus. Beskriv hva som er på skjermen, så kan jeg hjelpe.",
+    "page.screen_nixi_off": "Jeg fikk ikke noe bilde av skjermen din. Beskriv hva du vil at jeg skal se på.",
     "page.live_off": "Greit, nå følger jeg ikke med lenger.",
     "page.live_wasnt": "Jeg fulgte ikke med.",
     "page.cam_off": "Kameraet mitt er av. Slå det på i Innstillinger → Kamera.",

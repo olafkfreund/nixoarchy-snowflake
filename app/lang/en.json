@@ -44,6 +44,8 @@
     "session.send_say": "I'll ask to send '{text}' to {title} — check the card.",
     "page.control_back": "Control is back with you.",
     "page.live_on": "Okay, I'm watching. Say “stop watching” when you're done.",
+    "page.live_nixi_off": "I can't watch your screen in Nixi mode. Describe what's on screen and I can help.",
+    "page.screen_nixi_off": "I didn't get a picture of your screen. Describe what you want me to look at.",
     "page.live_off": "Okay, I stopped looking.",
     "page.live_wasnt": "I wasn't looking.",
     "page.cam_off": "My camera is off. Turn it on in Settings → Camera.",

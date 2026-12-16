@@ -21,18 +21,20 @@ const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT
 const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
 
 await ev(`
-  window.__ask=[]; window.__cap=[]; window.__set=[]; sfx=n=>{}; enqueue=()=>{}; window.__said=[]; say=m=>{ __said.push(String(m)); };
+  window.__ask=[]; window.__cap=[]; window.__set=[]; window.__posts=[]; sfx=n=>{}; enqueue=()=>{}; window.__said=[]; say=m=>{ __said.push(String(m)); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
+    if(o?.method==='POST' && s!=='/api/request-timing') window.__posts.push(s);
     if(/\\/api\\/ask/.test(s)){ window.__ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
-    if(/\\/api\\/capture/.test(s)){ window.__cap.push(body); return new Response(JSON.stringify({kind:body.kind,path:'/x.png',label:'screenshot'})); }
-    if(/\\/api\\/quick/.test(s)) return new Response('{}');
+    if(/\\/api\\/capture/.test(s)){ window.__cap.push(body); return new Response(JSON.stringify({kind:body.kind,path:'/x'+__cap.length+'.png',label:'screenshot'})); }
+    if(/\\/api\\/quick/.test(s)) return new Response(JSON.stringify(window.__quick||{}));
     if(/\\/api\\/settings/.test(s)){ window.__set.push(body); return new Response(JSON.stringify({...info,...body})); }
-    const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep the flag under test
-    const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,...(window.__qa?{quick_actions:window.__qa}:{})})); };
+    const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;
+    const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,bridge:info.bridge,trust:info.trust,...(window.__qa?{quick_actions:window.__qa}:{})})); };
   window.T=Date.now(); Date.now=()=>window.T;
-  window.reset=()=>{ __ask.length=0; __cap.length=0; __said.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; };
+  window.reset=()=>{ __ask.length=0; __cap.length=0; __said.length=0; __posts.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; info.bridge=false; };
   window.cams=()=>__ask.map(b=>(b.attach||[]).filter(a=>a.kind==='camera'));
+  window.screenLive=()=>({on:liveOn(), tag:document.querySelector('#liveTag').getAttribute('display'), cap:__cap.length});
   return 1;`);
 
 // 1. with the camera on, these words send one camera attachment and take no screenshot
@@ -129,6 +131,58 @@ for (const said of ["look at my screen", "read this file please", "what's the we
     el.checked=false; el.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,200));
     return __set.filter(b=>'camera' in b).map(b=>b.camera);`);
   eq(r, [true, false], "the Camera switch writes camera true, then false");
+}
+
+const liveUnavailable = "I can't watch your screen in Nixi mode. Describe what's on screen and I can help.";
+const screenUnavailable = "I didn't get a picture of your screen. Describe what you want me to look at.";
+const screenOff = { on: false, tag: "none", cap: 0 };
+
+for (const trust of ["guide", "mechanic"]) {
+  const mode = await ev(`reset(); info.bridge=true; info.trust=${JSON.stringify(trust)}; await refresh();
+    return {bridge:info.bridge, trust:info.trust};`);
+  eq(mode, { bridge: true, trust }, `/api/state keeps Nixi mode at ${trust}`);
+  const watch = await ev(`await send("watch my screen"); return {said:__said, posts:__posts, live:screenLive()};`);
+  eq(watch, { said: [liveUnavailable], posts: [], live: screenOff }, `Nixi ${trust}: watch request stays local with live off`);
+  const look = await ev(`__said.length=0; __posts.length=0; await send("look at my screen");
+    return {said:__said, posts:__posts};`);
+  eq(look, { said: [screenUnavailable], posts: ["/api/quick"] }, `Nixi ${trust}: one-time look asks quick commands first, then replies without capture or agent`);
+}
+{
+  const watch = await ev(`reset(); info.bridge=true; setLive(true); await send("watch my screen"); return screenLive();`);
+  eq(watch, screenOff, "Nixi watch request clears existing screen live view");
+  const ordinary = await ev(`await send("what's the weather"); return screenLive();`);
+  eq(ordinary, screenOff, "Nixi ordinary turn after watch keeps screen live off");
+  const toggle = await ev(`reset(); info.bridge=true; toggleLive(); return {said:__said, live:screenLive()};`);
+  eq(toggle, { said: [liveUnavailable], live: screenOff }, "Nixi live toggle replies locally with screen live off");
+}
+{
+  const r = await ev(`reset(); info.bridge=true; setLive(true); const expiry=liveUntil; T+=60000;
+    await send("what's the weather"); return {cap:__cap.length, renewed:liveUntil>expiry, live:screenLive()};`);
+  eq(r, { cap: 0, renewed: false, live: screenOff }, "Nixi ordinary turn with screen live active skips capture and switches live off");
+}
+for (const said of ["lock my screen", "dim the screen"]) {
+  const r = await ev(`reset(); info.bridge=true; window.__quick={handled:true, say:"Done."};
+    try{ await send(${JSON.stringify(said)}); } finally { window.__quick=null; }
+    return {said:__said, posts:__posts, cap:__cap.length};`);
+  eq(r, { said: ["Done."], posts: ["/api/quick"], cap: 0 }, `Nixi: “${said}” is still a quick command`);
+}
+{
+  const r = await ev(`reset(); info.bridge=true; await refresh(); await send("look at this");
+    return {cams:cams(), cap:__cap.length, said:__said};`);
+  eq(r, { cams: [[{ kind: "camera" }]], cap: 0, said: [] }, "Nixi camera on: “look at this” still sends the camera to the agent");
+}
+{
+  const look = await ev(`reset(); await send("look at my screen");
+    return {cap:__cap.map(c=>c.kind), attach:__ask[0]?.attach.map(a=>a.kind)};`);
+  eq(look, { cap: ["window"], attach: ["window"] }, "non-bridged one-time look attaches one window capture");
+  const watch = await ev(`reset(); await send("watch my screen"); return screenLive();`);
+  eq(watch, { on: true, tag: "inline", cap: 0 }, "non-bridged watch enables screen live view without capturing yet");
+  const later = await ev(`await send("what's the weather"); T+=60000; await send("and tomorrow?");
+    return {cap:__cap.map(c=>c.kind), attach:__ask.map(b=>b.attach.map(a=>[a.kind,a.path,a.live]))};`);
+  eq(later, { cap: ["window", "window"], attach: [[["window", "/x1.png", true]], [["window", "/x2.png", true]]] },
+    "non-bridged later turns each attach a fresh live window capture");
+  const stop = await ev(`__cap.length=0; await send("stop watching"); await send("what's new"); return screenLive();`);
+  eq(stop, screenOff, "non-bridged stop ends live view and later turns take no captures");
 }
 
 ws.close();

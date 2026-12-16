@@ -377,6 +377,12 @@ class LinesTest(unittest.TestCase):
         self.lang.active = "pl"
         self.assertEqual(self.lang.t("stage.done"), "Gotowe.")
 
+    def test_honest_watch_keys_present_and_non_empty(self):
+        for code in ("en", "nb", "pl"):
+            lines = self.lang.load(code)["lines"]
+            for key in ("page.live_nixi_off", "page.screen_nixi_off"):
+                self.assertTrue(lines.get(key), (code, key))
+
 
 class ServerLinesTest(_ServerEnv):
     def setUp(self):
