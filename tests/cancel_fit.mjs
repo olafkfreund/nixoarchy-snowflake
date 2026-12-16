@@ -90,7 +90,35 @@ try {
       process.exitCode = 1;
     }
   }
-  if (!process.exitCode) console.log("cancel fit: ok (5 cases)");
+  // A long turn, cancelled by the key while Nixi is hidden, ends without popping him up or notifying (Codex on #200)
+  const late = await ev(`
+    const natives=[], posts=[]; let release=null, skew=0;
+    window.webkit={messageHandlers:{nixiui:{postMessage:m=>natives.push(m)}}};
+    info.popup_done=true; info.notify_done=true;
+    const pn=performance.now.bind(performance); performance.now=()=>pn()+skew;
+    window.fetch=async (url, options)=>{
+      posts.push(String(url));
+      if(String(url).includes('/api/ask')) return new Response(new ReadableStream({start(c){
+        release=()=>{ c.enqueue(new TextEncoder().encode('data: {"t":"stopped"}\\n\\ndata: {"t":"done"}\\n\\n')); c.close(); }; }}),
+        {headers:{'Content-Type':'text/event-stream'}});
+      if(String(url).includes('/api/stop')){ skew=9000; release&&release(); }
+      return new Response('{}');
+    };
+    busy=false; playing=false; pendingAppr=null; agentCur=null; hiddenNow=true;
+    const turn=send('do a long thing');
+    for(let i=0;i<50&&!release;i++) await new Promise(r=>setTimeout(r,20));
+    hiddenNow=true;
+    await nixiCmd('cancel'); await turn;
+    performance.now=pn;
+    return {started:posts.some(u=>u.includes('/api/ask')), stop:posts.some(u=>u.includes('/api/stop')),
+            shown:natives.includes('show'), notified:posts.some(u=>u.includes('/api/notify'))};`);
+  try {
+    assert.deepEqual(late, { started: true, stop: true, shown: false, notified: false });
+  } catch {
+    console.error(`CUT hidden long turn cancelled by the key\n  got  ${JSON.stringify(late)}`);
+    process.exitCode = 1;
+  }
+  if (!process.exitCode) console.log("cancel fit: ok (6 cases)");
 } finally {
   ws.close();
 }

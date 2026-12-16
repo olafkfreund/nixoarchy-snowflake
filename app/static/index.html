@@ -4927,7 +4927,7 @@ async function send(text,opts={}){
   const answerText=untag(buf||all).trim();
   lastAnswer=answerText; moreEl.classList.toggle('on',answerText.length>220||/```/.test(answerText)); nixiEl.classList.toggle('on',!!answerText);
   sfx(failed?'error':stopped?'pop':'done');
-  if(hiddenNow && performance.now()-t0>8000){
+  if(hiddenNow && !stopped && performance.now()-t0>8000){     // a turn you stopped is not news: stay hidden (#192)
     if(info.notify_done) post('/api/notify',{title:failed?'Nixi hit a problem':'Nixi is done',body:plain(answerText).slice(0,240)||text});
     if(info.popup_done) native('show');
   }
