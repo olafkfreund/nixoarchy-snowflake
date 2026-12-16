@@ -24,6 +24,7 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 | **Ctrl+N** or say "new chat" | starts a fresh conversation (a new bridge process) |
 | hold **Space** | push-to-talk |
 | **click** it or tap **Space** while it works or talks | cuts it off and cancels the agent's turn |
+| **Super+Shift+Esc** from any window (or `nixi-companion cancel`) | stops everything: takes desktop control back and cancels his turn, even one waiting for your yes. He stays hidden if he was |
 | just **type** | a box pops up under it; **Enter** sends |
 | type **/** in the box | find Settings, History, and Voice Mute Toggle. Pick with **↑**/**↓** and **Enter**, or click a row |
 | **drag** it | park it anywhere; it remembers the spot. Drop it at a screen edge and it becomes the [top bar](#top-bar-notch) |
@@ -804,6 +805,8 @@ same connectors list under it:
 - **Trust:** at Guide he gets no connectors. At Mechanic they follow your Mechanic setting: he asks first, unless you
   allowed everything.
 - **nixi's own desktop control** (`ai-mirror`) is not a connector here: nixi attaches it at Mechanic whatever you pick.
+  Its kill switch, **Super+Shift+Esc**, takes control back; with `nixi-companion cancel` bound to the same key it
+  also ends his turn.
 - **Where:** only the companion's Settings has the switch; nixi's own card starts its chats as before. It needs a nixi
   bridge with Light mode (olafkfreund/nixi-nixarchy#243); an older one ignores it.
 
@@ -818,6 +821,7 @@ All subcommands handled by `bin/nixi-companion`:
 | `nixi-companion actions` | open the same action picker as the Nixi Actions launcher entry |
 | `nixi-companion listen` | pop up and start listening (bind this to a hotkey) |
 | `nixi-companion ptt-down` · `nixi-companion ptt-up` | push-to-talk key press and release |
+| `nixi-companion cancel` | stop his turn and his speech from anywhere, without showing him; does nothing if he is idle or not running (bind it next to ai-mirror's kill switch) |
 | `nixi-companion hover` · `nixi-companion hover-on` · `nixi-companion hover-off` | toggle, turn on, or turn off hover mode |
 | `nixi-companion monitor` | move to another screen (`next`, `prev`, `focused`, or an output name like `DP-1`) |
 | `nixi-companion size up\|down\|reset` | change size by 10 percentage points or reset to 75%; bound to SUPER+CTRL+ALT+= → `up`, SUPER+CTRL+ALT+- → `down`, SUPER+CTRL+ALT+0 → `reset` in `nixos_config` (SUPER+ALT+-/= are Omarchy's window nudges) |
