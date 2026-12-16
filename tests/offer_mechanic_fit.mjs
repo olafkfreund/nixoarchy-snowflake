@@ -361,6 +361,20 @@ for (const oc of outcomes) {
   check(f.normal, "(f) the card shows again in normal view", f.normal);
 }
 
+// (g) A focused offer button keeps its own Enter and Space: the window's shortcuts (ask box, push-to-talk) never see them
+{
+  const g = await ev(`
+    showGuideOffer(); await new Promise(r=>setTimeout(r,60));
+    const seen=[], spy=e=>seen.push(e.type+':'+e.key);
+    window.addEventListener('keydown',spy); window.addEventListener('keyup',spy);
+    for(const b of document.querySelectorAll('#guideOffer button')){ b.focus();
+      for(const key of ['Enter',' ']) for(const type of ['keydown','keyup'])
+        b.dispatchEvent(new KeyboardEvent(type,{key,bubbles:true,cancelable:true})); }
+    window.removeEventListener('keydown',spy); window.removeEventListener('keyup',spy);
+    const buttons=document.querySelectorAll('#guideOffer button').length; hideGuideOffer(); return {seen,buttons};`);
+  check(g.buttons === 2 && g.seen.length === 0, "(g) Enter and Space on a focused offer button never reach the window's shortcuts", g);
+}
+
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
 await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
 ws.close();

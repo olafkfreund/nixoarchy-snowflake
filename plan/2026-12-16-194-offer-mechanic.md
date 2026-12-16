@@ -162,6 +162,7 @@ The approved spec, made self-contained:
 - Step 2: the offer card's helpers sit after `setYou()`, outside the `let lastTiming=` … `send(` slice that tests/test_request_timing.py runs in Node (CI's main job caught it).
 - Step 2: the offer card is not drawn in bar, calm, hover or peek modes (CSS `display:none`), and only a drawn card keeps the caption open or takes Esc. The spec did not say what the card does there; in bar mode the buttons were clipped and in calm mode they were inert. The refusal stays in the answer, and the next refusal in normal view offers again.
 - Step 3: the mirror_fit case waits up to 3 s for Mirror to read "off" after "Take control back", instead of a fixed 500 ms; GitHub's runner took longer (PR #202 CI, check 9 of 9 false while the revoke call itself had gone out).
+- Step 2: Enter and Space on a focused offer button stop at the card, so the window's shortcuts (ask box, push-to-talk) no longer swallow them (Codex review on PR #202). tests/offer_mechanic_fit.mjs gains case (g); it failed before the change.
 
 ## Evidence
 
@@ -174,6 +175,8 @@ The approved spec, made self-contained:
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_mirror_fit.py` → 1/1 files passed (off, pending, agent unchanged by Switch; calm agent bar not covered; Take control back revokes)
 - full: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 115/115 files passed
 - fit: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_character_fit.py test_accessories_fit.py test_new_character_fit.py --deadline 1800` → 3/3 files passed
+- 2 (Codex #202): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py test_mirror_fit.py test_request_timing.py test_browser.py` → 4/4 files passed
+- 2 red (Codex #202): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py` without the keydown guard → 0/1 files passed ((g): Enter and Space reached the window)
 - O1: tests/test_offer_mechanic.py
 - O1: tests/offer_mechanic_fit.mjs
 - O2: tests/offer_mechanic_fit.mjs
@@ -197,3 +200,5 @@ The approved spec, made self-contained:
 - claude-diff r1 F5 test (e) checks only the result text, not its confirmed/failed colour => fixed (offer_mechanic_fit.mjs: okShown checked per outcome)
 - claude-diff r1 F6 "Stay at Guide" still reads that way after a confirmed switch => rejected: the button only closes the card, and the confirmed result above it says the trust level; renaming it is copy polish beyond the spec
 - claude-diff r1 F7 no automated check for Esc or outside clicks => rejected: the plan lists no such check; Esc now follows the same guideOfferVisible() the tests cover
+- codex-pr r1: 1 finding
+- codex-pr r1 F1 Enter and Space on a focused offer button reach the window's shortcuts, so the keyboard cannot choose => fixed (keydown/keyup guard on #guideOffer, test case (g))

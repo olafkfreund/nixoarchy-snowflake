@@ -3718,6 +3718,7 @@ function capTick(ts){ if(!capOn){ if(kara.length) karaTick(ts); if(moreEl.classL
 function setYou(t){ youEl.textContent=t; youEl.classList.remove('pop'); youEl.offsetWidth; youEl.classList.add('pop'); }
 const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek,.bar');
 guideOfferEl.addEventListener('click',e=>e.stopPropagation());
+for(const k of ['keydown','keyup']) guideOfferEl.addEventListener(k,e=>{ if(e.key==='Enter'||e.key===' ') e.stopPropagation(); });   // a focused button keeps its own Enter/Space (as the stage controls do)
 function hideGuideOffer(){
   if(guideOfferEl.hidden && !guideOfferEl.firstChild) return;
   guideOfferEl.hidden=true;
