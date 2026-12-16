@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 203
 intent: intent/2026-12-16-203-remember-companion.md
 ---
@@ -22,8 +22,10 @@ turn:
   `BRIDGE.start()` returns at once when the bridge runs. From cold it waits up to 30 s for `ready`
   (`server.py:7600-7611`).
 - `BRIDGE.send({"type": "remember", "text": text})`, then read `p.stdout` under `threading.Timer(10, p.kill)`:
-  - skip lines that are not JSON, and any message that is not an `ack` with `of == "remember"` (a `status` or an
-    `ack` for `trust`, say);
+  - skip lines that are not JSON;
+  - check each message in this order, as `bridge_trust` does (`server.py:11101-11109`): an `ack` with
+    `of == "remember"` returns its answer; a `fatal` ends the read; anything else (a `status`, an `ack` for `trust`)
+    is skipped. A `fatal` that arrives before the ack wins: the call fails and never reads past it;
   - `ack` for `remember`: cancel the timer; return `(True, "")` when `ok`, else
     `(False, message or "Couldn't save that.")`;
   - `fatal`, or EOF (the timer killed it): cancel the timer, `BRIDGE.close()`, and return
@@ -34,7 +36,10 @@ turn:
 
 At the top of the existing branch, before today's standalone code:
 - `op == "add"`:
-  1. `text = " ".join(str(b.get("text", "")).split())`. Empty: 400 `{"added": False, "error": "nothing to remember"}`.
+  1. `text = " ".join(str(b.get("text", "")).split())`. Empty, or only a pointing word (`that`, `this` or `it`,
+     with any trailing `.`/`!`, any case): 400 `{"added": False, "error": "What should I remember?"}`. The page's
+     `MEM_ADD` turns a bare "Remember that." into the fact `"that"` (`index.html:4807, 4859`), and the bridge would
+     save it. Standalone mode keeps today's behaviour, as O4 requires.
   2. `whatsapp.mentions(text, lang.active)`: 400 `{"added": False, "error": "I don't keep notes about your
      WhatsApp contacts."}`. Same rule as `mem_add` (`server.py:650`). Nothing is sent to the bridge.
   3. `ST.lock.acquire(timeout=0)`, the same call as the `/mechanic` and `/guide` pass-through
@@ -85,16 +90,19 @@ At the top of the existing branch, before today's standalone code:
   - `tests/test_memory_bridge.py`, under `_ServerEnv` (throwaway HOME), handler called as in
     `tests/test_media_phrases.py`, `BRIDGE` mocked, `BRIDGED` patched: the add sends exactly
     `{"type":"remember","text":"I use Thunderbird"}`, returns `{"added": true}`, creates no `MEM_PATH`, and leaves
-    `ST.lock` free. A `status` line and a `trust` ack before the `remember` ack are skipped.
+    `ST.lock` free. A `status` line and a `trust` ack before the `remember` ack are skipped. The mocked bridge
+    checks that `ST.lock` is held while it is started, sent to and read.
   - `tests/remember_fit.mjs`: in Nixi mode the phrase posts `/api/memory` `{op:"add",text:"I use Thunderbird"}` and
     says "Got it — I'll remember that."
   - Desk check on p620, at Guide and at Mechanic: say it; `~/.local/share/nixi/LEARNED.md` gains the line, and a new
     Nixi chat answers "What mail client do I use?" with Thunderbird.
 - **O2.**
-  - `tests/test_memory_bridge.py`: empty text and a WhatsApp-contact text give 400 and send nothing; a held
+  - `tests/test_memory_bridge.py`: empty text, "that", "This." and a WhatsApp-contact text give 400 and send
+    nothing; `fatal` followed by an ok `remember` ack still fails; a held
     `ST.lock` gives 409 and sends nothing; a failed ack returns its message; `fatal` and EOF return the "stopped"
     error and call `BRIDGE.close()`; `ST.lock` is free after each; `del`, `clear` and `list` give 403.
-  - `tests/remember_fit.mjs`: an `error` reply is said as written with `poke('sad',1300)`, not "I already had that
+  - `tests/remember_fit.mjs`: in Nixi mode "Remember that." posts the add and says the server's "What should I
+    remember?"; an `error` reply is said as written with `poke('sad',1300)`, not "I already had that
     one!", and a reply without `items` leaves `info.memory_count` as it was.
 - **O3.**
   - `tests/remember_fit.mjs`, in Nixi mode with `/api/quick` stubbed as unhandled: "Remember what I use?" and

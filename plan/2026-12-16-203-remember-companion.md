@@ -46,16 +46,19 @@ It needs no turn or session and works at any trust level.
    - **`bridge_remember(text)`**, directly after `bridge_trust` (`server.py:11088-11111`), copying its shape:
      - `p = BRIDGE.start()`; an `OSError` returns `(False, f"Couldn't start the nixi bridge: {e}")`.
      - `BRIDGE.send({"type": "remember", "text": text})`; `timer = threading.Timer(10, p.kill)`; `timer.start()`.
-     - `for line in p.stdout`: skip non-JSON; skip any dict that is not `type == "ack"` with `of == "remember"`.
-       On the `remember` ack: `timer.cancel()`, return `(True, "")` if `ok`, else
-       `(False, str(o.get("message") or "Couldn't save that."))`. On `type == "fatal"`: `break`.
+     - `for line in p.stdout`: skip non-JSON and non-dicts. Then, in this order, as `bridge_trust` does
+       (`server.py:11101-11109`): `type == "ack"` and `of == "remember"` → `timer.cancel()`, return `(True, "")` if
+       `ok`, else `(False, str(o.get("message") or "Couldn't save that."))`; `type == "fatal"` → `break` (a later
+       ack is never read); anything else → next line.
      - After the loop (fatal or EOF): `timer.cancel()`, `BRIDGE.close()`,
        `return (False, "The nixi bridge stopped before it saved that.")`.
      - It never takes `ST.lock`; the caller holds it.
    - **`/api/memory`** (`server.py:12478`): first thing inside `if p == "/api/memory":`, after `b` and `op` are read,
      `if BRIDGED:`
      - `op == "add"`: `text = " ".join(str(b.get("text", "")).split())`.
-       Empty → `self._json({"added": False, "error": "nothing to remember"}, 400)`.
+       Empty, or `text.rstrip(".!").lower()` in `{"that", "this", "it"}` →
+       `self._json({"added": False, "error": "What should I remember?"}, 400)` (the page's `MEM_ADD` turns a bare
+       "Remember that." into the fact `"that"`).
        `whatsapp.mentions(text, lang.active)` → `self._json({"added": False, "error": "I don't keep notes about your WhatsApp contacts."}, 400)`.
        `if not ST.lock.acquire(timeout=0)` → `self._json({"added": False, "error": "still working on the last one"}, 409)`.
        Else `try: ok, err = bridge_remember(text)` / `finally: ST.lock.release()`; return
@@ -66,14 +69,17 @@ It needs no turn or session and works at any trust level.
      `tests/test_media_phrases.py:12-19` does (`Handler.__new__`, `Host` and `X-Nixi-Token` headers, `_body`,
      `_json` mock, `do_POST()`), with `path = "/api/memory"`. Patch `server.BRIDGED`, and `server.BRIDGE` with a mock
      whose `start()` returns an object with `stdout` = an iterator of JSON lines and `kill` a mock; record `send`
-     calls. Cases, each asserting `ST.lock.acquire(timeout=0)` succeeds afterwards (then release):
+     calls. The mock's `start`, `send` and its stdout iterator each assert `server.ST.lock.locked()`, so a handler that
+     releases the lock before reading fails. Cases, each asserting `ST.lock.acquire(timeout=0)` succeeds afterwards
+     (then release):
      - ok ack: exactly one send, `{"type": "remember", "text": "I use Thunderbird"}`; reply `{"added": True}`;
        `MEM_PATH` does not exist.
      - a `status` line, a non-JSON line and a `trust` ack before the `remember` ack: still `{"added": True}`.
      - failed ack with `message: "LEARNED.md is a link, so nothing was saved"`: `added` False, that error.
      - `fatal`, and plain EOF: the "stopped before it saved that" error, `BRIDGE.close` called.
+     - `fatal` followed by an ok `remember` ack: still the "stopped" error, `BRIDGE.close` called.
      - `BRIDGE.start` raising `OSError`: "Couldn't start the nixi bridge" error, lock free.
-     - empty or whitespace text: 400, nothing sent.
+     - empty or whitespace text, `"that"`, `"This."` and `"it!"`: 400 "What should I remember?", nothing sent.
      - a WhatsApp-contact text (the fixture `tests/test_whatsapp.py:408` uses): 400, nothing sent.
      - lock already held by the test: 409, nothing sent (release it after).
      - `del`, `clear`, `list`: 403.
@@ -94,12 +100,15 @@ It needs no turn or session and works at any trust level.
    - `MEM_DEL` (line 4862) and `MEM_SHOW` (line 4872) unchanged.
    - Test, modelled on `tests/camera_fit.mjs` and `tests/test_camera_fit.py` (server env from `nixi_env.server_env`,
      Chromium only through `_browser.start_browser`). A fetch stub records posts, answers `/api/quick` with
-     `{}` (unhandled), and answers `/api/memory` and `/api/ask` per case. Spy on `poke` and `replyLocal` (or read the
-     reply text the page shows). Cases:
+     `{}` (unhandled), and answers `/api/memory` and `/api/ask` per case. Observe the reply by replacing `say`, as
+     `tests/camera_fit.mjs:25` does (`replyLocal` is local to `send()` and cannot be spied on), and spy on `poke`
+     (a top-level function). Cases:
      - bridged, "Remember that I use Thunderbird": posts `/api/memory` `{op:"add",text:"I use Thunderbird"}`; says
        "Got it — I'll remember that."
      - bridged, stub answers `{"added":false,"error":"still working on the last one"}`, `info.memory_count` seeded
        to 3: says that error, `poke('sad',1300)` called, count still 3, never "I already had that one!".
+     - bridged, "Remember that.": posts `/api/memory` `{op:"add",text:"that"}`; the stub answers
+       `{"added":false,"error":"What should I remember?"}`; says that, with `poke('sad',1300)`.
      - bridged, "Remember what I use?" and "Remember that I use Thunderbird?": post `/api/ask`, no `/api/memory` add.
      - not bridged, stub answers `{"added":{"id":"a"},"items":[1,2]}`: the confirmation, count 2.
      - not bridged, stub answers `{"added":null,"items":[1]}`: "I already had that one!" with `poke('wink',1300)`.
@@ -149,3 +158,8 @@ None yet.
 - codex-plan r1 F5 page test missed the sad face, the kept count and the standalone duplicate => fixed (step 2 cases)
 - codex-plan r1 F6 the handler-test models test_offer_mechanic.py and test_capture_nixi.py are not on main => fixed (step 1 uses test_media_phrases.py)
 - codex-plan r1 F7 the lock estimate left out the 30 s cold start => fixed (spec Risks: up to 40 s)
+- codex-plan r2: 4 findings
+- codex-plan r2 F1 [blocker] a bare "Remember that." reaches the bridge as the fact "that" and is saved => fixed (spec §2 and step 1: a pointing word alone gets 400 "What should I remember?"; server and page cases)
+- codex-plan r2 F2 [blocker] the reader's order of fatal and the ack was ambiguous and untested => fixed (step 1 fixes the order as bridge_trust; fatal-then-ack test)
+- codex-plan r2 F3 the heavy step never checked the lock is held while the bridge is read => fixed (the mocked start, send and stdout assert ST.lock.locked())
+- codex-plan r2 F4 replyLocal is local to send() and cannot be spied on => fixed (step 2 replaces say, as camera_fit.mjs does)
