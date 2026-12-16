@@ -87,6 +87,10 @@ The approved spec, made self-contained:
 2. Conversation offer card and browser fit test (`app/static/index.html`, `tests/offer_mechanic_fit.mjs`, `tests/test_offer_mechanic_fit.py`):
    - **Red run required (heavy step — record as `- 2 red:` in `## Evidence`):** write `tests/offer_mechanic_fit.mjs` and
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_mirror_fit.py` → 1/1 files passed (off, pending, agent unchanged by Switch; calm agent bar not covered; Take control back revokes)
+- O1: tests/test_offer_mechanic.py
+- O1: tests/offer_mechanic_fit.mjs
+- O2: tests/offer_mechanic_fit.mjs
+- O3: tests/offer_mechanic_fit.mjs
 - O4: tests/mirror_fit.mjs
      `tests/test_offer_mechanic_fit.py` first and run them red before editing `app/static/index.html`, modelled on
      `tests/camera_fit.mjs` and `tests/test_camera_fit.py` (`nixi_env`, headless Chromium with `--disable-gpu`):
