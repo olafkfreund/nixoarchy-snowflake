@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 194
 intent: intent/2026-12-16-194-offer-mechanic.md
 ---
