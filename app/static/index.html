@@ -4927,7 +4927,7 @@ async function send(text,opts={}){
   const answerText=untag(buf||all).trim();
   lastAnswer=answerText; moreEl.classList.toggle('on',answerText.length>220||/```/.test(answerText)); nixiEl.classList.toggle('on',!!answerText);
   sfx(failed?'error':stopped?'pop':'done');
-  if(hiddenNow && performance.now()-t0>8000){
+  if(hiddenNow && !stopped && performance.now()-t0>8000){     // a turn you stopped is not news: stay hidden (#192)
     if(info.notify_done) post('/api/notify',{title:failed?'Nixi hit a problem':'Nixi is done',body:plain(answerText).slice(0,240)||text});
     if(info.popup_done) native('show');
   }
@@ -6211,7 +6211,13 @@ window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; rxCh
   post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(cycle!==showCycle||pendingAppr||busy) return;
   if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!picker&&!pendingAppr&&!pwReq) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
-window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
+window.nixiCmd=async c=>{
+  if(c==='cancel'){
+    if(agentCur){ agentStop(); return; }
+    if(busy||playing){ interrupt(); }
+    return;
+  }
+  hiddenNow=false; restore(15000,true);
   if(c.startsWith('action:')){
     const a=DESKTOP_ACTIONS.find(action=>action.id===c.slice(7));
     if(!a) return;
