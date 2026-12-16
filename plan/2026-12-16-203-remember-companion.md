@@ -153,6 +153,9 @@ None yet.
 - 1 (diff review r1): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py` → 1/1 files passed; with BRIDGE.close() before the success return, or without timer.cancel() → 0/1 files passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py` with app/static/index.html from HEAD → 0/1 files passed (3 bridged cases cut)
+- full: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 113/115 files passed (test_react_fit.py and test_stage_focus_fit.py missed animation timing while other page tests ran on the machine)
+- full rerun: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_react_fit.py test_stage_focus_fit.py` → 2/2 files passed
+- fit: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_character_fit.py test_accessories_fit.py test_new_character_fit.py --deadline 1800` → 3/3 files passed
 - O2: tests/test_memory_bridge.py
 - O2: tests/remember_fit.mjs
 - O4: tests/test_memory_bridge.py
