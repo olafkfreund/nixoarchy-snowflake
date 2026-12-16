@@ -20,7 +20,7 @@ BROWSER = shutil.which("chromium") or shutil.which("chromium-browser")
 @unittest.skipUnless(shutil.which("node") and BROWSER, "needs node and chromium")
 class CancelFit(unittest.TestCase):
     def test_cancel_page(self):
-        with tempfile.TemporaryDirectory(prefix="nixi-cancelfit-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="nixi-cancelfit-", ignore_cleanup_errors=True) as tmp:
             home = Path(tmp)
             env = nixi_env.server_env(dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                                           XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state")), home)
