@@ -171,6 +171,8 @@ The approved spec, made self-contained:
 - 2 (review fixes): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py test_mirror_fit.py test_browser.py` → 3/3 files passed (adds (f) bar/calm/hover/peek and the confirmed/failed colour in (e))
 - 2 red (review fixes): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py` with the first step-2 page → 0/1 files passed ((f) bar and (f) calm)
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_mirror_fit.py` → 1/1 files passed (off, pending, agent unchanged by Switch; calm agent bar not covered; Take control back revokes)
+- full: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 115/115 files passed
+- fit: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_character_fit.py test_accessories_fit.py test_new_character_fit.py --deadline 1800` → 3/3 files passed
 - O1: tests/test_offer_mechanic.py
 - O1: tests/offer_mechanic_fit.mjs
 - O2: tests/offer_mechanic_fit.mjs
