@@ -6211,7 +6211,13 @@ window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; rxCh
   post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(cycle!==showCycle||pendingAppr||busy) return;
   if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!picker&&!pendingAppr&&!pwReq) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
-window.nixiCmd=async c=>{ hiddenNow=false; restore(15000,true);
+window.nixiCmd=async c=>{
+  if(c==='cancel'){
+    if(agentCur){ agentStop(); return; }
+    if(busy||playing){ interrupt(); }
+    return;
+  }
+  hiddenNow=false; restore(15000,true);
   if(c.startsWith('action:')){
     const a=DESKTOP_ACTIONS.find(action=>action.id===c.slice(7));
     if(!a) return;

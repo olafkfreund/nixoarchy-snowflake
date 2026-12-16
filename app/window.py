@@ -1876,7 +1876,8 @@ class NixiWindow:
                   "hover": lambda: self.cmd("hover"), "hover-on": lambda: self.cmd("hover-on"),
                   "hover-off": lambda: self.cmd("hover-off"),
                   "actions": lambda: self.cmd("actions"),
-                  "ptt-down": lambda: self.cmd("ptt-down"), "ptt-up": lambda: self._js("window.nixiCmd&&nixiCmd('ptt-up')")}.get(cmd)
+                  "ptt-down": lambda: self.cmd("ptt-down"), "ptt-up": lambda: self._js("window.nixiCmd&&nixiCmd('ptt-up')"),
+                  "cancel": lambda: self._js("window.nixiCmd&&nixiCmd('cancel')")}.get(cmd)
             if fn:
                 GLib.idle_add(fn)
 
