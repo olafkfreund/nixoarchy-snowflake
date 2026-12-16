@@ -27,7 +27,7 @@ await ev(`
     if(o?.method==='POST' && s!=='/api/request-timing') window.__posts.push(s);
     if(/\\/api\\/ask/.test(s)){ window.__ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     if(/\\/api\\/capture/.test(s)){ window.__cap.push(body); return new Response(JSON.stringify({kind:body.kind,path:'/x'+__cap.length+'.png',label:'screenshot'})); }
-    if(/\\/api\\/quick/.test(s)) return new Response('{}');
+    if(/\\/api\\/quick/.test(s)) return new Response(JSON.stringify(window.__quick||{}));
     if(/\\/api\\/settings/.test(s)){ window.__set.push(body); return new Response(JSON.stringify({...info,...body})); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;
     const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,bridge:info.bridge,trust:info.trust,...(window.__qa?{quick_actions:window.__qa}:{})})); };
@@ -145,7 +145,7 @@ for (const trust of ["guide", "mechanic"]) {
   eq(watch, { said: [liveUnavailable], posts: [], live: screenOff }, `Nixi ${trust}: watch request stays local with live off`);
   const look = await ev(`__said.length=0; __posts.length=0; await send("look at my screen");
     return {said:__said, posts:__posts};`);
-  eq(look, { said: [screenUnavailable], posts: [] }, `Nixi ${trust}: one-time look replies before capture or quick routing`);
+  eq(look, { said: [screenUnavailable], posts: ["/api/quick"] }, `Nixi ${trust}: one-time look asks quick commands first, then replies without capture or agent`);
 }
 {
   const watch = await ev(`reset(); info.bridge=true; setLive(true); await send("watch my screen"); return screenLive();`);
@@ -157,8 +157,14 @@ for (const trust of ["guide", "mechanic"]) {
 }
 {
   const r = await ev(`reset(); info.bridge=true; setLive(true); const expiry=liveUntil; T+=60000;
-    await send("what's the weather"); return {cap:__cap.length, expiryKept:liveUntil===expiry};`);
-  eq(r, { cap: 0, expiryKept: true }, "Nixi ordinary turn with screen live active skips capture and renewal");
+    await send("what's the weather"); return {cap:__cap.length, renewed:liveUntil>expiry, live:screenLive()};`);
+  eq(r, { cap: 0, renewed: false, live: screenOff }, "Nixi ordinary turn with screen live active skips capture and switches live off");
+}
+for (const said of ["lock my screen", "dim the screen"]) {
+  const r = await ev(`reset(); info.bridge=true; window.__quick={handled:true, say:"Done."};
+    try{ await send(${JSON.stringify(said)}); } finally { window.__quick=null; }
+    return {said:__said, posts:__posts, cap:__cap.length};`);
+  eq(r, { said: ["Done."], posts: ["/api/quick"], cap: 0 }, `Nixi: “${said}” is still a quick command`);
 }
 {
   const r = await ev(`reset(); info.bridge=true; await refresh(); await send("look at this");

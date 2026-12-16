@@ -4881,9 +4881,6 @@ async function send(text,opts={}){
   const free=!opts.stage&&!opts.action;
   const camLive=free&&info.camera&&camLiveOn();
   const cam=free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
-  if(info.bridge && !opts.action && !opts.stage && !atts.length && !cam && SCREEN_RE.test(text)){
-    capShow(); setYou(text); replyLocal(pageLine('page.screen_nixi_off',"I didn't get a picture of your screen. Describe what you want me to look at.")); poke('wink',1200); return;
-  }
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
@@ -4891,9 +4888,11 @@ async function send(text,opts={}){
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
   timing ||= startTiming();
   if(!opts.action){
-    if(!opts.stage && !atts.length && !cam && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
+    if(!opts.stage && !atts.length && !cam && SCREEN_RE.test(text)){   // after /api/quick: "lock my screen" is a quick command, not a look
+      if(info.bridge){ capShow(); setYou(text); replyLocal(pageLine('page.screen_nixi_off',"I didn't get a picture of your screen. Describe what you want me to look at.")); poke('wink',1200); return; }
+      await shoot(WHOLE_RE.test(text)?'screen':'window'); }
     if(!info.bridge && !opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
-    if(!info.bridge && liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
+    if(liveOn()) setLive(!info.bridge);        // still talking to him: the 10 minutes start over; in Nixi mode nothing is watched, so switch it off
     if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
   }
   if(!current()) return;
