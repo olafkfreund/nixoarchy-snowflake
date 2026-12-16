@@ -3716,6 +3716,79 @@ function capTick(ts){ if(!capOn){ if(kara.length) karaTick(ts); if(moreEl.classL
   if(busy||playing||kara.length||rec||transcribing||ask.classList.contains('on')||guideOfferVisible()){ quietSince=ts; return; }
   if(ts-quietSince>(himEl.classList.contains('err')?9000:6500)){ cap.classList.add('off'); capOn=false; } }
 function setYou(t){ youEl.textContent=t; youEl.classList.remove('pop'); youEl.offsetWidth; youEl.classList.add('pop'); }
+const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek,.bar');
+guideOfferEl.addEventListener('click',e=>e.stopPropagation());
+function hideGuideOffer(){
+  if(guideOfferEl.hidden && !guideOfferEl.firstChild) return;
+  guideOfferEl.hidden=true;
+  guideOfferEl.textContent='';
+  capQuiet();
+  sendRegion(true);
+}
+function showGuideOffer(){
+  guideOfferEl.textContent='';
+  const card=hx('div','go-card');
+  card.appendChild(hx('div','go-t','Action blocked in Guide'));
+  card.appendChild(hx('p','go-p','Guide blocked this action. Mechanic can run requested commands with approval (including an approval you chose earlier to remember). Neither choice retries the blocked action.'));
+  card.appendChild(hx('p','go-d','You decide who controls the desktop: an ai-mirror session needs its own grant dialog, and a later Omarchy --foreground session needs a Nixi grant. Switching trust gives neither grant. Use "Take control back" in the companion to revoke control.'));
+  const acts=hx('div','go-acts');
+  const st=hx('div','go-st'); st.setAttribute('role','status'); st.setAttribute('aria-live','polite');
+  let pending=false;
+  const sw=stageBtn('Switch to Mechanic',async()=>{
+    if(pending) return;
+    pending=true; sw.disabled=true;
+    st.className='go-st'; st.textContent='Switching to Mechanic…';
+    sendRegion(true);
+    let msg='', isErr=false;
+    try{
+      const res=await post('/api/ask',{prompt:'/mechanic',you:'/mechanic'});
+      if(!res.ok){
+        const j=await res.json().catch(()=>({}));
+        msg=j.error||res.statusText||`HTTP ${res.status}`;
+        isErr=true;
+      } else {
+        let delta='', result='', err='';
+        const ct=(res.headers.get('Content-Type')||'').toLowerCase();
+        if(ct.includes('application/json')){
+          const j=await res.json().catch(()=>({}));
+          msg=j.say||j.text||j.error||'';
+          isErr=!!j.error&&!j.ok;
+        } else if(res.body){
+          await readSSE(res,ev=>{
+            if(ev.t==='delta'&&ev.text) delta+=ev.text;
+            else if(ev.t==='result'&&ev.text&&!delta) result=ev.text;
+            else if(ev.t==='error'&&ev.text){ err=ev.text; isErr=true; }
+          });
+          msg=(err||delta||result||'').trim();
+        } else {
+          msg=(await res.text()).trim();
+        }
+        if(!msg){ msg='The nixi bridge stopped before it confirmed the trust level.'; isErr=true; }
+      }
+    }catch(e){
+      msg=(e&&e.message)||"Couldn't change the trust level.";
+      isErr=true;
+    }
+    pending=false;
+    const confirmed=!isErr&&/^Trust set to Mechanic\b/i.test(msg);
+    if(card.isConnected){
+      st.className='go-st '+(confirmed?'ok':'bad');
+      st.textContent=msg;
+      sw.disabled=confirmed;
+      sendRegion(true);
+    }
+    await refresh();
+  });
+  sw.classList.add('pri'); sw.dataset.go='mechanic';
+  const stay=stageBtn('Stay at Guide',()=>hideGuideOffer());
+  stay.dataset.go='stay';
+  acts.appendChild(sw); acts.appendChild(stay);
+  card.appendChild(acts); card.appendChild(st);
+  guideOfferEl.appendChild(card);
+  guideOfferEl.hidden=false;
+  capShow();
+  sendRegion(true);
+}
 // ---- the shell hands a notification to the companion (#133): he reacts, shows one line, and a click opens it
 // ---- unasked nudges (#133b): break, welcome back, memory, load. The newest per kind waits until he is idle.
 const nudgeQ=new Map();
@@ -4858,79 +4931,6 @@ function audioTiming(timing,delay,valid){
   if(!timing || timing.cancelled || timing!==lastTiming || timing.audio!=='unavailable') return;
   const at=performance.now()+Math.max(0,delay);
   setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
-}
-const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek,.bar');
-guideOfferEl.addEventListener('click',e=>e.stopPropagation());
-function hideGuideOffer(){
-  if(guideOfferEl.hidden && !guideOfferEl.firstChild) return;
-  guideOfferEl.hidden=true;
-  guideOfferEl.textContent='';
-  capQuiet();
-  sendRegion(true);
-}
-function showGuideOffer(){
-  guideOfferEl.textContent='';
-  const card=hx('div','go-card');
-  card.appendChild(hx('div','go-t','Action blocked in Guide'));
-  card.appendChild(hx('p','go-p','Guide blocked this action. Mechanic can run requested commands with approval (including an approval you chose earlier to remember). Neither choice retries the blocked action.'));
-  card.appendChild(hx('p','go-d','You decide who controls the desktop: an ai-mirror session needs its own grant dialog, and a later Omarchy --foreground session needs a Nixi grant. Switching trust gives neither grant. Use "Take control back" in the companion to revoke control.'));
-  const acts=hx('div','go-acts');
-  const st=hx('div','go-st'); st.setAttribute('role','status'); st.setAttribute('aria-live','polite');
-  let pending=false;
-  const sw=stageBtn('Switch to Mechanic',async()=>{
-    if(pending) return;
-    pending=true; sw.disabled=true;
-    st.className='go-st'; st.textContent='Switching to Mechanic…';
-    sendRegion(true);
-    let msg='', isErr=false;
-    try{
-      const res=await post('/api/ask',{prompt:'/mechanic',you:'/mechanic'});
-      if(!res.ok){
-        const j=await res.json().catch(()=>({}));
-        msg=j.error||res.statusText||`HTTP ${res.status}`;
-        isErr=true;
-      } else {
-        let delta='', result='', err='';
-        const ct=(res.headers.get('Content-Type')||'').toLowerCase();
-        if(ct.includes('application/json')){
-          const j=await res.json().catch(()=>({}));
-          msg=j.say||j.text||j.error||'';
-          isErr=!!j.error&&!j.ok;
-        } else if(res.body){
-          await readSSE(res,ev=>{
-            if(ev.t==='delta'&&ev.text) delta+=ev.text;
-            else if(ev.t==='result'&&ev.text&&!delta) result=ev.text;
-            else if(ev.t==='error'&&ev.text){ err=ev.text; isErr=true; }
-          });
-          msg=(err||delta||result||'').trim();
-        } else {
-          msg=(await res.text()).trim();
-        }
-        if(!msg){ msg='The nixi bridge stopped before it confirmed the trust level.'; isErr=true; }
-      }
-    }catch(e){
-      msg=(e&&e.message)||"Couldn't change the trust level.";
-      isErr=true;
-    }
-    pending=false;
-    const confirmed=!isErr&&/^Trust set to Mechanic\b/i.test(msg);
-    if(card.isConnected){
-      st.className='go-st '+(confirmed?'ok':'bad');
-      st.textContent=msg;
-      sw.disabled=confirmed;
-      sendRegion(true);
-    }
-    await refresh();
-  });
-  sw.classList.add('pri'); sw.dataset.go='mechanic';
-  const stay=stageBtn('Stay at Guide',()=>hideGuideOffer());
-  stay.dataset.go='stay';
-  acts.appendChild(sw); acts.appendChild(stay);
-  card.appendChild(acts); card.appendChild(st);
-  guideOfferEl.appendChild(card);
-  guideOfferEl.hidden=false;
-  capShow();
-  sendRegion(true);
 }
 async function send(text,opts={}){
   text=(text||'').trim(); if(!text&&!atts.length) return;
