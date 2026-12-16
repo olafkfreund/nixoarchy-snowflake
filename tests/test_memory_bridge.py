@@ -14,6 +14,7 @@ class MemoryBridgeTest(_ServerEnv):
         s.MEM_PATH.unlink(missing_ok=True)
         self.enterContext(mock.patch.object(s, "BRIDGED", True))
         self.bridge = self.enterContext(mock.patch.object(s, "BRIDGE"))
+        self.timer = self.enterContext(mock.patch.object(s.threading, "Timer")).return_value   # never a real 10 s kill
         self.lines = []
         self.start_error = None
 
@@ -45,17 +46,25 @@ class MemoryBridgeTest(_ServerEnv):
         self.assertTrue(self.server.ST.lock.acquire(timeout=0))
         self.server.ST.lock.release()
 
+    def assert_bridge_kept(self):
+        """An answered save leaves the bridge running: closing it, or a timer left to kill it, ends his chat."""
+        self.bridge.close.assert_not_called()
+        self.timer.cancel.assert_called()
+        self.timer.cancel.reset_mock()
+
     def test_ack(self):
         self.lines = [self.ack]
         self.post(text=" I use  Thunderbird ").assert_called_once_with({"added": True})
         self.bridge.send.assert_called_once_with({"type": "remember", "text": self.fact})
         self.assertFalse(self.server.MEM_PATH.exists())
         self.assert_lock_free()
+        self.assert_bridge_kept()
 
     def test_skip_unrelated_lines(self):
         self.lines = [{"type": "status"}, "bad json", [], {"type": "ack", "of": "trust"}, self.ack]
         self.post().assert_called_once_with({"added": True})
         self.assert_lock_free()
+        self.assert_bridge_kept()
 
     def test_failed_ack(self):
         reason = "LEARNED.md is a link, so nothing was saved"
@@ -64,6 +73,7 @@ class MemoryBridgeTest(_ServerEnv):
                 self.lines = [dict(self.ack, ok=False, message=message)]
                 self.post().assert_called_once_with({"added": False, "error": message or "Couldn't save that."})
                 self.assert_lock_free()
+                self.assert_bridge_kept()
 
     def test_stopped(self):
         fatal = {"type": "fatal"}

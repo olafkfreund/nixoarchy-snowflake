@@ -150,6 +150,7 @@ None yet.
 
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py` with app/server.py from HEAD → 0/1 files passed (18 failures; the standalone case passed)
+- 1 (diff review r1): `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py` → 1/1 files passed; with BRIDGE.close() before the success return, or without timer.cancel() → 0/1 files passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_whatsapp.py test_remember_fit.py test_browser.py test_request_timing.py` → 5/5 files passed
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py` with app/static/index.html from HEAD → 0/1 files passed (3 bridged cases cut)
 - O2: tests/test_memory_bridge.py
@@ -174,3 +175,7 @@ None yet.
 - codex-plan r2 F2 [blocker] the reader's order of fatal and the ack was ambiguous and untested => fixed (step 1 fixes the order as bridge_trust; fatal-then-ack test)
 - codex-plan r2 F3 the heavy step never checked the lock is held while the bridge is read => fixed (the mocked start, send and stdout assert ST.lock.locked())
 - codex-plan r2 F4 replyLocal is local to send() and cannot be spied on => fixed (step 2 replaces say, as camera_fit.mjs does)
+- claude-diff r1: 3 findings
+- claude-diff r1 F1 [blocker] the step-1 tests pass if a successful save closes the bridge or leaves the 10 s kill timer armed, either of which ends his chat => fixed (tests/test_memory_bridge.py: assert_bridge_kept after every answered save; both mutations now fail)
+- claude-diff r1 F2 in Nixi mode the memory panel shows the local count, lists nothing (403) and its add box ignores 400/409 => deferred: #204
+- claude-diff r1 F3 the Nixi-mode fact has no length cap before the bridge => rejected: the bridge normalises and cuts every fact to 300 characters (bridge/learned.js, nixi-nixarchy#252), and the length does not lengthen the lock
