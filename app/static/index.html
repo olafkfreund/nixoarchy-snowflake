@@ -4687,7 +4687,10 @@ function setLive(on,why){
   else if(why==='timeout') tick('live view off');
 }
 const liveOn=()=>liveUntil>Date.now();
-function toggleLive(){ const on=!liveOn(); setLive(on); say(on?pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done."):pageLine('page.live_off','Okay, I stopped looking.')); poke(on?'looking':'wink',1200); }
+function toggleLive(){
+  if(info.bridge){ setLive(false); say(pageLine('page.live_nixi_off',"I can't watch your screen in Nixi mode. Describe what's on screen and I can help.")); poke('wink',1200); return; }
+  const on=!liveOn(); setLive(on); say(on?pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done."):pageLine('page.live_off','Okay, I stopped looking.')); poke(on?'looking':'wink',1200);
+}
 // the webcam (#187): only with the Camera setting on; the server takes the picture inside the turn
 // (#187) a camera phrase must be the whole request, so "how do I look up a file?" or "look at this stack trace" stay text;
 // (#189) only "look at me", "how do I look" and "what am I wearing / holding" may also start a longer request, being
@@ -4866,7 +4869,10 @@ async function send(text,opts={}){
   if(info.camera && CAMLIVE_ON.test(text)){ setCamLive(true); capShow(); setYou(text); replyLocal("Okay, I'm watching you for ten minutes. Say “stop watching me” when you're done."); poke('looking',1400); sfx('ok'); return; }
   if(!info.camera && !opts.follow && !atts.length && !(opts.attach||[]).length && (lookCam(text,false)||CAMLIVE_ON.test(text))){ capShow(); setYou(text);   // (#189) not the agent's "I have no camera"
     replyLocal(pageLine('page.cam_off',"My camera is off. Turn it on in Settings → Camera.")); poke('wink',1000); return; }
-  if(LIVE_ON.test(text)){ setLive(true); capShow(); setYou(text); replyLocal(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return; }
+  if(LIVE_ON.test(text)){
+    if(info.bridge){ setLive(false); capShow(); setYou(text); replyLocal(pageLine('page.live_nixi_off',"I can't watch your screen in Nixi mode. Describe what's on screen and I can help.")); poke('wink',1200); return; }
+    setLive(true); capShow(); setYou(text); replyLocal(pageLine('page.live_on',"Okay, I'm watching. Say “stop watching” when you're done.")); poke('looking',1400); sfx('ok'); return;
+  }
   if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); replyLocal(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }
   if(CTX_TIDY.test(text)){ capShow(); setYou(text); replyLocal(pageLine('page.tidy','Okay, tidying up.')); tidyNow(); return; }
   if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; replyLocal(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
@@ -4875,6 +4881,9 @@ async function send(text,opts={}){
   const free=!opts.stage&&!opts.action;
   const camLive=free&&info.camera&&camLiveOn();
   const cam=free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
+  if(info.bridge && !opts.action && !opts.stage && !atts.length && !cam && SCREEN_RE.test(text)){
+    capShow(); setYou(text); replyLocal(pageLine('page.screen_nixi_off',"I didn't get a picture of your screen. Describe what you want me to look at.")); poke('wink',1200); return;
+  }
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
@@ -4883,8 +4892,8 @@ async function send(text,opts={}){
   timing ||= startTiming();
   if(!opts.action){
     if(!opts.stage && !atts.length && !cam && SCREEN_RE.test(text)) await shoot(WHOLE_RE.test(text)?'screen':'window');
-    if(!opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
-    if(liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
+    if(!info.bridge && !opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
+    if(!info.bridge && liveOn()) setLive(true);                // still talking to him: the 10 minutes start over
     if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
   }
   if(!current()) return;
