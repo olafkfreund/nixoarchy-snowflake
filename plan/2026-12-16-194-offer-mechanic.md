@@ -165,6 +165,8 @@ None yet.
 
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic.py` → 1/1 files passed (6 tests)
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic.py` without the server.py change → 0/1 files passed, FAILED (failures=1)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py test_browser.py` → 2/2 files passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_offer_mechanic_fit.py` without the index.html change → 0/1 files passed; failed: test_offer_mechanic_fit.py
 
 ## Review triage
 

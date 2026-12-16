@@ -210,7 +210,24 @@ body.bar #mailPop,body.hover #mailPop,body.calm #mailPop{display:none}
   }
 #cap.off,body.appr #cap,body.pnl #cap{opacity:0;transform:translateY(6px)}
 #plate{display:flex;flex-direction:column;align-items:center;gap:3px;width:fit-content;max-width:100%;padding:5px 11px;border-radius:12px;background:var(--cap-bg,#0b0b0be6);color:var(--cap-text,var(--text));transition:min-width .15s var(--ease)}
-#plate:has(#you:empty):not(:has(#him .w,#him>span)){display:none}
+#plate:has(#you:empty):not(:has(#him .w,#him>span,#guideOffer:not([hidden]))){display:none}
+#plate:has(#guideOffer:not([hidden])){flex-shrink:0;max-height:350px;overflow-y:auto}
+#guideOffer{width:100%;margin-top:4px;padding:8px 9px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);text-align:left;font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto}
+#guideOffer[hidden]{display:none}
+#cap.off #guideOffer,body.appr #guideOffer,body.pnl #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #guideOffer{pointer-events:none}
+#guideOffer .go-card{display:flex;flex-direction:column;gap:5px}
+#guideOffer .go-t{font-weight:600;font-size:12px;color:var(--tint)}
+#guideOffer .go-p,#guideOffer .go-d{margin:0;overflow-wrap:anywhere}
+#guideOffer .go-d{color:var(--dim);font-size:11px;border-top:1px solid var(--line);padding-top:5px}
+#guideOffer .go-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+#guideOffer .sb{border:1.5px solid var(--acc);background:transparent;color:var(--text);border-radius:8px;padding:4px 10px;font:600 11.5px/1.25 "Inter",system-ui,sans-serif;cursor:pointer}
+#guideOffer .sb.pri{background:var(--acc);color:#fff}
+#guideOffer .sb:hover:not(:disabled){background:var(--acc);color:#fff}
+#guideOffer .sb:disabled{opacity:.45;cursor:not-allowed}
+#guideOffer .go-st{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
+#guideOffer .go-st:empty{display:none}
+#guideOffer .go-st.ok{color:#7fe3a0}
+#guideOffer .go-st.bad{color:#ff8a7a}
 #you:empty,body.fulltext #you:empty{display:none}
 #him:not(:has(.w,span)){display:none}
 @media (prefers-reduced-motion:reduce){#plate{transition:none}}
@@ -1058,7 +1075,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <div id="handset" role="group" aria-label="Phone call" inert aria-hidden="true"><div class="hb"><svg viewBox="0 0 100 192" aria-hidden="true"><defs><linearGradient id="hsG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#454d5e"/><stop offset="1" stop-color="#1a1f29"/></linearGradient></defs><rect class="hs-ant" x="64" y="0" width="9" height="24" rx="4.5"/><rect class="hs-body" x="4" y="12" width="84" height="178" rx="20"/><rect x="33" y="20" width="26" height="4" rx="2" fill="#0a0d13"/><rect class="hs-dk" x="10" y="30" width="72" height="66" rx="7"/><rect x="88" y="56" width="8" height="46" rx="3" fill="#232833"/><g fill="#0a0d13"><circle cx="38" cy="183" r="1.5"/><circle cx="46" cy="183" r="1.5"/><circle cx="54" cy="183" r="1.5"/></g></svg><div id="hsLcd" role="status"><div class="top"><svg id="hsIc" viewBox="0 0 12 12" fill="currentColor"></svg><span class="tm" id="hsTm"></span><svg class="mu" viewBox="0 0 16 16" fill="currentColor"><path d="M6 1.500h4a1.500 1.500 0 0 1 1.500 1.500v4A3.500 3.500 0 0 1 4.500 7V3A1.500 1.500 0 0 1 6 1.500zM3 7h1.400a3.600 3.600 0 0 0 7.200 0H13a5 5 0 0 1-4 4.900V14.500H7V11.900A5 5 0 0 1 3 7z"/><path d="M2 2l12 12" stroke="currentColor" stroke-width="2.200"/></svg></div><div class="nm" id="hsWho"></div><div class="stx" id="hsSt"></div><span class="vb" id="hsVol"></span></div><div id="hsPath"></div></div></div>
 <div id="callPill" role="group" aria-label="Phone call" inert aria-hidden="true"><span class="pt" id="pillTxt"></span></div>
 <div id="mailPop" aria-hidden="true"><div class="env"><div class="bk"></div><div class="lt"><b></b><span></span></div><div class="fr"></div><div class="fl"></div></div></div>
-<div id="cap" class="off"><div id="plate"><i id="capCloud" title="Speaking with ElevenLabs (cloud)"></i><div id="you"></div><div id="him"></div></div></div>
+<div id="cap" class="off"><div id="plate"><i id="capCloud" title="Speaking with ElevenLabs (cloud)"></i><div id="you"></div><div id="him"></div><div id="guideOffer" hidden></div></div></div>
 <div id="wk"></div>
 <div id="atts"></div>
 <button id="moreB" type="button" title="read the whole answer">↗ full answer</button>
@@ -1318,7 +1335,7 @@ const NATIVE=document.documentElement.classList.contains('native');
 let attachmentState=false, attachmentSerial=0, attachmentReport='';
 const ZOOM={page:1,nk:1,cardPx:16,monW:0,size:.75,cardText:1};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const input=$('#input'), youEl=$('#you'), himEl=$('#him'), cap=$('#cap'), plate=$('#plate'), chip=$('#chip'), ask=$('#ask'), menuEl=$('#menu');
+const input=$('#input'), youEl=$('#you'), himEl=$('#him'), cap=$('#cap'), plate=$('#plate'), guideOfferEl=$('#guideOffer'), chip=$('#chip'), ask=$('#ask'), menuEl=$('#menu');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,k)=>a+(b-a)*k;
 const approach=(a,b,dt,rate)=>a+(b-a)*(1-Math.exp(-rate*dt));      // frame-rate independent smoothing
 const hdr=x=>Object.assign({'X-Nixi-Token':TOKEN},x||{});
@@ -3695,7 +3712,7 @@ const nixiEl=$('#nixiB');
 nixiEl.addEventListener('click',async()=>{ try{ const j=await (await post('/api/nixi-ask',{})).json(); say(j.say||j.error||''); }catch(e){} });
 function capTick(ts){ if(!capOn){ if(kara.length) karaTick(ts); if(moreEl.classList.contains('on')&&!busy) moreEl.classList.remove('on'); if(nixiEl.classList.contains('on')&&!busy) nixiEl.classList.remove('on'); return; }
   karaTick(ts);
-  if(busy||playing||kara.length||rec||transcribing||ask.classList.contains('on')){ quietSince=ts; return; }
+  if(busy||playing||kara.length||rec||transcribing||ask.classList.contains('on')||!guideOfferEl.hidden){ quietSince=ts; return; }
   if(ts-quietSince>(himEl.classList.contains('err')?9000:6500)){ cap.classList.add('off'); capOn=false; } }
 function setYou(t){ youEl.textContent=t; youEl.classList.remove('pop'); youEl.offsetWidth; youEl.classList.add('pop'); }
 // ---- the shell hands a notification to the companion (#133): he reacts, shows one line, and a click opens it
@@ -4841,6 +4858,79 @@ function audioTiming(timing,delay,valid){
   const at=performance.now()+Math.max(0,delay);
   setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
 }
+const guideOfferVisible=()=>!guideOfferEl.hidden&&!cap.classList.contains('off')&&!document.body.matches('.calm,.pnl,.appr,.hover,.peek');
+guideOfferEl.addEventListener('click',e=>e.stopPropagation());
+function hideGuideOffer(){
+  if(guideOfferEl.hidden && !guideOfferEl.firstChild) return;
+  guideOfferEl.hidden=true;
+  guideOfferEl.textContent='';
+  capQuiet();
+  sendRegion(true);
+}
+function showGuideOffer(){
+  guideOfferEl.textContent='';
+  const card=hx('div','go-card');
+  card.appendChild(hx('div','go-t','Action blocked in Guide'));
+  card.appendChild(hx('p','go-p','Guide blocked this action. Mechanic can run requested commands with approval (including an approval you chose earlier to remember). Neither choice retries the blocked action.'));
+  card.appendChild(hx('p','go-d','You decide who controls the desktop: an ai-mirror session needs its own grant dialog, and a later Omarchy --foreground session needs a Nixi grant. Switching trust gives neither grant. Use "Take control back" in the companion to revoke control.'));
+  const acts=hx('div','go-acts');
+  const st=hx('div','go-st'); st.setAttribute('role','status'); st.setAttribute('aria-live','polite');
+  let pending=false;
+  const sw=stageBtn('Switch to Mechanic',async()=>{
+    if(pending) return;
+    pending=true; sw.disabled=true;
+    st.className='go-st'; st.textContent='Switching to Mechanic…';
+    sendRegion(true);
+    let msg='', isErr=false;
+    try{
+      const res=await post('/api/ask',{prompt:'/mechanic',you:'/mechanic'});
+      if(!res.ok){
+        const j=await res.json().catch(()=>({}));
+        msg=j.error||res.statusText||`HTTP ${res.status}`;
+        isErr=true;
+      } else {
+        let delta='', result='', err='';
+        const ct=(res.headers.get('Content-Type')||'').toLowerCase();
+        if(ct.includes('application/json')){
+          const j=await res.json().catch(()=>({}));
+          msg=j.say||j.text||j.error||'';
+          isErr=!!j.error&&!j.ok;
+        } else if(res.body){
+          await readSSE(res,ev=>{
+            if(ev.t==='delta'&&ev.text) delta+=ev.text;
+            else if(ev.t==='result'&&ev.text&&!delta) result=ev.text;
+            else if(ev.t==='error'&&ev.text){ err=ev.text; isErr=true; }
+          });
+          msg=(err||delta||result||'').trim();
+        } else {
+          msg=(await res.text()).trim();
+        }
+        if(!msg){ msg='The nixi bridge stopped before it confirmed the trust level.'; isErr=true; }
+      }
+    }catch(e){
+      msg=(e&&e.message)||"Couldn't change the trust level.";
+      isErr=true;
+    }
+    pending=false;
+    const confirmed=!isErr&&/^Trust set to Mechanic\b/i.test(msg);
+    if(card.isConnected){
+      st.className='go-st '+(confirmed?'ok':'bad');
+      st.textContent=msg;
+      sw.disabled=confirmed;
+      sendRegion(true);
+    }
+    await refresh();
+  });
+  sw.classList.add('pri'); sw.dataset.go='mechanic';
+  const stay=stageBtn('Stay at Guide',()=>hideGuideOffer());
+  stay.dataset.go='stay';
+  acts.appendChild(sw); acts.appendChild(stay);
+  card.appendChild(acts); card.appendChild(st);
+  guideOfferEl.appendChild(card);
+  guideOfferEl.hidden=false;
+  capShow();
+  sendRegion(true);
+}
 async function send(text,opts={}){
   text=(text||'').trim(); if(!text&&!atts.length) return;
   if(!opts.follow&&((rec&&rec.mode!=='approve')||follow)) endListening();
@@ -4889,12 +4979,12 @@ async function send(text,opts={}){
   }
   if(!current()) return;
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
-  shush(); capShow(); setYou(text||'(look at this)'); himSet('');
+  shush(); hideGuideOffer(); capShow(); setYou(text||'(look at this)'); himSet('');
   const attach=opts.stage||opts.action?[]:[...atts,...(cam?[{kind:'camera',...(camLive?{live:true}:{})}]:[])]; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
   turnTiming=timing; busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
-  let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, tools=0; const t0=performance.now();
+  let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, guideRefused=false, tools=0; const t0=performance.now();
   const flush=end=>{ const rest=buf.slice(spoken); if((buf.match(/```/g)||[]).length%2 && !end) return;
     const m2=end?[rest]:(rest.match(/^[\s\S]*[.!?:](?=\s)/)||(spoken===0?rest.match(/^[\s\S]{70,}?[,;—–](?=\s)/):null)); if(m2&&m2[0].trim()){ const raw=plain(m2[0]); const cut=sayEpoch!==ep0;      // you cut him off: the rest of this answer is written, never spoken
       if(kv){ if(cut) karaNow(raw,fresh,false,timing); else enqueue(untag(raw),{cap:raw,fresh,reply,timing}); fresh=false; } else if(!cut) enqueue(untag(raw),{reply,timing}); spoken+=m2[0].length; } };
@@ -4910,6 +5000,7 @@ async function send(text,opts={}){
     case 'stopped': timing.cancelled=true; stopped=true; tick('stopped'); poke('scared',900); break;
     case 'stage': ev.request_id=timing.id; if(stageShow(ev)===false){ const c=stageText(ev); buf+=(buf.trim()?'\n\n':'')+c; all+=(all.trim()?'\n\n':'')+c; if(!kv) showHim(buf,false,timing); flush(false); } break;
     case 'stage_status': stageStatus(ev); break;
+    case 'guide_refused': guideRefused=true; break;
     case 'ignored': timing.cancelled=true; ignored=true; break; } };   // a follow-up that wasn't meant for him
   try{
     timing.route='unavailable'; publishTiming(timing);
@@ -4924,6 +5015,7 @@ async function send(text,opts={}){
   if(pendingAppr&&!pendingAppr.agent){ pendingAppr=null; nextApproval(); }
   if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing
+  if(guideRefused && !stopped && !ignored) showGuideOffer();
   const answerText=untag(buf||all).trim();
   lastAnswer=answerText; moreEl.classList.toggle('on',answerText.length>220||/```/.test(answerText)); nixiEl.classList.toggle('on',!!answerText);
   sfx(failed?'error':stopped?'pop':'done');
@@ -6306,6 +6398,7 @@ function sendRegion(force){
   add($('#musChip'),4); add($('#musCard'),4); if(!$('#phoneDone').hidden) add($('#phoneDone'),4);
   if(!remEl.hidden&&remAllowed()) add(remEl,4);
   if(cap.classList.contains('ntf')) add(plate,4);
+  if(guideOfferVisible()) add(guideOfferEl,4);
   if(SIT_P&&notifyRow&&notifyRow.span&&notifyRow.span.isConnected&&propOn&&propOn.cat==='chat'&&performance.now()<propOn.until) add(SIT_P.chat.g,4);
   if($('#mailPop').classList.contains('on')){ add($('#mailPop'),4); add($('#mailPop .lt'),2); }
   if(stgEl.classList.contains('on')) add(stgEl,4);
@@ -6410,7 +6503,7 @@ E.body.addEventListener('click',()=>{ if(dragged){ dragged=false; return; } down
 E.body.addEventListener('contextmenu',e=>{ e.preventDefault(); hideAsk(); closePanels(); G.jelly.kick(.4); menu(!menuOn); });
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mouseup',()=>{ if(dragNative){ dragNative=false; native('dragend'); } downAt=null; });
-addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#atts,#pwbox,#mirBar')){ menu(false); closePanels(); if(!input.value) hideAsk(); } });
+addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#atts,#pwbox,#mirBar,#guideOffer')){ menu(false); closePanels(); if(!input.value) hideAsk(); } });
 
 function textStep(cur,dir){
   if(dir==='reset') return 1;
@@ -6440,6 +6533,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
     if(busy){ stopTurn(); return; }
     if(playing) return shush();
     if(notifyRow&&notifyRow.span.isConnected) return notifyAct('dismiss');
+    if(!guideOfferEl.hidden) return hideGuideOffer();
     if(stgOpen()) return stageClose();
     return dismiss(); }
   if(typing) return;
