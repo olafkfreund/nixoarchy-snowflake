@@ -4951,9 +4951,10 @@ async function send(text,opts={}){
   if(!question && !info.bridge && (mm=text.match(PROJ_ADD))){ const r=await (await post('/api/projects',{op:'add',name:mm[1],path:mm[2]})).json();
     if(!current()) return;
     if(!r.error){ info.projects=r.projects; capShow(); setYou(text); replyLocal(`Got it — say “switch to ${mm[1].replace(/^(my|the) /i,'')}” any time.`); poke('wink',1300); sfx('ok'); return; } }
-  if(!question && !info.bridge && (mm=text.match(MEM_ADD))){ const r=await (await post('/api/memory',{op:'add',text:mm[1].replace(/[.!]+$/,'')})).json();
+  if(!question && (mm=text.match(MEM_ADD))){ const r=await (await post('/api/memory',{op:'add',text:mm[1].replace(/[.!]+$/,'')})).json();
     if(!current()) return;
-    info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.added?"Got it — I'll remember that.":'I already had that one!'); poke('wink',1300); return; }
+    if(Array.isArray(r.items)) info.memory_count=r.items.length; capShow(); setYou(text);
+    if(r.error){ replyLocal(r.error); poke('sad',1300); } else { replyLocal(r.added?"Got it — I'll remember that.":'I already had that one!'); poke('wink',1300); } return; }
   if(!info.bridge && (mm=text.match(MEM_DEL))){ const r=await (await post('/api/memory',{op:'del',match:mm[1].replace(/[.!]+$/,'')})).json();
     if(!current()) return;
     info.memory_count=r.items.length; capShow(); setYou(text); replyLocal(r.removed?'Okay, forgotten.':"I couldn't find that in my notes — opening them so you can pick."); if(!r.removed) openPanel('memory'); return; }

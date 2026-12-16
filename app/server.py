@@ -11114,6 +11114,35 @@ def bridge_trust(level):
     return "The nixi bridge stopped before it confirmed the trust level."
 
 
+def bridge_remember(text):
+    """Save a fact through the bridge while the caller holds ST.lock."""
+    try:
+        p = BRIDGE.start()
+    except OSError as e:
+        return False, f"Couldn't start the nixi bridge: {e}"
+    BRIDGE.send({"type": "remember", "text": text})
+    timer = threading.Timer(10, p.kill)
+    timer.start()
+    try:
+        for line in p.stdout:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict):
+                continue
+            if o.get("type") == "ack" and o.get("of") == "remember":
+                if o.get("ok"):
+                    return True, ""
+                return False, str(o.get("message") or "Couldn't save that.")
+            if o.get("type") == "fatal":
+                break
+    finally:
+        timer.cancel()
+    BRIDGE.close()
+    return False, "The nixi bridge stopped before it saved that."
+
+
 def open_in_nixi(text=None):
     """Hand over to nixi's card (S20): only the user's own words, never the agent's answer or tool output."""
     text = ((text or "").strip() or ST.last_you.strip())[:2000]
@@ -12481,6 +12510,21 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/memory":
                 b = json.loads(self._body() or b"{}")
                 op = b.get("op", "list")
+                if BRIDGED:
+                    if op != "add":
+                        return self._json({"error": "off in nixi mode"}, 403)
+                    text = " ".join(str(b.get("text", "")).split())
+                    if not text or text.rstrip(".!").lower() in {"that", "this", "it"}:
+                        return self._json({"added": False, "error": "What should I remember?"}, 400)
+                    if whatsapp.mentions(text, lang.active):
+                        return self._json({"added": False, "error": "I don't keep notes about your WhatsApp contacts."}, 400)
+                    if not ST.lock.acquire(timeout=0):
+                        return self._json({"added": False, "error": "still working on the last one"}, 409)
+                    try:
+                        ok, err = bridge_remember(text)
+                    finally:
+                        ST.lock.release()
+                    return self._json({"added": True} if ok else {"added": False, "error": err})
                 if op == "add":
                     it = mem_add(b.get("text", ""))
                     return self._json({"added": it, "items": mem_load()})
