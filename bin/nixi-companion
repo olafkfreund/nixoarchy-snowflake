@@ -272,7 +272,12 @@ if [ "${1:-}" = monitor ]; then
   exit 0
 fi
 # push-to-talk from a desktop key binding (one call on press, one on release): straight to the running window, fast
-case "${1:-}" in ptt-down|ptt-up)
+case "${1:-}" in
+  cancel)
+    PSOCK="${XDG_RUNTIME_DIR:-/tmp}/nixi-companion-$(id -u).sock"
+    [ -S "$PSOCK" ] && "${NIXI_COMPANION_PYTHON:-python3}" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(sys.argv[2].encode())' "$PSOCK" cancel 2>/dev/null || true
+    exit 0 ;;
+  ptt-down|ptt-up)
   PSOCK="${XDG_RUNTIME_DIR:-/tmp}/nixi-companion-$(id -u).sock"
   if [ -S "$PSOCK" ] && "${NIXI_COMPANION_PYTHON:-python3}" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(sys.argv[2].encode())' "$PSOCK" "$1" 2>/dev/null; then exit 0; fi
   [ "$1" = ptt-up ] && exit 0
@@ -332,7 +337,7 @@ fi
 
 CMD="${1:-toggle}"
 case "$CMD" in action|toggle|show|hide|quit|restart|listen|look|live|hover|hover-on|hover-off|actions) ;;
-  *) echo "usage: nixi-companion [listen|look|live|hover|show|hide|quit|actions|action <id>|size up|down|reset|monitor next|prev|focused|stop|doctor|diagnostics|stress|render|restart|log|server]" >&2; exit 2 ;; esac
+  *) echo "usage: nixi-companion [listen|look|live|hover|show|hide|quit|cancel|actions|action <id>|size up|down|reset|monitor next|prev|focused|stop|doctor|diagnostics|stress|render|restart|log|server]" >&2; exit 2 ;; esac
 [ "$CMD" = restart ] && CMD=show
 [ -z "$ACTION" ] || CMD="$ACTION"
 FIRST="$CMD"; [ "$FIRST" = toggle ] && FIRST=show
