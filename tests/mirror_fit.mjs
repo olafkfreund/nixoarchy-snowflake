@@ -136,7 +136,8 @@ await run("Guide offer leaves Mirror ownership alone; calm agent bar remains rea
     const br=btn.getBoundingClientRect(), cr=card.getBoundingClientRect();
     out.push(document.body.classList.contains('calm'), br.width>0&&br.height>0,
       !(cr.left<br.right&&cr.right>br.left&&cr.top<br.bottom&&cr.bottom>br.top));
-    __rev.calls=[]; btn.click(); await new Promise(r=>setTimeout(r,500));
+    __rev.calls=[]; btn.click();   // wait for the state, not a fixed time: CI runners are slower (#202)
+    for(let i=0;i<30&&MIR.owner!=='off';i++) await new Promise(r=>setTimeout(r,100));
     out.push(__rev.calls.some(x=>x.endsWith('/api/mirror/off')),MIR.owner==='off');
   } finally { hideGuideOffer(); window.fetch=f1; document.body.classList.remove('calm'); settings(false); }
   return out`);

@@ -161,6 +161,7 @@ The approved spec, made self-contained:
 
 - Step 2: the offer card's helpers sit after `setYou()`, outside the `let lastTiming=` … `send(` slice that tests/test_request_timing.py runs in Node (CI's main job caught it).
 - Step 2: the offer card is not drawn in bar, calm, hover or peek modes (CSS `display:none`), and only a drawn card keeps the caption open or takes Esc. The spec did not say what the card does there; in bar mode the buttons were clipped and in calm mode they were inert. The refusal stays in the answer, and the next refusal in normal view offers again.
+- Step 3: the mirror_fit case waits up to 3 s for Mirror to read "off" after "Take control back", instead of a fixed 500 ms; GitHub's runner took longer (PR #202 CI, check 9 of 9 false while the revoke call itself had gone out).
 
 ## Evidence
 
