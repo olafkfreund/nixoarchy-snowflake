@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 194
 spec: spec/2026-12-16-194-offer-mechanic.md
 coders:
