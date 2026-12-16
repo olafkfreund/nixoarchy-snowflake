@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 import nixi_env
-from _browser import _flags, _probed
+from _browser import start_browser
 from test_camera_fit import _free_port, _wait
 
 REPO = Path(__file__).resolve().parent.parent
@@ -33,11 +33,7 @@ class CancelFit(unittest.TestCase):
             try:
                 procs.append(subprocess.Popen([sys.executable, str(REPO / "app/server.py")], env=env,
                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                procs.append(subprocess.Popen(
-                    [BROWSER, "--headless=new", "--disable-gpu", *_flags(_probed()),
-                     f"--user-data-dir={home / 'chromium'}", f"--remote-debugging-port={cdp}",
-                     "--no-first-run", "about:blank"],
-                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                procs.append(start_browser(BROWSER, cdp, home / "chromium", env=env))
                 self.assertTrue(_wait(page), "server did not start")
                 self.assertTrue(_wait(f"http://127.0.0.1:{cdp}/json/version"), "chromium did not start")
                 token = json.loads((home / "data/nixi-companion/runtime.json").read_text())["token"]
