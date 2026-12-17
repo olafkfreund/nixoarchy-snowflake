@@ -4462,6 +4462,7 @@ def _wire_quick():
 _whisper = None
 _whisper_err = None
 _whisper_lock = threading.Lock()
+_stt_run = threading.Lock()         # #198: serialize inference (freefall idea); take before _whisper_lock.
 _stt = None                         # (model, language, device); one immutable snapshot per utterance
 _switch_lock = threading.RLock()
 sg = 0
@@ -4635,8 +4636,6 @@ def run_whisper(audio, beam=None, hint=None) -> str:
     global _whisper, _stt, _cpu_stt_ms
 
     whisper()
-    with _whisper_lock:
-        pair = _stt
 
     def go(current):
         global _cpu_stt_ms
@@ -4671,19 +4670,22 @@ def run_whisper(audio, beam=None, hint=None) -> str:
         if clean in ("", *noise[code]) or code == "nb" and clean.startswith("teksting av "):
             return ""
         return out
-    try:
-        return go(pair)
-    except Exception as e:  # noqa: BLE001
-        if not re.search(r"cuda|cublas|cudnn|libcu|gpu", str(e), re.I):
-            raise
-        print(f"[nixi] GPU speech-to-text failed ({e}); switching to CPU", file=sys.stderr)
-        cpu = _load("cpu", pair[1])
-        retry = (cpu, pair[1], "cpu")
+    with _stt_run:
         with _whisper_lock:
-            if _stt is pair:
-                _stt = retry
-                _whisper = cpu
-        return go(retry)
+            pair = _stt
+        try:
+            return go(pair)
+        except Exception as e:  # noqa: BLE001
+            if not re.search(r"cuda|cublas|cudnn|libcu|gpu", str(e), re.I):
+                raise
+            print(f"[nixi] GPU speech-to-text failed ({e}); switching to CPU", file=sys.stderr)
+            cpu = _load("cpu", pair[1])
+            retry = (cpu, pair[1], "cpu")
+            with _whisper_lock:
+                if _stt is pair:
+                    _stt = retry
+                    _whisper = cpu
+            return go(retry)
 
 
 def pcm_audio(pcm: bytes):
