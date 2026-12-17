@@ -50,6 +50,7 @@ reads only `images` from `ready` (`app/server.py:7609-7611`), and nothing sends 
 
 ## Open questions
 
-1. Steer at Guide as well as Mechanic? Recommended: yes. It is only words, and the gates are unchanged.
-2. When steering fails, keep the words and send them after the turn ends? Recommended: no. Nixi says he
-   couldn't pass it on and you say it again, as today. A queue can follow if it is missed.
+None. Decided by the owner (2026-12-17):
+
+1. Steer at Guide as well as Mechanic: yes. It is only words, and the gates are unchanged.
+2. Words that can't be passed on are not queued: Nixi says he couldn't pass it on, and you say it again.
