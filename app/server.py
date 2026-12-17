@@ -251,6 +251,8 @@ DEFAULTS = {
     "barge_in": True,
     # for this many seconds after he stops talking, just talk — no "hey Nixi" needed (0 = off)
     "follow_up": 4,
+    # how long a pause ends your turn: relaxed | normal | quick (quick answers sooner, but may cut you off mid-thought)
+    "turn_wait": "normal",
     # context: he tracks how full Claude's memory of the chat is; past `compact_at` he writes himself a short note and
     # starts a fresh chat from it (so a long session can't quietly eat your usage). Off = only warn.
     "auto_compact": True,
@@ -335,7 +337,7 @@ SHARED_RULES = {
         ("whisper_model", ("auto", "tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium")),
         ("presence", ("orb", "bar")), ("bar_edge", ("top", "bottom", "left", "right")),
         ("language", ("en", "nb", "pl")), ("tts", ("auto", "kokoro", "piper", "espeak", "elevenlabs", "off")),
-        ("tts_fallback", ("auto", "kokoro", "piper", "espeak")),
+        ("tts_fallback", ("auto", "kokoro", "piper", "espeak")), ("turn_wait", ("relaxed", "normal", "quick")),
         ("voice", ("girl", "cute", "guy", "deep", "british", "story", "robot")),
         ("pupil_style", ("slit", "circle", "dot")), ("idle_mode", ("off", "shrink", "doze")),
         ("code_face", ("you", "him")), ("water_every", (0, 45, 60, 90)))},
@@ -4613,6 +4615,17 @@ def stt_names():
     return names
 
 
+# #198: what Whisper writes for sounds that are not words: [BLANK_AUDIO], (music), *coughs*, ♪. (Idea from freefall, MIT;
+# the code is ours.) A star must touch its word, so "2 * 3 * 4" keeps its numbers.
+NOISE_TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*\s][^*]*\*|♪")
+
+
+def strip_noise_tags(text: str) -> str:
+    """Speech-to-text output without its noise tags → "" when no letter or digit is left."""
+    out = " ".join(NOISE_TAGS.sub(" ", text).split())
+    return out if any(c.isalnum() for c in out) else ""
+
+
 def run_whisper(audio, beam=None, hint=None) -> str:
     """Transcribe; if the GPU path blows up at run time (missing CUDA libs etc.), drop to CPU for good."""
     global _whisper, _stt, _cpu_stt_ms
@@ -4645,6 +4658,7 @@ def run_whisper(audio, beam=None, hint=None) -> str:
         out = " ".join(s.text.strip() for s in segs).strip()      # segments are lazy: errors surface here
         if started is not None:
             _cpu_stt_ms = round((time.monotonic() - started) * 1000)
+        out = strip_noise_tags(out)
         # whisper sometimes "hears" the hint or filler on near-silence
         noise = {"en": ("you", "thank you", "thanks for watching", "bye"),
                  "nb": ("teksting av", "takk for meg"),
@@ -4684,6 +4698,16 @@ def transcribe_pcm(pcm: bytes, **kw) -> str:
     if len(pcm) < 16000 * 2 * 0.3:          # < 0.3 s: nothing worth sending
         return ""
     return run_whisper(pcm_audio(pcm), **kw)
+
+
+# #198: how long a pause ends the turn → ((Listen level wait, Listen detector wait), (Wake level, Wake detector)), seconds.
+# "normal" is what these loops always used.
+TURN_WAITS = {"relaxed": ((1.6, 2.0), (0.9, 1.6)), "normal": ((1.2, 1.6), (0.7, 1.3)), "quick": ((0.8, 1.2), (0.5, 1.0))}
+
+
+def turn_wait(wake=False):
+    value = CFG.get("turn_wait")
+    return TURN_WAITS[value if isinstance(value, str) and value in TURN_WAITS else "normal"][bool(wake)]
 
 
 def speech_seconds(pcm: bytes) -> float:
@@ -4922,7 +4946,8 @@ class Listen:
                                 vad_last = now - (len(tail) / (RATE * 2) - e)
                             elif e is False:
                                 vad_last = now
-                        if spoke and (now - last_voice > 1.2 or now - vad_last > 1.6):
+                        quiet, vad_quiet = turn_wait()
+                        if spoke and (now - last_voice > quiet or now - vad_last > vad_quiet):
                             reason = "done"
                         elif not spoke and now - t0 > 8:
                             reason, self.cancel = "nospeech", True
@@ -5417,7 +5442,8 @@ class Wake:
                                 vad_last = now - (len(tail) / (RATE * 2) - e)
                             elif e is False:
                                 vad_last = now
-                        if now - last_voice > 0.7 or now - vad_last > 1.3 or len(seg) > RATE * 2 * 12:
+                        quiet, vad_quiet = turn_wait(wake=True)
+                        if now - last_voice > quiet or now - vad_last > vad_quiet or len(seg) > RATE * 2 * 12:
                             in_speech = False
                             if len(seg) > RATE * 2 * 0.35:
                                 cls.check(bytes(seg), started)
@@ -7980,7 +8006,10 @@ def run_bridge(prompt, emit, images=None, expect=None):
                         focus = (w["session"], w["pane"], w["turn"])
             if focus:
                 threading.Thread(target=show_agent, args=focus, daemon=True).start()
-            emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""))
+            # desktop (#198): the bridge marks calls to ai-mirror's acting tools (nixi-nixarchy#259). Older bridges never
+            # send it; only a real `true` is passed on, and the page's request clock uses it.
+            emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""),
+                 **({"desktop": True} if o.get("desktop") is True else {}))
         elif ty == "permission":
             with WATCH_LOCK:
                 w = ST.send_watch
@@ -11409,7 +11438,7 @@ def update_request_timing(body):
     if not rid or body.get("input") not in ("typed", "voice") or body.get("route") not in ("local", "plugin", "agent", "unavailable"):
         return
     sample = {"request_id": rid, "input": body["input"], "route": body["route"], "cancelled": body.get("cancelled") is True}
-    for stage in ("transcript", "visible", "audio"):
+    for stage in ("transcript", "visible", "audio", "desktop"):
         if stage == "transcript" and sample["input"] == "typed":
             continue
         ms = body.get(stage)
@@ -11445,6 +11474,8 @@ def diagnostics():
             ms = timing.get(stage)
             add(f"first {stage}", f"{ms} ms" if ms is not None else
                 "skipped" if stage == "transcript" and timing["input"] == "typed" else "unavailable")
+        if timing.get("desktop") is not None:       # only when the agent acted on the desktop; no line otherwise
+            add("first desktop action", f"{timing['desktop']} ms")
     else:
         add("last request", "unavailable")
     add("system", platform.platform())
@@ -11477,7 +11508,7 @@ def diagnostics():
     add("mic", f"device: {CFG.get('mic_device') or 'system default'}")
     add("mic auto-level", f"{'on' if CFG.get('mic_auto', True) else 'off'}, boost {MicAuto.soft:.1f}x, last voice peak "
                           + ("-" if MicAuto.last_peak is None else f"{MicAuto.last_peak:.3f}"))
-    add("settings", ", ".join(f"{k}={CFG.get(k)}" for k in ("trust", "wake_word", "barge_in", "follow_up", "tts",
+    add("settings", ", ".join(f"{k}={CFG.get(k)}" for k in ("trust", "wake_word", "barge_in", "follow_up", "turn_wait", "tts",
                                                              "whisper_model", "model", "hover", "update_check")))
     try:
         log = (DATA_DIR / "server.log").read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
@@ -11605,7 +11636,8 @@ def state_info():
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
         "bar_edge": CFG.get("bar_edge") if CFG.get("bar_edge") in ("top", "bottom", "left", "right") else "top",
         "cwd": ST.cwd, "cwd_display": pretty_path(ST.cwd), "session": bool(ST.session),
-        "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"), "gen": Speaker.gen, "engines": engine_list(),
+        "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"),
+        "turn_wait": CFG.get("turn_wait") if CFG.get("turn_wait") in TURN_WAITS else "normal", "gen": Speaker.gen, "engines": engine_list(),
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
@@ -12131,6 +12163,10 @@ class Handler(BaseHTTPRequestHandler):
                 bad = voice_settings(b, upd)
                 if bad:
                     return self._json({"error": bad}, 400)
+                if "turn_wait" in b:
+                    if not isinstance(b["turn_wait"], str) or b["turn_wait"] not in TURN_WAITS:
+                        return self._json({"error": "The pause setting must be relaxed, normal or quick."}, 400)
+                    upd["turn_wait"] = b["turn_wait"]
                 if "root" in b:
                     upd["root_mode"] = bool(b["root"])
                 if upd.get("root_mode") is False:

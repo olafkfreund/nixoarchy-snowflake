@@ -62,6 +62,27 @@ class TurnReplayTest(_ServerEnv):
         stt_col = int(row.split()[4])
         self.assertGreaterEqual(stt_col, 200)
 
+    def test_spoken_fixtures_are_well_formed(self):
+        """Step 2: the hand-run Whisper bench needs each WAV's format and its reference end of speech."""
+        import wave
+        folder = BASELINE_PATH.parent
+        wavs = sorted(folder.glob("*.wav"))
+        self.assertTrue(1 <= len(wavs) <= 6, f"expected 1 to 6 spoken clips, found {len(wavs)}")
+        meta = json.loads((folder / "clips.json").read_text())
+        self.assertEqual(sorted(e["file"] for e in meta), [w.name for w in wavs])
+        self.assertLess(sum(w.stat().st_size for w in wavs), 1_200_000)
+        for entry in meta:
+            with wave.open(str(folder / entry["file"]), "rb") as w:
+                self.assertEqual((w.getframerate(), w.getnchannels(), w.getsampwidth()), (16000, 1, 2), entry["file"])
+                frames = w.getnframes() * 2 // turn_clips.FRAME_BYTES
+            self.assertTrue(entry["text"].strip(), entry["file"])
+            self.assertIn(entry["kind"], ("clean", "mid_pause", "trailing_word"), entry["file"])
+            self.assertIsInstance(entry["end_frame"], int)
+            # the reference end lies inside the file, with room after it for the longest wait (2.0 s = 50 frames)
+            self.assertTrue(0 < entry["end_frame"] <= frames - 50, f"{entry['file']}: end_frame {entry['end_frame']} of {frames}")
+        self.assertEqual({e["kind"] for e in meta}, {"clean", "mid_pause", "trailing_word"})
+        self.assertEqual(len(bench_turns.load_whisper_clips()), len(wavs))
+
     def test_bench_cli_prints_table(self):
         buf = io.StringIO()
         with redirect_stdout(buf):
