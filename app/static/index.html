@@ -1231,6 +1231,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <div class="bar" id="pttBar"><button class="btn" id="pttSet"></button><button class="btn" id="pttOff">Turn off</button></div></div>
       <div class="row"><div class="t">Microphone</div><select id="micSel"></select><div class="h" id="heardLine"></div></div>
       <div class="row"><div class="t">Speech recognition</div><div class="h">Better understands you more often but takes a moment longer.</div><div class="seg" id="sttChips"></div><div class="h verr" id="sttErr"></div></div>
+      <div class="row"><div class="t">Wait after you stop talking</div><div class="h">How long he waits for a pause before sending. Quick replies sooner; relaxed gives you more time to think.</div><div class="seg" id="turnWaitChips"></div></div>
     </div>
     <!-- ================= BRAIN ================= -->
     <div class="tab" id="panel-brain" role="tabpanel" aria-labelledby="tab-brain" data-tab="brain">
@@ -4909,6 +4910,7 @@ let lastTiming=null, turnTiming=null, timingWrite=Promise.resolve();
 function publishTiming(t,begin=false){
   if(t!==lastTiming) return;
   const sample={request_id:t.id,begin,cancelled:!!t.cancelled,input:t.input,route:t.route,transcript:t.transcript,visible:t.visible,audio:t.audio};
+  if(typeof t.desktop==='number') sample.desktop=t.desktop;
   timingWrite=timingWrite.then(()=>post('/api/request-timing',sample)).catch(()=>{});
 }
 const timingPage=crypto.randomUUID();
@@ -4916,7 +4918,7 @@ let timingSequence=0;
 const nextTimingId=()=>timingPage+':'+(++timingSequence);
 function beginTiming(input,transcript,elapsed=transcript){
   lastTiming={id:nextTimingId(), input, route:'unavailable', started:input==='typed'||Number.isFinite(elapsed)?performance.now()-(elapsed||0):null,
-    transcript:input==='typed'?'skipped':(transcript??'unavailable'), visible:'unavailable', audio:'unavailable'};
+    transcript:input==='typed'?'skipped':(transcript??'unavailable'), visible:'unavailable', audio:'unavailable', desktop:'unavailable'};
   publishTiming(lastTiming,true);
   return lastTiming;
 }
@@ -4935,6 +4937,9 @@ function audioTiming(timing,delay,valid){
   if(!timing || timing.cancelled || timing!==lastTiming || timing.audio!=='unavailable') return;
   const at=performance.now()+Math.max(0,delay);
   setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
+}
+function desktopTiming(timing,ev){
+  if(ev&&ev.desktop===true&&ev.status==='completed') markTiming(timing,'desktop');
 }
 // Steering (#196): words typed or said while he works join the running Nixi turn. Turn request id → steer id → state.
 const STOP_ONLY=/^\s*(stop|cancel|never ?mind|forget it)[\s.!]*$/i, STEERS=new Map();
@@ -5022,7 +5027,7 @@ async function send(text,opts={}){
   const handle=ev=>{ if(timing.cancelled && ev.t!=='stopped') return; switch(ev.t){
     case 'break': flush(true); if(buf.trim()) fresh=true; buf=''; spoken=0; break;
     case 'delta': CP.answer(); toolMood=null; workWhat='answering'; buf+=ev.text; all+=ev.text; if(!kv) showHim(buf,false,timing); flush(false); break;
-    case 'tool': if(info.bridge) $('#wk').textContent='working: '+ev.name; tools++; toolMood=TOOL_MOOD[ev.name]||'thinking'; workWhat=toolLabel(ev.name,ev.detail); CP.tool(ev); break;
+    case 'tool': if(info.bridge) $('#wk').textContent='working: '+ev.name; desktopTiming(timing,ev); tools++; toolMood=TOOL_MOOD[ev.name]||'thinking'; workWhat=toolLabel(ev.name,ev.detail); CP.tool(ev); break;
     case 'toolres': CP.result(ev); break;
     case 'denied': tick('✕ not allowed: '+ev.tools.join(', ')+' — change “How much can he do” in settings',true); poke('sad',2200); break;
     case 'note': tick(ev.text); break;
@@ -5779,6 +5784,7 @@ function renderSettings(){
   const ps=restPu();
   $('#pupChips').innerHTML=[['slit','▮ slits'],['circle','● circles'],['dot','• dots']].map(([id,l])=>`<button data-ps="${id}" class="${ps===id?'on':''}">${l}</button>`).join('');
   { const im=info.idle_mode||'shrink'; $('#idleChips').innerHTML=[['off','Stay'],['shrink','Shrink'],['doze','Shrink, then hide']].map(([id,l])=>`<button data-idle="${id}" class="${im===id?'on':''}">${l}</button>`).join(''); }
+  { const tw=info.turn_wait||'normal'; $('#turnWaitChips').innerHTML=[['relaxed','Relaxed'],['normal','Normal'],['quick','Quick']].map(([id,l])=>`<button type="button" data-turn-wait="${id}" class="${tw===id?'on':''}" aria-pressed="${tw===id}">${l}</button>`).join(''); }
   { const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText(); }
   $('#nsChips').innerHTML=['mail','chat','meeting','video','download','other'].map(c=>`<button data-ns="${c}" class="${(info.notify_speak||[]).includes(c)?'on':''}">${c==='video'?'Feeds':c}</button>`).join('');
   const tr=info.trust==='root'?'trust':(info.trust||'ask');
@@ -6054,6 +6060,7 @@ setEl.addEventListener('click',e=>{
   const blang=g('lang'); if(blang){ if(blang.dataset.lang===(info.lang_active||'en')&&(info.language||info.lang_active||'en')===blang.dataset.lang&&!info.lang_status) return; return setSetting({language:blang.dataset.lang},'#langErr'); }
   const beng=g('eng'); if(beng){ if(beng.disabled) return; return setSetting({tts:beng.dataset.eng},'#voiceErr').then(ok=>{ if(ok&&beng.dataset.eng!=='off'&&muted) toggleMute(); }); }
   const bfb=g('fb'); if(bfb) return setSetting({tts_fallback:bfb.dataset.fb},'#elevenErr');
+  const btw=g('turn-wait'); if(btw) return setSetting({turn_wait:btw.dataset.turnWait});
   const beprev=g('eprev'); if(beprev) return previewEleven(beprev.dataset.eprev,beprev);
   const bepick=g('epick'); if(bepick) return setSetting({eleven_voice:bepick.dataset.epick},'#elevenErr');
   const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it){ agentQ.unshift({...it,at:performance.now()}); while(agentQ.length>3) agentQ.pop(); } return; }
