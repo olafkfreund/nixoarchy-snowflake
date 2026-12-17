@@ -3582,7 +3582,7 @@ function onEvent(ev){
     const heard=ev.path?{path:ev.path,media:ev.media}:null;       // how he was reached, for the server's tally (#216)
     if(ev.follow){ if(busy||ask.classList.contains('on')) return; wake(); send(ev.text,{follow:true,heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); return; }   // talked right after he answered: no "hey Nixi" needed
     poke('surprised',500); wake(); sfx('wake');
-    if(ev.text && ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else if(!busy) startRec('auto',heard); else tick("one sec — I'm still on the last thing");
+    if(ev.text && ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else if(!busy) startRec('auto',heard); else if(STOP_ONLY.test(ev.text||'')) stopTurn(); else tick("one sec — I'm still on the last thing");
   }
   else if(ev.t==='barge'){ if(!playing) return; agentStop(); sfx('pop'); poke('surprised',600);
     if(ev.listen){ const heard=ev.path?{path:ev.path,media:ev.media}:null; if(ev.text&&ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else startRec('auto',heard); } else tick('okay, okay — shh'); }
@@ -4936,6 +4936,21 @@ function audioTiming(timing,delay,valid){
   const at=performance.now()+Math.max(0,delay);
   setTimeout(()=>{ if(valid()) markTiming(timing,'audio',at); },Math.ceil(Math.max(0,delay)));
 }
+// Steering (#196): words typed or said while he works join the running Nixi turn. Turn request id → steer id → state.
+const STOP_ONLY=/^\s*(stop|cancel|never ?mind|forget it)[\s.!]*$/i, STEERS=new Map();
+function steerShow(ok){ if(ok) tick(pageLine('page.steer_added','✓ added'));
+  else tick(pageLine('page.steer_refused',"Couldn't pass that on — say it again when I'm done."),true); }
+async function steerNow(text,rid){
+  if(turnTiming?.id!==rid) return steerShow(false);
+  setYou(text);
+  let j={sent:false};
+  try{ const r=await post('/api/steer',{text,request_id:rid}); j=r.ok?await r.json():{sent:false}; }catch(e){}
+  if(!j.sent||!j.id) return steerShow(false);
+  const m=STEERS.get(rid), s=m&&m.get(j.id);
+  if(!m) return tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it."));
+  if(s&&s.answered){ m.delete(j.id); return steerShow(s.ok); }
+  m.set(j.id,{resp:true}); tick(pageLine('page.steer_got','Got it — adding that.')); poke('happy',900);
+}
 async function send(text,opts={}){
   text=(text||'').trim(); if(!text&&!atts.length) return;
   if(!opts.follow&&((rec&&rec.mode!=='approve')||follow)) endListening();
@@ -4945,6 +4960,10 @@ async function send(text,opts={}){
   const current=()=>!timing||(timing===lastTiming&&!timing.cancelled);
   const replyLocal=msg=>say(msg,undefined,timing);
   wake(); lastUser=performance.now();
+  // (#196) decided now, before any await: the turn may end, or steering switch off, while /api/quick answers
+  const steerRid=busy&&info.bridge&&info.steering&&text&&!opts.stage&&!opts.action&&!(opts.attach||[]).length&&!atts.length
+    &&!(info.camera&&(camLiveOn()||lookCam(text,opts.follow)||LOOK_THIS.test(text)))?turnTiming?.id:null;
+  if(steerRid&&STOP_ONLY.test(text)){ if(turnTiming?.id===steerRid) stopTurn(); return; }   // before /api/quick, whose music matcher claims a bare "stop" (#196)
   if(!opts.stage && text.startsWith('/') && !(info.bridge && /^\/(mechanic|guide)$/.test(text))) return slash(text,timing);   // nixi's trust: to the server
   if(!opts.stage){   /* a stage Run is not a phrase to interpret */
   let mm; const question=/\?\s*$/.test(text)||/^(?:hey\s+nixi[,\s]+)?(?:do|did|can|could) you\b|^remember (what|when|how|where|why|which|who|if|the time)\b/i.test(text);
@@ -4978,6 +4997,7 @@ async function send(text,opts={}){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
+  if(steerRid) return steerNow(text,steerRid);   // never a new ask (#196)
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
   timing ||= startTiming();
   if(!opts.action){
@@ -4992,7 +5012,7 @@ async function send(text,opts={}){
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
   shush(); hideGuideOffer(); capShow(); setYou(text||'(look at this)'); himSet('');
   const attach=opts.stage||opts.action?[]:[...atts,...(cam?[{kind:'camera',...(camLive?{live:true}:{})}]:[])]; if(!opts.stage&&!opts.action){ atts=[]; renderAtts(); }
-  turnTiming=timing; busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
+  turnTiming=timing; STEERS.set(timing.id,new Map()); busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
   let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, guideRefused=false, tools=0; const t0=performance.now();
@@ -5012,6 +5032,9 @@ async function send(text,opts={}){
     case 'stage': ev.request_id=timing.id; if(stageShow(ev)===false){ const c=stageText(ev); buf+=(buf.trim()?'\n\n':'')+c; all+=(all.trim()?'\n\n':'')+c; if(!kv) showHim(buf,false,timing); flush(false); } break;
     case 'stage_status': stageStatus(ev); break;
     case 'guide_refused': guideRefused=true; break;
+    case 'steering': info.steering=!!ev.on; break;
+    case 'steered': { const m=STEERS.get(timing.id), s=m&&m.get(ev.id); if(!m) break;
+      if(s&&s.resp){ m.delete(ev.id); steerShow(ev.ok); } else m.set(ev.id,{answered:true,ok:!!ev.ok}); break; }
     case 'ignored': timing.cancelled=true; ignored=true; break; } };   // a follow-up that wasn't meant for him
   try{
     timing.route='unavailable'; publishTiming(timing);
@@ -5020,6 +5043,8 @@ async function send(text,opts={}){
     if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
     await readSSE(res,handle);
   }catch(e){ failed=true; if(current()) himSet(e.message,true,timing); }
+  { const m=STEERS.get(timing.id); STEERS.delete(timing.id);      // sent, never answered: say so, don't guess (#196)
+    if(m&&[...m.values()].some(s=>s.resp&&!s.answered)) tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it.")); }
   camLooking=false; camTag();
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
   for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)

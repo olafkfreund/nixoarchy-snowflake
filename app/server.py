@@ -568,6 +568,7 @@ class State:
         self.last_you = ""                         # the last request, for "continue in nixi" (nixi mode keeps no history)
         self.stage_run_tok = None                  # …and the item it belongs to, so a denial can say which one
         self.stage_run = None                      # the one command a stage's Run may ask for (#144): any other permission is denied
+        self.steer_turn = None
         self.send_watch = None
         self.active_turn = None
 
@@ -746,9 +747,12 @@ def sync_autostart():
 stage_request = contextvars.ContextVar("stage_request", default=None)
 
 
+REQUEST_ID = re.compile(r"[a-f0-9-]{36}:[1-9][0-9]{0,15}")
+
+
 def request_id(body):
     rid = body.get("request_id")
-    return rid if isinstance(rid, str) and re.fullmatch(r"[a-f0-9-]{36}:[1-9][0-9]{0,15}", rid) else None
+    return rid if isinstance(rid, str) and REQUEST_ID.fullmatch(rid) else None
 
 
 class Bus:
@@ -7573,6 +7577,7 @@ class Bridge:
         self.proc = None
         self.lock = threading.Lock()
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
+        self.steering = False
 
     def env(self):
         e = {k: v for k, v in os.environ.items() if k not in self.NOT_PASSED}
@@ -7608,6 +7613,7 @@ class Bridge:
                     continue
                 if isinstance(o, dict) and o.get("type") == "ready":
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
+                    self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
                     return p
                 if isinstance(o, dict) and o.get("type") == "fatal":
                     self.close()
@@ -7629,6 +7635,7 @@ class Bridge:
     def close(self):
         APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
         p, self.proc, self.images = self.proc, None, None
+        self.steering = False
         if not p or p.poll() is not None:
             return
         try:
@@ -7648,6 +7655,7 @@ class Bridge:
 
 
 BRIDGE = Bridge()
+STEER_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------- agent sessions (#95)
@@ -7893,7 +7901,7 @@ def show_agent(session, pane, turn):
         pass
 
 
-def run_bridge(prompt, emit, images=None, expect=None):
+def run_bridge(prompt, emit, images=None, expect=None, rid=None):
     """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done". A picture goes only to
     `expect`, the bridge whose "ready" said it can see pictures (#187)."""
     with WATCH_LOCK:
@@ -7903,6 +7911,7 @@ def run_bridge(prompt, emit, images=None, expect=None):
     except OSError as e:
         emit(t="error", text=f"Couldn't start the nixi bridge: {e}")
         return "done"
+    emit(t="steering", on=BRIDGE.steering)
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
         return "done"
@@ -7956,61 +7965,81 @@ def run_bridge(prompt, emit, images=None, expect=None):
     cur = STAGES.current() if stages_on() and ST.stage_run is None else None
     if cur and cur["kind"] == "day" and cur.get("note") and cur.get("date") == time.strftime("%Y-%m-%d"):        # a question while the desk is open: the agent gets that desk's own summary, once, here only
         note += cur["note"] + "\n\n"
-    BRIDGE.send({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})})
-    mid = None
-    for line in p.stdout:
-        try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        ty = o.get("type") if isinstance(o, dict) else None
-        if ty == "text":
-            if mid is not None and o.get("messageId") != mid:
-                emit(t="break")
-            mid = o.get("messageId")
-            emit(t="delta", text=str(o.get("text") or ""))
-        elif ty == "tool":
-            focus = None
-            with WATCH_LOCK:
-                w = ST.send_watch
-                if (w and w["armed"] and w["turn"] == my_turn and o.get("toolCallId") == w["id"]
-                        and o.get("status") in ("completed", "failed")):
-                    ST.send_watch = None
-                    if o["status"] == "completed":
-                        focus = (w["session"], w["pane"], w["turn"])
-            if focus:
-                threading.Thread(target=show_agent, args=focus, daemon=True).start()
-            emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""))
-        elif ty == "permission":
-            with WATCH_LOCK:
-                w = ST.send_watch
-            threading.Thread(target=approve, args=(o, w), daemon=True).start()
-        elif ty == "status":
-            text = str(o.get("text") or "")
-            emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
-        elif ty == "notice":
-            emit(t="status", text=str(o.get("text") or ""))
-        elif ty == "done":
-            if ST.stopped:
-                emit(t="stopped")
-            else:
-                emit(t="result", text="", is_error=False)
-            return "done"
-        elif ty == "error":
-            emit(t="error", text=str(o.get("message") or "error"))
-            return "done"
-        elif ty == "fatal":
-            emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
-            BRIDGE.close()
-            return "done"
-        elif ty == "diagnostic":
-            print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
-    if ST.stopped:
-        emit(t="stopped")
-    else:
-        emit(t="error", text="The nixi bridge exited.")
-    BRIDGE.close()
-    return "done"
+    if not BRIDGE.send({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})}):
+        emit(t="error", text="Couldn't send the prompt to the nixi bridge.")
+        return "done"
+    turn = None
+    try:
+        if isinstance(rid, str) and REQUEST_ID.fullmatch(rid):
+            turn = {"rid": rid, "proc": p, "ids": set()}
+            with STEER_LOCK:
+                ST.steer_turn = turn
+        mid = None
+        for line in p.stdout:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            ty = o.get("type") if isinstance(o, dict) else None
+            if ty == "ack" and o.get("of") == "steer":
+                steer_id = o.get("id")
+                with STEER_LOCK:
+                    if turn is None or not isinstance(steer_id, str) or steer_id not in turn["ids"]:
+                        continue
+                    turn["ids"].remove(steer_id)
+                emit(t="steered", id=steer_id, ok=o.get("ok") is True and o.get("outcome") == "injected",
+                     text=str(o.get("message") or ""))
+            elif ty == "text":
+                if mid is not None and o.get("messageId") != mid:
+                    emit(t="break")
+                mid = o.get("messageId")
+                emit(t="delta", text=str(o.get("text") or ""))
+            elif ty == "tool":
+                focus = None
+                with WATCH_LOCK:
+                    w = ST.send_watch
+                    if (w and w["armed"] and w["turn"] == my_turn and o.get("toolCallId") == w["id"]
+                            and o.get("status") in ("completed", "failed")):
+                        ST.send_watch = None
+                        if o["status"] == "completed":
+                            focus = (w["session"], w["pane"], w["turn"])
+                if focus:
+                    threading.Thread(target=show_agent, args=focus, daemon=True).start()
+                emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""))
+            elif ty == "permission":
+                with WATCH_LOCK:
+                    w = ST.send_watch
+                threading.Thread(target=approve, args=(o, w), daemon=True).start()
+            elif ty == "status":
+                text = str(o.get("text") or "")
+                emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
+            elif ty == "notice":
+                emit(t="status", text=str(o.get("text") or ""))
+            elif ty == "done":
+                if ST.stopped:
+                    emit(t="stopped")
+                else:
+                    emit(t="result", text="", is_error=False)
+                return "done"
+            elif ty == "error":
+                emit(t="error", text=str(o.get("message") or "error"))
+                return "done"
+            elif ty == "fatal":
+                emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
+                BRIDGE.close()
+                return "done"
+            elif ty == "diagnostic":
+                print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
+        if ST.stopped:
+            emit(t="stopped")
+        else:
+            emit(t="error", text="The nixi bridge exited.")
+        BRIDGE.close()
+        return "done"
+    finally:
+        with STEER_LOCK:
+            if ST.steer_turn is turn:
+                ST.steer_turn = None
 
 
 THUMBS = {}                                              # posters of the stage on screen, by token (dropped with the stage)
@@ -11599,7 +11628,7 @@ def state_info():
                                       "agent_approvals", "notify_details", "notify_sound")},
         "look_presets": LOOK_PRESETS, "look_preset_undo": bool(preset_undo(local)),
         "local_notification_apps": app_overrides,
-        "bridge": BRIDGED, "theme": THEME,
+        "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
@@ -12029,6 +12058,33 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/stop":
                 stop_proc()
                 return self._json({"ok": True})
+            if p == "/api/steer":
+                try:
+                    body = json.loads(self._body() or b"{}")
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    return self._json({"sent": False, "error": "Invalid steer request."}, 409)
+                rid = request_id(body)
+                text = body["text"].strip() if isinstance(body.get("text"), str) else ""
+                with STEER_LOCK:
+                    turn = ST.steer_turn
+                    if not rid or turn is None or turn["rid"] != rid or turn["proc"] is not BRIDGE.proc:
+                        error = "That turn is no longer running."
+                    elif not BRIDGED or not BRIDGE.steering or not BRIDGE.alive() or ST.stopped or ST.stage_run is not None:
+                        error = "This turn can't be steered."
+                    elif not 1 <= len(text) <= 2000:
+                        error = "Send between 1 and 2000 characters."
+                    else:
+                        steer_id = secrets.token_hex(8)
+                        turn["ids"].add(steer_id)
+                        error = None
+                        if not BRIDGE.send({"type": "steer", "id": steer_id, "text": text}):
+                            turn["ids"].remove(steer_id)
+                            error = "Couldn't send to the nixi bridge."
+                if error:
+                    return self._json({"sent": False, "error": error}, 409)
+                return self._json({"sent": True, "id": steer_id})
             if p == "/api/request-timing":
                 update_request_timing(json.loads(self._body() or b"{}"))
                 return self._json({"ok": True})
@@ -12940,7 +12996,7 @@ class Handler(BaseHTTPRequestHandler):
                     emit(t="done")
                     return
             for _ in range(3):
-                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge) if BRIDGED
+                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge, request_id(body)) if BRIDGED
                      else run_claude(prompt, emit, partial))
                 if r == "retry_nopartial":
                     partial = False
