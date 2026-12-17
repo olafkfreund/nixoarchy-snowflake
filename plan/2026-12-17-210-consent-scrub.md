@@ -426,8 +426,15 @@ Revert the merge commit. `consent.json` is then ignored and can stay or be delet
 stored state.
 
 ## Deviations
+- Step 2: `picture_receivers` reads the live bridge's agent from a `nixi_agent` attribute on its process, which step 4 sets in `Bridge.start()`; until then a live bridge falls back to the configured agent.
+- Step 2: `picture_receivers` and `covered` take an optional process, for step 4's `run_bridge`.
+- Step 2: the read and write are named `consent_record()` and `consent_store(names)`; `at` is whole epoch seconds, `accepted` is sorted and unique, and the union with names already accepted is left to step 3 under its lock.
+- Step 2: a provider variable counts as set when it is non-empty.
+- Step 2: `withdraw()` deletes files and symlinks in the screenshot folder and leaves subfolders; its lock, counter and pending question come in step 3.
 
 ## Evidence
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 7d593bb's server.py → 0/1 files passed, FAILED (errors=22): module 'server' has no attribute 'picture_receivers'
 
 ## Review triage
 

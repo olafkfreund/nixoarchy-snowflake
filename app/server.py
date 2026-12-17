@@ -1502,6 +1502,67 @@ def approval_text(tool, inp):
 
 # ---------------------------------------------------------------- screenshots, clipboard, notifications
 SHOTS = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "nixi-companion" / "shots"
+# Who receives your pictures (#210). The yes lives in its own file: not in CFG, so no setting and no Nix option can give it.
+CONSENT_PATH = DATA_DIR / "consent.json"
+CLAUDE_ELSEWHERE = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
+
+
+def picture_receivers(proc=None):
+    """The companies a picture sent now would reach. Never cached: the agent setting and the environment can change between
+    calls. In Nixi mode the bridge that will send decides: `proc` when given, else the live bridge, else the agent setting."""
+    agent = ""
+    if BRIDGED:
+        p = proc or (BRIDGE.proc if BRIDGE.alive() else None)
+        agent = getattr(p, "nixi_agent", None)              # the agent that process was started with
+        if agent is None:
+            agent = nixi_conf().get("agent")
+    if not isinstance(agent, str) or agent in ("", "claude"):
+        return ["the Claude provider set in your environment" if any(os.environ.get(k) for k in CLAUDE_ELSEWHERE) else "Anthropic"]
+    if agent == "codex":
+        return ["OpenAI"]
+    if agent == "opencode":
+        return ["the provider set in OpenCode"]
+    return [f"the agent '{agent}' and its provider"]
+
+
+def consent_record():
+    """{"accepted": [names], "at": time}. Missing, unreadable or malformed means nothing is accepted."""
+    try:
+        c = json.loads(CONSENT_PATH.read_text(encoding="utf-8"))
+        if isinstance(c, dict) and isinstance(c.get("accepted"), list) and all(isinstance(n, str) for n in c["accepted"]):
+            at = c.get("at")
+            return {"accepted": c["accepted"], "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else None}
+    except (OSError, ValueError):
+        pass
+    return {"accepted": [], "at": None}
+
+
+def consent_store(names):
+    """Write the record: a private temp file beside it, then a rename. Raises OSError when it cannot: then the yes does not count."""
+    CONSENT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONSENT_PATH.with_name(f".consent-{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"accepted": sorted(set(names)), "at": int(time.time())}, f)
+        os.replace(tmp, CONSENT_PATH)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def covered(proc=None):
+    """True when every company a picture would reach now has had a yes."""
+    accepted = consent_record()["accepted"]
+    return all(r in accepted for r in picture_receivers(proc))
+
+
+def withdraw():
+    """Take the yes back: delete the record, then every picture in the screenshot folder."""
+    CONSENT_PATH.unlink(missing_ok=True)
+    for f in SHOTS.glob("*"):
+        if not f.is_dir() or f.is_symlink():
+            f.unlink(missing_ok=True)
 
 
 def _run(cmd, **kw):
