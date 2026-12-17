@@ -156,3 +156,7 @@ Commands start with `nix develop .#ci -c python3 -B .github/ci/run_tests.py`, wr
 - One list of shapes: `RUN test_sessions.py` passes unchanged, and `test_diagnostics_scrub.py` asserts that
   `SECRET_LINE` matches every sample the new list scrubs.
 - Whole suite: CI's main job command, as in recent plans.
+
+## Decisions
+
+Owner, 2026-12-17: every point this spec decided beyond the intent is accepted as written.
