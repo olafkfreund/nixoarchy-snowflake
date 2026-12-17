@@ -444,6 +444,7 @@ stored state.
 - Step 4: the attachment gate in `/api/ask` runs before the "still working" refusal, for any non-empty attachment list.
 - Step 4: the "bridge restarted" line also appears for a text prompt whose bridge was replaced before the send; after a refusal `run_claude` stops the process with SIGTERM to its group.
 - Step 4: `tests/test_mail.py` stores an accepted record because its capture test reaches the gate; `test_capture_nixi.py` needed no change.
+- Step 6: the guide says screenshots and clipboard captures are asked about in a build without nixi's bridge, since in Nixi mode they are off and the webcam is the only gated path; it also names the per-command approval card as what stops an agent at Mechanic.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -456,6 +457,7 @@ stored state.
 - 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` against 6a846b1's page → 0/1 files passed, 33 cases fail: bus event alone shows card; Settings shows 'Who receives what'
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_diagnostics_scrub.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py` → 10/10 files passed
 - 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 1426b85's server.py → FAILED (failures=33, errors=13), including: Regex didn't match nixi-\d{8}-\d{6}-[0-9a-f]{16}\.png in nixi-20261217-101500-1035.png
+- 6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_docs_names.py` → 2/2 files passed; docs/GUIDE.md and README.md read
 
 ## Review triage
 
