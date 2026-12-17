@@ -51,11 +51,12 @@ in with something new. Settings → Voice → "Interrupt him by voice".
 **When your turn ends.** After a click or "Hey Nixi" he sends what you said once you pause. Three settings in
 Settings → Voice change how soon:
 
-- **Wait after you stop talking** (`turn_wait`): `relaxed` waits about 1.6 seconds of quiet, `normal` (the default)
-  about 1.2, `quick` about 0.8. `quick` answers sooner, but a pause to think mid-sentence can end your turn, and he
+- **Wait after you stop talking** (`turn_wait`): after a click, `relaxed` waits about 1.6 seconds of quiet, `normal`
+  (the default) about 1.2, `quick` about 0.8; a pause the speech detector hears as quiet but the level does not
+  ends a little later, and "Hey Nixi" uses its own shorter waits. `quick` answers sooner, but a pause to think mid-sentence can end your turn, and he
   then answers half a thought. If that happens, go back to `normal`.
 - **Early transcription** (`stt_early`): he starts turning your words into text during a short pause, so the text
-  is ready when the turn ends. If you carry on talking, that early text is thrown away and the whole recording is
+  can be ready sooner when the turn ends. If you carry on talking, that early text is thrown away and the whole recording is
   transcribed as before. `auto` (the default) turns it on only with an NVIDIA GPU; `on` forces it, which on a CPU
   can make a turn slower, because a thrown-away run must finish first; `off` never does it.
 - **End turn in steady background noise** (`noise_escape`, off by default): with a fan or a hum in the room, the
@@ -63,18 +64,20 @@ Settings → Voice change how soon:
   three quarters of a second were steady and clearly quieter than your voice. The risk: a pause of about 0.76
   seconds over steady room noise ends your turn, even on `relaxed`. Leave it off unless a noise keeps him waiting.
 
-None of these apply to push-to-talk, which ends when you let go; early transcription still helps there.
+The wait and the noise escape do not apply to push-to-talk, which ends when you let go; early transcription
+works there too.
 
 `nixi-companion diagnostics` prints the times of the last request: first transcript, first visible text, first
 audio. A "first desktop action" line appears only when the agent acted on the desktop, and only with a bridge
 that reports it (olafkfreund/nixi-nixarchy#259 or later); with an older bridge the line is absent.
 
-To measure turn-taking on your own machine, run the bench from a checkout. It replays recorded clips, touches no
-microphone, and prints one row per clip with the frame the turn ended at and whether speech was cut off:
+To measure turn-taking on your own machine, run the bench from a checkout. Without `--whisper` it replays
+synthetic clips made from a fixed seed; with it, the recorded WAV clips. It touches no microphone, and prints one
+row per clip with the frame the turn ended at and whether speech was cut off:
 
 ```bash
 nix develop .#ci -c python3 -B tests/bench_turns.py                              # no speech model, a few seconds
-nix develop .#ci -c python3 -B tests/bench_turns.py --whisper --set stt_early=on # the real detector and Whisper
+python3 -B tests/bench_turns.py --whisper --set stt_early=on   # needs faster-whisper, NumPy and the base.en model
 nix develop .#ci -c python3 -B tests/bench_turns.py --set turn_wait=quick --set noise_escape=true
 ```
 
