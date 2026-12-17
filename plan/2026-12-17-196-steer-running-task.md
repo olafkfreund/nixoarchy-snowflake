@@ -3,8 +3,8 @@ status: draft
 issue: 196
 spec: spec/2026-12-17-196-steer-running-task.md
 tiers:
-  1: "heavy — concurrency: /api/steer writes to the bridge while the turn's reader holds ST.lock and its stdout"
-  2: "standard — new page logic in send() and the turn handler, with a new headless page test"
+  1: "heavy — concurrency: /api/steer writes to the bridge while a turn's reader owns its stdout; acks must reach only their own turn"
+  2: "standard — new page logic in send(), the wake handler and the turn handler, with a new headless page test"
 coders:
   1: codex   # small tricky logic → Codex (Team policy default routing); independent: no Deps, its own check
 reviewers:
@@ -22,111 +22,186 @@ dependencies: []
 
 # Plan: Steer the running task instead of "one sec"
 
-**Decisions carried from the approved intent and spec:**
-- In Nixi mode, while a turn runs, typed or spoken plain text is sent into that turn as steering.
-- Steering is allowed at Guide and Mechanic (owner). Words that can't be passed on are not queued (owner).
-- The companion steers only when the bridge's `ready` says both `steeringSupported: true` and
-  `steeringIdleSafe: true`. The second flag comes from olafkfreund/nixi-nixarchy#256, which makes the bridge
-  refuse a steer that would start a turn of its own. Until a host runs that bridge, nothing changes there.
-- `/api/steer` never takes `ST.lock` and never reads the bridge's stdout. It writes one line through
-  `Bridge.send`, which locks stdin. The answer comes back through the running turn's reader.
-- Only an ack with `ok: true` and `outcome: "injected"` is success.
-- A bare stop phrase while busy stops the turn and is never steered. Esc and the stop key are unchanged.
-- Pictures, the camera, stages, plugin actions and stage runs are never steered.
-- Acknowledgement is a chip and a mood, never speech.
+**Decisions carried from the approved intent and spec (including its review revision):**
+- **Scope.**
+  - In Nixi mode, typed or spoken plain text is sent as steering into the bridge turn that was running when it
+    was entered.
+  - Steering is allowed at Guide and at Mechanic (owner).
+  - Words that can't be passed on are not queued (owner).
+- **When the companion steers.**
+  - Only when the bridge's `ready` says both `steeringSupported: true` and `steeringIdleSafe: true`. The second
+    flag comes from olafkfreund/nixi-nixarchy#256: that bridge refuses a steer that would start a turn of its
+    own, and echoes each steer's `id`.
+  - On a bridge without those flags, nothing changes.
+- **One turn, not the lock.**
+  - A steer targets one bridge turn, recorded by `run_bridge` as `ST.steer_turn = {rid, proc, ids}`.
+  - `ST.lock` alone is not a turn: `/api/memory` and `/mechanic`/`/guide` hold it too.
+  - `/api/steer` never takes `ST.lock` and never reads the bridge's stdout.
+- **Acks by id.**
+  - Each steer has an id that the bridge echoes back.
+  - A turn's reader maps only acks whose id is its own. Success is `ok is True` and `outcome == "injected"`.
+- **What is never steered.**
+  - A bare stop phrase, typed or spoken, stops the turn instead.
+  - Pictures, the camera, stages, plugin actions and stage runs.
+- **Acknowledgement** is a chip and a mood, never speech.
 
 ## Done when
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 words typed or said while he works join the running task | `tests/test_steer_bridge.py` (send with the lock held, ack mapping). Post-merge: the owner's desk check on p620 | post-merge |
-| O2 your words show as said and Nixi acknowledges them | `tests/test_steer_fit.py`: the words show, "Got it", then "✓ added" | pre-merge |
-| O3 words that can't be passed on are reported and nothing runs twice | `tests/test_steer_bridge.py` refusals and not-injected acks; `tests/test_steer_fit.py` refusal and "not sure" lines | pre-merge |
-| O4 Esc, "stop" and the stop key still cancel; a stop is never steered | `tests/test_steer_fit.py`: a bare "stop" posts `/api/stop`, never `/api/steer` | pre-merge |
+| O1 words typed or said while he works join the running task | `tests/test_steer_bridge.py` and `tests/test_steer_fit.py` pre-merge. The owner's desk check on p620 | post-merge |
+| O2 your words show as said and Nixi acknowledges them | `tests/test_steer_fit.py`: the words show, "Got it", then "✓ added" in either arrival order | pre-merge |
+| O3 words that can't be passed on are reported and nothing runs twice | `tests/test_steer_bridge.py` refusals, stale and foreign acks; `tests/test_steer_fit.py` refusal, "not sure" and no-new-ask cases | pre-merge |
+| O4 Esc, "stop" and the stop key still cancel; a stop is never steered | `tests/test_steer_fit.py`: typed and spoken bare stop phrases post `/api/stop`, never `/api/steer` | pre-merge |
 | O5 outside Nixi mode or without steering, the busy reply is today's | `tests/test_steer_fit.py`: "one sec" and no post | pre-merge |
 
 ## Steps
 
 1. **Server**, `app/server.py`.
-   - **`Bridge`** (`:7568-7647`): add `self.steering = False`. In `start()`, on `ready` (`:7609-7611`), set it
-     to `o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True`. `close()` clears it.
+   - **`Bridge`** (`:7568-7647`):
+     - Add `self.steering = False`.
+     - In `start()`, on `ready` (`:7609-7611`), set it to
+       `o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True`.
+     - `close()` clears it.
    - **`/api/state`** (`:11602`): add `"steering": BRIDGED and BRIDGE.steering`.
-   - **`POST /api/steer {text}`**, beside `/api/stop` (`:12029`).
-     - It sends only when all of these hold: `BRIDGED`, `ST.lock.locked()`, `not ST.stopped`,
-       `ST.stage_run is None`, `BRIDGE.alive()`, `BRIDGE.steering`, and the stripped text is 1-2000
-       characters.
-     - Then `BRIDGE.send({"type": "steer", "text": text})`. A true return answers `{"sent": True}`.
-     - Otherwise it answers 409 `{"sent": False, "error": <short reason>}`.
-     - Never acquire or release `ST.lock` here.
-   - **`run_bridge`'s reader** (`:7961-8007`): `elif ty == "ack" and o.get("of") == "steer":`
-     `emit(t="steered", ok=bool(o.get("ok")) and o.get("outcome") == "injected", text=str(o.get("message") or ""))`.
+   - **`run_bridge(prompt, emit, images=None, expect=None, rid=None)`** (`:7896`):
+     - `/api/ask` passes `rid=request_id(body)` (`:12943`).
+     - After `BRIDGE.start()`, emit `t="steering", on=BRIDGE.steering`.
+     - After the prompt is sent (`:7959`), under a new `STEER_LOCK`, set
+       `ST.steer_turn = {"rid": rid, "proc": p, "ids": set()}`.
+     - Clear it, only if it is still this turn's, on every way out: done, error, fatal, stdout end and
+       exceptions. Use `try/finally`.
+     - The reader (`:7961-8007`) handles `ack` with `of == "steer"`. When its `id` is in this turn's `ids`, it
+       removes the id and emits
+       `t="steered", id=…, ok=(o.get("ok") is True and o.get("outcome") == "injected"), text=str(o.get("message") or "")`.
+       Any other steer ack is ignored.
+   - **`POST /api/steer {text, request_id}`**, beside `/api/stop` (`:12029`).
+     - Under `STEER_LOCK` it requires all of these:
+       - `BRIDGED`;
+       - `ST.steer_turn` set, with `rid == request_id(body)` and `proc is BRIDGE.proc`;
+       - `BRIDGE.alive()` and `BRIDGE.steering`;
+       - `not ST.stopped` and `ST.stage_run is None`;
+       - stripped text of 1-2000 characters.
+     - Then it makes `id = secrets.token_hex(8)`, adds it to `ids`, and calls
+       `BRIDGE.send({"type": "steer", "id": id, "text": text})`.
+     - A true return answers `{"sent": True, "id": id}`. A false return removes the id and answers 409.
+     - Every refusal answers 409 `{"sent": False, "error": <short reason>}`.
+     - It never touches `ST.lock` or `BRIDGE.proc.stdout`.
    - **New `tests/test_steer_bridge.py`**, built like `tests/test_memory_bridge.py` (`_ServerEnv`, a mocked
      `BRIDGE`, a handler built with `Handler.__new__`):
-     - (a) with `ST.lock` held by the test and steering on: one send of exactly `{"type":"steer","text":…}`
-       (text stripped), the answer `sent`, and the lock still held by the test afterwards;
-     - (b) each refusal gives 409 and no send: not bridged, steering off, lock free, stopped, a stage run,
-       empty text, 2001 characters, a dead bridge, `send` returning false;
-     - (c) `run_bridge` with a stubbed stdout: an `injected` ack gives `steered ok=True`; `ok: true` with
-       `startedNewTurn`, `ok: false`, and no outcome each give `ok=False`; other acks give no event;
-     - (d) `Bridge.start` sets `steering` only when both flags are true, and `close()` clears it.
+     - (a) Success. Replace `ST.lock` with a double whose `locked()` returns true and whose acquire, release
+       and context entry raise. Make `BRIDGE.proc.stdout` raise on any access. With a matching
+       `ST.steer_turn`, there is one send of exactly `{"type":"steer","id":…,"text":…}` (text stripped), the
+       answer is `sent` with that id, and the id is in `ids`.
+     - (b) Each precondition refusal gives 409 and no send. The cases:
+       - not bridged;
+       - steering off;
+       - no `steer_turn`, but the lock is held, as during a remember;
+       - `rid` mismatch;
+       - `proc` replaced;
+       - dead bridge;
+       - stopped;
+       - a stage run;
+       - empty text;
+       - 2001 characters.
+     - (c) `send` returning false: exactly one attempted send, a 409, and the id removed.
+     - (d) `run_bridge` with a stubbed stdout and rid. The cases:
+       - an own-id `injected` ack gives `steered ok=True` with that id;
+       - `ok: true` with `startedNewTurn`, `ok: false`, no outcome, and `ok: "false"` with `injected` each
+         give `ok=False`;
+       - an ack with an unknown id, or none, gives no event;
+       - `steering` is emitted first;
+       - `steer_turn` is cleared after done, error, fatal and stdout end, and is not cleared when it belongs
+         to a newer turn.
+     - (e) `Bridge.start` sets `steering` only when both flags are true, and `close()` clears it.
    → verify by `nix develop -c python3 -B tests/test_steer_bridge.py` and
    `nix develop -c python3 -B -m unittest discover -s tests -p 'test_*bridge*.py'`.
    Red runs:
-   - with the `ST.lock.locked()` check removed, (b) fails;
-   - with the outcome check removed, (c) fails.
+   - with the `steer_turn` check replaced by `ST.lock.locked()`, (b) "no steer_turn" fails;
+   - with the id check removed from the reader, (d) "unknown id" fails.
    Deps: none
    Traps:
-   - Tests import the server only under `nixi_env` / `_ServerEnv`, never the real HOME (memory: tests once
+   - Import the server only under `nixi_env` / `_ServerEnv`, never with the real HOME (memory: tests once
      overwrote the live config).
-   - `Bridge.send` takes `Bridge.lock`, not `ST.lock`. Do not route through `bridge_trust`-style helpers that
+   - `Bridge.send` takes `Bridge.lock`, not `ST.lock`. Never route through `bridge_trust`-style helpers that
      read stdout.
-   - `steered` reaches the page only through the turn's SSE stream: no new endpoint for it.
+   - `steered` and `steering` reach the page only through the turn's SSE stream: no new endpoint.
    Skills: none
 2. **Page**, `app/static/index.html`.
-   - **`send()` busy branch** (`:4981`):
-     - With `info.bridge && info.steering`, plain text (no `opts.stage`, `opts.action`, attachments or `cam`),
-       a bare stop phrase `^\s*(stop|cancel|never ?mind|forget it)[\s.!]*$` (case-insensitive) calls
-       `stopTurn()`.
-     - Other text calls `steerNow(text)`.
-     - Everything else keeps today's tick.
-   - **`steerNow(text)`:**
-     - It shows the words with `setYou(text)` and posts `/api/steer`.
-     - On `sent`: `steerPending++`, then tick "Got it — adding that." and `poke('happy',900)`.
-     - Otherwise it ticks "Couldn't pass that on — say it again when I'm done." with the bad style.
-     - The lines go through `pageLine` keys, as the other page lines do.
-   - **`handle`** (`:5002-5015`) gets `case 'steered'`: `steerPending--`; `ev.ok` ticks "✓ added", else the
-     refusal line.
-   - **After `readSSE`** (`:5021-5024`): if `steerPending > 0`, tick "I'm not sure that reached me in time —
-     say it again if I missed it." Then reset to 0.
+   - **`send()` entry** (`:4939`): note `const steerRid = busy ? turnTiming?.id : null`.
+   - **The steerable branch.** After `/api/quick` (`:4977-4980`), when all of these hold:
+     - `steerRid`;
+     - `info.bridge && info.steering`;
+     - plain text, meaning no `opts.stage`, `opts.action`, `opts.attach`, `atts` or `cam`.
+
+     Then:
+     - a bare stop phrase `^\s*(stop|cancel|never ?mind|forget it)[\s.!]*$` (case-insensitive) calls
+       `stopTurn()` when its turn is still running, else nothing;
+     - other text calls `steerNow(text, steerRid)` and returns;
+     - it never falls through to `/api/ask`, even if the turn ended during the quick wait.
+   - **Everything else** keeps today's path, including the `if(busy)` tick (`:4981`).
+   - **`steerNow(text, rid)`.**
+     - It refuses at once, with the refusal tick, when `turnTiming?.id !== rid`.
+     - Otherwise it shows the words with `setYou(text)` and posts `/api/steer {text, request_id: rid}`.
+     - It keeps per-turn state `steers = Map(id → {answered, ok})`.
+     - On `sent`, if the `steered` event for that id already arrived, it shows its result. Otherwise it ticks
+       "Got it — adding that." and `poke('happy',900)`.
+     - On a refusal, it ticks "Couldn't pass that on — say it again when I'm done." with the bad style.
+     - A response whose turn has already ended ticks "I'm not sure that reached me in time — say it again if I
+       missed it."
+     - All lines go through `pageLine` keys.
+   - **`handle`** (`:5002-5015`):
+     - `case 'steering'`: `info.steering = !!ev.on`.
+     - `case 'steered'`: mark that id answered. `ev.ok` ticks "✓ added", else the refusal line.
+   - **After `readSSE`** (`:5021-5024`): any sent-but-unanswered id ticks the "not sure" line. Then the turn's
+     map is dropped.
+   - **Wake handler** (`:3585`): while busy, a one-word transcript matching the stop phrase calls `stopTurn()`
+     instead of the "one sec" tick. Two or more words keep going through `send()`.
    - **New `tests/steer_fit.mjs` and `tests/test_steer_fit.py`**, built like `tests/camera_fit.mjs` and
-     `tests/test_camera_fit.py`:
-     - (a) busy with steering on: typed words post `/api/steer` with the text, show as said, and the chip says
-       "Got it";
-     - (b) a `steered` ok event ticks "✓ added", and a not-ok one ticks the refusal;
-     - (c) a 409 ticks the refusal and is not queued: nothing is posted after the turn ends;
-     - (d) a turn ending with a pending steer ticks "not sure";
-     - (e) a bare "stop" posts `/api/stop`, never `/api/steer`, and "stop using Chrome" is steered;
-     - (f) with `info.bridge` false, or `info.steering` false, today's "one sec" tick and no post.
-   → verify by `nix develop -c python3 -B tests/test_steer_fit.py`.
-   Red run: with the `info.steering` condition removed, (f) fails.
-   Deps: 1 (the API and event names)
+     `tests/test_camera_fit.py`. The `/api/ask` stream, `/api/quick` and `/api/steer` are stubbed.
+     - (a) Busy with steering learned from the stream's `steering` event, with the state fixture saying false:
+       typed words post `/api/steer` with the text and the turn's request id, show as said, and the chip says
+       "Got it".
+     - (b) `steered` ok after the response gives "✓ added". `steered` ok before the response also gives
+       "✓ added", never followed by "Got it". A not-ok answer gives the refusal.
+     - (c) A 409 gives the refusal, and no `/api/ask` or `/api/steer` follows when the turn ends.
+     - (d) A turn ending with an unanswered steer gives "not sure". So does a response arriving after the
+       turn ended.
+     - (e) `/api/quick` is held while the turn ends: on release there is no `/api/ask`, and a refusal tick.
+       The same holds when a new turn started meanwhile: nothing goes to the new turn.
+     - (f) Each bare stop alternative, typed, posts `/api/stop` and never `/api/steer`. "stop using Chrome"
+       is steered.
+     - (g) A spoken one-word "stop" while busy, through the wake handler, posts `/api/stop`. A spoken
+       two-word correction is steered.
+     - (h) Nothing is steered with an attachment from `atts`, an `opts.attach`, the camera, `opts.stage` or
+       `opts.action`.
+     - (i) With `info.bridge` false, or steering off, today's "one sec" tick, and nothing is posted.
+     - The Python wrapper fails, not skips, when the browser case didn't run under `NIXI_REQUIRE_FIT=1`. Use
+       that variable in the check.
+   → verify by `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py`.
+   Red runs:
+   - with the `steerRid` turn check removed, (e) fails;
+   - with the wake handler's stop branch removed, (g) fails.
+   Deps: 1 (the API, event names and fields)
    Traps:
    - Headless Chromium only, with `--disable-gpu` (memory: GPU Chrome previews crashed Hyprland twice).
    - Read how `camera_fit.mjs` serves the page and stubs `post`/`readSSE` before writing the test.
-   - Quick commands and "remember…" run before the busy check today. Keep that order.
+   - Quick commands and "remember…" still run before the busy check. Keep that order.
+   - If `test_camera_fit.py` has no skip-to-fail switch, add `NIXI_REQUIRE_FIT` only to the new wrapper.
    Skills: none
 
 ## Post-merge
 
 1. Merge olafkfreund/nixi-nixarchy#256's PR first, then this one.
-2. Bump `nixi` and `nixi-companion` in nixos_config, then deploy p620 (with the owner's OK; razer through p620).
+2. Bump `nixi` and `nixi-companion` in nixos_config, then deploy p620 with the owner's OK. razer deploys
+   through p620.
 3. Desk check on p620 for O1: ask for a long task, type "use Firefox instead" while he works, and he carries on
    in Firefox. Tick O1 on #196.
 
 ## Tests
 
 - `nix develop -c python3 -B tests/test_steer_bridge.py` → OK.
-- `nix develop -c python3 -B tests/test_steer_fit.py` → OK.
+- `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, with the browser case run.
 - `nix develop -c python3 -B -m unittest discover -s tests` → no new failures.
 
 ## Rollback
@@ -140,3 +215,11 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 6 findings
+- codex-plan r1 F1 [blocker] A held ST.lock does not identify a running bridge turn (memory and trust hold it too) => fixed (spec revision 1; steer_turn with rid and proc; test (b) no steer_turn)
+- codex-plan r1 F2 [blocker] A busy correction can become a new /api/ask when the turn ends during the /api/quick wait => fixed (spec revision 4; steerRid; test (e))
+- codex-plan r1 F3 [blocker] Acks can arrive before the response or land in another turn => fixed (spec revisions 2-3; ids echoed by the bridge, matched per turn; tests (d) and page (b), (d))
+- codex-plan r1 F4 The concurrency test can hang or pass despite a forbidden stdout read; send-false is mixed with refusals => fixed (lock double and stdout that raise, test (a); separate test (c))
+- codex-plan r1 F5 The page checks omit excluded inputs and spoken entry points => fixed (spec revision 6; tests (f), (g), (h))
+- codex-plan r1 F6 First-turn steering discovery lacks a check; ok must be JSON true => fixed (spec revision 5, steering event, page test (a); `is True` and the "false" string case in (d))
