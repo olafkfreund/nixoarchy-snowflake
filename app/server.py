@@ -1557,8 +1557,55 @@ def covered(proc=None):
     return all(r in accepted for r in picture_receivers(proc))
 
 
+# The one open question: its nonce, the receivers the server computed for it, and its deadline on the monotonic clock.
+# `withdrawn` counts every "Take it back". All of it, and every write of the record, is touched only under CONSENT_LOCK.
+CONSENT_WAIT = 60
+CONSENT_LOCK = threading.Lock()
+CONSENT = {"nonce": None, "receivers": [], "until": 0.0, "withdrawn": 0}
+
+
+def consent_ask(proc=None):
+    """None when a picture may leave; else the question for the card: {"receivers", "new", "nonce"}. A second request for
+    the same receivers gets the open question as it is; one for other receivers replaces it, and the old nonce is dead."""
+    with CONSENT_LOCK:
+        who, accepted = picture_receivers(proc), consent_record()["accepted"]
+        if all(r in accepted for r in who):
+            return None
+        if CONSENT["nonce"] is None or CONSENT["receivers"] != who or time.monotonic() >= CONSENT["until"]:
+            CONSENT.update(nonce=secrets.token_urlsafe(24), receivers=who, until=time.monotonic() + CONSENT_WAIT)
+        return {"receivers": list(who), "new": [r for r in who if r not in accepted], "nonce": CONSENT["nonce"]}
+
+
+def consent_yes(nonce):
+    """The card's Yes. True when `nonce` is the open question's and in time: then the receivers the server asked about are
+    added to the record. The nonce is used up before the write, so it works once. Raises OSError when the record can't be
+    written: then nothing is accepted."""
+    with CONSENT_LOCK:
+        live, who, until = CONSENT["nonce"], CONSENT["receivers"], CONSENT["until"]
+        if live is None or not isinstance(nonce, str) or not secrets.compare_digest(nonce.encode(), live.encode()):
+            return False
+        CONSENT.update(nonce=None, receivers=[], until=0.0)
+        if time.monotonic() >= until:
+            return False
+        consent_store(consent_record()["accepted"] + who)
+        return True
+
+
+def consent_deny(nonce=None):
+    """The card's No, a closed card, or its 60 seconds: the question is dropped. A nonce, when given, must be the open one."""
+    with CONSENT_LOCK:
+        if not isinstance(nonce, str) or (CONSENT["nonce"] is not None and secrets.compare_digest(nonce.encode(), CONSENT["nonce"].encode())):
+            CONSENT.update(nonce=None, receivers=[], until=0.0)
+
+
 def withdraw():
-    """Take the yes back: delete the record, then every picture in the screenshot folder."""
+    """Take the yes back: no question stays open, the record goes, and so does every picture in the screenshot folder."""
+    with CONSENT_LOCK:
+        CONSENT.update(nonce=None, receivers=[], until=0.0, withdrawn=CONSENT["withdrawn"] + 1)
+        consent_forget()
+
+
+def consent_forget():
     CONSENT_PATH.unlink(missing_ok=True)
     for f in SHOTS.glob("*"):
         if not f.is_dir() or f.is_symlink():
@@ -11904,6 +11951,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(audio)))
             self.end_headers()
             return self.wfile.write(audio)
+        if p == "/api/consent":                                  # Settings → Who receives what; the window's token only
+            if not secrets.compare_digest(self.headers.get("X-Nixi-Token") or "", TOKEN):
+                return self._json({"error": "forbidden"}, 403)
+            rec = consent_record()
+            return self._json({"receivers": picture_receivers(), "accepted": rec["accepted"], "when": rec["at"]})
         if p in ("/api/location", "/api/location/suggest"):      # the Location settings; the window's token only
             if not secrets.compare_digest(self.headers.get("X-Nixi-Token") or "", TOKEN):
                 return self._json({"error": "forbidden"}, 403)
@@ -12606,6 +12658,20 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/speaking":                 # the page tells us while he talks (so "hey Nixi" can't wake himself)
                 b = json.loads(self._body() or b"{}")
                 Wake.talking_until(time.monotonic() + (60 if b.get("on") else 0.8), b.get("follow", True) is not False)
+                return self._json({"ok": True})
+            if p == "/api/consent":                  # the card's Yes and No, and "Take it back": the window's token only (not in TOOL_PATHS)
+                b = json.loads(self._body() or b"{}")
+                if not isinstance(b, dict):
+                    return self._json({"ok": False, "error": "consent must be an object"}, 400)
+                try:                                  # (names in the body are never read: the server stores what it asked about)
+                    if b.get("withdraw"):
+                        withdraw()
+                    elif b.get("deny"):
+                        consent_deny(b["deny"])
+                    elif not consent_yes(b.get("nonce")):
+                        return self._json({"ok": False, "error": "that question is no longer open"}, 403)
+                except OSError:
+                    return self._json({"ok": False, "error": "couldn't save that"}, 500)
                 return self._json({"ok": True})
             if p == "/api/capture":
                 b = json.loads(self._body() or b"{}")

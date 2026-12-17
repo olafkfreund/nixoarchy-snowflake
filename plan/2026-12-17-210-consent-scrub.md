@@ -431,10 +431,16 @@ stored state.
 - Step 2: the read and write are named `consent_record()` and `consent_store(names)`; `at` is whole epoch seconds, `accepted` is sorted and unique, and the union with names already accepted is left to step 3 under its lock.
 - Step 2: a provider variable counts as set when it is non-empty.
 - Step 2: `withdraw()` deletes files and symlinks in the screenshot folder and leaves subfolders; its lock, counter and pending question come in step 3.
+- Step 3: the plan's first red case (the record holds the issued receivers) cannot fail behaviourally before step 3, because only the new `consent_ask()` issues a nonce; the behavioural red is carried by the withdraw, GET and status-code cases.
+- Step 3: `POST /api/consent` takes `{"withdraw": true}`, `{"deny": true}` (drops the open question) or `{"deny": "<nonce>"}` (only if that nonce is open), or `{"nonce": "<nonce>"}`, in that order of precedence. Answers: `{"ok": true}`; 403 for a dead, used, lapsed or unknown nonce; 500 for a failed write or delete; 400 for a body that is not an object. `GET /api/consent` gives `receivers`, `accepted` and `when` (epoch seconds or null).
+- Step 3: a lapsed nonce is used up when tried. `withdraw()`'s delete part is `consent_forget()`, so the withdraw-first test can hold it inside the lock. The tool token is refused by the dispatcher's existing check only.
+- Step 3: `consent_ask()` returns the question without publishing it; the bus event is step 4.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 7d593bb's server.py → 0/1 files passed, FAILED (errors=22): module 'server' has no attribute 'picture_receivers'
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (50 tests)
+- 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=9, errors=19): withdraw removes the record; GET /api/consent 404 != 200
 
 ## Review triage
 
