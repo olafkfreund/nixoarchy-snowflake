@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 210
 intent: intent/2026-12-17-210-consent-scrub.md
 ---
@@ -27,6 +27,14 @@ fresh (decision 9), so no notice is needed.
   (`ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` is set), the card says "the Claude
   provider set in your environment" instead of Anthropic. We name only what we know.
 - We can never prove that nothing leaves, so there is always a card (decision 2).
+- **The receiver is the bridge that will send, not only the setting (revision R2-F1).** The bridge reads the
+  agent setting once, when its process starts (`BRIDGE.env`, `:7577-7587`), and a live process is reused
+  without reading it again (`:7592-7594`). So after the agent setting changes, the old process can still be the
+  sender. The bridge therefore remembers the agent its live process was started with. In Nixi mode
+  `picture_receivers()` names the agent of the **live** bridge process when there is one, and the configured
+  agent only when none is alive, which is the agent the next process will be started with. The send check in
+  `run_bridge` runs after `BRIDGE.start()` and uses the agent of the process it was handed: if that receiver
+  is not covered, nothing is sent and the card for the real receiver is shown.
 
 **2. The record.** `consent.json` in the data folder, mode 0600, written atomically:
 `{"accepted": [names], "at": <time>}`.
@@ -154,6 +162,11 @@ Commands start with `nix develop .#ci -c python3 -B .github/ci/run_tests.py`, wr
   started again on the same data folder.
 - O4: `RUN test_consent.py`: accept for `claude`, switch the agent to `codex`, capture: the answer lists
   OpenAI under `new`. Then accept, and both agents are covered.
+- Revision R2-F1 (heavy), `RUN test_consent.py`, with a fake bridge process: a bridge started for `codex` is
+  still alive, the setting is changed to `claude`, and the record covers Anthropic only. A camera turn then
+  shows the card naming OpenAI, and the fake bridge receives no picture. After that yes the turn is sent.
+  With no live bridge the card names the configured agent. Red: on the parent of the fixing commit the
+  picture reaches the fake `codex` bridge with a record that covers Anthropic only.
 - O5: `RUN test_consent_fit.py`: Settings lists the receivers; "Take it back" removes `consent.json`, empties
   the screenshot folder, and the next capture asks again.
 - O6: `RUN test_diagnostics_scrub.py`: a log holding one of each shape gives diagnostics with none of the
@@ -193,6 +206,17 @@ were confirmed in the code, and change this spec's Design and Verification above
   character hex ids were set aside before any scrubbing, so a signed URL value that happened to be such a
   string would have stayed readable, against O6. Now: `signature=`, `sig=`, `token=`, `X-Amz-Signature` and
   the other named fields are scrubbed first; plain hex ids elsewhere stay readable, as O7 asks.
+
+### Second revision, after Codex's round-2 plan review
+
+For the owner to approve; not yet decided.
+
+- **R2-F1. The card names the receiver of the bridge that will really send.** Before: receivers came from the
+  agent setting alone. The bridge process outlives a change of that setting, so the card could name Anthropic
+  while a bridge started for Codex was still the sender, and a yes for one receiver could release a picture
+  to another. Now: the live bridge's own agent decides the receiver, in the card and in the send check; the
+  setting decides only when no bridge is alive. Changed above: Design 1 (one new point) and Verification (one
+  new entry). No outcome changes.
 
 ## Decisions
 

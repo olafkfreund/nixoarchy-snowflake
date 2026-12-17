@@ -34,6 +34,7 @@ files:
   - tests/test_sessions.py            # unchanged, must still pass
   - tests/test_eleven.py              # unchanged, must still pass
   - tests/test_eleven_speaker.py      # unchanged, must still pass
+  - tests/test_voice_fit.py           # unchanged, must still pass
 dependencies: []
 ---
 
@@ -45,6 +46,11 @@ no notice is needed. No new dependency.
 `RUN` below means `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
 
 **Decisions carried from the intent and the spec:**
+- **The receiver is the bridge that will send** (spec revision R2-F1, awaiting the owner): the bridge reads
+  the agent setting only when its process starts (`app/server.py:7577-7594`), so it remembers the agent its
+  live process was started with. In Nixi mode `picture_receivers()` uses the live process's agent, and the
+  configured agent only when no bridge is alive. The send check in `run_bridge` runs after `BRIDGE.start()`
+  and uses the agent of the process it was handed.
 - **Receivers,** computed fresh on every call by `picture_receivers()`:
   - direct mode (`app/server.py:7437`) → Anthropic;
   - Nixi mode with agent `claude` or unset (`:144`, `:7815`) → Anthropic; `codex` → OpenAI; `opencode` → "the
@@ -107,10 +113,18 @@ no notice is needed. No new dependency.
   screen stays valid. A request for a **different** receiver set replaces it; the old nonce is dead.
 - **One lock.** Issuing a nonce, consuming it, writing the record and `withdraw` all run under one lock. A
   nonce is consumed before the record is written. `withdraw` also clears the pending question.
+- **Taking it back wins over a capture in flight.** `withdraw` also raises a counter under that lock. A gated
+  capture reads the counter at its gate. After `capture(kind)` or `capture_camera` returns, and before the
+  result is given to anyone, the handler takes the lock and checks that the counter is unchanged and
+  `covered()` still holds. If not, it deletes the file it just wrote and answers as an uncovered path does.
+  So a capture that passed the gate before a withdrawal leaves no file and returns no path.
 - **What a yes stores:** the receivers already accepted plus the receivers the server computed for that
   nonce. So after the second yes in O4 both agents are covered.
 - **Who resumes what.** `/api/capture` and a prompt with attachments are held by the page: it repeats that
-  request once after a yes. A webcam turn is held by the server: it waits on an event that yes, no, expiry,
+  request once after a yes. For `/api/ask` the consent answer is JSON with status 409, sent before any event
+  stream starts; the page's ask caller (`app/static/index.html:5018-5021`) reads it before it treats the
+  answer as an error or as a stream, keeps the ask with its attachments, and after a yes sends the same ask
+  again and reads its normal stream. A webcam turn is held by the server: it waits on an event that yes, no, expiry,
   Stop and `withdraw` all set, and the server continues or ends that turn. Its consent event carries
   `"held": "server"`, and the page repeats nothing for it.
 - **Writing the record.** A new temp file in the data folder, opened with mode 0600 and exclusive create (as
@@ -131,7 +145,7 @@ no notice is needed. No new dependency.
 | O5 Settings shows who receives what and lets you take the yes back | `RUN test_consent_fit.py`: the block shows the receivers, the date, and the ElevenLabs, phone and WhatsApp lines, and "Take it back" posts `withdraw`. `RUN test_consent.py`: `withdraw` through the handler removes a seeded record, empties a seeded screenshot folder, and the next capture asks | pre-merge |
 | O6 "Copy diagnostics" holds no API keys, auth header values, signed URL queries, URL passwords or JWTs | `RUN test_diagnostics_scrub.py`: one sample per shape through `diagnostics()` with a fixture log, replaced in place with the line, the host, the parameter name and the status code kept | pre-merge |
 | O7 git commit ids and Nix store paths stay readable | `RUN test_diagnostics_scrub.py`: store paths, 40 and 64 character ids and `sha256-` hashes come through unchanged | pre-merge |
-| O8 the ElevenLabs switch and notice keep working | `RUN test_eleven.py test_eleven_speaker.py` unchanged, and `test_consent.py` asserts `eleven_on` still needs `confirm: "cloud"` | pre-merge |
+| O8 the ElevenLabs switch and notice keep working | `RUN test_eleven.py test_eleven_speaker.py test_voice_fit.py` unchanged (the last one checks the notice text and the switch in the browser), and `test_consent.py` asserts `eleven_on` still needs `confirm: "cloud"` | pre-merge |
 
 ## Steps
 
@@ -181,9 +195,10 @@ run, and a missing function counts only where the step names that exact error.
      error and stores nothing;
    - two requests at the same time for the same receivers get one nonce; a request for other receivers
      replaces it and the old nonce is refused;
-   - a yes and a `withdraw` sent together from two threads, many times: afterwards either there is no record,
-     or there is one and the yes was answered after the withdraw; never a record together with an answered
-     `withdraw` that came last;
+   - a yes and a `withdraw` for the **same issued nonce**, in both lock orders, each forced with a barrier
+     inside the lock and not left to thread timing. Yes first: the record is written, then `withdraw` deletes
+     it. Withdraw first: the yes is refused. In both orders the end state is the same: no record, and the
+     nonce is refused when used again;
    - `withdraw` needs the page token and kills a pending nonce.
    Red: the first case fails on the parent "the record holds the issued receivers" (there is no such route).
    Deps: 2
@@ -192,7 +207,8 @@ run, and a missing function counts only where the step names that exact error.
    and write the pending question outside the lock.
    Skills: none
 
-4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7896-7960`; `tests/test_consent.py`,
+4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7570-7600` (`BRIDGE`), `:7896-7960`;
+`tests/test_consent.py`,
    `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the check before every sender, the
    event on the bus, the refusal text
    for an agent-started capture, and the webcam turn waiting on the server as "Who resumes what" says.
@@ -205,13 +221,22 @@ run, and a missing function counts only where the step names that exact error.
      after the prompt was built and before the send, in direct mode and in Nixi mode, and again between a
      first send that answers `retry_fresh` and the retry; each time the fake receives nothing more and the
      turn ends with the "nothing was sent" line; a text-only turn with no record is still sent;
+   - the bridge that will send: a fake bridge started for `codex` is still alive, the setting is changed to
+     `claude`, the record covers Anthropic only: a camera turn shows the card naming OpenAI and the fake
+     bridge receives no picture; after that yes it is sent; with no live bridge the card names the configured
+     agent;
+   - a capture in flight: `capture` is paused by a barrier before it writes, `withdraw` is answered, the
+     capture is let go: the screenshot folder is empty and the requester gets the consent answer, not a path;
+     the same for `capture_camera`;
+   - `/api/ask` with attachments and no record answers 409 with the consent JSON and starts no stream;
    - a waiting webcam turn: after yes exactly one `capture_camera` call and one send; after no, after 60
      seconds and after Stop the turn ends with zero captures and zero sends; the page-side repeat does not
      start a second turn;
    - O4 as the Done-when row says, through bridged camera turns;
    - the phone path works with no record; text prompts are untouched.
    Red: on the parent the "capture is not called" case fails, because `capture` runs at once, and the
-   direct-mode case fails "the sender was not called", because `run_claude` is called.
+   direct-mode case fails "the sender was not called", because `run_claude` is called. The bridge case fails
+   "the fake bridge received no picture".
    Deps: 3
    Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
    time. Set the flag where the material enters the prompt, not by searching the prompt text. Inventory the
@@ -228,6 +253,8 @@ run, and a missing function counts only where the step names that exact error.
      the nonce and then repeats the held request once, unless the event says `held: "server"`. No, closing the
      card, or 60 seconds drops it and shows "Nothing was sent."
    - A second `consent` event with the same nonce changes nothing on screen.
+   - The ask caller (`:5018-5021`): a 409 answer with `consent` is neither an error nor a stream. The ask and
+     its attachments are kept; after a yes the same ask is posted again once and its stream is read as usual.
    - By voice: the consent card never goes through `voiceAnswer`. A spoken "yes" while it is open posts
      nothing; Nixi says he needs your OK on screen, and the card stays.
    - Settings, "Who receives what", from `GET /api/consent` and the existing settings: pictures and captured
@@ -236,13 +263,18 @@ run, and a missing function counts only where the step names that exact error.
    → verify by `RUN test_consent_fit.py test_browser.py`: the card names the receivers and fits at the small and
    large sizes; Yes posts the nonce and repeats the request exactly once; with `held: "server"` it repeats
    nothing; No and the 60-second lapse post no nonce and show the line; a spoken "yes" posts nothing and the
-   card is still open; the Settings block shows the date and each of the four lines, and "Take it back" posts
+   card is still open; end to end for an ask: the stubbed `/api/ask` answers 409 with the consent JSON, the bus
+   event for the same nonce arrives **before** that answer, one card is shown, Yes posts the nonce and the
+   same prompt and attachments are posted again exactly once and the streamed reply appears; with No and with
+   the 60-second lapse `/api/ask` is posted once only; the Settings block shows the date and each of the four
+   lines, and "Take it back" posts
    `withdraw`. Red: on the parent page the case "Yes posts the nonce and repeats the held request once" fails,
    because the `consent` answer shows no card.
    Deps: none
    Traps: page tests run headless Chromium with `--disable-gpu` only, through `start_browser`
-   (`test_browser.py` enforces it); never open a real browser window. Stub `/api/consent` and `/api/capture`
-   with the shapes in this plan; do not edit `app/server.py`. Receiver names are text, never HTML. The card
+   (`test_browser.py` enforces it); never open a real browser window. Stub `/api/consent`, `/api/capture`
+   and `/api/ask` with the shapes in this plan; do not edit `app/server.py`. Receiver names are text, never
+   HTML. The card
    must be reachable by keyboard. Never stage, commit or push.
    Skills: none
 
@@ -264,7 +296,8 @@ run, and a missing function counts only where the step names that exact error.
 ## Tests
 
 - `RUN test_diagnostics_scrub.py test_consent.py test_consent_fit.py test_sessions.py test_eleven.py
-  test_eleven_speaker.py test_capture_nixi.py test_camera.py test_mail.py test_phone.py test_stage_actions.py
+  test_eleven_speaker.py test_voice_fit.py test_capture_nixi.py test_camera.py test_mail.py test_phone.py
+  test_stage_actions.py
   test_whatsapp.py test_browser.py` → all pass.
 - CI's main job → passes.
 
@@ -306,3 +339,20 @@ stored state.
   dispatcher)
 - codex-plan r1 note: the spoken-yes feedback had no step or check => fixed (step 5: the consent card bypasses
   `voiceAnswer`, Nixi points to the screen, and a test keeps the card open)
+- codex r2: 5 findings
+- codex r2 F1 [blocker] the card could name a receiver other than the one in the running bridge, because the
+  bridge process outlives a change of the agent setting => fixed (spec/2026-12-17-210-consent-scrub.md, second
+  revision R2-F1, awaiting the owner; plan/2026-12-17-210-consent-scrub.md: "The receiver is the bridge that
+  will send" and the live-bridge case in step 4)
+- codex r2 F2 [blocker] withdrawal was not ordered against a capture already past its gate, which could still
+  write into the screenshot folder and return its path => fixed (plan/2026-12-17-210-consent-scrub.md: "Taking
+  it back wins over a capture in flight" and the barrier case in step 4)
+- codex r2 F3 [blocker] the yes-against-withdraw test allowed a surviving record => fixed
+  (plan/2026-12-17-210-consent-scrub.md, step 3: both lock orders forced, each ending with no record and a
+  dead nonce)
+- codex r2 F4 [blocker] replaying an ask with attachments had no end-to-end page check, and the consent
+  answer is JSON where the page expects a stream => fixed (plan/2026-12-17-210-consent-scrub.md: 409 JSON
+  before any stream in "Who resumes what"; the ask caller and its end-to-end case in step 5; the server case
+  in step 4)
+- codex r2 F5 the O8 row did not check the visible ElevenLabs notice => fixed
+  (plan/2026-12-17-210-consent-scrub.md: `test_voice_fit.py` in the O8 row, Tests and `files:`)
