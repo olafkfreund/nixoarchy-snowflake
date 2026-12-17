@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 210
 intent: intent/2026-12-17-210-consent-scrub.md
 ---
@@ -66,6 +66,27 @@ each point: the existing refusals first, then consent, then the capture.
 - Not gated: the phone path (`:10303`), which sends to your own phone through Flux and has its own switch
   (decision 10); ordinary typed and spoken prompts (decision 1).
 - `capture()` and `capture_camera()` themselves stay unchanged, so the phone path keeps working.
+- **The last check and the write are one step (revision R3-F1).** The checks above run when a sender is
+  called, but each sender does more work before it writes: direct mode starts the Claude process first
+  (`:7449`) and writes the prompt to it afterwards (`:7457`); the bridge builds its note and then writes
+  (`:7959`). A yes taken back in that gap would not be seen. So for a turn that holds captured material,
+  each sender makes one final check and writes the prompt **while holding the consent lock**, the same lock
+  a yes and "Take it back" use. This gives one order, with no gap:
+  - "Take it back" finishes first: the final check fails, nothing is written, and Nixi says nothing was
+    sent. In direct mode the Claude process that was already started gets an empty input and is stopped;
+    its command line holds settings and the system prompt, never the turn's prompt (`build_cmd`, `:7320`).
+  - The write finishes first: the prompt has left and cannot be called back. "Take it back" then runs as
+    usual: it deletes the record and empties the screenshot folder, so pictures the agent has not opened
+    yet are gone.
+  - "Take it back" waits for a write that is under way, and for nothing else.
+- **The bridge write goes to the process that was checked (revision R3-F1).** `BRIDGE.send` writes to
+  whatever process the bridge holds at that moment (`:7620-7626`), which can be a newer one than the one
+  `run_bridge` checked. The prompt is therefore written to the checked process only, and only while it is
+  still the bridge's live process. If the bridge was replaced in between, nothing is written to either
+  process and Nixi says "the nixi bridge restarted — ask me to look again", as it does today (`:7906`).
+  The receiver checked is the agent that process was started with (R2-F1). This binding holds for every
+  prompt the bridge sends; only a turn that holds captured material is checked for consent.
+- Lock order: the consent lock first, then the bridge's own write lock (`:7621`); never the other way round.
 
 **4. Asking.**
 - A gated path that is not covered takes no capture. It answers with `{"consent": {"receivers": [...],
@@ -107,15 +128,24 @@ deletes `consent.json` and empties the screenshot folder (`:1498`, `:1553`; deci
     `X-Goog-` signature and credential fields; the parameter name stays);
   - new: JWTs (three dot-joined base64 parts starting `eyJ`);
   - last: any run of 40 or more key characters.
-- **Named credential fields come first (revision F3).** The value of a named credential field is always
-  replaced, whatever it looks like: the signed query fields above (`sig=`, `signature=`, `token=`, `key=`,
-  `access_token=`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Goog-Signature`, `X-Goog-Credential`) and the
-  labelled values (`Authorization:`, `x-api-key`, `api-key`, `password`, `passwd`, `token`, `secret`). A
-  signature that is a 64-character hex string is scrubbed like any other.
-- **Kept readable (O7).** After the named fields are scrubbed and before the remaining shapes run, Nix store
-  paths and 40 to 64 character hex ids that stand elsewhere are set aside, as `PLAIN` does (`:7662`), and put
-  back after. `sha256-...=` hashes are set aside too. So a plain commit id stays readable, and the same
-  characters as the value of `sig=` do not.
+- **Every explicit credential comes first (revisions F3 and R3-F3).** A value is an explicit credential
+  when something beside it says so: a named field, or a known shape. All of these are replaced first,
+  whatever the value looks like:
+  - the signed query fields above (`sig=`, `signature=`, `token=`, `key=`, `access_token=`,
+    `X-Amz-Signature`, `X-Amz-Credential`, `X-Goog-Signature`, `X-Goog-Credential`);
+  - the labelled values (`Authorization:`, `x-api-key`, `api-key`, `password`, `passwd`, `token`, `secret`);
+  - every known shape in the list: key file headers, AWS, GitHub, `sk-`, Slack, Google, the token after
+    `Bearer` wherever it stands, `user:password@` in a URL, and JWTs.
+
+  A signature or a `Bearer` token that is a 64-character hex string is scrubbed like any other.
+- **Kept readable (O7).** Only the last rule, "any run of 40 or more key characters", can mistake an id for
+  a key. So only that rule runs with the ids set aside: after every explicit credential is scrubbed, Nix
+  store paths, 40 to 64 character hex ids (`PLAIN`, `:7662`) and `sha256-...=` hashes are set aside, the
+  last rule runs, and they are put back. A plain commit id stays readable; the same characters after
+  `Bearer` or as the value of `sig=` do not.
+- **Session reading follows the same order (revision R3-F3).** `redact_session` removes the ids from a line
+  before it tests the whole of `SECRET_LINE` (`:7747`), so today a line with `Bearer` and a pure hex token is
+  kept. It now tests the explicit shapes on the line as it is, and only the last rule with the ids removed.
 - Status codes, error names and hosts are untouched.
 
 ## Alternatives rejected
@@ -146,6 +176,10 @@ deletes `consent.json` and empties the screenshot folder (`:1498`, `:1553`; deci
 - **p620 and razer.** A turn that waits for the card holds the turn lock, like an approval card. A card left
   open blocks that turn until answered or stopped.
 - **p510.** Not touched without the owner's OK.
+- **"Take it back" can wait on a write (revision R3-F1).** The prompt is written under the consent lock. If
+  the agent process does not read its input, that write blocks and "Take it back" waits with it. Stop kills
+  the process, which ends the write. Accepted: the other choice is a gap in which a withdrawn yes is ignored.
+- **A sent prompt stays sent.** Taking the yes back after the write cannot recall it. The docs say so.
 
 ## Verification
 
@@ -188,6 +222,22 @@ Commands start with `nix develop .#ci -c python3 -B .github/ci/run_tests.py`, wr
   again between a first send that asks for a retry and the retry. Each time the fake sender receives nothing
   more and the turn ends with the "nothing was sent" line. A text-only turn with no record is still sent. Red:
   the direct-mode case on the parent of the fixing commit, where `run_claude` is called.
+- Revision R3-F1 (heavy): `RUN test_consent.py`, with a fake process in place of the Claude process and of
+  the bridge process, so the check is at the real write and not at the sender's entry. For each sender:
+  - the sender is paused after its entry checks and just before its final check; "Take it back" is
+    answered; the sender is let go: the fake process's input received nothing, the turn ends with the
+    "nothing was sent" line, and in direct mode the fake process was stopped;
+  - the sender is paused inside its write; "Take it back" is posted and has not answered while the write
+    is held; after release it answers, the record is gone, and the input holds the prompt exactly once;
+  - bridge only: the bridge is replaced by a second fake process between the entry check and the write:
+    neither process receives the prompt.
+
+  Red: the first case for each sender on the parent of the fixing commit, where the prompt is written after
+  the withdrawal.
+- Revision R3-F3: `RUN test_diagnostics_scrub.py`: one synthetic 64-character hex string appears twice in
+  the fixture log, once alone after `Bearer` and once as a commit id. Through `diagnostics()` the first is
+  replaced and the second comes through unchanged. Through `redact_session` the `Bearer` line is dropped and
+  the commit line is kept. Red: both on the parent of the fixing commit, where the `Bearer` value survives.
 - One list of shapes: `RUN test_sessions.py` passes unchanged, and `test_diagnostics_scrub.py` asserts that
   `SECRET_LINE` matches every sample the new list scrubs.
 - Whole suite: CI's main job command, as in recent plans.
@@ -209,7 +259,7 @@ were confirmed in the code, and change this spec's Design and Verification above
 
 ### Second revision, after Codex's round-2 plan review
 
-For the owner to approve; not yet decided.
+Approved by the owner (commit bf51ec0).
 
 - **R2-F1. The card names the receiver of the bridge that will really send.** Before: receivers came from the
   agent setting alone. The bridge process outlives a change of that setting, so the card could name Anthropic
@@ -217,6 +267,27 @@ For the owner to approve; not yet decided.
   to another. Now: the live bridge's own agent decides the receiver, in the card and in the send check; the
   setting decides only when no bridge is alive. Changed above: Design 1 (one new point) and Verification (one
   new entry). No outcome changes.
+
+### Third revision, after Codex's round-3 plan review
+
+For the owner to approve; not yet decided. Both findings were confirmed in the code.
+
+- **R3-F1. The last consent check and the write of the prompt happen together.** Before: consent was checked
+  when a sender was called. Direct mode then starts the Claude process and only afterwards writes the prompt
+  (`:7449`, `:7457`); the bridge builds its note and then writes (`:7959`), and it writes to whatever process
+  it holds at that moment, not the one that was checked (`:7620-7626`). A yes taken back in that gap was not
+  seen, and a replaced bridge could receive a prompt checked for another one. Now: each sender checks once
+  more and writes while holding the consent lock, so "Take it back" either comes first and nothing is
+  written, or comes after a write that is complete; and the bridge writes only to the process it checked.
+  What this cannot do is recall a prompt that has already been written. Changed above: Design A.3 (three
+  new points), Risks (two new points) and Verification (one new entry). No outcome changes.
+- **R3-F3. Every explicit credential is scrubbed before ids are set aside.** Before: only the named fields
+  ran first; the known shapes, `Bearer` among them, ran after the 40 to 64 character hex ids had been set
+  aside. A `Bearer` token made only of hex characters was therefore set aside as an id and put back
+  readable. Now: named fields and all known shapes run first, and ids are protected only from the last
+  catch-all rule, which is the only rule that can mistake them. Session reading had the same hole and gets
+  the same order: one more kind of line (`Bearer` with a pure hex token) is now dropped there. Changed above:
+  Part B (the order, and one new point on session reading) and Verification (one new entry).
 
 ## Decisions
 

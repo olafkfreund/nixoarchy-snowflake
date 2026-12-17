@@ -46,7 +46,7 @@ no notice is needed. No new dependency.
 `RUN` below means `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
 
 **Decisions carried from the intent and the spec:**
-- **The receiver is the bridge that will send** (spec revision R2-F1, awaiting the owner): the bridge reads
+- **The receiver is the bridge that will send** (spec revision R2-F1, approved in bf51ec0): the bridge reads
   the agent setting only when its process starts (`app/server.py:7577-7594`), so it remembers the agent its
   live process was started with. In Nixi mode `picture_receivers()` uses the live process's agent, and the
   configured agent only when no bridge is alive. The send check in `run_bridge` runs after `BRIDGE.start()`
@@ -71,6 +71,18 @@ no notice is needed. No new dependency.
   (`:12943`), before each call to `run_bridge` or `run_claude` and before each retry, a flagged turn with
   `covered()` false is refused: nothing is sent and Nixi says so. A turn without the flag is never checked.
   The check inside `run_bridge` stays.
+- **The last check and the write are one step** (spec third revision R3-F1, awaiting the owner): for a
+  flagged turn each sender makes one final check and writes the prompt while holding the consent lock.
+  `run_claude` does it at its write (`:7457`), after the process was started (`:7449`); refused, it closes
+  the input with nothing written, stops the process and says nothing was sent. `run_bridge` does it at its
+  prompt send (`:7959`). "Take it back" either finishes first, and nothing is written, or waits for a write
+  under way and then runs as usual. A prompt already written is not recalled.
+- **The bridge write goes to the checked process** (R3-F1): the prompt is written to the process
+  `run_bridge` was handed, and only while it is still the bridge's live process; `BRIDGE.send` today writes
+  to whatever `self.proc` is (`:7620-7626`). If the bridge was replaced, nothing is written to either
+  process and the existing "the nixi bridge restarted — ask me to look again" line is shown. This holds for
+  every prompt send; only a flagged turn is checked for consent. Lock order: the consent lock, then the
+  bridge's write lock (`:7621`), never the reverse.
 - **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` stay
   as they are.
 - **Asking.** An uncovered path takes no capture. It answers `{"consent": {"receivers", "new", "nonce"}}` and
@@ -100,11 +112,13 @@ no notice is needed. No new dependency.
     signature and credential fields;
   - JWTs (`eyJ`, three parts);
   - last, any run of 40 or more key characters.
-  **Order** (spec revision F3, owner 2026-12-17): first the named credential fields, always, whatever the
-  value looks like (the signed query fields and the labelled values above; a 64-character hex signature is
-  scrubbed like any other). Then Nix store paths, 40 to 64 character hex ids that stand elsewhere (`PLAIN`,
-  `:7662`) and `sha256-...=` hashes are set aside. Then the remaining shapes run, the 40-character rule last.
-  Then the kept values are put back.
+  **Order** (spec revisions F3, owner 2026-12-17, and R3-F3, awaiting the owner): first every explicit
+  credential, always, whatever the value looks like: the signed query fields, the labelled values and
+  every known shape above, `Bearer` included (a 64-character hex signature or `Bearer` token is scrubbed
+  like any other). Then Nix store paths, 40 to 64 character hex ids (`PLAIN`, `:7662`) and `sha256-...=`
+  hashes are set aside. Then only the 40-character rule runs. Then the kept values are put back.
+  `redact_session` (`:7747`) follows the same order: the explicit shapes are tested on the line as it is,
+  and only the 40-character rule with the ids removed.
 - **What consent is:** a disclosure the owner answers, not a wall against a hostile agent. The docs say so.
 
 **How the plan applies those decisions** (mechanics the spec left to the plan; none changes a decision):
@@ -127,6 +141,18 @@ no notice is needed. No new dependency.
   again and reads its normal stream. A webcam turn is held by the server: it waits on an event that yes, no, expiry,
   Stop and `withdraw` all set, and the server continues or ends that turn. Its consent event carries
   `"held": "server"`, and the page repeats nothing for it.
+- **No goes back to the action that asked for the capture.** The page's `shoot()`
+  (`app/static/index.html:4755-4766`) holds its `/api/capture` request while the card is open and returns
+  the attachment after a yes and the one repeat, `false` after No, a closed card or the 60 seconds, and
+  `null` for any other failure, as today. Every caller that goes on to send stops on `false`, sends nothing
+  and leaves "Nothing was sent." on screen: the screen phrase (`:4986`), the live-view picture (`:4987`), the
+  clipboard phrase (`:4989`) and a quick action with an attachment (`:5156`). The other callers already do
+  nothing more without an attachment (`:4767-4768`, `:5214`, `:6271-6273`, `:6337`), and `false` keeps them
+  so. `null` behaves as today.
+- **Pausing a sender in a test,** with no hook in production code: direct mode is paused in a fake
+  `subprocess.Popen`, which `run_claude` calls after its entry and before its write (`:7449`); the bridge
+  is paused in a patched `location()`, which `run_bridge` calls between its entry check and its send
+  (`:7938`). The "inside the write" pause is a fake process whose `stdin.write` waits on a barrier.
 - **Writing the record.** A new temp file in the data folder, opened with mode 0600 and exclusive create (as
   `sends.log` is opened, `:1160`), then `os.replace`. The write at `:644` shows the replace only, not the mode.
 - **The route.** The POST dispatcher already refuses a tool token on every path outside `TOOL_PATHS`
@@ -139,7 +165,7 @@ no notice is needed. No new dependency.
 | Outcome | Proven by | When |
 |---|---|---|
 | O1 before the first screenshot, camera frame or clipboard picture leaves, a card names each receiving company; nothing is captured until yes | `RUN test_consent.py test_consent_fit.py`: each gated path answers `consent`, calls neither `capture` nor `capture_camera`, and the card shows the names | pre-merge |
-| O2 no, or no answer, means nothing is sent and Nixi says so | `RUN test_consent.py test_consent_fit.py`: a refused or lapsed nonce stores nothing, a waiting webcam turn ends with zero sends, and the page says nothing was sent | pre-merge |
+| O2 no, or no answer, means nothing is sent and Nixi says so | `RUN test_consent.py test_consent_fit.py`: a refused or lapsed nonce stores nothing, a waiting webcam turn ends with zero sends, and the page says nothing was sent; after No or the lapse on a capture the page started ("look at my screen", a clipboard phrase, live view, a quick action with an attachment) `/api/ask` is posted zero times | pre-merge |
 | O3 after yes the same receivers are not asked again, across restarts | `RUN test_consent.py`: a second capture runs with no card, and so does one on a second server on the same data folder | pre-merge |
 | O4 when the receiver set grows, the card returns once and names what is new | `RUN test_consent.py`, bridged camera turns: accept for `claude`; switch to `codex`: `new` is `["OpenAI"]`; accept; then turns for `codex` and again for `claude` both run with no card | pre-merge |
 | O5 Settings shows who receives what and lets you take the yes back | `RUN test_consent_fit.py`: the block shows the receivers, the date, and the ElevenLabs, phone and WhatsApp lines, and "Take it back" posts `withdraw`. `RUN test_consent.py`: `withdraw` through the handler removes a seeded record, empties a seeded screenshot folder, and the next capture asks | pre-merge |
@@ -160,12 +186,16 @@ run, and a missing function counts only where the step names that exact error.
    log and read back through `diagnostics()`; the kept values; a line with two secrets; the host, the query
    parameter name and an HTTP status code on the same line survive; one synthetic 64-character hex string
    that appears as the value of `X-Amz-Signature=` is replaced, and the same string alone as a commit id comes
-   through unchanged; `SECRET_LINE` matches every sample;
+   through unchanged; the same string alone after `Bearer` is replaced through `diagnostics()`, and through
+   `redact_session` that `Bearer` line is dropped while the commit-id line is kept; `SECRET_LINE` matches
+   every sample;
    `test_sessions.py` passes unchanged. Red: through `diagnostics()` on the parent, the `password=` sample and
-   the JWT sample fail "the value is not in the output".
+   the JWT sample fail "the value is not in the output", and the `Bearer` hex line is kept by
+   `redact_session`.
    Deps: none
-   Traps: follow the order written above exactly: named fields, set-aside, the other shapes, put back. Run
-   the 40-character rule last. Write test samples as pieces joined at run time, so no key-shaped
+   Traps: follow the order written above exactly: every explicit credential, set-aside, the 40-character
+   rule alone, put back. No explicit shape may run after the set-aside. `redact_session` (`:7746-7748`) is
+   in this step's lines too. Write test samples as pieces joined at run time, so no key-shaped
    string sits in the repository and the host's push protection stays quiet. Import `server` only under
    `nixi_env`, never the real HOME (#176). Steps 2-4 edit other regions of `app/server.py` at the same time:
    keep the diff inside the named lines. Never stage, commit or push.
@@ -207,7 +237,8 @@ run, and a missing function counts only where the step names that exact error.
    and write the pending question outside the lock.
    Skills: none
 
-4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7570-7600` (`BRIDGE`), `:7896-7960`;
+4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7570-7600` (`BRIDGE`), `:7896-7960`,
+   `:7449-7460` (`run_claude`'s write), `:7619-7626` (`BRIDGE.send`);
 `tests/test_consent.py`,
    `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the check before every sender, the
    event on the bus, the refusal text
@@ -221,6 +252,13 @@ run, and a missing function counts only where the step names that exact error.
      after the prompt was built and before the send, in direct mode and in Nixi mode, and again between a
      first send that answers `retry_fresh` and the retry; each time the fake receives nothing more and the
      turn ends with the "nothing was sent" line; a text-only turn with no record is still sent;
+   - withdrawal against the real write, as "Pausing a sender in a test" says, for `run_claude` and for
+     `run_bridge`, each with a fake process: paused before the final check, `withdraw` answered, let go: the
+     fake input received nothing, the turn ends with the "nothing was sent" line, and the direct-mode process
+     was stopped; paused inside the write, `withdraw` posted: it has not answered while the write is held,
+     and after release the record is gone and the input holds the prompt exactly once;
+   - the checked process: the bridge is replaced by a second fake process between `run_bridge`'s entry check
+     and its send: neither process receives the prompt, and the "bridge restarted" line is shown;
    - the bridge that will send: a fake bridge started for `codex` is still alive, the setting is changed to
      `claude`, the record covers Anthropic only: a camera turn shows the card naming OpenAI and the fake
      bridge receives no picture; after that yes it is sent; with no live bridge the card names the configured
@@ -236,10 +274,14 @@ run, and a missing function counts only where the step names that exact error.
    - the phone path works with no record; text prompts are untouched.
    Red: on the parent the "capture is not called" case fails, because `capture` runs at once, and the
    direct-mode case fails "the sender was not called", because `run_claude` is called. The bridge case fails
-   "the fake bridge received no picture".
+   "the fake bridge received no picture". The "paused before the final check" case fails for each sender
+   "the fake input received nothing", because the prompt is written after the withdrawal.
    Deps: 3
    Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
-   time. Set the flag where the material enters the prompt, not by searching the prompt text. Inventory the
+   time. The final check and the write sit under the consent lock together; take the bridge's write lock
+   inside it, never the other way round, and hold the consent lock for nothing but the check and that one
+   write. A fake sender that stops at the function's entry does not test this: use the fake process.
+   Set the flag where the material enters the prompt, not by searching the prompt text. Inventory the
    six test files that reach capture paths (`test_camera.py`,
    `test_capture_nixi.py`, `test_mail.py`, `test_phone.py`, `test_stage_actions.py`, `test_whatsapp.py`): where
    a test reaches a gate, give its `nixi_env` an accepted record in set-up; do not weaken the gate, and list
@@ -247,8 +289,10 @@ run, and a missing function counts only where the step names that exact error.
    if there is one; otherwise the event described above.
    Skills: none
 
-5. `app/static/index.html`: the capture call (`:4759`), the approval voice path (`voiceAnswer`, `:4861`), the
-   Settings rows near the ElevenLabs block (`:1192-1194`); `tests/test_consent_fit.py` (new).
+5. `app/static/index.html`: the capture call (`:4755-4766`) and its callers that send (`:4986-4989`, `:5156`),
+   the approval voice path (`voiceAnswer`, `:4861`), the Settings rows near the ElevenLabs block
+   (`:1192-1194`); `tests/test_consent_fit.py` (new).
+   - `shoot()` and its callers as "No goes back to the action that asked for the capture" says.
    - A card for the `consent` answer and bus event: one line per receiver, what is new, Yes and No. Yes posts
      the nonce and then repeats the held request once, unless the event says `held: "server"`. No, closing the
      card, or 60 seconds drops it and shows "Nothing was sent."
@@ -266,10 +310,15 @@ run, and a missing function counts only where the step names that exact error.
    card is still open; end to end for an ask: the stubbed `/api/ask` answers 409 with the consent JSON, the bus
    event for the same nonce arrives **before** that answer, one card is shown, Yes posts the nonce and the
    same prompt and attachments are posted again exactly once and the streamed reply appears; with No and with
-   the 60-second lapse `/api/ask` is posted once only; the Settings block shows the date and each of the four
+   the 60-second lapse `/api/ask` is posted once only; capture first, with `/api/capture` stubbed to answer
+   `consent`: a typed "look at my screen", a clipboard phrase, a prompt with live view on, and a quick action
+   with an attachment each post `/api/ask` **zero** times after No and after the 60-second lapse, and show
+   the line; after Yes each posts `/api/capture` once more and `/api/ask` exactly once, with the attachment;
+   the Settings block shows the date and each of the four
    lines, and "Take it back" posts
    `withdraw`. Red: on the parent page the case "Yes posts the nonce and repeats the held request once" fails,
-   because the `consent` answer shows no card.
+   because the `consent` answer shows no card. And the quick-action case fails "`/api/ask` was not posted",
+   because the page sends the prompt after a capture that gave nothing (`:5156-5157`).
    Deps: none
    Traps: page tests run headless Chromium with `--disable-gpu` only, through `start_browser`
    (`test_browser.py` enforces it); never open a real browser window. Stub `/api/consent`, `/api/capture`
@@ -356,3 +405,15 @@ stored state.
   in step 4)
 - codex r2 F5 the O8 row did not check the visible ElevenLabs notice => fixed
   (plan/2026-12-17-210-consent-scrub.md: `test_voice_fit.py` in the O8 row, Tests and `files:`)
+- codex r3: 3 findings
+- codex r3 F1 [blocker] a withdrawal can finish after the consent check and before the write: direct mode
+  starts its process first, and `BRIDGE.send` writes to `self.proc`, not to the process that was checked =>
+  fixed (spec/2026-12-17-210-consent-scrub.md, third revision R3-F1, awaiting the owner;
+  plan/2026-12-17-210-consent-scrub.md: "The last check and the write are one step", "The bridge write goes
+  to the checked process", and the fake-process cases in step 4)
+- codex r3 F2 [blocker] declining a capture can still send the prompt: the screen, clipboard and quick-action
+  callers carry on after `shoot()` => fixed (plan/2026-12-17-210-consent-scrub.md: "No goes back to the
+  action that asked for the capture", step 5 and its zero-`/api/ask` cases, the O2 row)
+- codex r3 F3 [blocker] a standalone `Bearer` token of 64 hex characters is set aside as an id before the
+  `Bearer` rule runs => fixed (spec/2026-12-17-210-consent-scrub.md, third revision R3-F3, awaiting the
+  owner; plan/2026-12-17-210-consent-scrub.md: the "Order" paragraph and the `Bearer` cases in step 1)
