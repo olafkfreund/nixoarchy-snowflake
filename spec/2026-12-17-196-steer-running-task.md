@@ -71,9 +71,10 @@ intent: intent/2026-12-17-196-steer-running-task.md
      again if I missed it."
 7. **No change** outside Nixi mode, or when `info.steering` is false: the busy line is the same as today.
 
-### The idle race: a decision for you
+### The idle race: decided
 
-**This needs your decision because it amends the approved intent.**
+**Decided by the owner (2026-12-17): the one bridge change below is allowed, as an amendment to the intent's
+"no change to the bridge".**
 
 - **The race.** The bridge's `turnRunning` can still be true for a moment after the adapter's turn has
   settled. A steer that lands there makes the adapter start a new turn that no companion reader follows.
@@ -84,7 +85,7 @@ intent: intent/2026-12-17-196-steer-running-task.md
   and ack `ok: false` on any outcome other than `"injected"`. That is about 3 lines, plus a bridge test with
   the fake agent.
 - **The conflict.** The approved intent says "no change to the bridge".
-- **Recommended:** allow this one bridge change, as a separate nixi-nixarchy PR merged and pinned first.
+- **Decision:** allow this one bridge change, as a separate nixi-nixarchy PR merged and pinned first.
   - The companion side then treats only `outcome == "injected"` as success, as step 3 above does.
   - Until that pin reaches the host, `/api/steer` stays off: it also requires the bridge's own
     `steeringIdleSafe: true` in `ready`, added in the same bridge PR.
