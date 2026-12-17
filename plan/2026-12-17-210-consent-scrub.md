@@ -132,15 +132,36 @@ no notice is needed. No new dependency.
   result is given to anyone, the handler takes the lock and checks that the counter is unchanged and
   `covered()` still holds. If not, it deletes the file it just wrote and answers as an uncovered path does.
   So a capture that passed the gate before a withdrawal leaves no file and returns no path.
+- **A capture that fails counts too.** `capture()` can raise after its command has already written the
+  file (`:1602-1603`: the file exists and the command exits non-zero), and then there is no path to delete.
+  So the handler makes the same check when `capture(kind)` or `capture_camera` **raises**, not only when it
+  returns. In both cases, when the counter has changed, it empties the screenshot folder again under the
+  lock, with the function `withdraw` uses, before it answers. That also removes a half-written or
+  intermediate file. `capture()` and `capture_camera()` stay unchanged, as the spec says. Accepted: a
+  picture another request took after a newer yes, in that same moment, is removed with it.
+- **The bridge's live process changes only under its write lock.** Today `start()` publishes the new
+  process (`:7595`) and `close()` clears it (`:7631`) outside `BRIDGE.lock`, so the process can be retired
+  between "is it still the live one?" and the write. Publishing in `start()`, retiring in `close()`, the
+  identity check and the write of a prompt all take `BRIDGE.lock` (`:7574`, a plain lock: never take it
+  twice on one thread). So either the write is complete before the process is retired, or the process is
+  retired first and nothing is written. `close()` keeps writing its own close line to the process it
+  retired, under the same hold.
 - **What a yes stores:** the receivers already accepted plus the receivers the server computed for that
   nonce. So after the second yes in O4 both agents are covered.
 - **Who resumes what.** `/api/capture` and a prompt with attachments are held by the page: it repeats that
   request once after a yes. For `/api/ask` the consent answer is JSON with status 409, sent before any event
   stream starts; the page's ask caller (`app/static/index.html:5018-5021`) reads it before it treats the
   answer as an error or as a stream, keeps the ask with its attachments, and after a yes sends the same ask
-  again and reads its normal stream. A webcam turn is held by the server: it waits on an event that yes, no, expiry,
-  Stop and `withdraw` all set, and the server continues or ends that turn. Its consent event carries
-  `"held": "server"`, and the page repeats nothing for it.
+  again and reads its normal stream. A webcam turn is held by the server: it waits on an event that yes, no,
+  expiry, Stop and `withdraw` all set, and the server continues or ends that turn.
+- **One card, and each waiting request is resolved by whoever holds it.** Requests of both kinds can wait
+  on the same nonce. The page keeps its own list of held requests: one entry each time a request the page
+  itself posted (`/api/capture`, or `/api/ask` with attachments) is answered with `consent`. A bus event
+  only shows the card, or leaves it as it is when that nonce is already on screen; it never adds to the
+  list and never removes from it. So the event carries no `held` field. After Yes the page posts the nonce
+  and repeats each entry of its list once; the server continues every turn waiting on it. After No, a
+  closed card or the 60 seconds the page drops its whole list, and the server ends every waiting turn.
+  The order in which the answer and the event arrive changes nothing.
 - **No goes back to the action that asked for the capture.** The page's `shoot()`
   (`app/static/index.html:4755-4766`) holds its `/api/capture` request while the card is open and returns
   the attachment after a yes and the one repeat, `false` after No, a closed card or the 60 seconds, and
@@ -259,6 +280,13 @@ run, and a missing function counts only where the step names that exact error.
      and after release the record is gone and the input holds the prompt exactly once;
    - the checked process: the bridge is replaced by a second fake process between `run_bridge`'s entry check
      and its send: neither process receives the prompt, and the "bridge restarted" line is shown;
+   - retiring against the write, both orders forced with a barrier and not left to thread timing. Write
+     first: the fake process's `stdin.write` of the prompt is held, `BRIDGE.close()` is called on another
+     thread and has not returned while the write is held; after release the input holds the whole prompt
+     and then the close line. Retire first: `close()` is held inside `BRIDGE.lock` just after it cleared the
+     live process, the prompt send is started and waits; after release the input holds the close line and
+     no prompt, and the send reports that nothing was written. The same pair for `start()` publishing a
+     second fake process: the prompt goes whole to the first process or to neither, never to the second;
    - the bridge that will send: a fake bridge started for `codex` is still alive, the setting is changed to
      `claude`, the record covers Anthropic only: a camera turn shows the card naming OpenAI and the fake
      bridge receives no picture; after that yes it is sent; with no live bridge the card names the configured
@@ -266,6 +294,13 @@ run, and a missing function counts only where the step names that exact error.
    - a capture in flight: `capture` is paused by a barrier before it writes, `withdraw` is answered, the
      capture is let go: the screenshot folder is empty and the requester gets the consent answer, not a path;
      the same for `capture_camera`;
+   - a capture that fails after a withdrawal: the fake screenshot command waits on a barrier, `withdraw` is
+     answered and the folder is empty, then the command writes its file and exits non-zero: the screenshot
+     folder is empty again and the requester gets the consent answer, not a path and not the file;
+   - two kinds of request on one nonce, in both arrival orders (the webcam turn first, then `/api/capture`;
+     and the reverse): both get the same nonce. After yes the webcam turn makes exactly one `capture_camera`
+     call and one send, and one repeated `/api/capture` returns a path. After `deny` the turn ends with zero
+     captures and zero sends, and a repeated `/api/capture` asks again with a new nonce;
    - `/api/ask` with attachments and no record answers 409 with the consent JSON and starts no stream;
    - a waiting webcam turn: after yes exactly one `capture_camera` call and one send; after no, after 60
      seconds and after Stop the turn ends with zero captures and zero sends; the page-side repeat does not
@@ -275,7 +310,9 @@ run, and a missing function counts only where the step names that exact error.
    Red: on the parent the "capture is not called" case fails, because `capture` runs at once, and the
    direct-mode case fails "the sender was not called", because `run_claude` is called. The bridge case fails
    "the fake bridge received no picture". The "paused before the final check" case fails for each sender
-   "the fake input received nothing", because the prompt is written after the withdrawal.
+   "the fake input received nothing", because the prompt is written after the withdrawal. The "retire
+   first" case fails "no prompt after the close line", and the failed-capture case fails "the screenshot
+   folder is empty".
    Deps: 3
    Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
    time. The final check and the write sit under the consent lock together; take the bridge's write lock
@@ -294,9 +331,11 @@ run, and a missing function counts only where the step names that exact error.
    (`:1192-1194`); `tests/test_consent_fit.py` (new).
    - `shoot()` and its callers as "No goes back to the action that asked for the capture" says.
    - A card for the `consent` answer and bus event: one line per receiver, what is new, Yes and No. Yes posts
-     the nonce and then repeats the held request once, unless the event says `held: "server"`. No, closing the
-     card, or 60 seconds drops it and shows "Nothing was sent."
-   - A second `consent` event with the same nonce changes nothing on screen.
+     the nonce and then repeats each request in the page's own held list once, as "One card, and each
+     waiting request is resolved by whoever holds it" says. No, closing the card, or 60 seconds drops the
+     list and shows "Nothing was sent."
+   - A second `consent` event or answer with the same nonce changes nothing on screen. An answer to the
+     page's own request still adds that request to the held list; a bus event never does.
    - The ask caller (`:5018-5021`): a 409 answer with `consent` is neither an error nor a stream. The ask and
      its attachments are kept; after a yes the same ask is posted again once and its stream is read as usual.
    - By voice: the consent card never goes through `voiceAnswer`. A spoken "yes" while it is open posts
@@ -305,8 +344,11 @@ run, and a missing function counts only where the step names that exact error.
      text with the receivers and the date of the yes; spoken replies with ElevenLabs on or off; the phone and
      WhatsApp switches as on or off. The last three are text only. "Take it back" posts `withdraw`.
    → verify by `RUN test_consent_fit.py test_browser.py`: the card names the receivers and fits at the small and
-   large sizes; Yes posts the nonce and repeats the request exactly once; with `held: "server"` it repeats
-   nothing; No and the 60-second lapse post no nonce and show the line; a spoken "yes" posts nothing and the
+   large sizes; Yes posts the nonce and repeats the request exactly once; a card shown by a bus event
+   alone repeats nothing; a bus event and the page's own `/api/capture` answer for the same nonce, in both
+   arrival orders, show one card, and Yes then posts the nonce once and `/api/capture` exactly once more,
+   while No posts `/api/capture` zero more times; No and the 60-second lapse post no nonce and show the
+   line; a spoken "yes" posts nothing and the
    card is still open; end to end for an ask: the stubbed `/api/ask` answers 409 with the consent JSON, the bus
    event for the same nonce arrives **before** that answer, one card is shown, Yes posts the nonce and the
    same prompt and attachments are posted again exactly once and the streamed reply appears; with No and with
@@ -417,3 +459,15 @@ stored state.
 - codex r3 F3 [blocker] a standalone `Bearer` token of 64 hex characters is set aside as an id before the
   `Bearer` rule runs => fixed (spec/2026-12-17-210-consent-scrub.md, third revision R3-F3, awaiting the
   owner; plan/2026-12-17-210-consent-scrub.md: the "Order" paragraph and the `Bearer` cases in step 1)
+- codex r4: 3 findings
+- codex r4 F1 [blocker] the bridge's live process is published (`:7595`) and cleared (`:7631`) outside the
+  write lock, so it can be retired between the identity check and the write => fixed
+  (plan/2026-12-17-210-consent-scrub.md: "The bridge's live process changes only under its write lock" and
+  the two forced orders in step 4)
+- codex r4 F2 [blocker] a capture command can write its file and then fail (`:1602`), which leaves a
+  screenshot after a withdrawal => fixed (plan/2026-12-17-210-consent-scrub.md: "A capture that fails
+  counts too" and the failed-capture case in step 4)
+- codex r4 F3 [blocker] one nonce shared by a server-held webcam turn and a page-held capture gave the page
+  conflicting replay instructions => fixed (plan/2026-12-17-210-consent-scrub.md: "One card, and each
+  waiting request is resolved by whoever holds it", the `held` field removed; both arrival orders tested in
+  steps 4 and 5)
