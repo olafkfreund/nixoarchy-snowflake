@@ -52,3 +52,9 @@ class TurnSettingsTest(_ServerEnv):
             self.assertEqual(s.CFG["turn_wait"], "quick")
             self.assertEqual(self.stored("turn_wait"), "quick")
             self.assertNotEqual(s.CFG.get("follow_up"), 9)             # the whole call is refused
+
+    def test_a_malformed_stored_turn_wait_reads_as_normal(self):
+        s = self.server
+        for bad in ([], {}, ["quick"], 3, "fast"):
+            s.CFG["turn_wait"] = bad                                   # a hand-edited config file
+            self.assertEqual(s.state_info()["turn_wait"], "normal", bad)

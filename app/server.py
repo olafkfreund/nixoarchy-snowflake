@@ -4709,9 +4709,13 @@ def transcribe_pcm(pcm: bytes, **kw) -> str:
 TURN_WAITS = {"relaxed": ((1.6, 2.0), (0.9, 1.6)), "normal": ((1.2, 1.6), (0.7, 1.3)), "quick": ((0.8, 1.2), (0.5, 1.0))}
 
 
+def turn_wait_name():
+    value = CFG.get("turn_wait")                    # a hand-edited config may hold any JSON value
+    return value if isinstance(value, str) and value in TURN_WAITS else "normal"
+
+
 def turn_wait(wake=False):
-    value = CFG.get("turn_wait")
-    return TURN_WAITS[value if isinstance(value, str) and value in TURN_WAITS else "normal"][bool(wake)]
+    return TURN_WAITS[turn_wait_name()][bool(wake)]
 
 
 def speech_seconds(pcm: bytes) -> float:
@@ -11666,7 +11670,7 @@ def state_info():
         "bar_edge": CFG.get("bar_edge") if CFG.get("bar_edge") in ("top", "bottom", "left", "right") else "top",
         "cwd": ST.cwd, "cwd_display": pretty_path(ST.cwd), "session": bool(ST.session),
         "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"),
-        "turn_wait": CFG.get("turn_wait") if CFG.get("turn_wait") in TURN_WAITS else "normal", "gen": Speaker.gen, "engines": engine_list(),
+        "turn_wait": turn_wait_name(), "gen": Speaker.gen, "engines": engine_list(),
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
