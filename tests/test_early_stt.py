@@ -328,3 +328,25 @@ class EarlySTTTest(_ServerEnv):
         self.text(self.start("mid_pause", mode="ptt"), "dropped", words="check the weather")
         self.assert_ptt_release(40)
         self.assertEqual(self.calls[-1][0], self.pcm[:40 * FRAME])
+
+    def test_ptt_soft_word_after_early_copy_is_kept(self):
+        # #198 review: a word between 0.6x and 1x the speech threshold keeps the turn going, so it must also
+        # drop the early copy; otherwise the copy's shorter text wins.
+        import random
+        base_transcribe = self.transcribe
+
+        def transcribe(audio, **options):
+            base_transcribe(audio, **options)
+            text = "open the terminal please" if len(audio) >= 56 * FRAME else "open the terminal"
+            return [SimpleNamespace(text=text)], None
+
+        self.model.transcribe = self.new_model.transcribe = transcribe
+        clean = CLIPS["clean"].pcm
+        soft = turn_clips._speech_frames(random.Random(1), 6, 0.009)
+        pcm = clean[:38 * FRAME] + turn_clips._silence_frames(16) + soft + turn_clips._silence_frames(60)
+        self.frame_actions[54] = lambda: self.release(0)
+        self.frame_actions[63] = lambda: self.ls.stop(cancel=False)
+        self.start("clean", mode="ptt", pcm=pcm).result(timeout=5)
+        (event,) = [ev for ev in self.events if ev["t"] == "text"]
+        self.assertEqual(event["text"], "open the terminal please")
+        self.assertNotEqual(event["early"], "used")

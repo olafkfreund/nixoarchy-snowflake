@@ -4971,7 +4971,7 @@ class Listen:
                     floor = fl.update(rms, hold=voiced >= 3)
                     thr = max(0.012, floor * 3.0)
                     voiced = min(4, voiced + 1) if rms > thr else max(0, voiced - 1)
-                    if rms > thr:
+                    if rms > thr * 0.6:          # anything that counts as voice below also outdates the early copy
                         early_valid = False
                     if voiced >= 3:
                         if not spoke:
