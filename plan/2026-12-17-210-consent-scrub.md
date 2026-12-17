@@ -8,13 +8,14 @@ coders:
 tiers:
   1: "heavy — secrets: a missed shape leaks a key into a pasted report; red run"
   2: "heavy — privacy: the record that decides whether pictures may leave; red run"
-  3: "heavy — security: only the page may say yes, once, for what the server computed; red run"
+  3: "heavy — security and concurrency: only the page may say yes, once, for what the server computed; red run"
   4: "heavy — privacy: the gate before every path that sends a picture; red run"
-  5: "standard — one card and one Settings block on the page, with page tests; the server decides"
+  5: "heavy — security: the page handles the yes, its expiry and the one repeat of a held request; red run"
   6: "light — documentation"
 reviewers:
   - "codex (plan) — agent-team plan reviewer: heavy steps"
-  - "claude (diff) — agent-team diff reviewer: Codex and agy both implement, so a fresh Claude reviews"
+  - "claude (diff) — a fresh Claude reviews the steps Codex and agy implement: 1, 5"
+  - "codex (diff) — reviews the steps the manager (Claude) implements: 2, 3, 4, 6"
 files:
   - plan/2026-12-17-210-consent-scrub.md
   - app/server.py
@@ -24,6 +25,12 @@ files:
   - tests/test_diagnostics_scrub.py   # new
   - tests/test_consent.py             # new
   - tests/test_consent_fit.py         # new
+  - tests/test_camera.py              # set-up gains an accepted record
+  - tests/test_capture_nixi.py        # set-up gains an accepted record
+  - tests/test_mail.py                # only if its captures reach a gate: see step 4
+  - tests/test_phone.py               # only if its captures reach a gate: see step 4
+  - tests/test_stage_actions.py       # only if its captures reach a gate: see step 4
+  - tests/test_whatsapp.py            # only if its captures reach a gate: see step 4
   - tests/test_sessions.py            # unchanged, must still pass
   - tests/test_eleven.py              # unchanged, must still pass
   - tests/test_eleven_speaker.py      # unchanged, must still pass
@@ -36,6 +43,9 @@ Two parts in `app/server.py` and the page. Everything is written fresh; freefall
 no notice is needed. No new dependency.
 
 `RUN` below means `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
+
+**Two points are open with the owner and are not settled in this plan** (see Review triage, F1 and F3). Both
+come from the approved spec, so the plan keeps the spec's wording until the owner decides.
 
 **Decisions carried from the intent and the spec:**
 - **Receivers,** computed fresh on every call by `picture_receivers()`:
@@ -56,16 +66,19 @@ no notice is needed. No new dependency.
 - **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` stay
   as they are.
 - **Asking.** An uncovered path takes no capture. It answers `{"consent": {"receivers", "new", "nonce"}}` and
-  publishes the same on the event bus. One card at a time. Yes posts `/api/consent` with the nonce. The server
-  accepts it only with the page token, never the tool token; the nonce works once, for 60 seconds; the server
-  stores the receivers **it** computed and ignores any names in the body. The page then repeats the held
-  request. No, or no answer: the request is dropped and Nixi says nothing was sent.
-- **Agent-started capture** without consent is refused and told to ask the user; the card still appears. A
-  spoken yes never accepts. A webcam turn waits for the card like an approval card.
-- **A changed receiver set** brings the card back once, naming what is new.
-- **Settings,** "Who receives what": the receivers of pictures, what was accepted and when, and "Take it
-  back". That posts `/api/consent` with `withdraw`, deletes `consent.json`, and empties the screenshot folder
-  (`:1498`, `:1553`).
+  publishes the same on the event bus. One card; two requests for the same receivers show one card. Yes posts
+  `/api/consent` with the nonce. The server accepts it only with the page token, never the tool token; the
+  nonce works once, for 60 seconds; the server stores the receivers **it** computed and ignores any names in
+  the body. The page then repeats the held request. No, or closing the card: the request is dropped and Nixi
+  says nothing was sent.
+- **Agent-started capture** without consent is refused and told to ask the user; the card still appears.
+- **By voice:** a spoken "yes" never accepts. Nixi says he needs your OK on screen.
+- **Webcam turn:** it waits for the card as it waits for an approval card; the frame is taken only after yes.
+- **A changed receiver set** brings the card back once, naming what is new. After that yes, both are covered.
+- **Settings,** "Who receives what": pictures and captured text with the current receivers and the date of the
+  yes; spoken replies with ElevenLabs on or off; the phone and WhatsApp switches. The last three are listed
+  only. "Take it back" posts `/api/consent` with `withdraw`, which deletes `consent.json` and empties the
+  screenshot folder (`:1498`, `:1553`).
 - **ElevenLabs** is unchanged (`:224`, `:11522-11525`, `app/static/index.html:1192-1194`).
 - **Scrub.** One list, `SECRET_SHAPES`, of (pattern, replacement), beside `SECRET_LINE` (`:7658-7662`).
   `SECRET_LINE` is rebuilt from it, and `redact_session` keeps dropping whole lines (`:7746-7748`).
@@ -79,83 +92,141 @@ no notice is needed. No new dependency.
     signature and credential fields;
   - JWTs (`eyJ`, three parts);
   - last, any run of 40 or more key characters.
-  Set aside first and put back after: Nix store paths, 40 to 64 character hex ids (`PLAIN`, `:7662`), and
-  `sha256-...=` hashes.
+  Before scrubbing, Nix store paths, 40 to 64 character hex ids (`PLAIN`, `:7662`) and `sha256-...=` hashes are
+  set aside, and put back after.
 - **What consent is:** a disclosure the owner answers, not a wall against a hostile agent. The docs say so.
+
+**How the plan applies those decisions** (mechanics the spec left to the plan; none changes a decision):
+- **One pending question.** The server holds at most one: its nonce, its receivers and its 60-second deadline.
+  A second uncovered request for the **same** receivers gets the same nonce and deadline, so the card on
+  screen stays valid. A request for a **different** receiver set replaces it; the old nonce is dead.
+- **One lock.** Issuing a nonce, consuming it, writing the record and `withdraw` all run under one lock. A
+  nonce is consumed before the record is written. `withdraw` also clears the pending question.
+- **What a yes stores:** the receivers already accepted plus the receivers the server computed for that
+  nonce. So after the second yes in O4 both agents are covered.
+- **Who resumes what.** `/api/capture` and a prompt with attachments are held by the page: it repeats that
+  request once after a yes. A webcam turn is held by the server: it waits on an event that yes, no, expiry,
+  Stop and `withdraw` all set, and the server continues or ends that turn. Its consent event carries
+  `"held": "server"`, and the page repeats nothing for it.
+- **Writing the record.** A new temp file in the data folder, opened with mode 0600 and exclusive create (as
+  `sends.log` is opened, `:1160`), then `os.replace`. The write at `:644` shows the replace only, not the mode.
+- **The route.** The POST dispatcher already refuses a tool token on every path outside `TOOL_PATHS`
+  (`:98`, `:11809-11812`). `/api/consent` is not added to that set, and a test pins it.
+- **O4 is tested through a bridged camera turn,** because `/api/capture` always refuses in Nixi mode before
+  any gate (`:12458`).
 
 ## Done when
 
 | Outcome | Proven by | When |
 |---|---|---|
 | O1 before the first screenshot, camera frame or clipboard picture leaves, a card names each receiving company; nothing is captured until yes | `RUN test_consent.py test_consent_fit.py`: each gated path answers `consent`, calls neither `capture` nor `capture_camera`, and the card shows the names | pre-merge |
-| O2 no, or no answer, means nothing is sent and Nixi says so | `RUN test_consent.py test_consent_fit.py`: a refused or lapsed nonce stores nothing; the page says nothing was sent | pre-merge |
-| O3 after yes the same receivers are not asked again, across restarts | `RUN test_consent.py`: a second server on the same data folder does not ask | pre-merge |
-| O4 when the receiver set grows, the card returns once and names what is new | `RUN test_consent.py`: switching the agent to `codex` gives `new: ["OpenAI"]` | pre-merge |
-| O5 Settings shows who receives what and lets you take the yes back | `RUN test_consent_fit.py`: the block lists receivers; "Take it back" removes the record and the next capture asks | pre-merge |
-| O6 "Copy diagnostics" holds no API keys, auth header values, signed URL queries, URL passwords or JWTs | `RUN test_diagnostics_scrub.py`: one sample per shape, replaced in place with the line kept | pre-merge |
+| O2 no, or no answer, means nothing is sent and Nixi says so | `RUN test_consent.py test_consent_fit.py`: a refused or lapsed nonce stores nothing, a waiting webcam turn ends with zero sends, and the page says nothing was sent | pre-merge |
+| O3 after yes the same receivers are not asked again, across restarts | `RUN test_consent.py`: a second capture runs with no card, and so does one on a second server on the same data folder | pre-merge |
+| O4 when the receiver set grows, the card returns once and names what is new | `RUN test_consent.py`, bridged camera turns: accept for `claude`; switch to `codex`: `new` is `["OpenAI"]`; accept; then turns for `codex` and again for `claude` both run with no card | pre-merge |
+| O5 Settings shows who receives what and lets you take the yes back | `RUN test_consent_fit.py`: the block shows the receivers, the date, and the ElevenLabs, phone and WhatsApp lines, and "Take it back" posts `withdraw`. `RUN test_consent.py`: `withdraw` through the handler removes a seeded record, empties a seeded screenshot folder, and the next capture asks | pre-merge |
+| O6 "Copy diagnostics" holds no API keys, auth header values, signed URL queries, URL passwords or JWTs | `RUN test_diagnostics_scrub.py`: one sample per shape through `diagnostics()` with a fixture log, replaced in place with the line, the host, the parameter name and the status code kept | pre-merge |
 | O7 git commit ids and Nix store paths stay readable | `RUN test_diagnostics_scrub.py`: store paths, 40 and 64 character ids and `sha256-` hashes come through unchanged | pre-merge |
 | O8 the ElevenLabs switch and notice keep working | `RUN test_eleven.py test_eleven_speaker.py` unchanged, and `test_consent.py` asserts `eleven_on` still needs `confirm: "cloud"` | pre-merge |
 
 ## Steps
 
+A **red run** below always means: the new test file, run against the parent commit's `app/` (keep the test,
+stash or revert the production change). The expected failure is named. A missing test file is not a red
+run, and a missing function counts only where the step names that exact error.
+
 1. `app/server.py:7658-7662` (`SECRET_LINE`, `PLAIN`), `:11383-11396` (`redact`);
    `tests/test_diagnostics_scrub.py` (new): `SECRET_SHAPES`, `scrub_secrets`, `SECRET_LINE` rebuilt from the
    list, and the call in `redact`.
-   → verify by `RUN test_diagnostics_scrub.py test_sessions.py`: every shape above; the kept values; a line with
-   two secrets; `SECRET_LINE` matches every sample; `test_sessions.py` passes unchanged. Red: the same new test
-   on the parent commit (a `password=` value and a JWT come through).
+   → verify by `RUN test_diagnostics_scrub.py test_sessions.py`: every shape above, each written into a fixture
+   log and read back through `diagnostics()`; the kept values; a line with two secrets; the host, the query
+   parameter name and an HTTP status code on the same line survive; `SECRET_LINE` matches every sample;
+   `test_sessions.py` passes unchanged. Red: through `diagnostics()` on the parent, the `password=` sample and
+   the JWT sample fail "the value is not in the output".
    Deps: none
-   Traps: order matters: set the kept values aside first, run the 40-character rule last. Write test samples as
-   pieces joined at run time, so no key-shaped string sits in the repository and the host's push protection
-   stays quiet. Import `server` only under `nixi_env`, never the real HOME (#176). Steps 2-4 edit other regions
-   of `app/server.py` at the same time: keep the diff inside the named lines. Never stage, commit or push.
+   Traps: the order of the set-aside and the signed-value rule is open with the owner (triage F3): implement
+   the order written above and do **not** add a test for a hex string used as a signature until that is
+   settled. Run the 40-character rule last. Write test samples as pieces joined at run time, so no key-shaped
+   string sits in the repository and the host's push protection stays quiet. Import `server` only under
+   `nixi_env`, never the real HOME (#176). Steps 2-4 edit other regions of `app/server.py` at the same time:
+   keep the diff inside the named lines. Never stage, commit or push.
    Skills: none
 
 2. `app/server.py` near `SHOTS` (`:1498`) and `nixi_conf` (`:144`); `tests/test_consent.py` (new, first part):
-   `picture_receivers()`, the `consent.json` read and atomic 0600 write (as `:644` does), `covered()`, and
+   `picture_receivers()`, the `consent.json` read and write as "Writing the record" says, `covered()`, and
    `withdraw()`, which deletes the record and empties the screenshot folder.
    → verify by `RUN test_consent.py`: each receiver case; missing, malformed and unreadable records are "not
-   accepted"; an unwritable folder makes the write fail loudly; the file mode is 0600. Red: the test before the
-   functions exist.
+   accepted"; an unwritable folder makes the write fail loudly; the file mode is 0600 and no temp file is left;
+   `withdraw` removes a seeded record and a seeded screenshot. Red: exactly
+   `AttributeError: module 'server' has no attribute 'picture_receivers'`; these are new functions with no
+   behaviour on the parent, and the first behavioural red is step 3's.
    Deps: none
    Traps: tests use `nixi_env`; never the real data folder. Do not cache the receivers: an environment variable
    or the agent setting can change between calls.
    Skills: none
 
-3. `app/server.py`, the request handler near `/api/capture` (`:12453`) and the token checks (`:11689-11765`);
+3. `app/server.py`, the POST dispatcher (`:11809-11812`) and the handlers near `/api/capture` (`:12453`);
    `tests/test_consent.py`: `POST /api/consent` with `nonce` (yes), `deny`, or `withdraw`; `GET /api/consent`
-   for Settings (receivers, accepted, when). One pending nonce, single use, 60 seconds, bound to the receivers
-   computed when it was issued.
-   → verify by `RUN test_consent.py`: the tool token is refused; a reused, expired or unknown nonce is refused;
-   names in the body are ignored; a failed write answers an error and stores nothing; `withdraw` needs the page
-   token. Red: the tool-token case before the check exists.
+   for Settings (receivers, accepted, when). The pending question, the lock and what a yes stores are as "One
+   pending question", "One lock" and "What a yes stores" say.
+   → verify by `RUN test_consent.py`:
+   - a yes with the page token and a live nonce stores the issued receivers plus those already accepted;
+   - regression: the tool token is refused, and `/api/consent` is not in `TOOL_PATHS`;
+   - a reused, expired or unknown nonce is refused; names in the body are ignored; a failed write answers an
+     error and stores nothing;
+   - two requests at the same time for the same receivers get one nonce; a request for other receivers
+     replaces it and the old nonce is refused;
+   - a yes and a `withdraw` sent together from two threads, many times: afterwards either there is no record,
+     or there is one and the yes was answered after the withdraw; never a record together with an answered
+     `withdraw` that came last;
+   - `withdraw` needs the page token and kills a pending nonce.
+   Red: the first case fails on the parent "the record holds the issued receivers" (there is no such route).
    Deps: 2
-   Traps: compare tokens with `secrets.compare_digest`, as the handler does. Use the monotonic clock for the
-   60 seconds. A new nonce replaces the old one, so an old card cannot accept a newer question.
+   Traps: compare tokens with `secrets.compare_digest`, as the dispatcher does. Use the monotonic clock for the
+   60 seconds. The server answers requests on several threads (`ThreadingHTTPServer`, `:13117`): never read
+   and write the pending question outside the lock.
    Skills: none
 
-4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12943`, `:7896-7960`; `tests/test_consent.py`: the four
-   gates, the event on the bus, the refusal text for an agent-started capture, and the webcam turn waiting on
-   the card.
-   → verify by `RUN test_consent.py test_capture_nixi.py test_camera.py`: every gated path asks first and
-   captures nothing; the existing refusals still come first; a yes taken back between capture and send stops
-   the send in `run_bridge`; the phone path works with no record; text prompts are untouched. Red: the
-   "capture is not called" case before the gate.
+4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12943`, `:7896-7960`; `tests/test_consent.py`,
+   `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the event on the bus, the refusal text
+   for an agent-started capture, and the webcam turn waiting on the server as "Who resumes what" says.
+   → verify by `RUN test_consent.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py
+   test_stage_actions.py test_whatsapp.py`:
+   - every gated path asks first and captures nothing; the existing refusals still come first;
+   - a yes taken back between capture and send stops the send in `run_bridge`, also on its retry (`:12943`):
+     the fake bridge receives no picture;
+   - a waiting webcam turn: after yes exactly one `capture_camera` call and one send; after no, after 60
+     seconds and after Stop the turn ends with zero captures and zero sends; the page-side repeat does not
+     start a second turn;
+   - O4 as the Done-when row says, through bridged camera turns;
+   - the phone path works with no record; text prompts are untouched.
+   Red: on the parent the "capture is not called" case fails, because `capture` runs at once.
    Deps: 3
-   Traps: read `covered()` again at the send in `run_bridge`, not only at capture time. Existing tests that
-   capture need an accepted record in their `nixi_env`: add it to their set-up, do not weaken the gate. If the
-   companion has no approval wait that the webcam turn can reuse, stop and report instead of inventing one.
+   Traps: read `covered()` again at the send in `run_bridge`, not only at capture time. The direct-mode send
+   (`run_claude`) has no second check in the approved spec; that is open with the owner (triage F1): do not
+   add one, and do not claim it. Inventory the six test files that reach capture paths (`test_camera.py`,
+   `test_capture_nixi.py`, `test_mail.py`, `test_phone.py`, `test_stage_actions.py`, `test_whatsapp.py`): where
+   a test reaches a gate, give its `nixi_env` an accepted record in set-up; do not weaken the gate, and list
+   each file you changed under Deviations if it is not the first two. Reuse the turn's existing approval wait
+   if there is one; otherwise the event described above.
    Skills: none
 
-5. `app/static/index.html`: the capture call (`:4759`), the Settings rows near the ElevenLabs block
-   (`:1192-1194`); `tests/test_consent_fit.py` (new).
+5. `app/static/index.html`: the capture call (`:4759`), the approval voice path (`voiceAnswer`, `:4861`), the
+   Settings rows near the ElevenLabs block (`:1192-1194`); `tests/test_consent_fit.py` (new).
    - A card for the `consent` answer and bus event: one line per receiver, what is new, Yes and No. Yes posts
-     the nonce and then repeats the held request once. No, or 60 seconds, drops it and shows "Nothing was
-     sent."
-   - Settings, "Who receives what": from `GET /api/consent`; "Take it back" posts `withdraw`.
+     the nonce and then repeats the held request once, unless the event says `held: "server"`. No, closing the
+     card, or 60 seconds drops it and shows "Nothing was sent."
+   - A second `consent` event with the same nonce changes nothing on screen.
+   - By voice: the consent card never goes through `voiceAnswer`. A spoken "yes" while it is open posts
+     nothing; Nixi says he needs your OK on screen, and the card stays.
+   - Settings, "Who receives what", from `GET /api/consent` and the existing settings: pictures and captured
+     text with the receivers and the date of the yes; spoken replies with ElevenLabs on or off; the phone and
+     WhatsApp switches as on or off. The last three are text only. "Take it back" posts `withdraw`.
    → verify by `RUN test_consent_fit.py test_browser.py`: the card names the receivers and fits at the small and
-   large sizes; Yes repeats the request once; No sends nothing; the Settings block lists the receivers and
-   "Take it back" posts `withdraw`.
+   large sizes; Yes posts the nonce and repeats the request exactly once; with `held: "server"` it repeats
+   nothing; No and the 60-second lapse post no nonce and show the line; a spoken "yes" posts nothing and the
+   card is still open; the Settings block shows the date and each of the four lines, and "Take it back" posts
+   `withdraw`. Red: on the parent page the case "Yes posts the nonce and repeats the held request once" fails,
+   because the `consent` answer shows no card.
    Deps: none
    Traps: page tests run headless Chromium with `--disable-gpu` only, through `start_browser`
    (`test_browser.py` enforces it); never open a real browser window. Stub `/api/consent` and `/api/capture`
@@ -174,14 +245,15 @@ no notice is needed. No new dependency.
 
 1. Deploy to p620. Take a screenshot turn: the card appears once and names the receiver. Restart Nixi: it does
    not ask again.
-2. Set the agent to `codex` and repeat: the card returns once and names OpenAI.
+2. Set the agent to `codex` and repeat with a camera turn: the card returns once and names OpenAI.
 3. "Take it back" in Settings, then repeat step 1. Run "Copy diagnostics" and read it for anything key-shaped.
 4. razer through p620. p510 only with the owner's OK. Refresh folder plugins after the deploy.
 
 ## Tests
 
 - `RUN test_diagnostics_scrub.py test_consent.py test_consent_fit.py test_sessions.py test_eleven.py
-  test_eleven_speaker.py test_capture_nixi.py test_camera.py test_browser.py` → all pass.
+  test_eleven_speaker.py test_capture_nixi.py test_camera.py test_mail.py test_phone.py test_stage_actions.py
+  test_whatsapp.py test_browser.py` → all pass.
 - CI's main job → passes.
 
 ## Rollback
@@ -194,3 +266,33 @@ stored state.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 8 findings
+- codex-plan r1 F1 [blocker] withdrawal can miss a send: direct mode calls `run_claude` without passing
+  `run_bridge`, and the prompt already holds the captured paths and clipboard text => not changed: confirmed
+  in the code (`app/server.py:12943`), but the approved spec lists the second check in `run_bridge` and at
+  `attach_prompt` only; a check before every sender is a new gate, so it goes back to the owner. The
+  `run_bridge` retry part is fixed (step 4 tests the retry)
+- codex-plan r1 F2 [blocker] concurrent consent requests had conflicting rules => fixed ("One pending
+  question", "One lock", "Who resumes what"; simultaneous requests, yes against withdraw, and the waiting
+  webcam turn with yes, no, expiry and Stop are tested in steps 3 and 4)
+- codex-plan r1 F3 [blocker] a signed query value can be a 64-character hex string, which the set-aside rule
+  would keep => not changed: confirmed, but the approved spec says these ids are set aside before scrubbing;
+  giving credential fields precedence changes that sentence, so it goes back to the owner. Step 1 implements
+  the spec's order and leaves that one case untested until then
+- codex-plan r1 F4 [blocker] the O4 check stopped at `new` and used `/api/capture`, which refuses in Nixi mode
+  => fixed (O4 runs through bridged camera turns, accepts the second receiver and checks both agents after;
+  "What a yes stores")
+- codex-plan r1 F5 [blocker] the page test could not see the record deleted, and the Settings block lacked
+  captured text, ElevenLabs, phone and WhatsApp => fixed (a server test for `withdraw` in steps 2 and 4 and the
+  O5 row; step 5 lists and asserts the date and each line)
+- codex-plan r1 F6 [blocker] step 3's red case already passes, because the dispatcher refuses tool tokens off
+  `TOOL_PATHS` => fixed (the red is now a page-token yes that must store the issued receivers; the tool-token
+  refusal stays as a regression check)
+- codex-plan r1 F7 [blocker] Claude was the only diff reviewer while also implementing steps 2 to 4 and 6, and
+  step 5 was standard => fixed (a Codex diff review for the manager's steps; step 5 is heavy with a red run)
+- codex-plan r1 F8 `files:` missed `tests/test_camera.py`; the `:644` write shows no 0600 mode; the token
+  check is at `:11811` => fixed (six test files inventoried and listed; "Writing the record"; step 3 cites the
+  dispatcher)
+- codex-plan r1 note: the spoken-yes feedback had no step or check => fixed (step 5: the consent card bypasses
+  `voiceAnswer`, Nixi points to the screen, and a test keeps the card open)
