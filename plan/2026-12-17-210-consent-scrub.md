@@ -445,6 +445,7 @@ stored state.
 - Step 4: the "bridge restarted" line also appears for a text prompt whose bridge was replaced before the send; after a refusal `run_claude` stops the process with SIGTERM to its group.
 - Step 4: `tests/test_mail.py` stores an accepted record because its capture test reaches the gate; `test_capture_nixi.py` needed no change.
 - Step 6: the guide says screenshots and clipboard captures are asked about in a build without nixi's bridge, since in Nixi mode they are off and the webcam is the only gated path; it also names the per-command approval card as what stops an agent at Mechanic.
+- Steps 1 and 5, after the Claude diff review: a label or Authorization header closed by a quote (JSON, a printed dict) is scrubbed; the page's Yes POST gives up after 10 seconds and counts as No; a Yes that returns after a newer question replaced its card leaves the new card open.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -458,6 +459,8 @@ stored state.
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_diagnostics_scrub.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py` → 10/10 files passed
 - 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 1426b85's server.py → FAILED (failures=33, errors=13), including: Regex didn't match nixi-\d{8}-\d{6}-[0-9a-f]{16}\.png in nixi-20261217-101500-1035.png
 - 6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_docs_names.py` → 2/2 files passed; docs/GUIDE.md and README.md read
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py test_consent.py test_consent_fit.py test_browser.py` → 5/5 files passed (after the review fixes)
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` without the quoted-label fix → AssertionError: 'Fkx9Qmademademade' unexpectedly found in '{"api_key": "Fkx9Qmademademade"}...'
 
 ## Review triage
 
@@ -548,3 +551,10 @@ stored state.
   was still unanswered => fixed (plan/2026-12-17-210-consent-scrub.md: the nonce is kept until the requests
   outstanding at the answer have settled, and at least two minutes; a held-back case past two minutes in
   step 5)
+- claude-diff r1: 6 findings
+- claude-diff r1 F1 [blocker] a credential label or Authorization header closed by a quote (JSON, a Python dict) is not scrubbed => fixed (tests/test_diagnostics_scrub.py)
+- claude-diff r1 F2 [blocker] a Yes POST that returns after a newer question replaced the card closes the new card => fixed (app/static/index.html)
+- claude-diff r1 F3 [blocker] a stalled Yes POST leaves the card open with every button disabled => fixed (app/static/index.html)
+- claude-diff r1 F4 the 40-character rule includes / and scrubs long dotless paths in the report => rejected: the approved spec's rule; a path lost from a pasted report costs readability, a key leaked costs the key
+- claude-diff r1 F5 the shared SECRET_LINE now drops "Bearer of bad news" from summaries => rejected: errs toward hiding, and the spec asks for one list of shapes
+- claude-diff r1 F6 a raw @ or / inside a URL password leaks the rest => rejected: both are invalid unencoded in a URL's userinfo

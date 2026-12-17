@@ -7873,9 +7873,9 @@ AUTH_PARAM = r"""[\w-]+[ \t]*=[ \t]*(?:"(?:\\.|[^"\\\r\n])*"|[^\s,]+)"""
 SECRET_SHAPES = [
     (r"(?P<field>[?&](?:sig|signature|token|key|access_token|password|passwd|secret|(?:x-)?api[_-]?key"
      r"|X-(?:Amz|Goog)-(?:Signature|Credential))=)[^&#\s]+", r"\g<field><secret>"),
-    (rf"(?P<header>\bAuthorization:[ \t]*)[^\s,]+(?:[ \t]+(?:{AUTH_PARAM}(?:[ \t]*,[ \t]*{AUTH_PARAM})*|[^\s,]+))?", r"\g<header><secret>"),
+    (rf"(?P<header>\bAuthorization[\x22\x27]?:[ \t]*)[^\s,]+(?:[ \t]+(?:{AUTH_PARAM}(?:[ \t]*,[ \t]*{AUTH_PARAM})*|[^\s,]+))?", r"\g<header><secret>"),
     (r"(?P<scheme>://)[^/@?#\s:]*:[^/@?#\s]*@", r"\g<scheme><secret>@"),
-    (r"""(?P<label>(?:password|passwd|token|secret|(?:x-)?api[_-]?key)[ \t]*[=:][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S*)""", r"\g<label><secret>"),
+    (r"""(?P<label>(?:password|passwd|token|secret|(?:x-)?api[_-]?key)["']?[ \t]*[=:][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S*)""", r"\g<label><secret>"),
     (r"-----BEGIN(?: [A-Z0-9 ]+-----)?|AKIA[0-9A-Z]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
      r"|\bsk-[A-Za-z0-9_-]{16,}|xox[bap]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}", "<secret>"),
     (r"(?P<bearer>Bearer[ \t]+)[A-Za-z0-9._~+/=-]+", r"\g<bearer><secret>"),

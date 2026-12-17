@@ -58,3 +58,11 @@ class DiagnosticsScrubTest(_ServerEnv):
         sensitive = ["Bearer " + hex_id, url + hex_id]
         self.assertEqual(self.server.redact_session("\n".join(keep + sensitive)), "\n".join(keep))
         self.assertEqual(self.report(keep + sensitive), keep + ["Bearer <secret>", url + "<secret>"])
+
+    def test_quoted_labels_are_scrubbed(self):
+        # #210 review: a JSON body or a printed Python dict quotes the label, which stopped the match.
+        value = "Fkx9Q" + "made" * 3
+        lines = ['{"api_key": "' + value + '"}', '{"password": "' + value + '"}', "{'token': '" + value + "'}",
+                 "{'x-api-key': '" + value + "'}", "headers={'Authorization': 'Basic " + value + "'}"]
+        report = "\n".join(self.report(lines))
+        self.assertNotIn(value, report)

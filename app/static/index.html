@@ -5079,7 +5079,7 @@ async function consentAnswer(ans){
   if(ans==='yes'){
     let ok=false, errMsg='';
     try{
-      const r=await post('/api/consent',{nonce:c.nonce});
+      const r=await post('/api/consent',{nonce:c.nonce},{signal:AbortSignal.timeout(10000)});   // a stalled yes counts as no
       const j=await r.json().catch(()=>({}));
       ok=r.ok&&j.ok!==false&&!j.error;
       if(!ok) errMsg=j.error||'';
@@ -5087,7 +5087,7 @@ async function consentAnswer(ans){
     if(pendingConsent===c) pendingConsent=null;
     const outcome=ok?'yes':'no';
     consentRemember(c.nonce,outcome);
-    consentCloseDom(c.prevFocus);
+    if(!pendingConsent) consentCloseDom(c.prevFocus);   // a newer question replaced this card while the yes was in flight: keep it
     const held=c.held.splice(0);
     if(!ok){ if(errMsg) tick(errMsg,true); consentDeclinedNote(); }
     else { poke('joy',800); if(setEl.classList.contains('on')) consentLoad(); }
