@@ -225,7 +225,8 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 - Step 1: `tests/test_offer_mechanic.py` and `tests/test_stage_actions.py` are outside `files:`. Their fixtures
   had to follow two step 1 changes:
   - the turn now starts with a `steering` event, which `run_turn` filters like `result`;
-  - a failed prompt write now ends the turn, so the `BRIDGE.send` double returns `True`, as the real one does.
+  - a failed prompt write now ends the turn, so the `BRIDGE.send` doubles return `True`, as the real one does.
+    `tests/test_show_agent.py` gets the same one-line fix, found by the per-module full run.
 - Step 2: `app/lang/en.json`, `nb.json` and `pl.json` are outside `files:`. They gain the four `page.steer_*`
   lines, because `pageLine` keys need all three languages (`tests/test_lang.py`).
 - Step 2: page case (e) waits at most 1.5 s for the corrected `send()`. A wrong new `/api/ask` would never end,
@@ -240,6 +241,7 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 - 2: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK (browser case ran)
 - 2 red: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` with `if(busy&&steerRid)` → CUT (e) turn ends / steering off during the quick wait: asks 1
 - 2 red: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` with the wake stop branch removed → CUT (g) spoken “stop” while busy stops
+- 1: `cd tests && for f in test_*.py; do timeout 300 python3 -B -m unittest ${f%.py}; done` (in `nix develop`) → 121 of 125 modules OK. `test_show_agent` failed on its `send` double; it is fixed and `python3 -B -m unittest test_show_agent` → OK. The three slow page modules ran past 300 s; CI runs them in their own job (`.github/workflows/ci.yml:53`)
 - O2: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, cases (a) and (b)
 - O3: `cd tests && python3 -B -m unittest test_steer_bridge` → OK; `tests/test_steer_fit.py` cases (c), (d) and (e) OK
 - O4: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, cases (f) and (g)
@@ -263,3 +265,9 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 - claude-diff r1 F1 /api/steer writes to the bridge while holding STEER_LOCK, which the turn's reader needs for an ack: a full stdin pipe could hang the turn => rejected: a steer is at most 2000 characters and the bridge reads stdin asynchronously (Node readline), so the pipe can't fill; holding the lock is what keeps a steer from reaching a different turn (the plan sends under STEER_LOCK)
 - claude-diff r1 F2 A steer answered just before its turn ends, with the HTTP response after, says "not sure" instead of the known result => rejected: the plan sets this; it is wrong in the safe direction and rare
 - claude-diff r1 F3 Spoken one-word "stop" while busy now cancels in every mode, not only Nixi mode => rejected: spec revision 6 asks for exactly this; raised with the owner in the PR
+- claude-diff r1: 5 findings
+- claude-diff r1 F1 The plan's full-suite check "no new failures" is not shown => fixed (a per-module run of all 125 modules; it found test_show_agent's send double, now fixed; see Evidence)
+- claude-diff r1 F2 BRIDGE.send runs under STEER_LOCK, so a full stdin pipe could stall the reader's acks => rejected: the plan asks for it, text is capped at 2000 characters, and the bridge reads stdin continuously
+- claude-diff r1 F3 The proc check and the write in Bridge.send are not atomic => rejected: an observation; a close in between makes send fail, which gives a 409
+- claude-diff r1 F4 A steer answered before its response, with the turn ending in between, ticks "not sure" although its outcome is known => rejected: plan step 2 says so, and it errs on the honest side
+- claude-diff r1 F5 A spoken one-word "stop" while busy now stops the turn in every mode => rejected: spec revision 6 asks for it; the PR says so
