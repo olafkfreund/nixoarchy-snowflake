@@ -58,3 +58,21 @@ class TurnSettingsTest(_ServerEnv):
         for bad in ([], {}, ["quick"], 3, "fast"):
             s.CFG["turn_wait"] = bad                                   # a hand-edited config file
             self.assertEqual(s.state_info()["turn_wait"], "normal", bad)
+
+    def test_stt_early_post_round_trip_and_invalid_values(self):
+        s = self.server
+        self.assertEqual(s.DEFAULTS["stt_early"], "auto")
+        self.assertEqual(s.SHARED_RULES["stt_early"], ("enum", ("auto", "on", "off")))
+        for value in ("auto", "on", "off"):
+            with self.subTest(value=value):
+                got, code = self.post({"stt_early": value})
+                self.assertEqual(code, 200, got)
+                self.assertEqual(got["stt_early"], value)
+                self.assertEqual(self.stored("stt_early"), value)
+                self.assertEqual(s.state_info()["stt_early"], value)
+        for bad in ("fast", "", None, True, 1, ["on"], {"value": "on"}):
+            with self.subTest(bad=bad):
+                got, code = self.post({"stt_early": bad})
+                self.assertEqual(code, 400, got)
+                self.assertEqual(self.stored("stt_early"), "off")
+                self.assertEqual(s.state_info()["stt_early"], "off")

@@ -253,6 +253,7 @@ DEFAULTS = {
     "follow_up": 4,
     # how long a pause ends your turn: relaxed | normal | quick (quick answers sooner, but may cut you off mid-thought)
     "turn_wait": "normal",
+    "stt_early": "auto",
     # context: he tracks how full Claude's memory of the chat is; past `compact_at` he writes himself a short note and
     # starts a fresh chat from it (so a long session can't quietly eat your usage). Off = only warn.
     "auto_compact": True,
@@ -338,6 +339,7 @@ SHARED_RULES = {
         ("presence", ("orb", "bar")), ("bar_edge", ("top", "bottom", "left", "right")),
         ("language", ("en", "nb", "pl")), ("tts", ("auto", "kokoro", "piper", "espeak", "elevenlabs", "off")),
         ("tts_fallback", ("auto", "kokoro", "piper", "espeak")), ("turn_wait", ("relaxed", "normal", "quick")),
+        ("stt_early", ("auto", "on", "off")),
         ("voice", ("girl", "cute", "guy", "deep", "british", "story", "robot")),
         ("pupil_style", ("slit", "circle", "dot")), ("idle_mode", ("off", "shrink", "doze")),
         ("code_face", ("you", "him")), ("water_every", (0, 45, 60, 90)))},
@@ -4631,7 +4633,7 @@ def strip_noise_tags(text: str) -> str:
     return out if any(c.isalnum() for c in out) else ""
 
 
-def run_whisper(audio, beam=None, hint=None) -> str:
+def run_whisper(audio, beam=None, hint=None, *, early_result=None, lock_wait=None) -> str:
     """Transcribe; if the GPU path blows up at run time (missing CUDA libs etc.), drop to CPU for good."""
     global _whisper, _stt, _cpu_stt_ms
 
@@ -4670,22 +4672,30 @@ def run_whisper(audio, beam=None, hint=None) -> str:
         if clean in ("", *noise[code]) or code == "nb" and clean.startswith("teksting av "):
             return ""
         return out
+    waiting = time.monotonic() if lock_wait else None
     with _stt_run:
+        if waiting is not None:
+            lock_wait(waiting)
         with _whisper_lock:
             pair = _stt
         try:
-            return go(pair)
-        except Exception as e:  # noqa: BLE001
-            if not re.search(r"cuda|cublas|cudnn|libcu|gpu", str(e), re.I):
-                raise
-            print(f"[nixi] GPU speech-to-text failed ({e}); switching to CPU", file=sys.stderr)
-            cpu = _load("cpu", pair[1])
-            retry = (cpu, pair[1], "cpu")
-            with _whisper_lock:
-                if _stt is pair:
-                    _stt = retry
-                    _whisper = cpu
-            return go(retry)
+            try:
+                return go(pair)
+            except Exception as e:  # noqa: BLE001
+                if not re.search(r"cuda|cublas|cudnn|libcu|gpu", str(e), re.I):
+                    raise
+                print(f"[nixi] GPU speech-to-text failed ({e}); switching to CPU", file=sys.stderr)
+                cpu = _load("cpu", pair[1])
+                retry = (cpu, pair[1], "cpu")
+                with _whisper_lock:
+                    if _stt is pair:
+                        _stt = retry
+                        _whisper = cpu
+                pair = retry
+                return go(pair)
+        finally:
+            if early_result is not None:
+                early_result.update(model=pair, released=time.monotonic())
 
 
 def pcm_audio(pcm: bytes):
@@ -4718,6 +4728,11 @@ def turn_wait_name():
 
 def turn_wait(wake=False):
     return TURN_WAITS[turn_wait_name()][bool(wake)]
+
+
+def stt_early_name():
+    value = CFG.get("stt_early")
+    return value if value in ("auto", "on", "off") else "auto"
 
 
 def speech_seconds(pcm: bytes) -> float:
@@ -4925,6 +4940,18 @@ class Listen:
         floor, spoke, voiced, last_voice, peak, clipped = None, False, 0, t0, 0.0, 0
         vad_at = vad_last = 0.0
         reason = "stop"
+        early_thread = None
+        early_runs, early_at, early_generation, early_valid = 0, t0, sg, False
+        early_slot = None
+        early_name, model = stt_early_name(), _stt
+        early_enabled = self.mode in ("auto", "ptt") and (
+            early_name == "on" or (early_name == "auto" and model is not None and model[2] == "cuda"))
+
+        def speculate(audio, slot):
+            try:
+                slot["text"] = transcribe_pcm(audio, early_result=slot)
+            except Exception:  # noqa: BLE001
+                pass  # The ordinary final transcription handles errors as before.
         try:
             while True:
                 while len(buf) >= FRAME:
@@ -4939,6 +4966,8 @@ class Listen:
                     floor = fl.update(rms, hold=voiced >= 3)
                     thr = max(0.012, floor * 3.0)
                     voiced = min(4, voiced + 1) if rms > thr else max(0, voiced - 1)
+                    if rms > thr:
+                        early_valid = False
                     if voiced >= 3:
                         if not spoke:
                             emit(t="speech")
@@ -4954,6 +4983,8 @@ class Listen:
                             e = last_speech_end(tail)
                             if e:
                                 vad_last = now - (len(tail) / (RATE * 2) - e)
+                                if vad_last > early_at:
+                                    early_valid = False
                             elif e is False:
                                 vad_last = now
                         quiet, vad_quiet = turn_wait()
@@ -4961,6 +4992,16 @@ class Listen:
                             reason = "done"
                         elif not spoke and now - t0 > 8:
                             reason, self.cancel = "nospeech", True
+                    # #198: speculate during a pause (0.35 s from freefall), once per stretch of quiet.
+                    if (early_enabled and spoke and not self.stop_ev.is_set() and reason == "stop"
+                            and early_runs < 3 and last_voice >= early_at and now - last_voice >= 0.35
+                            and (early_thread is None or not early_thread.is_alive())):
+                        early_runs += 1
+                        early_at, early_generation, early_valid = now, sg, True
+                        early_slot = {}
+                        early_thread = threading.Thread(target=speculate, args=(bytes(pcm), early_slot),
+                                                        daemon=True, name="early transcription")
+                        early_thread.start()
                     if now - t0 > 1.5 and peak < 0.0005:
                         reason = "silent"          # dead input: say so right away instead of waiting
                     if now - t0 > 120:
@@ -4996,8 +5037,36 @@ class Listen:
         if clipped > RATE * 0.05:
             emit(t="note", text="your mic is clipping (too loud) — turn the input down to ~65% for better recognition")
         emit(t="transcribing")
-        text = transcribe_pcm(bytes(pcm))
-        emit(t="text", text=text, transcript_ms=round((time.monotonic() - completed) * 1000))
+        text = None
+        early_status = "off"
+        if early_thread is not None:
+            early_status = "dropped"
+            if early_valid and early_generation == sg and not self.cancel:
+                early_thread.join()
+                if early_valid and early_generation == sg and early_slot.get("model") is _stt:
+                    text = early_slot.get("text")
+                    if text is not None:
+                        early_status = "used"
+        if self.cancel:
+            emit(t="cancel", why=reason)
+            return
+        wait_ms = 0
+
+        def record_wait(started):
+            nonlocal wait_ms
+            # Read under _stt_run. If final acquired it first, the dropped run has no release time yet.
+            wait_ms = max(0, round((early_slot.get("released", started) - started) * 1000))
+
+        if text is None:
+            if early_thread is not None and early_thread.is_alive():
+                text = transcribe_pcm(bytes(pcm), lock_wait=record_wait)
+            else:
+                text = transcribe_pcm(bytes(pcm))
+        if self.cancel:
+            emit(t="cancel", why=reason)
+            return
+        emit(t="text", text=text, transcript_ms=round((time.monotonic() - completed) * 1000),
+             early=early_status, early_wait_ms=wait_ms)
 
 
 def request_language(code, force=False):
@@ -11672,7 +11741,7 @@ def state_info():
         "bar_edge": CFG.get("bar_edge") if CFG.get("bar_edge") in ("top", "bottom", "left", "right") else "top",
         "cwd": ST.cwd, "cwd_display": pretty_path(ST.cwd), "session": bool(ST.session),
         "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"),
-        "turn_wait": turn_wait_name(), "gen": Speaker.gen, "engines": engine_list(),
+        "turn_wait": turn_wait_name(), "stt_early": stt_early_name(), "gen": Speaker.gen, "engines": engine_list(),
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
@@ -12229,6 +12298,10 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(b["turn_wait"], str) or b["turn_wait"] not in TURN_WAITS:
                         return self._json({"error": "The pause setting must be relaxed, normal or quick."}, 400)
                     upd["turn_wait"] = b["turn_wait"]
+                if "stt_early" in b:
+                    if b["stt_early"] not in ("auto", "on", "off"):
+                        return self._json({"error": "Early transcription must be auto, on or off."}, 400)
+                    upd["stt_early"] = b["stt_early"]
                 if "root" in b:
                     upd["root_mode"] = bool(b["root"])
                 if upd.get("root_mode") is False:
