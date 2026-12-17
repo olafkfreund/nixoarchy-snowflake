@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 210
 spec: spec/2026-12-17-210-consent-scrub.md
 coders:
