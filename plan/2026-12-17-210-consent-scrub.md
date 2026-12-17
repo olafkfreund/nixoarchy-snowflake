@@ -467,6 +467,7 @@ stored state.
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` without the quoted-label fix → AssertionError: 'Fkx9Qmademademade' unexpectedly found in '{"api_key": "Fkx9Qmademademade"}...'
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py test_diagnostics_scrub.py` → 10/10 files passed (after the Codex review fixes)
 - 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` with the new tests against b33b13b → FAILED (failures=15), including: withdraw answered while the write is stalled
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` at c8356df → 131/131 files passed
 
 ## Review triage
 
