@@ -157,7 +157,7 @@ The keys:
 | Super+Alt+Shift+S | Listen |
 | Ctrl+Alt+Space, held | Push-to-talk: listens while held, sends on release |
 | Super+Shift+Esc | Stop his turn (ai-mirror's kill switch, when ai-mirror is on) |
-| Super+Ctrl+Alt with `-` `=` `0` | Bigger, smaller, normal size |
+| Super+Ctrl+Alt with `-` `=` `0` | Smaller, bigger, normal size |
 | The same with Shift | Card text size |
 
 To move a key or turn it off, set it in your Home Manager config. `null` turns one off:
