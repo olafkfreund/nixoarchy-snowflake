@@ -282,6 +282,14 @@ nixi-companion restart
 
 ## Working on it
 
+Run the full test suite with the CI runner. It runs each test file in its own process, with its own HOME and none of your desktop:
+
+```bash
+nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py
+```
+
+The three slow character files run on their own: name them instead of excluding them, and add `--deadline 1800`. Don't run the suite as one `python3 -m unittest discover`: in a single process the test files share the server's threads, your microphone and your windows, and the run can hang.
+
 The plugin sandbox tests skip without `pasta`, and the run still says `OK`. This command runs them all, and fails if it can't:
 
 ```bash
