@@ -435,6 +435,7 @@ stored state.
 - Step 3: `POST /api/consent` takes `{"withdraw": true}`, `{"deny": true}` (drops the open question) or `{"deny": "<nonce>"}` (only if that nonce is open), or `{"nonce": "<nonce>"}`, in that order of precedence. Answers: `{"ok": true}`; 403 for a dead, used, lapsed or unknown nonce; 500 for a failed write or delete; 400 for a body that is not an object. `GET /api/consent` gives `receivers`, `accepted` and `when` (epoch seconds or null).
 - Step 3: a lapsed nonce is used up when tried. `withdraw()`'s delete part is `consent_forget()`, so the withdraw-first test can hold it inside the lock. The tool token is refused by the dispatcher's existing check only.
 - Step 3: `consent_ask()` returns the question without publishing it; the bus event is step 4.
+- Step 5: a No posts `{"deny": <nonce>}` rather than `{"deny": true}`, so a late No for an old card cannot drop a newer question (step 3's server accepts both).
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -443,6 +444,8 @@ stored state.
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=9, errors=19): withdraw removes the record; GET /api/consent 404 != 200
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py test_inbox.py test_consent.py` → 4/4 files passed
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=46)
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py test_browser.py test_voice_fit.py` → 3/3 files passed
+- 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` against 6a846b1's page → 0/1 files passed, 33 cases fail: bus event alone shows card; Settings shows 'Who receives what'
 
 ## Review triage
 
