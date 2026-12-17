@@ -1,0 +1,30 @@
+{
+  "clean": {
+    "end_frame": 70,
+    "reason": "done"
+  },
+  "mid_pause": {
+    "end_frame": 76,
+    "reason": "done"
+  },
+  "trailing_word": {
+    "end_frame": 68,
+    "reason": "done"
+  },
+  "trailing_word_fan": {
+    "end_frame": 73,
+    "reason": "done"
+  },
+  "cough_after": {
+    "end_frame": 67,
+    "reason": "done"
+  },
+  "pure_fan": {
+    "end_frame": 201,
+    "reason": "nospeech"
+  },
+  "silence": {
+    "end_frame": 38,
+    "reason": "silent"
+  }
+}
