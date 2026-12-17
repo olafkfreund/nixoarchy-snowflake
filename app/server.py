@@ -254,6 +254,8 @@ DEFAULTS = {
     # how long a pause ends your turn: relaxed | normal | quick (quick answers sooner, but may cut you off mid-thought)
     "turn_wait": "normal",
     "stt_early": "auto",
+    # end your turn sooner when only a steady noise (a fan, a hum) is left after you spoke; off = wait as before
+    "noise_escape": False,
     # context: he tracks how full Claude's memory of the chat is; past `compact_at` he writes himself a short note and
     # starts a fresh chat from it (so a long session can't quietly eat your usage). Off = only warn.
     "auto_compact": True,
@@ -320,7 +322,8 @@ LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mi
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
-        "lean", "nixi_lean", "partial_messages", "mic_auto", "update_check", "stt_prewarm", "eleven_on", "wake_word",
+        "lean", "nixi_lean", "partial_messages", "mic_auto", "noise_escape", "update_check", "stt_prewarm", "eleven_on",
+        "wake_word",
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
         "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "camera", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
@@ -4943,6 +4946,7 @@ class Listen:
         early_thread = None
         early_runs, early_at, early_generation, early_valid = 0, t0, sg, False
         early_slot = None
+        steady = collections.deque(maxlen=19)           # 19 frames of 40 ms: the last 750 ms and a little
         early_name, model = stt_early_name(), _stt
         early_enabled = self.mode in ("auto", "ptt") and (
             early_name == "on" or (early_name == "auto" and model is not None and model[2] == "cuda"))
@@ -4961,6 +4965,7 @@ class Listen:
                     s = memoryview(fr).cast("h")
                     rms = (sum(x * x for x in s) / n) ** 0.5 / 32768.0 * MicAuto.soft
                     peak = max(peak, rms)
+                    steady.append(rms)
                     clipped += sum(1 for x in s if x > 32500 or x < -32500)
                     now = time.monotonic()
                     floor = fl.update(rms, hold=voiced >= 3)
@@ -4977,6 +4982,14 @@ class Listen:
                         last_voice = now
                     emit(t="lvl", v=round(min(1.0, max(0.0, (rms - floor) * 12)), 3))
                     if self.mode == "auto":
+                        # #198 noise escape: the last 750 ms is steady (within 6 dB) and at least 10 dB under
+                        # the turn's speech peak, so it is a fan, not a voice. The three numbers are freefall's
+                        # (src/freefall/audio/vad.py:46-49, MIT); the code is ours. Levels here are linear RMS:
+                        # -10 dB is a factor 10^(-10/20), 6 dB a factor 10^(6/20).
+                        if (spoke and len(steady) == steady.maxlen and CFG.get("noise_escape") is True
+                                and max(steady) <= peak * 10 ** -0.5
+                                and max(steady) <= max(min(steady), 1e-6) * 10 ** 0.3):
+                            reason = "done"
                         if spoke and now - vad_at > 0.4:
                             vad_at = now                # loud music keeps the level up: ask the speech detector too
                             tail = bytes(pcm[-RATE * 2:])
@@ -11741,7 +11754,8 @@ def state_info():
         "bar_edge": CFG.get("bar_edge") if CFG.get("bar_edge") in ("top", "bottom", "left", "right") else "top",
         "cwd": ST.cwd, "cwd_display": pretty_path(ST.cwd), "session": bool(ST.session),
         "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"),
-        "turn_wait": turn_wait_name(), "stt_early": stt_early_name(), "gen": Speaker.gen, "engines": engine_list(),
+        "turn_wait": turn_wait_name(), "stt_early": stt_early_name(),
+        "noise_escape": CFG.get("noise_escape") is True, "gen": Speaker.gen, "engines": engine_list(),
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
@@ -12302,6 +12316,10 @@ class Handler(BaseHTTPRequestHandler):
                     if b["stt_early"] not in ("auto", "on", "off"):
                         return self._json({"error": "Early transcription must be auto, on or off."}, 400)
                     upd["stt_early"] = b["stt_early"]
+                if "noise_escape" in b:
+                    if type(b["noise_escape"]) is not bool:
+                        return self._json({"error": "Noise escape must be a boolean."}, 400)
+                    upd["noise_escape"] = b["noise_escape"]
                 if "root" in b:
                     upd["root_mode"] = bool(b["root"])
                 if upd.get("root_mode") is False:

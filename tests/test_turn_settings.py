@@ -76,3 +76,18 @@ class TurnSettingsTest(_ServerEnv):
                 self.assertEqual(code, 400, got)
                 self.assertEqual(self.stored("stt_early"), "off")
                 self.assertEqual(s.state_info()["stt_early"], "off")
+
+    def test_noise_escape_post_round_trip_and_invalid_values(self):
+        s = self.server
+        self.assertIs(s.DEFAULTS["noise_escape"], False)
+        self.assertEqual(s.SHARED_RULES["noise_escape"], ("bool",))
+        for value in (True, False):
+            got, code = self.post({"noise_escape": value})
+            self.assertEqual(code, 200, got)
+            self.assertIs(got["noise_escape"], value)
+            self.assertIs(self.stored("noise_escape"), value)
+            self.assertIs(s.state_info()["noise_escape"], value)
+        for bad in ("true", 1, None, [], {}):
+            got, code = self.post({"noise_escape": bad})
+            self.assertEqual(code, 400, got)
+            self.assertIs(self.stored("noise_escape"), False)

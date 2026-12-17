@@ -34,6 +34,19 @@ class TurnReplayTest(_ServerEnv):
         text_ev = next(e for e in res.events if e.get("t") == "text")
         self.assertEqual(text_ev["text"], clean.transcript)
 
+    def test_noise_escape_ends_fan_early_without_cutting_speech(self):
+        clips = turn_clips.build_clips()
+        baseline = json.loads(BASELINE_PATH.read_text())
+        fan = next(c for c in clips if c.name == "trailing_word_fan")
+        off = turn_clips.replay_clip(self.server, fan, cfg_overrides={"noise_escape": False})
+        self.assertEqual(off.end_frame, baseline[fan.name]["end_frame"])
+        for clip in clips:
+            res = turn_clips.replay_clip(self.server, clip, cfg_overrides={"noise_escape": True})
+            self.assertFalse(res.early_cutoff, f"{clip.name}: speech cut off at {res.end_frame}")
+        escaped = turn_clips.replay_clip(self.server, fan, cfg_overrides={"noise_escape": True})
+        self.assertLess(escaped.end_frame, baseline[fan.name]["end_frame"],
+                        "the fan clip ends earlier than its baseline frame")
+
     def test_realtime_bench_sleeps_200ms_on_one_second_clip(self):
         clips = turn_clips.build_clips()
         clean = next(c for c in clips if c.name == "clean")
