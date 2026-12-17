@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 210
 intent: intent/2026-12-17-210-consent-scrub.md
 ---
@@ -46,8 +46,15 @@ each point: the existing refusals first, then consent, then the capture.
 | Attachments on a turn | before `attach_prompt` (`:12725`), when the list is not empty |
 | Inline pictures to the bridge | in `run_bridge`, beside the existing picture check (`:7906`), before the send (`:7959`) |
 
-- The last two are a second check at the moment of sending. They catch a yes taken back between the capture
+| Every send of a turn that holds captured material | in the turn's dispatch loop (`:12943`), before each call to a sender, `run_bridge` or `run_claude`, and again before each retry |
+
+- The last three are a second check at the moment of sending. They catch a yes taken back between the capture
   and the send, and any future caller that forgets the first check.
+- The dispatch-loop check (revision F1) exists because direct mode sends through `run_claude`, which never
+  passes `run_bridge`, and because the prompt already holds the screenshot paths and the clipboard text by
+  then. The turn carries one flag, "holds captured material", set when `attach_prompt` added anything or a
+  camera frame was taken. With the flag set and `covered()` false, the turn is refused, nothing is sent, and
+  Nixi says so. A turn without the flag is never checked.
 - Not gated: the phone path (`:10303`), which sends to your own phone through Flux and has its own switch
   (decision 10); ordinary typed and spoken prompts (decision 1).
 - `capture()` and `capture_camera()` themselves stay unchanged, so the phone path keeps working.
@@ -92,8 +99,15 @@ deletes `consent.json` and empties the screenshot folder (`:1498`, `:1553`; deci
     `X-Goog-` signature and credential fields; the parameter name stays);
   - new: JWTs (three dot-joined base64 parts starting `eyJ`);
   - last: any run of 40 or more key characters.
-- **Kept readable (O7).** Before scrubbing, Nix store paths and 40 to 64 character hex ids are set aside, as
-  `PLAIN` does (`:7662`), and put back after. `sha256-...=` hashes are set aside too.
+- **Named credential fields come first (revision F3).** The value of a named credential field is always
+  replaced, whatever it looks like: the signed query fields above (`sig=`, `signature=`, `token=`, `key=`,
+  `access_token=`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Goog-Signature`, `X-Goog-Credential`) and the
+  labelled values (`Authorization:`, `x-api-key`, `api-key`, `password`, `passwd`, `token`, `secret`). A
+  signature that is a 64-character hex string is scrubbed like any other.
+- **Kept readable (O7).** After the named fields are scrubbed and before the remaining shapes run, Nix store
+  paths and 40 to 64 character hex ids that stand elsewhere are set aside, as `PLAIN` does (`:7662`), and put
+  back after. `sha256-...=` hashes are set aside too. So a plain commit id stays readable, and the same
+  characters as the value of `sig=` do not.
 - Status codes, error names and hosts are untouched.
 
 ## Alternatives rejected
@@ -146,6 +160,9 @@ Commands start with `nix develop .#ci -c python3 -B .github/ci/run_tests.py`, wr
   secret values and with each label, host and status code still there. Red: the same test on the parent
   commit.
 - O7: same file: a store path, a 40-character commit id and a `sha256-` hash come through unchanged.
+- Revision F3: same file: one synthetic 64-character hex string appears twice in the fixture log, once as the
+  value of `X-Amz-Signature=` and once alone as a commit id. The first is replaced, with the host, the
+  parameter name and the status code kept; the second comes through unchanged.
 - O8: `RUN test_eleven.py test_eleven_speaker.py` pass unchanged, and `RUN test_consent.py` checks that
   `eleven_on` still needs `confirm: "cloud"`.
 - Gate placement (heavy): `RUN test_consent.py` also covers, each with the fake capture tool and a fake bridge:
@@ -153,9 +170,29 @@ Commands start with `nix develop .#ci -c python3 -B .github/ci/run_tests.py`, wr
   `/api/consent` with the tool token (refused); a reused or expired nonce (refused); names in the request body
   that differ from the computed receivers (ignored); a `consent.json` that cannot be written (nothing sent);
   and the phone path, which still works with no consent.
+- Revision F1 (heavy): `RUN test_consent.py`, with a fake sender in place of `run_claude` and of `run_bridge`:
+  the yes is taken back after the prompt was built and before the send, in direct mode and in Nixi mode, and
+  again between a first send that asks for a retry and the retry. Each time the fake sender receives nothing
+  more and the turn ends with the "nothing was sent" line. A text-only turn with no record is still sent. Red:
+  the direct-mode case on the parent of the fixing commit, where `run_claude` is called.
 - One list of shapes: `RUN test_sessions.py` passes unchanged, and `test_diagnostics_scrub.py` asserts that
   `SECRET_LINE` matches every sample the new list scrubs.
 - Whole suite: CI's main job command, as in recent plans.
+
+## Revision after the Codex plan review
+
+Owner decisions, 2026-12-17. Both come from Codex's review of the draft plan (round 1, findings F1 and F3),
+were confirmed in the code, and change this spec's Design and Verification above.
+
+- **F1. Check consent again before every sender, including `run_claude`.** Before: the second check sat only
+  at `attach_prompt` and inside `run_bridge`. Direct mode does not pass `run_bridge`, and the dispatch loop can
+  send the same prompt again on a retry, so a yes taken back after the prompt was built could still be
+  followed by a send. Now: the turn's dispatch loop checks before each sender call and each retry, for any
+  turn that holds captured material. The check inside `run_bridge` stays.
+- **F3. Named credential fields are always scrubbed, whatever the value looks like.** Before: 40 to 64
+  character hex ids were set aside before any scrubbing, so a signed URL value that happened to be such a
+  string would have stayed readable, against O6. Now: `signature=`, `sig=`, `token=`, `X-Amz-Signature` and
+  the other named fields are scrubbed first; plain hex ids elsewhere stay readable, as O7 asks.
 
 ## Decisions
 

@@ -44,9 +44,6 @@ no notice is needed. No new dependency.
 
 `RUN` below means `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
 
-**Two points are open with the owner and are not settled in this plan** (see Review triage, F1 and F3). Both
-come from the approved spec, so the plan keeps the spec's wording until the owner decides.
-
 **Decisions carried from the intent and the spec:**
 - **Receivers,** computed fresh on every call by `picture_receivers()`:
   - direct mode (`app/server.py:7437`) → Anthropic;
@@ -63,6 +60,11 @@ come from the approved spec, so the plan keeps the spec's wording until the owne
   `capture(kind)` (`:12469`), which also covers an agent-started capture (`:12470`); the webcam before
   `capture_camera` (`:12922`) and after the picture checks (`:12916-12918`); before `attach_prompt` (`:12725`)
   when the list is not empty; in `run_bridge` beside the picture check (`:7906`), before the send (`:7959`).
+- **Before every sender** (spec revision F1, owner 2026-12-17): the turn carries one flag, "holds captured
+  material", set when `attach_prompt` added anything or a camera frame was taken. In the dispatch loop
+  (`:12943`), before each call to `run_bridge` or `run_claude` and before each retry, a flagged turn with
+  `covered()` false is refused: nothing is sent and Nixi says so. A turn without the flag is never checked.
+  The check inside `run_bridge` stays.
 - **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` stay
   as they are.
 - **Asking.** An uncovered path takes no capture. It answers `{"consent": {"receivers", "new", "nonce"}}` and
@@ -92,8 +94,11 @@ come from the approved spec, so the plan keeps the spec's wording until the owne
     signature and credential fields;
   - JWTs (`eyJ`, three parts);
   - last, any run of 40 or more key characters.
-  Before scrubbing, Nix store paths, 40 to 64 character hex ids (`PLAIN`, `:7662`) and `sha256-...=` hashes are
-  set aside, and put back after.
+  **Order** (spec revision F3, owner 2026-12-17): first the named credential fields, always, whatever the
+  value looks like (the signed query fields and the labelled values above; a 64-character hex signature is
+  scrubbed like any other). Then Nix store paths, 40 to 64 character hex ids that stand elsewhere (`PLAIN`,
+  `:7662`) and `sha256-...=` hashes are set aside. Then the remaining shapes run, the 40-character rule last.
+  Then the kept values are put back.
 - **What consent is:** a disclosure the owner answers, not a wall against a hostile agent. The docs say so.
 
 **How the plan applies those decisions** (mechanics the spec left to the plan; none changes a decision):
@@ -139,13 +144,14 @@ run, and a missing function counts only where the step names that exact error.
    list, and the call in `redact`.
    → verify by `RUN test_diagnostics_scrub.py test_sessions.py`: every shape above, each written into a fixture
    log and read back through `diagnostics()`; the kept values; a line with two secrets; the host, the query
-   parameter name and an HTTP status code on the same line survive; `SECRET_LINE` matches every sample;
+   parameter name and an HTTP status code on the same line survive; one synthetic 64-character hex string
+   that appears as the value of `X-Amz-Signature=` is replaced, and the same string alone as a commit id comes
+   through unchanged; `SECRET_LINE` matches every sample;
    `test_sessions.py` passes unchanged. Red: through `diagnostics()` on the parent, the `password=` sample and
    the JWT sample fail "the value is not in the output".
    Deps: none
-   Traps: the order of the set-aside and the signed-value rule is open with the owner (triage F3): implement
-   the order written above and do **not** add a test for a hex string used as a signature until that is
-   settled. Run the 40-character rule last. Write test samples as pieces joined at run time, so no key-shaped
+   Traps: follow the order written above exactly: named fields, set-aside, the other shapes, put back. Run
+   the 40-character rule last. Write test samples as pieces joined at run time, so no key-shaped
    string sits in the repository and the host's push protection stays quiet. Import `server` only under
    `nixi_env`, never the real HOME (#176). Steps 2-4 edit other regions of `app/server.py` at the same time:
    keep the diff inside the named lines. Never stage, commit or push.
@@ -186,24 +192,30 @@ run, and a missing function counts only where the step names that exact error.
    and write the pending question outside the lock.
    Skills: none
 
-4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12943`, `:7896-7960`; `tests/test_consent.py`,
-   `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the event on the bus, the refusal text
+4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7896-7960`; `tests/test_consent.py`,
+   `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the check before every sender, the
+   event on the bus, the refusal text
    for an agent-started capture, and the webcam turn waiting on the server as "Who resumes what" says.
    → verify by `RUN test_consent.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py
    test_stage_actions.py test_whatsapp.py`:
    - every gated path asks first and captures nothing; the existing refusals still come first;
    - a yes taken back between capture and send stops the send in `run_bridge`, also on its retry (`:12943`):
      the fake bridge receives no picture;
+   - before every sender, with a fake in place of `run_claude` and of `run_bridge`: the yes is taken back
+     after the prompt was built and before the send, in direct mode and in Nixi mode, and again between a
+     first send that answers `retry_fresh` and the retry; each time the fake receives nothing more and the
+     turn ends with the "nothing was sent" line; a text-only turn with no record is still sent;
    - a waiting webcam turn: after yes exactly one `capture_camera` call and one send; after no, after 60
      seconds and after Stop the turn ends with zero captures and zero sends; the page-side repeat does not
      start a second turn;
    - O4 as the Done-when row says, through bridged camera turns;
    - the phone path works with no record; text prompts are untouched.
-   Red: on the parent the "capture is not called" case fails, because `capture` runs at once.
+   Red: on the parent the "capture is not called" case fails, because `capture` runs at once, and the
+   direct-mode case fails "the sender was not called", because `run_claude` is called.
    Deps: 3
-   Traps: read `covered()` again at the send in `run_bridge`, not only at capture time. The direct-mode send
-   (`run_claude`) has no second check in the approved spec; that is open with the owner (triage F1): do not
-   add one, and do not claim it. Inventory the six test files that reach capture paths (`test_camera.py`,
+   Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
+   time. Set the flag where the material enters the prompt, not by searching the prompt text. Inventory the
+   six test files that reach capture paths (`test_camera.py`,
    `test_capture_nixi.py`, `test_mail.py`, `test_phone.py`, `test_stage_actions.py`, `test_whatsapp.py`): where
    a test reaches a gate, give its `nixi_env` an accepted record in set-up; do not weaken the gate, and list
    each file you changed under Deviations if it is not the first two. Reuse the turn's existing approval wait
@@ -269,17 +281,15 @@ stored state.
 
 - codex-plan r1: 8 findings
 - codex-plan r1 F1 [blocker] withdrawal can miss a send: direct mode calls `run_claude` without passing
-  `run_bridge`, and the prompt already holds the captured paths and clipboard text => not changed: confirmed
-  in the code (`app/server.py:12943`), but the approved spec lists the second check in `run_bridge` and at
-  `attach_prompt` only; a check before every sender is a new gate, so it goes back to the owner. The
-  `run_bridge` retry part is fixed (step 4 tests the retry)
+  `run_bridge`, and the prompt already holds the captured paths and clipboard text => fixed (owner decision
+  2026-12-17, spec revision F1: "Before every sender" in the decisions; step 4 adds the dispatch-loop check
+  and tests direct mode, Nixi mode and the retry)
 - codex-plan r1 F2 [blocker] concurrent consent requests had conflicting rules => fixed ("One pending
   question", "One lock", "Who resumes what"; simultaneous requests, yes against withdraw, and the waiting
   webcam turn with yes, no, expiry and Stop are tested in steps 3 and 4)
 - codex-plan r1 F3 [blocker] a signed query value can be a 64-character hex string, which the set-aside rule
-  would keep => not changed: confirmed, but the approved spec says these ids are set aside before scrubbing;
-  giving credential fields precedence changes that sentence, so it goes back to the owner. Step 1 implements
-  the spec's order and leaves that one case untested until then
+  would keep => fixed (owner decision 2026-12-17, spec revision F3: named credential fields are scrubbed
+  first; the "Order" paragraph and a same-string-twice case in step 1)
 - codex-plan r1 F4 [blocker] the O4 check stopped at `new` and used `/api/capture`, which refuses in Nixi mode
   => fixed (O4 runs through bridged camera turns, accepts the second receiver and checks both agents after;
   "What a yes stores")
