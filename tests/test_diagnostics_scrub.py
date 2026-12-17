@@ -66,3 +66,13 @@ class DiagnosticsScrubTest(_ServerEnv):
                  "{'x-api-key': '" + value + "'}", "headers={'Authorization': 'Basic " + value + "'}"]
         report = "\n".join(self.report(lines))
         self.assertNotIn(value, report)
+
+    def test_json_quoted_digest_header_is_scrubbed_whole(self):
+        # #213 Codex review: a JSON-encoded Digest value has escaped quotes and spaces inside it.
+        import json
+        secret = "Fkx9Q" + "resp" * 4
+        header = 'Digest username="John Doe", realm="test", nonce="abc", response="' + secret + '"'
+        report = "\n".join(self.report([json.dumps({"Authorization": header}),
+                                        str({"Authorization": header})]))
+        self.assertNotIn(secret, report)
+        self.assertNotIn("John Doe", report)
