@@ -1,4 +1,4 @@
-"""Headless-Chromium page tests for Settings -> Voice turn_wait and the desktop timing stage (#198 step 6).
+"""Headless-Chromium page tests for Settings -> Voice turn_wait, stt_early, noise_escape and desktop timing (#198 steps 6, 10).
 
 Stubs the server in-process so the page tests run independently of app/server.py. Starts headless Chromium only
 through _browser.start_browser (--disable-gpu, #138/#184). Skipped without node and chromium."""
@@ -70,7 +70,12 @@ const initial = await ev(`
   const row = document.querySelector('#turnWaitChips')?.closest('.row');
   const help = row?.querySelector('.h')?.textContent?.trim() || '';
   const chips = [...document.querySelectorAll('#turnWaitChips button')].map(b => [b.dataset.turnWait, b.textContent.trim(), b.classList.contains('on'), b.getAttribute('aria-pressed')]);
-  return { help, chips };
+  const earlyRow = document.querySelector('#sttEarlyChips')?.closest('.row');
+  const earlyHelp = earlyRow?.querySelector('.h')?.textContent?.trim() || '';
+  const earlyChips = [...document.querySelectorAll('#sttEarlyChips button')].map(b => [b.dataset.sttEarly, b.textContent.trim(), b.classList.contains('on'), b.getAttribute('aria-pressed')]);
+  const noiseEl = document.querySelector('#noiseEscapeSw');
+  const noiseHelp = noiseEl?.closest('.tg')?.querySelector('small')?.textContent?.trim() || '';
+  return { help, chips, earlyHelp, earlyChips, noiseExists: !!noiseEl, noiseChecked: !!noiseEl?.checked, noiseHelp };
 `);
 
 if (!initial.help) throw new Error("turn_wait row has no help line");
@@ -78,6 +83,14 @@ const expectedInit = [["relaxed", "Relaxed", false, "false"], ["normal", "Normal
 if (JSON.stringify(initial.chips) !== JSON.stringify(expectedInit)) {
   throw new Error("unexpected initial turn_wait chips: " + JSON.stringify(initial.chips));
 }
+if (!initial.earlyHelp) throw new Error("stt_early row has no help line");
+const expectedEarlyInit = [["auto", "Auto", true, "true"], ["on", "On", false, "false"], ["off", "Off", false, "false"]];
+if (JSON.stringify(initial.earlyChips) !== JSON.stringify(expectedEarlyInit)) {
+  throw new Error("unexpected initial stt_early chips: " + JSON.stringify(initial.earlyChips));
+}
+if (!initial.noiseExists) throw new Error("noise_escape switch missing");
+if (initial.noiseChecked) throw new Error("noise_escape switch should start unchecked");
+if (!initial.noiseHelp) throw new Error("noise_escape switch has no help line");
 
 for (const val of ["relaxed", "quick", "normal"]) {
   await ev(`document.querySelector('#turnWaitChips button[data-turn-wait="${val}"]').click(); return 1;`);
@@ -92,17 +105,48 @@ for (const val of ["relaxed", "quick", "normal"]) {
   }
 }
 
+for (const val of ["on", "off", "auto"]) {
+  await ev(`document.querySelector('#sttEarlyChips button[data-stt-early="${val}"]').click(); return 1;`);
+  for (let i = 0; i < 40; i++) {
+    const on = await ev(`return document.querySelector('#sttEarlyChips button[data-stt-early="${val}"]').classList.contains('on') && info.stt_early === "${val}"`);
+    if (on) break;
+    await sleep(50);
+  }
+  const active = await ev(`return [...document.querySelectorAll('#sttEarlyChips button.on')].map(b => b.dataset.sttEarly)`);
+  if (JSON.stringify(active) !== JSON.stringify([val])) {
+    throw new Error(`expected active stt_early chip ${val}, got ${JSON.stringify(active)}`);
+  }
+}
+
+for (const want of [true, false]) {
+  await ev(`document.querySelector('#noiseEscapeSw').click(); return 1;`);
+  for (let i = 0; i < 40; i++) {
+    const ok = await ev(`return document.querySelector('#noiseEscapeSw').checked === ${want} && info.noise_escape === ${want}`);
+    if (ok) break;
+    await sleep(50);
+  }
+  const checked = await ev(`return document.querySelector('#noiseEscapeSw').checked`);
+  if (checked !== want) {
+    throw new Error(`expected noiseEscapeSw.checked=${want}, got ${checked}`);
+  }
+}
+
 for (const [w, h] of [[440, 520], [700, 800]]) {
   await view(w, h);
   await sleep(100);
   const fit = await ev(`
     const bd = document.querySelector('#set .bd');
-    const chips = document.querySelector('#turnWaitChips');
-    chips.scrollIntoView({ block: 'nearest' });
-    const br = bd.getBoundingClientRect(), cr = chips.getBoundingClientRect();
-    return { overflow: bd.scrollWidth > bd.clientWidth + 1, leftOk: cr.left >= br.left - 1, rightOk: cr.right <= br.right + 1, width: Math.round(cr.width) };
+    const br = bd.getBoundingClientRect();
+    const checks = ['#turnWaitChips', '#sttEarlyChips', '#noiseEscapeSw'].map(sel => {
+      const el = document.querySelector(sel);
+      const box = sel === '#noiseEscapeSw' ? el.closest('.row') : el;
+      box.scrollIntoView({ block: 'nearest' });
+      const r = box.getBoundingClientRect();
+      return { sel, leftOk: r.left >= br.left - 1, rightOk: r.right <= br.right + 1, width: Math.round(r.width) };
+    });
+    return { overflow: bd.scrollWidth > bd.clientWidth + 1, checks };
   `);
-  if (fit.overflow || !fit.leftOk || !fit.rightOk || fit.width <= 0) {
+  if (fit.overflow || fit.checks.some(c => !c.leftOk || !c.rightOk || c.width <= 0)) {
     throw new Error(`panel-voice fit failed at ${w}x${h}: ${JSON.stringify(fit)}`);
   }
 }
@@ -138,6 +182,8 @@ def _start_stub():
     lock = threading.Lock()
     state = {
         "turn_wait": "normal",
+        "stt_early": "auto",
+        "noise_escape": False,
         "idle_mode": "off",
         "update_check": False,
         "tts_choice": "off",
@@ -259,6 +305,10 @@ class TurnSettingsFitTest(unittest.TestCase):
 
             turn_waits = [p["turn_wait"] for p in settings_posts if "turn_wait" in p]
             self.assertEqual(turn_waits, ["relaxed", "quick", "normal"])
+            stt_earlies = [p["stt_early"] for p in settings_posts if "stt_early" in p]
+            self.assertEqual(stt_earlies, ["on", "off", "auto"])
+            noise_escapes = [p["noise_escape"] for p in settings_posts if "noise_escape" in p]
+            self.assertEqual(noise_escapes, [True, False])
 
             by_req = {}
             for sample in timing_posts:
