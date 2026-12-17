@@ -77,6 +77,8 @@ def run(tests, f, deadline):
         rt.mkdir(mode=0o700)
         env = {**os.environ, "HOME": str(home), "XDG_RUNTIME_DIR": str(rt)}   # never the runner's own HOME
         env.pop("DBUS_SESSION_BUS_ADDRESS", None)                               # never the runner's own session bus (#107)
+        for v in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"):
+            env.pop(v, None)                                                    # never the runner's own desktop (#208)
         with open(log, "w") as out:   # a file, not a pipe: a leftover child holding it can't stall us
             p = subprocess.Popen([sys.executable, "-B", __file__, "--child", tests, f.name, str(report)],
                                  cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,

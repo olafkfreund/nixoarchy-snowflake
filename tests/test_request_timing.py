@@ -42,6 +42,51 @@ assert.equal(failed.transcript,'unavailable');
 assert.equal(failed.audio,'unavailable');
 """], check=True)
 
+    def test_desktop_stage_first_completed_wins_and_absent_otherwise(self):
+        page = (Path(__file__).resolve().parents[1] / 'app/static/index.html').read_text()
+        start = page.index('let lastTiming=')
+        code = page[start:page.index('async function send(', start)]
+        subprocess.run(['node', '-e', """
+const assert=require('node:assert/strict');
+const posted=[];
+const post=async(path,body)=>{ posted.push([path,body]); return {}; };
+let now=100; const performance={now:()=>now};
+""" + code + """
+(async()=>{
+  const t=beginTiming('typed');
+  await timingWrite;
+  assert.equal('desktop' in posted[0][1], false);
+
+  now=120;
+  desktopTiming(t,{t:'tool',name:'click',desktop:true,status:'pending'});
+  desktopTiming(t,{t:'tool',name:'click',desktop:true,status:'failed'});
+  desktopTiming(t,{t:'tool',name:'click',desktop:'true',status:'completed'});
+  desktopTiming(t,{t:'tool',name:'click',desktop:1,status:'completed'});
+  desktopTiming(t,{t:'tool',name:'click',status:'completed'});
+  await timingWrite;
+  assert.equal(t.desktop,'unavailable');
+  assert.equal(posted.length,1);
+
+  now=145;
+  desktopTiming(t,{t:'tool',name:'click',desktop:true,status:'completed'});
+  now=190;
+  desktopTiming(t,{t:'tool',name:'type',desktop:true,status:'completed'});
+  await timingWrite;
+  assert.equal(t.desktop,45);
+  assert.equal(posted.length,2);
+  assert.equal(posted[1][0],'/api/request-timing');
+  assert.equal(posted[1][1].desktop,45);
+
+  const cancelled=beginTiming('typed');
+  cancelled.cancelled=true;
+  now=210;
+  desktopTiming(cancelled,{t:'tool',name:'click',desktop:true,status:'completed'});
+  await timingWrite;
+  assert.equal(cancelled.desktop,'unavailable');
+  assert.equal('desktop' in posted[posted.length-1][1], false);
+})().catch(e=>{ console.error(e); process.exit(1); });
+"""], check=True)
+
 
 class ServerTimingTest(_ServerEnv):
     def test_report_includes_only_current_request_metadata(self):

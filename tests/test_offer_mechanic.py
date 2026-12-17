@@ -24,7 +24,7 @@ class OfferMechanicTest(_ServerEnv):
         with mock.patch.object(self.s, "location", return_value={"chosen": False}), \
                 mock.patch.dict(self.s.CFG, {"answer_stages": False}):
             self.s.run_bridge("Run bash", lambda **event: events.append(event))
-        return [event for event in events if event["t"] != "result"]
+        return [event for event in events if event["t"] not in ("result", "steering")]   # (the turn-start steering flag, #196)
 
     def test_guide_refusal_status(self):
         self.assertEqual(self.run_turn({"type": "status", "text": REFUSAL}),

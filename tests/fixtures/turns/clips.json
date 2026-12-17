@@ -1,0 +1,56 @@
+[
+  {
+    "file": "clean_terminal.wav",
+    "name": "clean_terminal",
+    "kind": "clean",
+    "text": "Open the terminal on workspace two.",
+    "end_frame": 57,
+    "speech_seconds": 1.95,
+    "frames": 117
+  },
+  {
+    "file": "clean_weather.wav",
+    "name": "clean_weather",
+    "kind": "clean",
+    "text": "What is the weather like tomorrow morning?",
+    "end_frame": 61,
+    "speech_seconds": 2.09,
+    "frames": 121
+  },
+  {
+    "file": "pause_window.wav",
+    "name": "pause_window",
+    "kind": "mid_pause",
+    "text": "Move this window to the left and make it a little wider.",
+    "end_frame": 96,
+    "speech_seconds": 2.92,
+    "frames": 157
+  },
+  {
+    "file": "pause_note.wav",
+    "name": "pause_note",
+    "kind": "mid_pause",
+    "text": "Start a new note called shopping list.",
+    "end_frame": 79,
+    "speech_seconds": 2.24,
+    "frames": 139
+  },
+  {
+    "file": "trail_volume.wav",
+    "name": "trail_volume",
+    "kind": "trailing_word",
+    "text": "Turn the volume down a bit please.",
+    "end_frame": 65,
+    "speech_seconds": 2.02,
+    "frames": 125
+  },
+  {
+    "file": "trail_commits.wav",
+    "name": "trail_commits",
+    "kind": "trailing_word",
+    "text": "Show me the last three commits now.",
+    "end_frame": 68,
+    "speech_seconds": 2.13,
+    "frames": 128
+  }
+]

@@ -251,6 +251,8 @@ DEFAULTS = {
     "barge_in": True,
     # for this many seconds after he stops talking, just talk — no "hey Nixi" needed (0 = off)
     "follow_up": 4,
+    # how long a pause ends your turn: relaxed | normal | quick (quick answers sooner, but may cut you off mid-thought)
+    "turn_wait": "normal",
     # context: he tracks how full Claude's memory of the chat is; past `compact_at` he writes himself a short note and
     # starts a fresh chat from it (so a long session can't quietly eat your usage). Off = only warn.
     "auto_compact": True,
@@ -335,7 +337,7 @@ SHARED_RULES = {
         ("whisper_model", ("auto", "tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium")),
         ("presence", ("orb", "bar")), ("bar_edge", ("top", "bottom", "left", "right")),
         ("language", ("en", "nb", "pl")), ("tts", ("auto", "kokoro", "piper", "espeak", "elevenlabs", "off")),
-        ("tts_fallback", ("auto", "kokoro", "piper", "espeak")),
+        ("tts_fallback", ("auto", "kokoro", "piper", "espeak")), ("turn_wait", ("relaxed", "normal", "quick")),
         ("voice", ("girl", "cute", "guy", "deep", "british", "story", "robot")),
         ("pupil_style", ("slit", "circle", "dot")), ("idle_mode", ("off", "shrink", "doze")),
         ("code_face", ("you", "him")), ("water_every", (0, 45, 60, 90)))},
@@ -568,6 +570,7 @@ class State:
         self.last_you = ""                         # the last request, for "continue in nixi" (nixi mode keeps no history)
         self.stage_run_tok = None                  # …and the item it belongs to, so a denial can say which one
         self.stage_run = None                      # the one command a stage's Run may ask for (#144): any other permission is denied
+        self.steer_turn = None
         self.send_watch = None
         self.active_turn = None
 
@@ -746,9 +749,12 @@ def sync_autostart():
 stage_request = contextvars.ContextVar("stage_request", default=None)
 
 
+REQUEST_ID = re.compile(r"[a-f0-9-]{36}:[1-9][0-9]{0,15}")
+
+
 def request_id(body):
     rid = body.get("request_id")
-    return rid if isinstance(rid, str) and re.fullmatch(r"[a-f0-9-]{36}:[1-9][0-9]{0,15}", rid) else None
+    return rid if isinstance(rid, str) and REQUEST_ID.fullmatch(rid) else None
 
 
 class Bus:
@@ -4613,6 +4619,17 @@ def stt_names():
     return names
 
 
+# #198: what Whisper writes for sounds that are not words: [BLANK_AUDIO], (music), *coughs*, ♪. (Idea from freefall, MIT;
+# the code is ours.) A star must touch its word, so "2 * 3 * 4" keeps its numbers.
+NOISE_TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*\s][^*]*\*|♪")
+
+
+def strip_noise_tags(text: str) -> str:
+    """Speech-to-text output without its noise tags → "" when no letter or digit is left."""
+    out = " ".join(NOISE_TAGS.sub(" ", text).split())
+    return out if any(c.isalnum() for c in out) else ""
+
+
 def run_whisper(audio, beam=None, hint=None) -> str:
     """Transcribe; if the GPU path blows up at run time (missing CUDA libs etc.), drop to CPU for good."""
     global _whisper, _stt, _cpu_stt_ms
@@ -4645,6 +4662,7 @@ def run_whisper(audio, beam=None, hint=None) -> str:
         out = " ".join(s.text.strip() for s in segs).strip()      # segments are lazy: errors surface here
         if started is not None:
             _cpu_stt_ms = round((time.monotonic() - started) * 1000)
+        out = strip_noise_tags(out)
         # whisper sometimes "hears" the hint or filler on near-silence
         noise = {"en": ("you", "thank you", "thanks for watching", "bye"),
                  "nb": ("teksting av", "takk for meg"),
@@ -4684,6 +4702,20 @@ def transcribe_pcm(pcm: bytes, **kw) -> str:
     if len(pcm) < 16000 * 2 * 0.3:          # < 0.3 s: nothing worth sending
         return ""
     return run_whisper(pcm_audio(pcm), **kw)
+
+
+# #198: how long a pause ends the turn → ((Listen level wait, Listen detector wait), (Wake level, Wake detector)), seconds.
+# "normal" is what these loops always used.
+TURN_WAITS = {"relaxed": ((1.6, 2.0), (0.9, 1.6)), "normal": ((1.2, 1.6), (0.7, 1.3)), "quick": ((0.8, 1.2), (0.5, 1.0))}
+
+
+def turn_wait_name():
+    value = CFG.get("turn_wait")                    # a hand-edited config may hold any JSON value
+    return value if isinstance(value, str) and value in TURN_WAITS else "normal"
+
+
+def turn_wait(wake=False):
+    return TURN_WAITS[turn_wait_name()][bool(wake)]
 
 
 def speech_seconds(pcm: bytes) -> float:
@@ -4922,7 +4954,8 @@ class Listen:
                                 vad_last = now - (len(tail) / (RATE * 2) - e)
                             elif e is False:
                                 vad_last = now
-                        if spoke and (now - last_voice > 1.2 or now - vad_last > 1.6):
+                        quiet, vad_quiet = turn_wait()
+                        if spoke and (now - last_voice > quiet or now - vad_last > vad_quiet):
                             reason = "done"
                         elif not spoke and now - t0 > 8:
                             reason, self.cancel = "nospeech", True
@@ -5417,7 +5450,8 @@ class Wake:
                                 vad_last = now - (len(tail) / (RATE * 2) - e)
                             elif e is False:
                                 vad_last = now
-                        if now - last_voice > 0.7 or now - vad_last > 1.3 or len(seg) > RATE * 2 * 12:
+                        quiet, vad_quiet = turn_wait(wake=True)
+                        if now - last_voice > quiet or now - vad_last > vad_quiet or len(seg) > RATE * 2 * 12:
                             in_speech = False
                             if len(seg) > RATE * 2 * 0.35:
                                 cls.check(bytes(seg), started)
@@ -7573,6 +7607,7 @@ class Bridge:
         self.proc = None
         self.lock = threading.Lock()
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
+        self.steering = False
 
     def env(self):
         e = {k: v for k, v in os.environ.items() if k not in self.NOT_PASSED}
@@ -7608,6 +7643,7 @@ class Bridge:
                     continue
                 if isinstance(o, dict) and o.get("type") == "ready":
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
+                    self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
                     return p
                 if isinstance(o, dict) and o.get("type") == "fatal":
                     self.close()
@@ -7629,6 +7665,7 @@ class Bridge:
     def close(self):
         APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
         p, self.proc, self.images = self.proc, None, None
+        self.steering = False
         if not p or p.poll() is not None:
             return
         try:
@@ -7648,6 +7685,7 @@ class Bridge:
 
 
 BRIDGE = Bridge()
+STEER_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------- agent sessions (#95)
@@ -7893,7 +7931,7 @@ def show_agent(session, pane, turn):
         pass
 
 
-def run_bridge(prompt, emit, images=None, expect=None):
+def run_bridge(prompt, emit, images=None, expect=None, rid=None):
     """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done". A picture goes only to
     `expect`, the bridge whose "ready" said it can see pictures (#187)."""
     with WATCH_LOCK:
@@ -7903,6 +7941,7 @@ def run_bridge(prompt, emit, images=None, expect=None):
     except OSError as e:
         emit(t="error", text=f"Couldn't start the nixi bridge: {e}")
         return "done"
+    emit(t="steering", on=BRIDGE.steering)
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
         return "done"
@@ -7956,61 +7995,84 @@ def run_bridge(prompt, emit, images=None, expect=None):
     cur = STAGES.current() if stages_on() and ST.stage_run is None else None
     if cur and cur["kind"] == "day" and cur.get("note") and cur.get("date") == time.strftime("%Y-%m-%d"):        # a question while the desk is open: the agent gets that desk's own summary, once, here only
         note += cur["note"] + "\n\n"
-    BRIDGE.send({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})})
-    mid = None
-    for line in p.stdout:
-        try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        ty = o.get("type") if isinstance(o, dict) else None
-        if ty == "text":
-            if mid is not None and o.get("messageId") != mid:
-                emit(t="break")
-            mid = o.get("messageId")
-            emit(t="delta", text=str(o.get("text") or ""))
-        elif ty == "tool":
-            focus = None
-            with WATCH_LOCK:
-                w = ST.send_watch
-                if (w and w["armed"] and w["turn"] == my_turn and o.get("toolCallId") == w["id"]
-                        and o.get("status") in ("completed", "failed")):
-                    ST.send_watch = None
-                    if o["status"] == "completed":
-                        focus = (w["session"], w["pane"], w["turn"])
-            if focus:
-                threading.Thread(target=show_agent, args=focus, daemon=True).start()
-            emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""))
-        elif ty == "permission":
-            with WATCH_LOCK:
-                w = ST.send_watch
-            threading.Thread(target=approve, args=(o, w), daemon=True).start()
-        elif ty == "status":
-            text = str(o.get("text") or "")
-            emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
-        elif ty == "notice":
-            emit(t="status", text=str(o.get("text") or ""))
-        elif ty == "done":
-            if ST.stopped:
-                emit(t="stopped")
-            else:
-                emit(t="result", text="", is_error=False)
-            return "done"
-        elif ty == "error":
-            emit(t="error", text=str(o.get("message") or "error"))
-            return "done"
-        elif ty == "fatal":
-            emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
-            BRIDGE.close()
-            return "done"
-        elif ty == "diagnostic":
-            print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
-    if ST.stopped:
-        emit(t="stopped")
-    else:
-        emit(t="error", text="The nixi bridge exited.")
-    BRIDGE.close()
-    return "done"
+    if not BRIDGE.send({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})}):
+        emit(t="error", text="Couldn't send the prompt to the nixi bridge.")
+        return "done"
+    turn = None
+    try:
+        if isinstance(rid, str) and REQUEST_ID.fullmatch(rid):
+            turn = {"rid": rid, "proc": p, "ids": set()}
+            with STEER_LOCK:
+                ST.steer_turn = turn
+        mid = None
+        for line in p.stdout:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            ty = o.get("type") if isinstance(o, dict) else None
+            if ty == "ack" and o.get("of") == "steer":
+                steer_id = o.get("id")
+                with STEER_LOCK:
+                    if turn is None or not isinstance(steer_id, str) or steer_id not in turn["ids"]:
+                        continue
+                    turn["ids"].remove(steer_id)
+                emit(t="steered", id=steer_id, ok=o.get("ok") is True and o.get("outcome") == "injected",
+                     text=str(o.get("message") or ""))
+            elif ty == "text":
+                if mid is not None and o.get("messageId") != mid:
+                    emit(t="break")
+                mid = o.get("messageId")
+                emit(t="delta", text=str(o.get("text") or ""))
+            elif ty == "tool":
+                focus = None
+                with WATCH_LOCK:
+                    w = ST.send_watch
+                    if (w and w["armed"] and w["turn"] == my_turn and o.get("toolCallId") == w["id"]
+                            and o.get("status") in ("completed", "failed")):
+                        ST.send_watch = None
+                        if o["status"] == "completed":
+                            focus = (w["session"], w["pane"], w["turn"])
+                if focus:
+                    threading.Thread(target=show_agent, args=focus, daemon=True).start()
+                # desktop (#198): the bridge marks calls to ai-mirror's acting tools (nixi-nixarchy#259). Older bridges never
+                # send it; only a real `true` is passed on, and the page's request clock uses it.
+                emit(t="tool", name=str(o.get("title") or "tool"), detail="", id="", input=None, status=str(o.get("status") or ""),
+                     **({"desktop": True} if o.get("desktop") is True else {}))
+            elif ty == "permission":
+                with WATCH_LOCK:
+                    w = ST.send_watch
+                threading.Thread(target=approve, args=(o, w), daemon=True).start()
+            elif ty == "status":
+                text = str(o.get("text") or "")
+                emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
+            elif ty == "notice":
+                emit(t="status", text=str(o.get("text") or ""))
+            elif ty == "done":
+                if ST.stopped:
+                    emit(t="stopped")
+                else:
+                    emit(t="result", text="", is_error=False)
+                return "done"
+            elif ty == "error":
+                emit(t="error", text=str(o.get("message") or "error"))
+                return "done"
+            elif ty == "fatal":
+                emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
+                BRIDGE.close()
+                return "done"
+            elif ty == "diagnostic":
+                print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
+        if ST.stopped:
+            emit(t="stopped")
+        else:
+            emit(t="error", text="The nixi bridge exited.")
+        BRIDGE.close()
+        return "done"
+    finally:
+        with STEER_LOCK:
+            if ST.steer_turn is turn:
+                ST.steer_turn = None
 
 
 THUMBS = {}                                              # posters of the stage on screen, by token (dropped with the stage)
@@ -11409,7 +11471,7 @@ def update_request_timing(body):
     if not rid or body.get("input") not in ("typed", "voice") or body.get("route") not in ("local", "plugin", "agent", "unavailable"):
         return
     sample = {"request_id": rid, "input": body["input"], "route": body["route"], "cancelled": body.get("cancelled") is True}
-    for stage in ("transcript", "visible", "audio"):
+    for stage in ("transcript", "visible", "audio", "desktop"):
         if stage == "transcript" and sample["input"] == "typed":
             continue
         ms = body.get(stage)
@@ -11445,6 +11507,8 @@ def diagnostics():
             ms = timing.get(stage)
             add(f"first {stage}", f"{ms} ms" if ms is not None else
                 "skipped" if stage == "transcript" and timing["input"] == "typed" else "unavailable")
+        if timing.get("desktop") is not None:       # only when the agent acted on the desktop; no line otherwise
+            add("first desktop action", f"{timing['desktop']} ms")
     else:
         add("last request", "unavailable")
     add("system", platform.platform())
@@ -11477,7 +11541,7 @@ def diagnostics():
     add("mic", f"device: {CFG.get('mic_device') or 'system default'}")
     add("mic auto-level", f"{'on' if CFG.get('mic_auto', True) else 'off'}, boost {MicAuto.soft:.1f}x, last voice peak "
                           + ("-" if MicAuto.last_peak is None else f"{MicAuto.last_peak:.3f}"))
-    add("settings", ", ".join(f"{k}={CFG.get(k)}" for k in ("trust", "wake_word", "barge_in", "follow_up", "tts",
+    add("settings", ", ".join(f"{k}={CFG.get(k)}" for k in ("trust", "wake_word", "barge_in", "follow_up", "turn_wait", "tts",
                                                              "whisper_model", "model", "hover", "update_check")))
     try:
         log = (DATA_DIR / "server.log").read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
@@ -11599,13 +11663,14 @@ def state_info():
                                       "agent_approvals", "notify_details", "notify_sound")},
         "look_presets": LOOK_PRESETS, "look_preset_undo": bool(preset_undo(local)),
         "local_notification_apps": app_overrides,
-        "bridge": BRIDGED, "theme": THEME,
+        "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
         "bar_edge": CFG.get("bar_edge") if CFG.get("bar_edge") in ("top", "bottom", "left", "right") else "top",
         "cwd": ST.cwd, "cwd_display": pretty_path(ST.cwd), "session": bool(ST.session),
-        "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"), "gen": Speaker.gen, "engines": engine_list(),
+        "tts": tts_engine() or (tts_engine(local=True) if CFG["tts"] == "elevenlabs" else None), "tts_choice": CFG["tts"], "tts_fallback": CFG.get("tts_fallback", "auto"),
+        "turn_wait": turn_wait_name(), "gen": Speaker.gen, "engines": engine_list(),
         "eleven": {"key": eleven.has_key(), "on": CFG.get("eleven_on") is True, "voice": CFG.get("eleven_voice") or "",
                    "used_today": eleven.today()["used"], "cap": eleven_cap(), "voices": evoices, "error": eerr},
         "mic": bool(mic_cmds(check=False)), "stt": "ready" if _whisper else (_whisper_err or "loading"),
@@ -12029,6 +12094,33 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/stop":
                 stop_proc()
                 return self._json({"ok": True})
+            if p == "/api/steer":
+                try:
+                    body = json.loads(self._body() or b"{}")
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    return self._json({"sent": False, "error": "Invalid steer request."}, 409)
+                rid = request_id(body)
+                text = body["text"].strip() if isinstance(body.get("text"), str) else ""
+                with STEER_LOCK:
+                    turn = ST.steer_turn
+                    if not rid or turn is None or turn["rid"] != rid or turn["proc"] is not BRIDGE.proc:
+                        error = "That turn is no longer running."
+                    elif not BRIDGED or not BRIDGE.steering or not BRIDGE.alive() or ST.stopped or ST.stage_run is not None:
+                        error = "This turn can't be steered."
+                    elif not 1 <= len(text) <= 2000:
+                        error = "Send between 1 and 2000 characters."
+                    else:
+                        steer_id = secrets.token_hex(8)
+                        turn["ids"].add(steer_id)
+                        error = None
+                        if not BRIDGE.send({"type": "steer", "id": steer_id, "text": text}):
+                            turn["ids"].remove(steer_id)
+                            error = "Couldn't send to the nixi bridge."
+                if error:
+                    return self._json({"sent": False, "error": error}, 409)
+                return self._json({"sent": True, "id": steer_id})
             if p == "/api/request-timing":
                 update_request_timing(json.loads(self._body() or b"{}"))
                 return self._json({"ok": True})
@@ -12131,6 +12223,10 @@ class Handler(BaseHTTPRequestHandler):
                 bad = voice_settings(b, upd)
                 if bad:
                     return self._json({"error": bad}, 400)
+                if "turn_wait" in b:
+                    if not isinstance(b["turn_wait"], str) or b["turn_wait"] not in TURN_WAITS:
+                        return self._json({"error": "The pause setting must be relaxed, normal or quick."}, 400)
+                    upd["turn_wait"] = b["turn_wait"]
                 if "root" in b:
                     upd["root_mode"] = bool(b["root"])
                 if upd.get("root_mode") is False:
@@ -12940,7 +13036,7 @@ class Handler(BaseHTTPRequestHandler):
                     emit(t="done")
                     return
             for _ in range(3):
-                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge) if BRIDGED
+                r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge, request_id(body)) if BRIDGED
                      else run_claude(prompt, emit, partial))
                 if r == "retry_nopartial":
                     partial = False
