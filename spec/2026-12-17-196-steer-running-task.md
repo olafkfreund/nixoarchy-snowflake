@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 196
 intent: intent/2026-12-17-196-steer-running-task.md
 ---
@@ -132,3 +132,35 @@ intent: intent/2026-12-17-196-steer-running-task.md
   paths are untouched (`:6550`, `nixi-companion cancel`).
 - **O5.** The page test: with `info.bridge` false, or `info.steering` false, busy input ticks today's
   "one sec" line and posts nothing.
+
+## Revision after the Codex plan review (2026-12-17)
+
+The plan review found that the design above can't tell one turn or one steer from another. These decisions
+replace the matching parts above; the rest stands.
+
+1. **A steer targets one bridge turn, not the lock.** `ST.lock` is also held by `/api/memory`'s remember and
+   by `/mechanic`/`/guide` (`app/server.py:12521`, `:12737`), so a held lock doesn't mean a turn is running.
+   - `run_bridge` takes the turn's `request_id` (passed from `/api/ask`). After it sends the prompt, it records
+     `ST.steer_turn = {rid, proc, ids}` under a small `STEER_LOCK`, and clears it on every way out.
+   - `/api/steer {text, request_id}` sends only when `ST.steer_turn` exists, its `rid` matches, and its `proc`
+     is `BRIDGE.proc` and alive, plus the earlier conditions (steering on, not stopped, no stage run, 1-2000
+     characters). It still never takes `ST.lock` or reads stdout.
+2. **Each steer has an id, echoed by the bridge.** `/api/steer` makes a random id and adds it to the turn's
+   `ids`. It sends `{"type":"steer","id":…,"text":…}` and answers `{"sent": true, "id": …}`.
+   - The bridge's `steer` ack echoes `id` (the one bridge change grows by this field).
+   - The turn reader maps only an ack whose `id` is in its own turn's `ids`, and removes it. Any other steer
+     ack is ignored, so a late ack never lands in another turn.
+   - Success is `ok is True` and `outcome == "injected"`, nothing looser.
+3. **The page matches answers by id.** A `steered` event may arrive before or after the HTTP response; each
+   is kept by id until both meet.
+   - When the turn ends, every steer that is sent but unanswered ticks "not sure that reached me". So does a
+     response that arrives after its turn ended.
+4. **Input belongs to the turn it was typed during.** `send()` notes the running turn's request id on entry.
+   - If the input is steerable, it is steered to that turn, even when the turn ended during the `/api/quick`
+     wait. A turn that is gone gives the refusal line; it never becomes a new `/api/ask`.
+   - Input that isn't steerable keeps today's path.
+5. **The page learns steering at turn start.** `run_bridge` emits `t="steering", on=…` right after the bridge
+   starts, and the page sets `info.steering` from it. The state poll runs only while idle, so it can't be the
+   only source.
+6. **Spoken stop.** While busy, a one-word wake transcript that is a stop phrase calls `stopTurn()`, so spoken
+   "stop" cancels as typed "stop" does. Spoken steering is the existing two-or-more-word path into `send()`.
