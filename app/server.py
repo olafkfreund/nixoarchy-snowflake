@@ -7801,11 +7801,37 @@ STEER_LOCK = threading.Lock()
 # every send goes through nixi's bridge and its card.
 PANE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}")      # (no leading dash: a pane id is never an option)
 SESSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")    # (no leading dash: a session named "--help" exists)
-SECRET_LINE = re.compile(
-    r"-----BEGIN|AKIA[0-9A-Z]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|\bsk-[A-Za-z0-9_-]{16,}|xox[bap]-[A-Za-z0-9-]{10,}"
-    r"|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._~+/=-]{10,}|(?:password|passwd|token|secret|api[_-]?key)\s*[=:]"
-    r"|[A-Za-z0-9+/=_-]{40,}", re.I)
-PLAIN = re.compile(r"/nix/store/\S+|\b[0-9a-f]{40,64}\b")        # git SHAs and store paths look like keys and are not
+AUTH_PARAM = r"""[\w-]+[ \t]*=[ \t]*(?:"(?:\\.|[^"\\\r\n])*"|[^\s,]+)"""
+SECRET_SHAPES = [
+    (r"(?P<field>[?&](?:sig|signature|token|key|access_token|password|passwd|secret|(?:x-)?api[_-]?key"
+     r"|X-(?:Amz|Goog)-(?:Signature|Credential))=)[^&#\s]+", r"\g<field><secret>"),
+    (rf"(?P<header>\bAuthorization:[ \t]*)[^\s,]+(?:[ \t]+(?:{AUTH_PARAM}(?:[ \t]*,[ \t]*{AUTH_PARAM})*|[^\s,]+))?", r"\g<header><secret>"),
+    (r"(?P<scheme>://)[^/@?#\s:]*:[^/@?#\s]*@", r"\g<scheme><secret>@"),
+    (r"""(?P<label>(?:password|passwd|token|secret|(?:x-)?api[_-]?key)[ \t]*[=:][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S*)""", r"\g<label><secret>"),
+    (r"-----BEGIN(?: [A-Z0-9 ]+-----)?|AKIA[0-9A-Z]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
+     r"|\bsk-[A-Za-z0-9_-]{16,}|xox[bap]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}", "<secret>"),
+    (r"(?P<bearer>Bearer[ \t]+)[A-Za-z0-9._~+/=-]+", r"\g<bearer><secret>"),
+    (r"\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "<secret>"),
+    (r"[A-Za-z0-9+/=_-]{40,}", "<secret>"),
+]
+EXPLICIT_SECRET = re.compile("|".join(f"(?P<rule{i}>{p})" for i, (p, _) in enumerate(SECRET_SHAPES[:-1])), re.I)
+SECRET_LINE = re.compile("|".join(p for p, _ in SECRET_SHAPES), re.I)
+PLAIN = re.compile(r"(/nix/store/[A-Za-z0-9._+/?=-]+|\b[0-9a-f]{40,64}\b|\bsha256-[A-Za-z0-9+/]{43}=)")
+
+
+def scrub_secrets(text):
+    def replace(match):
+        rule = int(match.lastgroup.removeprefix("rule"))
+        return match.expand(SECRET_SHAPES[rule][1])
+
+    text = EXPLICIT_SECRET.sub(replace, text)
+    # Captured separators are the IDs themselves. Only scrub the gaps between them.
+    parts = PLAIN.split(text)
+    pattern, replacement = SECRET_SHAPES[-1]
+    parts[::2] = [re.sub(pattern, replacement, part) for part in parts[::2]]
+    return "".join(parts)
+
+
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")                # (\n and \t stay)
 MARKER = re.compile(r"<<<\s*SESSION-OUTPUT|SESSION-OUTPUT\s*>>>")
 READ_CAP = 4096
@@ -7890,7 +7916,8 @@ def herdr_read(pane, session):
 
 
 def redact_session(text):
-    kept = "\n".join(l for l in (text or "").splitlines() if not SECRET_LINE.search(PLAIN.sub("", l)))
+    kept = "\n".join(line for line in (text or "").splitlines()
+                     if not EXPLICIT_SECRET.search(line) and not re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", line)))
     return kept.encode("utf-8", "ignore")[-READ_CAP:].decode("utf-8", "ignore")   # the newest end is what matters
 
 
@@ -11553,6 +11580,7 @@ ISSUE_URL = "https://github.com/olafkfreund/nixoarchy-snowflake/issues/new?templ
 def redact(text):
     """Blank out what could identify you: your home folder and user name, email addresses, and this run's token."""
     import getpass
+    text = scrub_secrets(text)
     home = str(Path.home())
     for h in {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}:
         text = re.sub(re.escape(h), "~", text, flags=re.I)

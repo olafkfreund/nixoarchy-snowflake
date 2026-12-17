@@ -441,6 +441,8 @@ stored state.
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 7d593bb's server.py → 0/1 files passed, FAILED (errors=22): module 'server' has no attribute 'picture_receivers'
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (50 tests)
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=9, errors=19): withdraw removes the record; GET /api/consent 404 != 200
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py test_inbox.py test_consent.py` → 4/4 files passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=46)
 
 ## Review triage
 
