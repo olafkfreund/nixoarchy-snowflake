@@ -678,6 +678,24 @@ const shownNothingSent = () => ev(`
     check(false, "e2e /api/ask 409 Yes (card opened)");
   }
 
+  // Stop while the card is open, then Yes: the stopped turn is not replayed (#213 Codex review)
+  await resetCase({
+    ask_mode: "consent_409_once",
+    consent_payload: { receivers: ["Anthropic"], new: ["Anthropic"], nonce: "n-ask-e2e-stop" },
+  });
+  await ev("atts = [{kind:'window', label:'screen', path:'/tmp/s.png'}]; renderAtts(); window.__p = send('look at this'); return 1;");
+  const openedS = await waitFor(cardOpen, 2000);
+  if (openedS) {
+    await ev("stopTurn(); return 1;");
+    await clickSel('#consentCard [data-consent="yes"]');
+    await ev("await window.__p; return 1;");
+    const calls = await ctl("/__test/calls");
+    check(calls.ask_posts.length === 1, "e2e /api/ask 409: Stop, then Yes, does not replay the stopped turn",
+      JSON.stringify({ asks: calls.ask_posts.length }));
+  } else {
+    check(false, "e2e /api/ask 409 Stop then Yes (card opened)");
+  }
+
   // No on 409 /api/ask
   await resetCase({
     ask_mode: "consent_409_once",

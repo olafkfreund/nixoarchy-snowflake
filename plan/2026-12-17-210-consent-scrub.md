@@ -451,6 +451,7 @@ stored state.
 - Step 4, after the review: every sender refusal says "Nothing was sent" and asks again (`consent_refuse`), so the card names the receiver that would have got the picture.
 - Step 2, after the review: a record without a numeric `at` is no record.
 - Step 1, after Codex's PR review: an Authorization value that is itself quoted (a JSON or Python string) is scrubbed through to its closing quote, escaped quotes and spaces included.
+- Step 5, after Codex's PR review: a turn stopped while its consent card is open is not replayed after a Yes; the page says Nothing was sent.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -479,6 +480,8 @@ stored state.
 - O8: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` at c8356df → 131/131 files passed, test_eleven.py, test_eleven_speaker.py and test_voice_fit.py among them
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py test_consent.py` → 3/3 files passed (after the PR review fix)
 - 1 red: the same scrub test without the fix → AssertionError: 'Fkx9Qrespresprespresp' unexpectedly found in '{"Authorization": <secret> Doe\\", realm=...'
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py test_browser.py test_consent.py test_voice_fit.py` → 4/4 files passed (after the PR review fix)
+- 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` without the fix → FAIL e2e /api/ask 409: Stop, then Yes, does not replay the stopped turn {"asks":2}
 
 ## Review triage
 

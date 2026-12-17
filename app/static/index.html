@@ -5270,7 +5270,7 @@ async function send(text,opts={}){
           if(gatedTok) consentSettleGated(gatedTok);
           if(askReplayed){ declined=true; consentDeclinedNote(); break; }
           const dec=prev||await consentWait(j.consent);
-          if(dec==='yes'){ askReplayed=true; continue; }
+          if(dec==='yes'&&!timing.cancelled){ askReplayed=true; continue; }   // a turn stopped while the card was open stays stopped
           declined=true; consentDeclinedNote(); break;
         }
         if(gatedTok) consentSettleGated(gatedTok);
