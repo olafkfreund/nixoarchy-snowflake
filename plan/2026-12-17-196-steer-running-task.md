@@ -259,3 +259,7 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 - codex-plan r2 F2 [blocker] Two missing or malformed request ids match => fixed (a valid non-null id to register and to target; tests (b) and (d))
 - codex-plan r2 F3 [blocker] A correction can still become a new /api/ask when steering turns off during the quick wait => fixed (the steerable decision is made before any await; page test (e))
 - codex-plan r2 F4 The fallback test forbids the required /api/quick lookup => fixed (requests counted by endpoint, page test (i))
+- claude-diff r1: 3 findings
+- claude-diff r1 F1 /api/steer writes to the bridge while holding STEER_LOCK, which the turn's reader needs for an ack: a full stdin pipe could hang the turn => rejected: a steer is at most 2000 characters and the bridge reads stdin asynchronously (Node readline), so the pipe can't fill; holding the lock is what keeps a steer from reaching a different turn (the plan sends under STEER_LOCK)
+- claude-diff r1 F2 A steer answered just before its turn ends, with the HTTP response after, says "not sure" instead of the known result => rejected: the plan sets this; it is wrong in the safe direction and rare
+- claude-diff r1 F3 Spoken one-word "stop" while busy now cancels in every mode, not only Nixi mode => rejected: spec revision 6 asks for exactly this; raised with the owner in the PR
