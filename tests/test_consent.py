@@ -125,7 +125,10 @@ class RecordTest(_ConsentBase):
     def test_a_malformed_record_is_not_accepted(self):
         s = self.server
         for text in ("", "{", "[]", '"Anthropic"', '{"accepted": "Anthropic"}', '{"accepted": [1]}',
-                     '{"accepted": ["Anthropic", null]}', '{"at": 5}', "\udcff"):
+                     '{"accepted": ["Anthropic", null]}', '{"at": 5}', "\udcff",
+                     '{"accepted": ["Anthropic"]}', '{"accepted": ["Anthropic"], "at": null}',
+                     '{"accepted": ["Anthropic"], "at": "2026-12-17"}', '{"accepted": ["Anthropic"], "at": true}',
+                     '{"accepted": ["Anthropic"], "at": [1]}'):
             with self.subTest(text=text):
                 self.record.parent.mkdir(parents=True, exist_ok=True)
                 self.record.write_bytes(text.encode("utf-8", "surrogateescape"))
@@ -982,6 +985,54 @@ class AskGateTest(_GateBase):
     def test_taken_back_before_the_retry_in_nixi_mode(self):
         self.take_back_before_the_retry(True)
 
+    def take_back_then_yes(self):
+        self.post({"withdraw": True})
+        q = self.server.consent_ask()
+        self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+        self.assertTrue(self.server.covered())
+
+    def test_a_fresh_yes_does_not_revive_a_frame_that_was_taken_back(self):
+        s = self.server
+        calls = self.agent()
+        self.accept()
+        real = s.camera_prompt
+        def after_the_frame(frame, inline):                    # the frame exists; the sender has not been called yet
+            self.take_back_then_yes()
+            return real(frame, inline)
+        with mock.patch.object(s, "camera_prompt", side_effect=after_the_frame):
+            events, _ = self.ask({"prompt": "how do I look?", "attach": [{"kind": "camera"}]})
+        self.assertEqual(len(self.calls()), 1, "the frame was taken")
+        self.assertEqual(calls, [], "the old frame is not sent")
+        self.nothing_sent(events)
+        self.assertEqual(self.cam_files(), [])
+
+    def test_a_fresh_yes_does_not_revive_a_retry(self):
+        def first():
+            self.take_back_then_yes()
+            return "retry_fresh"
+        calls = self.agent(first)
+        self.accept()
+        with mock.patch.object(self.server.ST, "save"), mock.patch.object(self.server.APPROVALS, "reset"):
+            events, _ = self.ask({"prompt": "fix this", "attach": [{"kind": "clip", "text": "copied words"}]})
+        self.assertEqual(len(calls), 1, "no retry with the old material")
+        self.nothing_sent(events)
+
+    def test_a_changed_receiver_before_the_sender_brings_the_card(self):
+        s = self.server
+        calls = self.agent()
+        self.accept("Anthropic")
+        conf = {"agent": "claude"}
+        def switch():                                          # after the gate passed for Claude, the agent setting changes
+            conf["agent"] = "codex"
+            return ""
+        with mock.patch.object(s, "BRIDGED", True), mock.patch.object(s, "nixi_conf", side_effect=lambda: dict(conf)), \
+                mock.patch.object(s.BRIDGE, "proc", None), mock.patch.object(s, "presence_line", side_effect=switch):
+            events, _ = self.ask({"prompt": "what is this?", "attach": [self.picture()]})
+        self.assertEqual(calls, [])
+        self.nothing_sent(events)
+        self.assertEqual([(c["receivers"], c["new"]) for c in self.cards()], [(["OpenAI"], ["OpenAI"])],
+                         "the card names the receiver that would get it")
+
     def test_a_retry_with_the_yes_in_place_is_sent_again(self):
         calls = self.agent("retry_fresh")
         self.accept()
@@ -1034,19 +1085,44 @@ class DirectWriteTest(_GateBase):
         self.killpg.assert_called_once_with(self.proc.pid, mock.ANY)
         self.assertIsNone(self.server.ST.proc)
 
-    def test_a_take_back_waits_for_a_write_under_way(self):
-        hold = self.proc.stdin.hold = Held()                   # inside the write
+    def test_a_take_back_never_waits_for_a_stalled_write(self):
+        s = self.server
+        hold = self.proc.stdin.hold = Held()                   # Claude Code is alive but has stopped reading: never let go
+        self.addCleanup(hold.go.set)
         th, out = self.bg(self.ask, self.body)
         self.assertTrue(hold.inside.wait(10))
         wd, wd_out = self.bg(self.post, {"withdraw": True})
-        wd.join(0.3)
-        self.assertTrue(wd.is_alive(), "withdraw has not answered while the write is held")
-        self.assertTrue(self.record.exists())
-        hold.go.set()
-        self.assertEqual(self.done(wd, wd_out), ({"ok": True}, 200))
+        wd.join(1.5)
+        self.assertFalse(wd.is_alive(), "withdraw answered while the write is stalled")
+        self.assertEqual(wd_out["got"], ({"ok": True}, 200))
+        self.assertFalse(self.record.exists())
+        first, self.proc = self.proc, FakeProc()               # a send started after the take-back is refused
+        got, emit = self.emits()
+        self.assertEqual(s.run_claude("what is this?", emit, False), "done")
+        self.assertEqual(self.proc.stdin.data, "", "nothing more is written")
+        self.nothing_sent(got)
+        hold.go.set()                                          # the write that had started counts as sent before it
         self.done(th, out)
-        self.assertFalse(self.record.exists(), "then the record is gone")
-        self.assertEqual(self.proc.stdin.data.count("what is this?"), 1, "the input holds the prompt exactly once")
+        self.assertEqual(first.stdin.data.count("what is this?"), 1)
+
+    # -- F3: a later yes does not revive what was taken back ------------------------------------------------------------
+    def yes_again(self):
+        q = self.server.consent_ask()
+        self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+        self.assertTrue(self.server.covered())
+
+    def test_a_fresh_yes_does_not_revive_a_prompt_that_was_taken_back(self):
+        self.body = {"prompt": "fix this", "attach": [{"kind": "clip", "text": "copied before the take-back"}]}
+        self.before = hold = Held()
+        th, out = self.bg(self.ask, self.body)
+        self.assertTrue(hold.inside.wait(10))                 # the clipboard text is in the prompt, nothing is written yet
+        self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+        self.yes_again()
+        hold.go.set()
+        events, _ = self.done(th, out)
+        self.assertEqual(self.proc.stdin.data, "", "the old prompt is not sent")
+        self.nothing_sent(events)
+        self.killpg.assert_called_once_with(self.proc.pid, mock.ANY)
 
 
 class BridgeWriteTest(_GateBase):
@@ -1083,7 +1159,7 @@ class BridgeWriteTest(_GateBase):
         s = self.server
         proc = FakeProc()
         self.live_bridge(proc)
-        with mock.patch.object(s.ST, "holds", True):
+        with mock.patch.object(s.ST, "holds", s.consent_mark()):
             th, out, got = self.run_turn(proc)
             self.done(th, out)
         self.assertEqual(proc.stdin.data, "")
@@ -1101,21 +1177,93 @@ class BridgeWriteTest(_GateBase):
         self.assertEqual(proc.stdin.data, "", "the fake input received nothing")
         self.nothing_sent(got)
 
-    def test_a_take_back_waits_for_a_write_under_way(self):
-        hold = Held()
+    PIC = [{"mimeType": "image/jpeg", "data": "QUJD"}]
+
+    def test_a_take_back_never_waits_for_a_stalled_write(self):
+        hold = Held()                                          # the bridge is alive but has stopped reading: never let go
+        self.addCleanup(hold.go.set)
         proc = FakeProc(hold=hold, when=is_prompt)
         self.live_bridge(proc)
         self.accept()
-        th, out, got = self.run_turn(proc, images=[{"mimeType": "image/jpeg", "data": "QUJD"}])
+        th, out, got = self.run_turn(proc, images=self.PIC)
         self.assertTrue(hold.inside.wait(10))
+        self.assertTrue(self.server.BRIDGE.lock.locked())
         wd, wd_out = self.bg(self.post, {"withdraw": True})
-        wd.join(0.3)
-        self.assertTrue(wd.is_alive(), "withdraw has not answered while the write is held")
-        hold.go.set()
-        self.assertEqual(self.done(wd, wd_out), ({"ok": True}, 200))
-        self.done(th, out)
+        wd.join(1.5)
+        self.assertFalse(wd.is_alive(), "withdraw answered while the bridge's write is stalled")
+        self.assertEqual(wd_out["got"], ({"ok": True}, 200))
         self.assertFalse(self.record.exists())
-        self.assertEqual(proc.stdin.data.count('"type": "prompt"'), 1, "the input holds the prompt exactly once")
+        th2, out2, got2 = self.run_turn(proc, images=self.PIC)  # a send started after the take-back is refused
+        self.done(th2, out2)
+        self.nothing_sent(got2)
+        hold.go.set()                                          # the write that had started counts as sent before it
+        self.done(th, out)
+        self.assertEqual(proc.stdin.data.count('"type": "prompt"'), 1)
+
+    def test_a_take_back_does_not_wait_for_an_unrelated_send(self):
+        s = self.server
+        hold = Held()
+        self.addCleanup(hold.go.set)
+        proc = FakeProc(hold=hold)
+        self.live_bridge(proc)
+        self.accept()
+        self.bg(s.BRIDGE.send, {"type": "cancel"})             # some other message holds the bridge's write lock
+        self.assertTrue(hold.inside.wait(10))
+        th, out, got = self.run_turn(proc, images=self.PIC)    # a picture turn queues up behind it
+        th.join(0.5)
+        self.assertTrue(th.is_alive())
+        wd, wd_out = self.bg(self.post, {"withdraw": True})
+        wd.join(1.5)
+        self.assertFalse(wd.is_alive(), "withdraw answered while the bridge's write lock is held")
+        self.assertFalse(self.record.exists())
+        hold.go.set()
+        self.done(th, out)
+        self.assertNotIn('"type": "prompt"', proc.stdin.data, "the queued picture's check ran after the take-back")
+        self.nothing_sent(got)
+
+    def test_the_check_runs_inside_the_write_lock_just_before_the_write(self):
+        s = self.server
+        proc = FakeProc()
+        self.live_bridge(proc)
+        seen = []
+        msg = s.ForProc({"type": "prompt", "text": "look"})
+        msg.proc = proc
+        msg.ok = lambda: seen.append(s.BRIDGE.lock.locked()) or False
+        self.assertIsNone(s.BRIDGE.send(msg), "refused by its check: neither sent nor a failed write")
+        self.assertEqual((seen, proc.stdin.data), ([True], ""))
+        msg.ok = lambda: True
+        self.assertIs(s.BRIDGE.send(msg), True)
+
+    def test_a_fresh_yes_does_not_revive_a_picture_that_was_taken_back(self):
+        s = self.server
+        proc, hold = FakeProc(), Held()
+        self.live_bridge(proc)
+        self.accept()
+        with mock.patch.object(s.ST, "holds", s.consent_mark()):   # the frame was gathered under this yes
+            th, out, got = self.run_turn(proc, hold, images=self.PIC)
+            self.assertTrue(hold.inside.wait(10))
+            self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+            q = s.consent_ask(proc)
+            self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+            self.assertTrue(s.covered(proc))
+            hold.go.set()
+            self.done(th, out)
+        self.assertEqual(proc.stdin.data, "", "the old picture is not sent")
+        self.nothing_sent(got)
+
+    # -- F4: a refusal for a receiver nobody said yes to shows the card ------------------------------------------------
+    def test_a_bridge_started_for_another_agent_brings_the_card(self):
+        s = self.server
+        proc = FakeProc(agent="codex")                         # the bridge that came up runs codex
+        self.live_bridge(proc)
+        self.accept("Anthropic")
+        with mock.patch.object(s.ST, "holds", s.consent_mark()):
+            th, out, got = self.run_turn(proc)
+            self.done(th, out)
+        self.assertEqual(proc.stdin.data, "")
+        self.nothing_sent(got)
+        self.assertEqual([(c["receivers"], c["new"]) for c in self.cards()], [(["OpenAI"], ["OpenAI"])],
+                         "the bus event names the receiver that would get it")
 
     def test_a_replaced_bridge_gets_no_prompt_and_neither_does_the_old_one(self):
         s = self.server

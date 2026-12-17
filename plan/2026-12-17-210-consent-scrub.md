@@ -446,6 +446,10 @@ stored state.
 - Step 4: `tests/test_mail.py` stores an accepted record because its capture test reaches the gate; `test_capture_nixi.py` needed no change.
 - Step 6: the guide says screenshots and clipboard captures are asked about in a build without nixi's bridge, since in Nixi mode they are off and the webcam is the only gated path; it also names the per-command approval card as what stops an agent at Mechanic.
 - Steps 1 and 5, after the Claude diff review: a label or Authorization header closed by a quote (JSON, a printed dict) is scrubbed; the page's Yes POST gives up after 10 seconds and counts as No; a Yes that returns after a newer question replaced its card leaves the new card open.
+- Step 4, after the Codex diff review (owner away; owner said to approve and run what is needed): "Take it back" never waits on a write. No sender holds the consent lock across a write: `run_claude` checks, releases, then writes; `run_bridge` attaches its check to the message (`ForProc.ok`), and `Bridge.send` runs it inside the bridge's write lock just before the write. A write that has started counts as sent before the take-back; a check that runs after the take-back is refused. The lock order is the bridge's write lock, then the consent lock briefly; nothing takes them the other way.
+- Step 4, after the review: the turn carries the withdrawal counter read when its material was gathered (`ST.holds`), and every send and retry check refuses when it moved, even if a newer yes covers the receivers again.
+- Step 4, after the review: every sender refusal says "Nothing was sent" and asks again (`consent_refuse`), so the card names the receiver that would have got the picture.
+- Step 2, after the review: a record without a numeric `at` is no record.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -461,6 +465,8 @@ stored state.
 - 6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_docs_names.py` → 2/2 files passed; docs/GUIDE.md and README.md read
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py test_consent.py test_consent_fit.py test_browser.py` → 5/5 files passed (after the review fixes)
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` without the quoted-label fix → AssertionError: 'Fkx9Qmademademade' unexpectedly found in '{"api_key": "Fkx9Qmademademade"}...'
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py test_diagnostics_scrub.py` → 10/10 files passed (after the Codex review fixes)
+- 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` with the new tests against b33b13b → FAILED (failures=15), including: withdraw answered while the write is stalled
 
 ## Review triage
 
@@ -558,3 +564,9 @@ stored state.
 - claude-diff r1 F4 the 40-character rule includes / and scrubs long dotless paths in the report => rejected: the approved spec's rule; a path lost from a pasted report costs readability, a key leaked costs the key
 - claude-diff r1 F5 the shared SECRET_LINE now drops "Bearer of bad news" from summaries => rejected: errs toward hiding, and the spec asks for one list of shapes
 - claude-diff r1 F6 a raw @ or / inside a URL password leaks the rest => rejected: both are invalid unencoded in a URL's userinfo
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 [blocker] "Take it back" can wait forever on an agent that stopped reading its stdin => fixed (tests/test_consent.py)
+- codex-diff r1 F2 [blocker] a record with names but no valid date authorizes a picture => fixed (tests/test_consent.py)
+- codex-diff r1 F3 [blocker] a fresh yes after a take-back revives material gathered before it => fixed (tests/test_consent.py)
+- codex-diff r1 F4 a receiver change ends the turn without showing the card => fixed (tests/test_consent.py)
+- codex-diff r1 F5 a failed capture unlinks files by a random 64-bit name it did not reserve => rejected: the approved spec's suffix decision; a collision needs 2^64 luck and only hits Nixi's own folder

@@ -553,7 +553,8 @@ class State:
         self.stopped = False
         self.cam_proc = None                         # the webcam grab while it runs, so Stop can kill it (#187)
         self.cam_turn = False                        # a camera turn before the agent has the picture: Stop latches (#187)
-        self.holds = False                           # this turn's prompt holds captured material: every sender checks consent (#210)
+        self.holds = None                            # this turn's prompt holds captured material: consent_mark() from when it
+                                                     # was gathered, checked by every sender (#210); None = none
         s = {}
         try:
             s = json.loads(STATE_PATH.read_text())
@@ -1530,9 +1531,10 @@ def consent_record():
     """{"accepted": [names], "at": time}. Missing, unreadable or malformed means nothing is accepted."""
     try:
         c = json.loads(CONSENT_PATH.read_text(encoding="utf-8"))
-        if isinstance(c, dict) and isinstance(c.get("accepted"), list) and all(isinstance(n, str) for n in c["accepted"]):
-            at = c.get("at")
-            return {"accepted": c["accepted"], "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else None}
+        at = c.get("at") if isinstance(c, dict) else None      # (a record without a valid date is damaged: not accepted)
+        if isinstance(at, (int, float)) and not isinstance(at, bool) \
+                and isinstance(c.get("accepted"), list) and all(isinstance(n, str) for n in c["accepted"]):
+            return {"accepted": c["accepted"], "at": at}
     except (OSError, ValueError):
         pass
     return {"accepted": [], "at": None}
@@ -1600,8 +1602,16 @@ def consent_mark():
 
 
 def consent_still(mark, proc=None):
+    """True when no take-back happened since `mark` (None: not compared) and the receivers are covered. Material gathered
+    under one yes is never sent under a later one. The lock is held for this check only, never across a write."""
     with CONSENT_LOCK:
-        return CONSENT["withdrawn"] == mark and covered(proc)
+        return (mark is None or CONSENT["withdrawn"] == mark) and covered(proc)
+
+
+def consent_refuse(emit, proc=None):
+    """A sender's refusal: nothing is sent, he says so, and the card asks when these receivers have no yes."""
+    emit(t="error", text=CONSENT_REFUSED)
+    consent_ask(proc)
 
 
 def consent_yes(nonce):
@@ -7637,13 +7647,9 @@ def run_claude(prompt, emit, partial):
     t_err.start()
     ok = True
     try:
-        if ST.holds:                             # captured material: the last check and the write are one step (#210)
-            with CONSENT_LOCK:
-                ok = covered()
-                if ok:
-                    proc.stdin.write(prompt)
-                    proc.stdin.flush()
-        else:
+        if ST.holds is not None:                 # captured material: the last check, then the write (#210). No lock is held
+            ok = consent_still(ST.holds)         # across the write: a take-back never waits for a process that stopped reading
+        if ok:
             proc.stdin.write(prompt)
         proc.stdin.close()
     except BrokenPipeError:
@@ -7655,7 +7661,7 @@ def run_claude(prompt, emit, partial):
             pass
         proc.wait()
         ST.proc = None
-        emit(t="error", text=CONSENT_REFUSED)
+        consent_refuse(emit)
         return "done"
 
     got_result = streamed = emitted = False
@@ -7765,8 +7771,10 @@ def nixi_lean_env(conf):
 
 
 class ForProc(dict):
-    """A bridge message for one process only: Bridge.send writes it while `proc` is still the live process, else not at all."""
+    """A bridge message for one process only: Bridge.send writes it while `proc` is still the live process, else not at all.
+    `ok`, when set, is asked inside the write lock just before the write: false means not written, and send returns None."""
     proc = None
+    ok = None
 
 
 class Bridge:
@@ -7831,6 +7839,8 @@ class Bridge:
         with self.lock:
             if getattr(obj, "proc", None) is not None and obj.proc is not self.proc:
                 return False                             # (meant for a process that is no longer the live one)
+            if getattr(obj, "ok", None) is not None and not obj.ok():
+                return None
             try:
                 self.proc.stdin.write(json.dumps(obj) + "\n")
                 self.proc.stdin.flush()
@@ -8148,9 +8158,10 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
         return "done"
-    held = bool(images) or ST.holds                      # captured material: this bridge's receivers need the yes (#210)
-    if held and not covered(p):
-        emit(t="error", text=CONSENT_REFUSED)
+    mark = ST.holds                                      # captured material: this bridge's receivers need the yes it was
+    held = bool(images) or mark is not None              # gathered under (#210)
+    if held and not consent_still(mark, p):
+        consent_refuse(emit, p)
         return "done"
 
     def approve(o, w):                                   # (a worker: the card waits for you, the reader goes on)
@@ -8204,13 +8215,14 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
         note += cur["note"] + "\n\n"
     msg = ForProc({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})})
     msg.proc = p                                         # to the process that was checked, or to none
-    if held:                                             # the last check and the write are one step (consent lock, then the bridge's)
-        with CONSENT_LOCK:
-            sent = BRIDGE.send(msg) if covered(p) else None
-    else:
-        sent = BRIDGE.send(msg)
+    if held:                                             # the last check: inside the bridge's write lock, just before the write
+        msg.ok = lambda: consent_still(mark, p)
+    sent = BRIDGE.send(msg)
+    if sent is None:
+        consent_refuse(emit, p)
+        return "done"
     if not sent:
-        emit(t="error", text=CONSENT_REFUSED if sent is None else "the nixi bridge restarted — ask me to look again"
+        emit(t="error", text="the nixi bridge restarted — ask me to look again"
              if BRIDGE.proc is not p else "Couldn't send the prompt to the nixi bridge.")
         return "done"
     turn = None
@@ -13065,12 +13077,13 @@ class Handler(BaseHTTPRequestHandler):
         atts = body.get("attach") if isinstance(body.get("attach"), list) else []
         cam = next((a for a in atts if isinstance(a, dict) and a.get("kind") == "camera"), None)
         body["attach"] = [a for a in atts if not (isinstance(a, dict) and a.get("kind") == "camera")]   # (the server takes it, #187)
+        gathered = consent_mark()
         if body["attach"]:                                     # pictures or captured text: the card first, before any stream (#210)
             q = consent_ask()
             if q:
                 return self._json({"consent": q}, 409)
         extra = attach_prompt(body.get("attach"))
-        holds = bool(extra)                                    # (set where the material enters the prompt)
+        holds = gathered if extra else None                    # (set where the material enters the prompt: the yes it came in under)
         if cam:
             extra = (extra + "\n" if extra else "") + CAM_MARK
         prompt = (extra + "\n\n" + said).strip() if extra else said
@@ -13279,7 +13292,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not consent_still(mark, cam_bridge):      # taken back while the camera was open
                             Path(frame["path"]).unlink(missing_ok=True)
                             frame = None
-                    ST.holds = True
+                    ST.holds = mark if ST.holds is None else ST.holds      # (the oldest yes any of it was gathered under)
                     if ST.stopped:
                         raise RuntimeError("stopped")
                 except RuntimeError as e:
@@ -13300,8 +13313,8 @@ class Handler(BaseHTTPRequestHandler):
                     emit(t="done")
                     return
             for _ in range(3):
-                if ST.holds and not covered():          # before every sender and every retry: the yes may be gone (#210)
-                    emit(t="error", text=CONSENT_REFUSED)
+                if ST.holds is not None and not consent_still(ST.holds):   # before every sender and retry: the yes may be gone (#210)
+                    consent_refuse(emit)
                     break
                 r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge, request_id(body)) if BRIDGED
                      else run_claude(prompt, emit, partial))
@@ -13331,7 +13344,7 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="done")
         finally:
             ST.cam_turn = False
-            ST.holds = False
+            ST.holds = None
             if frame:
                 try:
                     Path(frame["path"]).unlink(missing_ok=True)
