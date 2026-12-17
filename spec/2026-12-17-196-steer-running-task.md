@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 196
 intent: intent/2026-12-17-196-steer-running-task.md
 ---
