@@ -553,6 +553,7 @@ class State:
         self.stopped = False
         self.cam_proc = None                         # the webcam grab while it runs, so Stop can kill it (#187)
         self.cam_turn = False                        # a camera turn before the agent has the picture: Stop latches (#187)
+        self.holds = False                           # this turn's prompt holds captured material: every sender checks consent (#210)
         s = {}
         try:
             s = json.loads(STATE_PATH.read_text())
@@ -1561,19 +1562,46 @@ def covered(proc=None):
 # `withdrawn` counts every "Take it back". All of it, and every write of the record, is touched only under CONSENT_LOCK.
 CONSENT_WAIT = 60
 CONSENT_LOCK = threading.Lock()
+CONSENT_CV = threading.Condition(CONSENT_LOCK)       # a turn the server holds waits here for the card's answer
 CONSENT = {"nonce": None, "receivers": [], "until": 0.0, "withdrawn": 0}
+CONSENT_REFUSED = "Nothing was sent. I need your OK on screen before I share a picture."
+CONSENT_AGENT = "the user has not agreed to share pictures yet: ask them to answer the card on their screen, then try again"
 
 
-def consent_ask(proc=None):
-    """None when a picture may leave; else the question for the card: {"receivers", "new", "nonce"}. A second request for
-    the same receivers gets the open question as it is; one for other receivers replaces it, and the old nonce is dead."""
+def consent_ask(proc=None, force=False):
+    """None when a picture may leave; else the question for the card: {"receivers", "new", "nonce"}, also put on the bus so
+    the card shows whoever asked. A second request for the same receivers gets the open question as it is; one for other
+    receivers replaces it, and the old nonce is dead. `force`: ask even when covered (a capture a take-back overtook)."""
     with CONSENT_LOCK:
         who, accepted = picture_receivers(proc), consent_record()["accepted"]
-        if all(r in accepted for r in who):
+        if not force and all(r in accepted for r in who):
             return None
         if CONSENT["nonce"] is None or CONSENT["receivers"] != who or time.monotonic() >= CONSENT["until"]:
             CONSENT.update(nonce=secrets.token_urlsafe(24), receivers=who, until=time.monotonic() + CONSENT_WAIT)
-        return {"receivers": list(who), "new": [r for r in who if r not in accepted], "nonce": CONSENT["nonce"]}
+            CONSENT_CV.notify_all()                          # (a turn waiting on the replaced question ends)
+        q = {"receivers": list(who), "new": [r for r in who if r not in accepted], "nonce": CONSENT["nonce"]}
+    BUS.pub(t="consent", **q)
+    return q
+
+
+def consent_wait(nonce, proc=None):
+    """A turn the server holds waits for the card. True once a yes covers it; False after No, the 60 seconds, Stop, a
+    take-back or another question. shortcut: Stop and the deadline are polled, 4 times a second; yes, no and take-back wake it."""
+    with CONSENT_CV:
+        while CONSENT["nonce"] == nonce and time.monotonic() < CONSENT["until"] and not ST.stopped:
+            CONSENT_CV.wait(0.25)
+        return not ST.stopped and covered(proc)
+
+
+def consent_mark():
+    """Read at a gate, before the capture: consent_still() then tells whether a take-back overtook it."""
+    with CONSENT_LOCK:
+        return CONSENT["withdrawn"]
+
+
+def consent_still(mark, proc=None):
+    with CONSENT_LOCK:
+        return CONSENT["withdrawn"] == mark and covered(proc)
 
 
 def consent_yes(nonce):
@@ -1585,6 +1613,7 @@ def consent_yes(nonce):
         if live is None or not isinstance(nonce, str) or not secrets.compare_digest(nonce.encode(), live.encode()):
             return False
         CONSENT.update(nonce=None, receivers=[], until=0.0)
+        CONSENT_CV.notify_all()
         if time.monotonic() >= until:
             return False
         consent_store(consent_record()["accepted"] + who)
@@ -1596,12 +1625,14 @@ def consent_deny(nonce=None):
     with CONSENT_LOCK:
         if not isinstance(nonce, str) or (CONSENT["nonce"] is not None and secrets.compare_digest(nonce.encode(), CONSENT["nonce"].encode())):
             CONSENT.update(nonce=None, receivers=[], until=0.0)
+            CONSENT_CV.notify_all()
 
 
 def withdraw():
     """Take the yes back: no question stays open, the record goes, and so does every picture in the screenshot folder."""
     with CONSENT_LOCK:
         CONSENT.update(nonce=None, receivers=[], until=0.0, withdrawn=CONSENT["withdrawn"] + 1)
+        CONSENT_CV.notify_all()
         consent_forget()
 
 
@@ -1662,11 +1693,20 @@ def _shrink(path):
 
 
 def capture(kind):
-    """kind: window | screen | region | clipboard → dict describing the attachment."""
+    """kind: window | screen | region | clipboard → dict describing the attachment. A capture that fails leaves no file (#210)."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     for old in sorted(SHOTS.glob("nixi-*.*"))[:-30]:        # keep the folder small
         old.unlink(missing_ok=True)
-    out = SHOTS / f"nixi-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.png"
+    out = SHOTS / f"nixi-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(8)}.png"    # (8 bytes: two in one second never share a file)
+    try:
+        return _capture(kind, out)
+    except BaseException:
+        out.unlink(missing_ok=True)                           # (its command may have written it before failing)
+        out.with_suffix(".jpg").unlink(missing_ok=True)
+        raise
+
+
+def _capture(kind, out):
     wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
     geo = _active_window() if kind == "window" else None
     if kind == "window" and not geo and not (wayland and (shutil.which("spectacle") or shutil.which("gnome-screenshot"))):
@@ -7595,11 +7635,28 @@ def run_claude(prompt, emit, partial):
     err = []
     t_err = threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True)
     t_err.start()
+    ok = True
     try:
-        proc.stdin.write(prompt)
+        if ST.holds:                             # captured material: the last check and the write are one step (#210)
+            with CONSENT_LOCK:
+                ok = covered()
+                if ok:
+                    proc.stdin.write(prompt)
+                    proc.stdin.flush()
+        else:
+            proc.stdin.write(prompt)
         proc.stdin.close()
     except BrokenPipeError:
         pass
+    if not ok:                                   # taken back: nothing was written, and the process is not left running
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        proc.wait()
+        ST.proc = None
+        emit(t="error", text=CONSENT_REFUSED)
+        return "done"
 
     got_result = streamed = emitted = False
     for line in proc.stdout:
@@ -7707,6 +7764,11 @@ def nixi_lean_env(conf):
     return e
 
 
+class ForProc(dict):
+    """A bridge message for one process only: Bridge.send writes it while `proc` is still the live process, else not at all."""
+    proc = None
+
+
 class Bridge:
     """One nixi bridge process per conversation (JSON lines in and out). Started on the first prompt."""
     NOT_PASSED = ("NIXI_COMPANION_TOKEN", "NIXI_COMPANION_PORT", "SUDO_ASKPASS")    # the bridge's agent must never see these
@@ -7735,9 +7797,13 @@ class Bridge:
     def start(self):
         if self.alive():
             return self.proc
-        p = self.proc = subprocess.Popen(bridge_argv(), cwd=ST.cwd, env=self.env(), stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-                                         encoding="utf-8", errors="replace", start_new_session=True)
+        env = self.env()
+        p = subprocess.Popen(bridge_argv(), cwd=ST.cwd, env=env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                             encoding="utf-8", errors="replace", start_new_session=True)
+        p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
+        with self.lock:                                  # (published and retired only under the write lock)
+            self.proc = p
         threading.Thread(target=lambda: [print(f"[bridge] {l.rstrip()}", file=sys.stderr) for l in p.stderr],
                          daemon=True).start()
         # a prompt sent before the session exists is refused ("ACP session is not ready"): wait for "ready"
@@ -7763,6 +7829,8 @@ class Bridge:
 
     def send(self, obj):
         with self.lock:
+            if getattr(obj, "proc", None) is not None and obj.proc is not self.proc:
+                return False                             # (meant for a process that is no longer the live one)
             try:
                 self.proc.stdin.write(json.dumps(obj) + "\n")
                 self.proc.stdin.flush()
@@ -7772,16 +7840,16 @@ class Bridge:
 
     def close(self):
         APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
-        p, self.proc, self.images = self.proc, None, None
-        self.steering = False
-        if not p or p.poll() is not None:
-            return
-        try:
-            with self.lock:
+        with self.lock:                              # retired under the write lock: a prompt is written whole before, or never
+            p, self.proc, self.images = self.proc, None, None
+            self.steering = False
+            if not p or p.poll() is not None:
+                return
+            try:
                 p.stdin.write('{"type":"close"}\n')
                 p.stdin.flush()
-        except (OSError, ValueError):
-            pass
+            except (OSError, ValueError):
+                pass
         try:
             p.wait(2)
         except subprocess.TimeoutExpired:
@@ -8080,6 +8148,10 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
         return "done"
+    held = bool(images) or ST.holds                      # captured material: this bridge's receivers need the yes (#210)
+    if held and not covered(p):
+        emit(t="error", text=CONSENT_REFUSED)
+        return "done"
 
     def approve(o, w):                                   # (a worker: the card waits for you, the reader goes on)
         opts = [x for x in o.get("options") or [] if isinstance(x, dict)]
@@ -8130,8 +8202,16 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
     cur = STAGES.current() if stages_on() and ST.stage_run is None else None
     if cur and cur["kind"] == "day" and cur.get("note") and cur.get("date") == time.strftime("%Y-%m-%d"):        # a question while the desk is open: the agent gets that desk's own summary, once, here only
         note += cur["note"] + "\n\n"
-    if not BRIDGE.send({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})}):
-        emit(t="error", text="Couldn't send the prompt to the nixi bridge.")
+    msg = ForProc({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})})
+    msg.proc = p                                         # to the process that was checked, or to none
+    if held:                                             # the last check and the write are one step (consent lock, then the bridge's)
+        with CONSENT_LOCK:
+            sent = BRIDGE.send(msg) if covered(p) else None
+    else:
+        sent = BRIDGE.send(msg)
+    if not sent:
+        emit(t="error", text=CONSENT_REFUSED if sent is None else "the nixi bridge restarted — ask me to look again"
+             if BRIDGE.proc is not p else "Couldn't send the prompt to the nixi bridge.")
         return "done"
     turn = None
     try:
@@ -12716,13 +12796,25 @@ class Handler(BaseHTTPRequestHandler):
                     if kind not in ("window", "screen"):
                         return self._json({"error": "forbidden"}, 403)
                     b["by"] = "claude"
-                try:
-                    shot = capture(kind)
-                    if b.get("by") == "claude":          # `nixi-companion see` during a task: show him looking
-                        BUS.pub(t="saw", kind=shot["kind"])
-                    return self._json(shot)
-                except Exception as e:  # noqa: BLE001
-                    return self._json({"error": str(e)}, 400)
+                mark = consent_mark()
+                q = consent_ask()                     # nobody said yes to these receivers: no capture, the card asks (#210)
+                shot = err = None
+                if not q:
+                    try:
+                        shot = capture(kind)
+                    except Exception as e:  # noqa: BLE001
+                        err = e
+                    if not consent_still(mark):       # taken back while it ran: its picture goes, and the answer is the card
+                        if shot and shot.get("path"):
+                            Path(shot["path"]).unlink(missing_ok=True)
+                        q = consent_ask(force=True)
+                if q:                                 # (an agent's command is told to ask you; it never gets the nonce)
+                    return self._json({"consent": q}, 409) if full else self._json({"error": CONSENT_AGENT}, 403)
+                if err:
+                    return self._json({"error": str(err)}, 400)
+                if b.get("by") == "claude":              # `nixi-companion see` during a task: show him looking
+                    BUS.pub(t="saw", kind=shot["kind"])
+                return self._json(shot)
             if p == "/api/attention":                # `nixi-companion attention --from claude [words]`: an agent wants you
                 b = json.loads(self._body() or b"{}")
                 return self._json({"ok": True, "shown": attention_accept(b.get("from"), b.get("text"), target=b.get("target"),
@@ -12973,7 +13065,12 @@ class Handler(BaseHTTPRequestHandler):
         atts = body.get("attach") if isinstance(body.get("attach"), list) else []
         cam = next((a for a in atts if isinstance(a, dict) and a.get("kind") == "camera"), None)
         body["attach"] = [a for a in atts if not (isinstance(a, dict) and a.get("kind") == "camera")]   # (the server takes it, #187)
+        if body["attach"]:                                     # pictures or captured text: the card first, before any stream (#210)
+            q = consent_ask()
+            if q:
+                return self._json({"consent": q}, 409)
         extra = attach_prompt(body.get("attach"))
+        holds = bool(extra)                                    # (set where the material enters the prompt)
         if cam:
             extra = (extra + "\n" if extra else "") + CAM_MARK
         prompt = (extra + "\n\n" + said).strip() if extra else said
@@ -12999,6 +13096,7 @@ class Handler(BaseHTTPRequestHandler):
         if not ST.lock.acquire(timeout=180 if ST.compacting else 0):    # (tidying its notes: wait, don't refuse)
             return self._json({"error": "still working on the last one"}, 409)
         ST.auto_pick = pick                                     # (only once the turn is ours: a refused ask must not change it)
+        ST.holds = holds
         outcome = {"v": "failed"}
         frame = None
         try:
@@ -13170,7 +13268,18 @@ class Handler(BaseHTTPRequestHandler):
                             raise RuntimeError("this agent can't see pictures")
                     if ST.stopped:
                         raise RuntimeError("stopped")
-                    frame = capture_camera(bool(cam.get("live")))
+                    while frame is None:                 # the card first; the frame only after a yes that still holds (#210)
+                        mark = consent_mark()
+                        q = consent_ask(cam_bridge)
+                        if q:
+                            if not consent_wait(q["nonce"], cam_bridge):
+                                raise RuntimeError("stopped" if ST.stopped else CONSENT_REFUSED)
+                            continue
+                        frame = capture_camera(bool(cam.get("live")))
+                        if not consent_still(mark, cam_bridge):      # taken back while the camera was open
+                            Path(frame["path"]).unlink(missing_ok=True)
+                            frame = None
+                    ST.holds = True
                     if ST.stopped:
                         raise RuntimeError("stopped")
                 except RuntimeError as e:
@@ -13191,6 +13300,9 @@ class Handler(BaseHTTPRequestHandler):
                     emit(t="done")
                     return
             for _ in range(3):
+                if ST.holds and not covered():          # before every sender and every retry: the yes may be gone (#210)
+                    emit(t="error", text=CONSENT_REFUSED)
+                    break
                 r = (run_bridge(prompt, run_emit if run_cmd is not None else emit, images, cam_bridge, request_id(body)) if BRIDGED
                      else run_claude(prompt, emit, partial))
                 if r == "retry_nopartial":
@@ -13219,6 +13331,7 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="done")
         finally:
             ST.cam_turn = False
+            ST.holds = False
             if frame:
                 try:
                     Path(frame["path"]).unlink(missing_ok=True)

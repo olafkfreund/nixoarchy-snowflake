@@ -74,6 +74,8 @@ class _CamBase(_ServerEnv):
             patch.start()
             self.addCleanup(patch.stop)
         s.CFG.update({"camera": True, "camera_device": "/dev/video0", "proactive": False, "ambient_calendar": False})
+        s.consent_store(s.picture_receivers())             # the yes is given: these tests are about the camera (#210)
+        self.addCleanup(s.CONSENT_PATH.unlink, missing_ok=True)
 
     _real_stat = staticmethod(os.stat)
 

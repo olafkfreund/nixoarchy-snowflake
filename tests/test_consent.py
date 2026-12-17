@@ -1,9 +1,13 @@
 """#210: who receives your pictures. The record that decides whether a screenshot, camera frame or clipboard picture
 may leave: computed receivers, consent.json, covered() and withdraw()."""
 
+import io
 import json
 import os
+import re
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -11,7 +15,9 @@ import types
 from pathlib import Path
 from unittest import mock
 
-from test_speakable import _ServerEnv
+import nixi_env
+import test_camera as cam
+from test_speakable import REPO_ROOT, _ServerEnv
 
 ELSEWHERE = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
 ENV_PROVIDER = "the Claude provider set in your environment"
@@ -21,6 +27,7 @@ class _ConsentBase(_ServerEnv):
     """A throwaway data folder and screenshot folder; direct mode and a clean environment unless a test says otherwise."""
 
     def setUp(self):
+        super().setUp()
         s = self.server
         self.receivers = s.picture_receivers
         self.dir = Path(tempfile.mkdtemp(prefix="nixi-consent-", dir=self.tmp))
@@ -536,3 +543,894 @@ class YesAgainstWithdrawTest(_ApiBase):
         self.assertEqual(yes_out["got"][1], 403, "the yes is refused")
         self.assertFalse(self.record.exists())
         self.refused(q["nonce"], "dead")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 4: the gate before every path that sends a picture.
+
+FAKE_GRIM = """#!{exe} -I
+import os, sys, time
+out, d = sys.argv[-1], os.environ["NIXI_TEST_GRIM_DIR"]
+first = False
+if os.environ.get("NIXI_TEST_GRIM_HOLD_FIRST"):
+    try:
+        os.mkdir(os.path.join(d, "first"))
+        first = True
+    except FileExistsError:
+        pass
+while first and not os.path.exists(os.path.join(d, "go")):
+    time.sleep(0.02)
+with open(out, "wb") as f:
+    f.write(b"png")
+sys.exit(1 if first or os.environ.get("NIXI_TEST_GRIM_FAIL") else 0)
+"""
+SHOT_NAME = re.compile(r"nixi-\d{8}-\d{6}-[0-9a-f]{16}\.png")
+
+
+class Held:
+    """A place a test stops another thread at: wait for `inside`, look around, then `go`."""
+
+    def __init__(self):
+        self.inside, self.go = threading.Event(), threading.Event()
+
+    def __call__(self, *a, **kw):
+        self.inside.set()
+        if not self.go.wait(15):
+            raise AssertionError("never let go")
+
+
+class FakeIn:
+    def __init__(self, hold=None, when=lambda s: True):
+        self.data, self.closed, self.hold, self.when = "", False, hold, when
+
+    def write(self, s):
+        if self.hold and self.when(s):
+            hold, self.hold = self.hold, None
+            hold()
+        self.data += s
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class FakeProc:
+    """A sender's process: what reaches `stdin.data` was sent."""
+
+    def __init__(self, lines=('{"type": "done"}\n',), agent="", hold=None, when=lambda s: True):
+        self.stdin, self.stdout, self.stderr = FakeIn(hold, when), iter(lines), iter(())
+        self.nixi_agent, self.pid, self.returncode, self.dead = agent, 4194000, 0, False
+        self.on_poll = None
+
+    def poll(self):
+        if self.on_poll:
+            hook, self.on_poll = self.on_poll, None
+            hook()
+        return 0 if self.dead else None
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        self.dead = True
+
+
+def is_prompt(s):
+    return '"type": "prompt"' in s
+
+
+class _GateBase(_ApiBase, cam._CamBase):
+    """Direct mode, no record, a fake camera and a fake screenshot tool; turns go through the real /api/ask."""
+
+    ask = cam.CameraTurnTest.ask
+    cam_files = cam.CameraTurnTest.cam_files
+    bridged = cam.CameraTurnTest.bridged
+    bridge_prompts = cam.CameraTurnTest.bridge_prompts
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        for patch in (mock.patch.object(s, "hist_add"), mock.patch.object(s.recall, "add"),
+                      mock.patch.object(s, "stages_on", return_value=False), mock.patch.object(s, "auto_compact"),
+                      mock.patch.object(s.BUS, "pub"), mock.patch.object(s, "mail_on_screen", return_value=False),
+                      mock.patch.object(s, "presence_line", return_value="")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.pub = s.BUS.pub
+        s.ST.stopped = False
+        self.addCleanup(setattr, s.ST, "stopped", False)
+        self.record.unlink(missing_ok=True)
+        self.shots.mkdir(parents=True, exist_ok=True)
+
+    # -- helpers ------------------------------------------------------------------------------------------------------
+    def accept(self, *names):
+        self.server.consent_store(list(names) or self.server.picture_receivers())
+
+    def cards(self):
+        return [c.kwargs for c in self.pub.call_args_list if c.kwargs.get("t") == "consent"]
+
+    def wait_card(self, n=1):
+        end = time.monotonic() + 10
+        while len(self.cards()) < n:
+            self.assertLess(time.monotonic(), end, "no card was shown")
+            time.sleep(0.01)
+        return self.cards()[n - 1]
+
+    def bg(self, fn, *a):
+        out = {}
+        th = threading.Thread(target=lambda: out.update(got=fn(*a)), daemon=True)
+        th.start()
+        self.addCleanup(th.join, 10)
+        return th, out
+
+    def done(self, th, out):
+        th.join(15)
+        self.assertFalse(th.is_alive(), "still waiting")
+        return out["got"]
+
+    def shoot(self, kind="screen", token=None):
+        s = self.server
+        h = object.__new__(s.Handler)
+        h.path = "/api/capture"
+        h.headers = {"X-Nixi-Token": s.TOKEN if token is None else token}
+        h._host_ok = lambda: True
+        h._body = lambda: json.dumps({"kind": kind}).encode()
+        h._json = mock.Mock()
+        h.do_POST()
+        h._json.assert_called_once()
+        a = h._json.call_args.args
+        return a[0], (a[1] if len(a) > 1 else 200)
+
+    def fake_capture(self, hold=None):
+        """`capture` replaced: writes a picture into the screenshot folder and returns it."""
+        def shot(kind):
+            if hold:
+                hold()
+            out = self.shots / f"nixi-fake-{len(list(self.shots.iterdir()))}.png"
+            out.write_bytes(b"png")
+            return {"kind": kind, "path": str(out), "label": "screenshot"}
+        patch = mock.patch.object(self.server, "capture", side_effect=shot)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def grim(self, **env):
+        """The real capture() with a fake screenshot tool as the only program on PATH."""
+        tool = self.bin / "grim"
+        tool.write_text(FAKE_GRIM.format(exe=sys.executable))
+        tool.chmod(0o755)
+        self.gdir = Path(tempfile.mkdtemp(prefix="grim-", dir=self.dir))
+        patch = mock.patch.dict(os.environ, {"PATH": str(self.bin), "WAYLAND_DISPLAY": "wayland-test",
+                                             "NIXI_TEST_GRIM_DIR": str(self.gdir), **env})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def picture(self):
+        f = self.dir / "attached.png"
+        f.write_bytes(b"png")
+        return {"kind": "screen", "path": str(f), "label": "screenshot"}
+
+    def agent(self, *results):
+        """A fake in place of run_claude and of run_bridge: records each call, answers `results` in turn (default: done)."""
+        calls, todo = [], list(results)
+        def run(prompt, emit, *a):
+            calls.append(prompt)
+            r = todo.pop(0) if todo else "done"
+            if callable(r):
+                r = r()
+            if r == "done":
+                emit(t="result", text="ok", is_error=False)
+            return r
+        for name in ("run_claude", "run_bridge"):
+            patch = mock.patch.object(self.server, name, side_effect=run)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return calls
+
+    def nothing_sent(self, events):
+        self.assertTrue(any(e.get("t") == "error" and "Nothing was sent" in e.get("text", "") for e in events), events)
+
+    def live_bridge(self, proc, images=True):
+        s = self.server
+        for patch in (mock.patch.object(s, "BRIDGED", True), mock.patch.object(s, "nixi_conf", return_value={}),
+                      mock.patch.object(s.BRIDGE, "proc", proc), mock.patch.object(s.BRIDGE, "images", images),
+                      mock.patch.object(s, "location", return_value={"chosen": False})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def emits(self):
+        got = []
+        return got, lambda **kw: got.append(kw)
+
+
+class CaptureGateTest(_GateBase):
+    def test_capture_asks_first_and_takes_nothing(self):
+        s, cap = self.server, self.fake_capture()
+        for kind in ("screen", "window", "region", "clipboard"):
+            with self.subTest(kind=kind):
+                got, code = self.shoot(kind)
+                cap.assert_not_called()
+                self.assertEqual(sorted(got), ["consent"], "capture is not called: the answer is the card")
+                self.assertEqual(code, 409)
+                self.assertEqual(sorted(got["consent"]), ["new", "nonce", "receivers"])
+                self.assertEqual((got["consent"]["receivers"], got["consent"]["new"]), (["Anthropic"], ["Anthropic"]))
+        self.assertEqual(len({c["nonce"] for c in self.cards()}), 1, "one question, however often it is asked")
+        self.assertEqual(self.cards()[0], {"t": "consent", **got["consent"]}, "the same goes out on the bus")
+        self.assertEqual(list(self.shots.iterdir()), [])
+
+    def test_after_yes_the_capture_runs_and_is_not_asked_again(self):
+        cap = self.fake_capture()
+        q = self.shoot()[0]["consent"]
+        self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+        for _ in range(2):
+            got, code = self.shoot()
+            self.assertEqual(code, 200)
+            self.assertTrue(Path(got["path"]).is_file())
+        self.assertEqual(cap.call_count, 2)
+        self.assertEqual(len(self.cards()), 1, "no second card")
+
+    def test_a_second_server_on_the_same_data_folder_does_not_ask(self):
+        s = self.server
+        home = Path(tempfile.mkdtemp(prefix="second-", dir=self.dir))
+        env = {k: v for k, v in os.environ.items() if k not in ELSEWHERE}
+        for k, d in (("HOME", ""), ("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state")):
+            env[k] = str(home / d)
+            os.makedirs(env[k], exist_ok=True)
+        env.pop("XDG_CACHE_HOME", None)
+        code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import server; "
+                "print('GOT', json.dumps([server.covered(), server.consent_ask(), str(server.CONSENT_PATH)]))")
+        def second():
+            r = subprocess.run([sys.executable, "-B", "-c", code, str(REPO_ROOT / "app")], env=nixi_env.server_env(env, home),
+                               capture_output=True, text=True, timeout=120)
+            line = [l for l in r.stdout.splitlines() if l.startswith("GOT ")]
+            self.assertTrue(line, r.stderr[-2000:])
+            return json.loads(line[-1][4:])
+        there = home / "data" / "nixi-companion" / "consent.json"
+        with mock.patch.object(s, "CONSENT_PATH", there):
+            self.fake_capture()
+            q = self.shoot()[0]["consent"]
+            covered, asked, path = second()
+            self.assertEqual((covered, asked["receivers"], path), (False, ["Anthropic"], str(there)), "before the yes it asks too")
+            self.post({"nonce": q["nonce"]})
+            self.assertIn("path", self.shoot()[0])
+        self.assertEqual(second()[:2], [True, None], "the yes outlives the server that took it")
+
+    def test_the_existing_refusals_still_come_first(self):
+        s, cap = self.server, self.fake_capture()
+        cases = (("camera", {}, s.TOKEN, "forbidden"),
+                 ("screen", {"BRIDGED": True}, s.TOKEN, "off in nixi mode"),
+                 ("screen", {"mail_on_screen": mock.Mock(return_value=True)}, s.TOKEN, "mail is on screen"),
+                 ("screen", {"phone_on_screen": mock.Mock(return_value=True)}, s.TOKEN, "phone messages are on screen"),
+                 ("clipboard", {}, s.TOOL_TOKEN, "forbidden"))
+        for kind, patches, tok, why in cases:
+            with self.subTest(why=why, kind=kind), mock.patch.multiple(s, **patches) if patches else mock.patch.dict({}):
+                self.assertEqual(self.shoot(kind, tok), ({"error": why}, 403))
+        cap.assert_not_called()
+        self.assertEqual(self.cards(), [], "a refused capture asks nothing")
+        self.assertIsNone(s.CONSENT["nonce"])
+
+    def test_an_agent_started_capture_is_told_to_ask_the_user(self):
+        s, cap = self.server, self.fake_capture()
+        got, code = self.shoot("screen", s.TOOL_TOKEN)
+        cap.assert_not_called()
+        self.assertEqual(code, 403)
+        self.assertEqual(sorted(got), ["error"])
+        self.assertIn("ask them", got["error"])
+        self.assertEqual(len(self.cards()), 1, "the card still appears")
+        self.assertNotIn(self.cards()[0]["nonce"], json.dumps(got), "the agent never holds the nonce")
+        self.post({"nonce": self.cards()[0]["nonce"]})
+        got, code = self.shoot("screen", s.TOOL_TOKEN)
+        self.assertEqual((code, got["kind"]), (200, "screen"))
+        self.pub.assert_any_call(t="saw", kind="screen")
+
+    def test_a_capture_error_is_still_the_answer_when_nothing_was_taken_back(self):
+        self.accept()
+        with mock.patch.object(self.server, "capture", side_effect=RuntimeError("no screenshot tool")):
+            self.assertEqual(self.shoot(), ({"error": "no screenshot tool"}, 400))
+
+    def test_a_take_back_wins_over_a_capture_in_flight(self):
+        hold = Held()
+        self.accept()
+        self.fake_capture(hold)
+        th, out = self.bg(self.shoot)
+        self.assertTrue(hold.inside.wait(10))                 # past the gate, before it writes
+        self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+        hold.go.set()
+        got, code = self.done(th, out)
+        self.assertEqual(list(self.shots.iterdir()), [], "the screenshot folder is empty")
+        self.assertEqual((sorted(got), code), (["consent"], 409), "the requester gets the consent answer, not a path")
+        self.assertEqual(got["consent"]["receivers"], ["Anthropic"])
+
+
+class CaptureFileTest(_GateBase):
+    def test_each_capture_has_its_own_file(self):
+        s = self.server
+        self.grim()
+        with mock.patch.object(s.time, "strftime", return_value="20261217-101500"):
+            a, b = s.capture("screen")["path"], s.capture("screen")["path"]
+        self.assertNotEqual(a, b)
+        for path in (a, b):
+            self.assertRegex(Path(path).name, SHOT_NAME, "16 hex characters")
+            self.assertTrue(Path(path).is_file())
+
+    def test_capture_cleans_up_when_it_fails(self):
+        s = self.server
+        self.grim(NIXI_TEST_GRIM_FAIL="1")                    # the tool writes its file, then exits non-zero
+        with self.assertRaises(RuntimeError) as cm:
+            s.capture("screen")
+        self.assertIn("screenshot failed", str(cm.exception))
+        self.assertEqual(list(self.shots.iterdir()), [], "the file is gone")
+
+    def test_capture_cleans_up_when_the_phone_shows_up(self):
+        s = self.server
+        self.grim()
+        with mock.patch.object(s, "phone_on_screen", return_value=True), self.assertRaises(RuntimeError):
+            s.capture("screen")
+        self.assertEqual(list(self.shots.iterdir()), [])
+
+    def test_a_capture_that_fails_after_a_take_back_spares_the_newer_picture(self):
+        self.grim(NIXI_TEST_GRIM_HOLD_FIRST="1")              # the first screenshot command waits, then writes and fails
+        self.accept()
+        old, old_out = self.bg(self.shoot)
+        end = time.monotonic() + 10
+        while not (self.gdir / "first").exists():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+        self.assertEqual(self.post({"withdraw": True})[1], 200)
+        self.assertEqual(list(self.shots.iterdir()), [])
+        q = self.shoot()[0]["consent"]                        # a new question, a new yes, a second capture to its end
+        self.assertEqual(self.post({"nonce": q["nonce"]})[1], 200)
+        new, code = self.shoot()
+        self.assertEqual(code, 200)
+        self.assertRegex(Path(new["path"]).name, SHOT_NAME)
+        (self.gdir / "go").write_text("")                     # now the old command writes its file and exits non-zero
+        got, code = self.done(old, old_out)
+        self.assertEqual((sorted(got), code), (["consent"], 409), "the old requester gets the consent answer, not a path or the error")
+        self.assertEqual([p.name for p in self.shots.iterdir()], [Path(new["path"]).name], "nothing of the old capture is left")
+        self.assertEqual(Path(new["path"]).read_bytes(), b"png")
+
+
+class AskGateTest(_GateBase):
+    def test_an_ask_with_attachments_answers_409_and_starts_no_stream(self):
+        calls = self.agent()
+        events, got = self.ask({"prompt": "what is this?", "attach": [self.picture()]})
+        self.assertEqual(calls, [], "the sender was not called")
+        self.assertEqual(got.get("code"), 409)
+        self.assertEqual(sorted(got["obj"]), ["consent"])
+        self.assertEqual(got["obj"]["consent"]["receivers"], ["Anthropic"])
+        self.assertEqual(events, [], "no stream")
+        self.assertFalse(self.server.ST.lock.locked())
+        self.assertEqual(self.cards(), [{"t": "consent", **got["obj"]["consent"]}])
+
+    def test_clipboard_text_asks_too(self):
+        calls = self.agent()
+        _, got = self.ask({"prompt": "fix this", "attach": [{"kind": "clip", "text": "some copied words"}]})
+        self.assertEqual((got.get("code"), calls), (409, []))
+
+    def test_after_yes_the_same_ask_is_sent_with_its_attachment(self):
+        calls = self.agent()
+        body = {"prompt": "what is this?", "attach": [self.picture()]}
+        _, got = self.ask(body)
+        self.post({"nonce": got["obj"]["consent"]["nonce"]})
+        events, got = self.ask(body)
+        self.assertEqual(got, {})
+        self.assertEqual(len(calls), 1)
+        self.assertIn(body["attach"][0]["path"], calls[0])
+        self.assertEqual(len(self.cards()), 1)
+
+    def test_a_text_prompt_needs_no_record(self):
+        calls = self.agent()
+        events, got = self.ask({"prompt": "hello"})
+        self.assertEqual((calls, got), (["hello"], {}))
+        with mock.patch.object(self.server, "BRIDGED", True):
+            self.ask({"prompt": "hello again"})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.cards(), [])
+        self.assertFalse(self.record.exists())
+
+    def test_a_text_prompt_is_written_by_the_real_senders_with_no_record(self):
+        s = self.server
+        proc = FakeProc(lines=('{"type": "result", "result": "ok"}\n',))
+        with mock.patch.object(s, "claude_bin", return_value="/fake/claude"), mock.patch.object(s, "build_cmd", return_value=["/fake/claude"]), \
+                mock.patch.object(s.subprocess, "Popen", return_value=proc):
+            got, emit = self.emits()
+            self.assertEqual(s.run_claude("hello", emit, False), "done")
+        self.assertEqual((proc.stdin.data, proc.stdin.closed), ("hello", True))
+        bridge = FakeProc()
+        self.live_bridge(bridge)
+        got, emit = self.emits()
+        s.run_bridge("hello", emit)
+        self.assertEqual(bridge.stdin.data.count('"type": "prompt"'), 1, got)
+
+    # -- before every sender, with a fake in place of run_claude and of run_bridge -------------------------------------
+    def take_back_before_the_sender(self, bridged):
+        s = self.server
+        calls = self.agent()
+        self.accept()
+        take_back = lambda: self.post({"withdraw": True}) and ""        # after the prompt was built, before the send
+        with mock.patch.object(s, "BRIDGED", bridged), mock.patch.object(s, "nixi_conf", return_value={}), \
+                mock.patch.object(s, "presence_line", side_effect=take_back):
+            events, got = self.ask({"prompt": "what is this?", "attach": [self.picture()]})
+        self.assertEqual(calls, [], "the sender was not called")
+        self.nothing_sent(events)
+        self.assertEqual(events[-1], {"t": "done"})
+        self.assertFalse(s.ST.holds)
+
+    def test_taken_back_before_the_send_in_direct_mode(self):
+        self.take_back_before_the_sender(False)
+
+    def test_taken_back_before_the_send_in_nixi_mode(self):
+        self.take_back_before_the_sender(True)
+
+    def take_back_before_the_retry(self, bridged):
+        s = self.server
+        def first():
+            self.post({"withdraw": True})
+            return "retry_fresh"
+        calls = self.agent(first)
+        self.accept()
+        with mock.patch.object(s, "BRIDGED", bridged), mock.patch.object(s, "nixi_conf", return_value={}), \
+                mock.patch.object(s.ST, "save"), mock.patch.object(s.APPROVALS, "reset"):
+            events, _ = self.ask({"prompt": "what is this?", "attach": [self.picture()]})
+        self.assertEqual(len(calls), 1, "the fake receives nothing more")
+        self.nothing_sent(events)
+
+    def test_taken_back_before_the_retry_in_direct_mode(self):
+        self.take_back_before_the_retry(False)
+
+    def test_taken_back_before_the_retry_in_nixi_mode(self):
+        self.take_back_before_the_retry(True)
+
+    def test_a_retry_with_the_yes_in_place_is_sent_again(self):
+        calls = self.agent("retry_fresh")
+        self.accept()
+        with mock.patch.object(self.server.ST, "save"), mock.patch.object(self.server.APPROVALS, "reset"):
+            self.ask({"prompt": "what is this?", "attach": [self.picture()]})
+        self.assertEqual(len(calls), 2)
+
+
+class DirectWriteTest(_GateBase):
+    """run_claude's own write, with a fake process in place of Claude Code."""
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        self.real_popen = subprocess.Popen
+        self.before = None                                     # called when run_claude starts its process
+        self.proc = FakeProc(lines=('{"type": "result", "result": "ok"}\n',))
+        def popen(cmd, *a, **kw):
+            if cmd != ["/fake/claude"]:
+                return self.real_popen(cmd, *a, **kw)
+            if self.before:
+                self.before()
+            return self.proc
+        for patch in (mock.patch.object(s, "claude_bin", return_value="/fake/claude"),
+                      mock.patch.object(s, "build_cmd", return_value=["/fake/claude"]),
+                      mock.patch.object(s.subprocess, "Popen", side_effect=popen), mock.patch.object(s.os, "killpg")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.killpg = s.os.killpg
+        self.body = {"prompt": "what is this?", "attach": [self.picture()]}
+        self.accept()
+
+    def test_with_the_yes_the_prompt_is_written_once(self):
+        events, _ = self.ask(self.body)
+        self.assertEqual(self.proc.stdin.data.count("what is this?"), 1)
+        self.assertIn(self.body["attach"][0]["path"], self.proc.stdin.data)
+        self.assertTrue(self.proc.stdin.closed)
+        self.killpg.assert_not_called()
+
+    def test_taken_back_before_the_final_check(self):
+        self.before = hold = Held()                            # after run_claude's entry, before its write
+        th, out = self.bg(self.ask, self.body)
+        self.assertTrue(hold.inside.wait(10))
+        self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+        hold.go.set()
+        events, _ = self.done(th, out)
+        self.assertEqual(self.proc.stdin.data, "", "the fake input received nothing")
+        self.assertTrue(self.proc.stdin.closed)
+        self.nothing_sent(events)
+        self.killpg.assert_called_once_with(self.proc.pid, mock.ANY)
+        self.assertIsNone(self.server.ST.proc)
+
+    def test_a_take_back_waits_for_a_write_under_way(self):
+        hold = self.proc.stdin.hold = Held()                   # inside the write
+        th, out = self.bg(self.ask, self.body)
+        self.assertTrue(hold.inside.wait(10))
+        wd, wd_out = self.bg(self.post, {"withdraw": True})
+        wd.join(0.3)
+        self.assertTrue(wd.is_alive(), "withdraw has not answered while the write is held")
+        self.assertTrue(self.record.exists())
+        hold.go.set()
+        self.assertEqual(self.done(wd, wd_out), ({"ok": True}, 200))
+        self.done(th, out)
+        self.assertFalse(self.record.exists(), "then the record is gone")
+        self.assertEqual(self.proc.stdin.data.count("what is this?"), 1, "the input holds the prompt exactly once")
+
+
+class BridgeWriteTest(_GateBase):
+    """run_bridge's own write and the bridge's live process, with fake processes."""
+
+    def run_turn(self, proc, hold=None, images=None):
+        """One run_bridge turn on another thread; `hold` stops it in location(), between its entry check and its send."""
+        s = self.server
+        got, emit = self.emits()
+        if hold:
+            s.location.side_effect = lambda: hold() or {"chosen": False}
+        th, out = self.bg(lambda: s.run_bridge("look at this", emit, images, proc if images else None))
+        return th, out, got
+
+    def test_with_the_yes_the_picture_is_written_once(self):
+        proc = FakeProc()
+        self.live_bridge(proc)
+        self.accept()
+        th, out, got = self.run_turn(proc, images=[{"mimeType": "image/jpeg", "data": "QUJD"}])
+        self.done(th, out)
+        self.assertEqual(proc.stdin.data.count('"type": "prompt"'), 1, got)
+        self.assertIn("QUJD", proc.stdin.data)
+
+    def test_no_yes_no_picture_at_the_entry_check(self):
+        proc = FakeProc()
+        self.live_bridge(proc)
+        th, out, got = self.run_turn(proc, images=[{"mimeType": "image/jpeg", "data": "QUJD"}])
+        self.done(th, out)
+        self.assertEqual(proc.stdin.data, "", "the fake bridge received no picture")
+        self.nothing_sent(got)
+        self.server.location.assert_not_called()
+
+    def test_the_turn_flag_is_checked_like_a_picture(self):
+        s = self.server
+        proc = FakeProc()
+        self.live_bridge(proc)
+        with mock.patch.object(s.ST, "holds", True):
+            th, out, got = self.run_turn(proc)
+            self.done(th, out)
+        self.assertEqual(proc.stdin.data, "")
+        self.nothing_sent(got)
+
+    def test_taken_back_before_the_final_check(self):
+        proc, hold = FakeProc(), Held()
+        self.live_bridge(proc)
+        self.accept()
+        th, out, got = self.run_turn(proc, hold, images=[{"mimeType": "image/jpeg", "data": "QUJD"}])
+        self.assertTrue(hold.inside.wait(10))
+        self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+        hold.go.set()
+        self.done(th, out)
+        self.assertEqual(proc.stdin.data, "", "the fake input received nothing")
+        self.nothing_sent(got)
+
+    def test_a_take_back_waits_for_a_write_under_way(self):
+        hold = Held()
+        proc = FakeProc(hold=hold, when=is_prompt)
+        self.live_bridge(proc)
+        self.accept()
+        th, out, got = self.run_turn(proc, images=[{"mimeType": "image/jpeg", "data": "QUJD"}])
+        self.assertTrue(hold.inside.wait(10))
+        wd, wd_out = self.bg(self.post, {"withdraw": True})
+        wd.join(0.3)
+        self.assertTrue(wd.is_alive(), "withdraw has not answered while the write is held")
+        hold.go.set()
+        self.assertEqual(self.done(wd, wd_out), ({"ok": True}, 200))
+        self.done(th, out)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(proc.stdin.data.count('"type": "prompt"'), 1, "the input holds the prompt exactly once")
+
+    def test_a_replaced_bridge_gets_no_prompt_and_neither_does_the_old_one(self):
+        s = self.server
+        first, second, hold = FakeProc(), FakeProc(), Held()
+        self.live_bridge(first)
+        th, out, got = self.run_turn(first, hold)              # a text prompt: this holds for every prompt send
+        self.assertTrue(hold.inside.wait(10))
+        s.BRIDGE.proc = second                                 # replaced between the entry check and the send
+        hold.go.set()
+        self.done(th, out)
+        self.assertEqual((first.stdin.data, second.stdin.data), ("", ""), "neither process receives the prompt")
+        self.assertTrue(any(e.get("t") == "error" and "bridge restarted" in e.get("text", "") for e in got), got)
+
+    # -- retiring and publishing against the write, both orders forced -------------------------------------------------
+    def prompt_for(self, proc):
+        m = self.server.ForProc({"type": "prompt", "text": "look"})
+        m.proc = proc
+        return m
+
+    def test_write_first_then_retire(self):
+        s = self.server
+        hold = Held()
+        proc = FakeProc(hold=hold, when=is_prompt)
+        self.live_bridge(proc)
+        th, out = self.bg(s.BRIDGE.send, self.prompt_for(proc))
+        self.assertTrue(hold.inside.wait(10))                  # the write of the prompt is held
+        cl, cl_out = self.bg(s.BRIDGE.close)
+        cl.join(0.3)
+        self.assertTrue(cl.is_alive(), "close() has not returned while the write is held")
+        self.assertIs(s.BRIDGE.proc, proc, "and the process is not retired yet")
+        hold.go.set()
+        self.assertIs(self.done(th, out), True)
+        self.done(cl, cl_out)
+        self.assertEqual(proc.stdin.data, json.dumps({"type": "prompt", "text": "look"}) + "\n" + '{"type":"close"}\n',
+                         "the whole prompt, then the close line")
+
+    def test_retire_first_then_no_write(self):
+        s = self.server
+        hold, proc = Held(), FakeProc()
+        self.live_bridge(proc)
+        proc.on_poll = hold                                    # close() asks poll() just after it cleared the live process
+        cl, cl_out = self.bg(s.BRIDGE.close)
+        self.assertTrue(hold.inside.wait(10))
+        self.assertIsNone(s.BRIDGE.proc)
+        self.assertTrue(s.BRIDGE.lock.locked(), "the process is retired inside the write lock")
+        th, out = self.bg(s.BRIDGE.send, self.prompt_for(proc))
+        th.join(0.3)
+        self.assertTrue(th.is_alive(), "the prompt send waits")
+        hold.go.set()
+        self.done(cl, cl_out)
+        self.assertIs(self.done(th, out), False, "the send reports that nothing was written")
+        self.assertEqual(proc.stdin.data, '{"type":"close"}\n', "no prompt after the close line")
+
+    def second_bridge(self):
+        second = FakeProc(lines=('{"type": "ready", "images": true}\n',), agent=None)
+        del second.nixi_agent
+        patch = mock.patch.object(self.server.subprocess, "Popen", return_value=second)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return second
+
+    def test_write_first_then_a_new_bridge_is_published(self):
+        s = self.server
+        hold = Held()
+        first, second = FakeProc(hold=hold, when=is_prompt), self.second_bridge()
+        self.live_bridge(first)
+        th, out = self.bg(s.BRIDGE.send, self.prompt_for(first))
+        self.assertTrue(hold.inside.wait(10))
+        first.dead = True                                      # it died; the next start() brings up another
+        st, st_out = self.bg(s.BRIDGE.start)
+        st.join(0.3)
+        self.assertIs(s.BRIDGE.proc, first, "the new process is not published while the write is held")
+        hold.go.set()
+        self.assertIs(self.done(th, out), True)
+        self.assertIs(self.done(st, st_out), second)
+        self.assertIs(s.BRIDGE.proc, second)
+        self.assertEqual(first.stdin.data, json.dumps({"type": "prompt", "text": "look"}) + "\n", "whole, to the first")
+        self.assertEqual(second.stdin.data, "", "never to the second")
+
+    def test_a_new_bridge_first_then_no_write(self):
+        s = self.server
+        first, second = FakeProc(), self.second_bridge()
+        self.live_bridge(first)
+        first.dead = True
+        hold, real = Held(), s.BRIDGE.lock
+
+        class Publishing:                                      # stops start() inside the lock, just after it published
+            def __enter__(self_):
+                real.acquire()
+
+            def __exit__(self_, *a):
+                try:
+                    if s.BRIDGE.proc is second:
+                        hold()
+                finally:
+                    real.release()
+
+            locked = real.locked
+        with mock.patch.object(s.BRIDGE, "lock", Publishing()):
+            st, st_out = self.bg(s.BRIDGE.start)
+            self.assertTrue(hold.inside.wait(10))
+            self.assertTrue(real.locked())
+            th, out = self.bg(s.BRIDGE.send, self.prompt_for(first))
+            th.join(0.3)
+            self.assertTrue(th.is_alive(), "the prompt send waits")
+            hold.go.set()
+            self.assertIs(self.done(st, st_out), second)
+            self.assertIs(self.done(th, out), False)
+        self.assertEqual((first.stdin.data, second.stdin.data), ("", ""), "to neither")
+
+    def test_start_remembers_the_agent_it_started_with(self):
+        s = self.server
+        for conf, want in (({"agent": "codex"}, "codex"), ({}, ""), ({"agent": "claude"}, "claude")):
+            with self.subTest(conf=conf):
+                proc = FakeProc(lines=('{"type": "ready"}\n',))
+                del proc.nixi_agent
+                with mock.patch.object(s, "nixi_conf", return_value=conf), mock.patch.object(s.BRIDGE, "proc", None), \
+                        mock.patch.object(s, "NIXI_BRIDGE", json.dumps(["/fake/bridge"])), \
+                        mock.patch.object(s.subprocess, "Popen", return_value=proc):
+                    self.assertIs(s.BRIDGE.start(), proc)
+                    self.assertEqual(proc.nixi_agent, want)
+
+
+class WebcamGateTest(_GateBase):
+    """The webcam turn waits on the server for the card; the frame is taken only after yes."""
+
+    CAM = {"prompt": "how do I look?", "attach": [{"kind": "camera"}]}
+
+    def waiting_turn(self):
+        calls = self.agent()
+        th, out = self.bg(self.ask, self.CAM)
+        q = self.wait_card()
+        self.assertEqual((q["receivers"], q["new"]), (["Anthropic"], ["Anthropic"]))
+        self.assertEqual(self.calls(), [], "capture_camera is not called before the yes")
+        self.assertEqual(calls, [])
+        return th, out, q, calls
+
+    def ended_with_nothing(self, th, out, calls):
+        events, _ = self.done(th, out)
+        self.assertEqual((self.calls(), calls, self.cam_files()), ([], [], []), "zero captures and zero sends")
+        self.assertEqual(events[-1], {"t": "done"})
+        self.assertFalse(self.server.ST.lock.locked())
+        return events
+
+    def test_after_yes_one_frame_and_one_send(self):
+        th, out, q, calls = self.waiting_turn()
+        _, busy = self.ask(self.CAM)                           # the page repeating it does not start a second turn
+        self.assertEqual(busy.get("code"), 409)
+        self.assertEqual(busy["obj"], {"error": "still working on the last one"})
+        self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+        events, _ = self.done(th, out)
+        self.assertEqual((len(self.calls()), len(calls)), (1, 1), "exactly one capture_camera call and one send")
+        self.assertEqual(self.cam_files(), [])
+        self.pub.assert_any_call(t="saw", kind="camera")
+
+    def test_after_no_nothing(self):
+        th, out, q, calls = self.waiting_turn()
+        self.post({"deny": q["nonce"]})
+        self.nothing_sent(self.ended_with_nothing(th, out, calls))
+
+    def test_after_60_seconds_nothing(self):
+        with mock.patch.object(self.server, "CONSENT_WAIT", 0.4):
+            th, out, q, calls = self.waiting_turn()
+            self.nothing_sent(self.ended_with_nothing(th, out, calls))
+        self.refused(q["nonce"], "lapsed")
+
+    def test_after_stop_nothing(self):
+        th, out, q, calls = self.waiting_turn()
+        self.server.stop_proc()
+        events = self.ended_with_nothing(th, out, calls)
+        self.assertIn({"t": "stopped"}, events)
+
+    def test_after_a_take_back_nothing(self):
+        th, out, q, calls = self.waiting_turn()
+        self.post({"withdraw": True})
+        self.nothing_sent(self.ended_with_nothing(th, out, calls))
+
+    def test_with_the_yes_in_place_no_card(self):
+        calls = self.agent()
+        self.accept()
+        self.ask(self.CAM)
+        self.assertEqual((len(self.calls()), len(calls), self.cards()), (1, 1, []))
+
+    def test_a_take_back_wins_over_a_frame_in_flight(self):
+        s = self.server
+        calls, hold, real = self.agent(), Held(), s.capture_camera
+        self.accept()
+        def grab(live):
+            hold()
+            return real(live)
+        with mock.patch.object(s, "capture_camera", side_effect=grab):
+            th, out = self.bg(self.ask, self.CAM)
+            self.assertTrue(hold.inside.wait(10))             # past the gate, before the camera opens
+            self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+            hold.go.set()
+            q = self.wait_card()                               # the requester gets the consent answer, not a frame
+            self.assertEqual(self.cam_files(), [], "the frame is gone")
+            self.assertEqual(calls, [])
+            self.post({"deny": q["nonce"]})
+            self.nothing_sent(self.done(th, out)[0])
+        self.assertEqual((calls, self.cam_files()), ([], []))
+
+    # -- two kinds of request on one nonce -------------------------------------------------------------------------------
+    def both(self, webcam_first):
+        cap = self.fake_capture()
+        if webcam_first:
+            th, out, q, calls = self.waiting_turn()
+            page = self.shoot()[0]["consent"]
+        else:
+            page = self.shoot()[0]["consent"]
+            calls = self.agent()
+            th, out = self.bg(self.ask, self.CAM)
+            q = self.wait_card(2)
+        self.assertEqual(page["nonce"], q["nonce"], "both get the same nonce")
+        cap.assert_not_called()
+        self.assertEqual(self.calls(), [])
+        return th, out, q, calls, cap
+
+    def test_one_nonce_for_both_then_yes(self):
+        for webcam_first in (True, False):
+            with self.subTest(webcam_first=webcam_first):
+                self.record.unlink(missing_ok=True)
+                self.forget()
+                self.pub.reset_mock()
+                self.log.unlink(missing_ok=True)
+                th, out, q, calls, cap = self.both(webcam_first)
+                self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+                self.done(th, out)
+                self.assertEqual((len(self.calls()), len(calls)), (1, 1), "the webcam turn: one frame, one send")
+                self.assertIn("path", self.shoot()[0], "the repeated /api/capture returns a path")
+                self.assertEqual(cap.call_count, 1)
+
+    def test_one_nonce_for_both_then_no(self):
+        for webcam_first in (True, False):
+            with self.subTest(webcam_first=webcam_first):
+                self.forget()
+                self.pub.reset_mock()
+                th, out, q, calls, cap = self.both(webcam_first)
+                self.post({"deny": q["nonce"]})
+                self.nothing_sent(self.ended_with_nothing(th, out, calls))
+                again = self.shoot()[0]
+                self.assertEqual(sorted(again), ["consent"], "a repeated /api/capture asks again")
+                self.assertNotEqual(again["consent"]["nonce"], q["nonce"], "with a new nonce")
+                cap.assert_not_called()
+
+
+class BridgedCameraTest(_GateBase):
+    """Through a real fake-bridge process: the bridge that will send decides who is named."""
+
+    CAM = {"prompt": "how do I look?", "attach": [{"kind": "camera"}]}
+
+    def pictures(self):
+        return [p for p in self.bridge_prompts() if p["images"]]
+
+    def turn_with_card(self, n):
+        th, out = self.bg(self.ask, self.CAM)
+        q = self.wait_card(n)
+        self.assertEqual(self.calls()[n - 1:], [], "no frame before the yes")
+        return th, out, q
+
+    def test_taken_back_between_the_frame_and_the_send(self):
+        s = self.server
+        self.bridged("true")
+        self.accept()
+        hold = Held()
+        patch = mock.patch.object(s, "location", side_effect=lambda: hold() or {"chosen": False})
+        patch.start()
+        self.addCleanup(patch.stop)
+        th, out = self.bg(self.ask, self.CAM)
+        self.assertTrue(hold.inside.wait(10))                 # the frame is taken, run_bridge is past its entry check
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.post({"withdraw": True}), ({"ok": True}, 200))
+        hold.go.set()
+        events, _ = self.done(th, out)
+        self.assertEqual(self.bridge_prompts(), [], "the fake bridge received no picture")
+        self.nothing_sent(events)
+        self.assertEqual(self.cam_files(), [])
+
+    def test_the_bridge_that_will_send_is_the_one_named(self):
+        s = self.server
+        self.bridged("true")
+        s.nixi_conf.return_value = {"agent": "codex"}
+        s.BRIDGE.start()                                       # a bridge started for codex, still alive
+        self.assertEqual(s.BRIDGE.proc.nixi_agent, "codex")
+        s.nixi_conf.return_value = {"agent": "claude"}        # the setting changes; the process does not
+        self.accept("Anthropic")
+        th, out, q = self.turn_with_card(1)
+        self.assertEqual((q["receivers"], q["new"]), (["OpenAI"], ["OpenAI"]), "the card names the live bridge's agent")
+        self.assertEqual(self.bridge_prompts(), [], "the fake bridge receives no picture")
+        self.assertEqual(self.post({"nonce": q["nonce"]}), ({"ok": True}, 200))
+        self.done(th, out)
+        self.assertEqual(len(self.pictures()), 1, "after that yes it is sent")
+        s.BRIDGE.close()                                       # with no live bridge the configured agent is named
+        s.nixi_conf.return_value = {"agent": "opencode"}
+        self.assertEqual(s.consent_ask()["receivers"], ["the provider set in OpenCode"])
+
+    def test_a_grown_receiver_set_asks_once_and_names_what_is_new(self):
+        s = self.server
+        self.bridged("true")
+        s.nixi_conf.return_value = {"agent": "claude"}
+        th, out, q = self.turn_with_card(1)
+        self.assertEqual(q["new"], ["Anthropic"])
+        self.post({"nonce": q["nonce"]})
+        self.done(th, out)
+        self.assertEqual(len(self.pictures()), 1)
+        s.BRIDGE.close()
+        s.nixi_conf.return_value = {"agent": "codex"}         # switch to codex: the card returns once
+        th, out, q = self.turn_with_card(2)
+        self.assertEqual((q["receivers"], q["new"]), (["OpenAI"], ["OpenAI"]))
+        self.post({"nonce": q["nonce"]})
+        self.done(th, out)
+        self.assertEqual(self.accepted(), ["Anthropic", "OpenAI"])
+        self.ask(self.CAM)                                     # codex again: no card
+        s.BRIDGE.close()
+        s.nixi_conf.return_value = {"agent": "claude"}
+        self.ask(self.CAM)                                     # and claude again: no card
+        self.assertEqual(len(self.pictures()), 4)
+        self.assertEqual(len(self.cards()), 2, "asked once per receiver, never again")

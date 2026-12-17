@@ -436,6 +436,14 @@ stored state.
 - Step 3: a lapsed nonce is used up when tried. `withdraw()`'s delete part is `consent_forget()`, so the withdraw-first test can hold it inside the lock. The tool token is refused by the dispatcher's existing check only.
 - Step 3: `consent_ask()` returns the question without publishing it; the bus event is step 4.
 - Step 5: a No posts `{"deny": <nonce>}` rather than `{"deny": true}`, so a late No for an old card cannot drop a newer question (step 3's server accepts both).
+- Step 4: `/api/capture` and `/api/ask` answer 409 with `{"consent": {"nonce", "receivers", "new"}}`, `new` the list of receivers added since the last yes; the bus event carries the same object.
+- Step 4: the checked process travels inside the message (`ForProc`), and the turn's flag is `ST.holds`, so the existing one-argument `send` and `run_claude` fakes in other test files keep working.
+- Step 4: the retire-first red fails on "the process is retired inside the write lock", because on the parent a retired bridge already could not receive a prompt.
+- Step 4: a capture overtaken by a take-back asks again even when a newer yes covers it (`consent_ask(force=True)`); an agent-started capture gets 403 and never sees the nonce.
+- Step 4: the webcam wait is woken by yes, no, take-back and a replaced question; Stop and the 60 seconds are polled four times a second.
+- Step 4: the attachment gate in `/api/ask` runs before the "still working" refusal, for any non-empty attachment list.
+- Step 4: the "bridge restarted" line also appears for a text prompt whose bridge was replaced before the send; after a refusal `run_claude` stops the process with SIGTERM to its group.
+- Step 4: `tests/test_mail.py` stores an accepted record because its capture test reaches the gate; `test_capture_nixi.py` needed no change.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -446,6 +454,8 @@ stored state.
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` against 6e86d49's server.py → 0/1 files passed, FAILED (failures=46)
 - 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py test_browser.py test_voice_fit.py` → 3/3 files passed
 - 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` against 6a846b1's page → 0/1 files passed, 33 cases fail: bus event alone shows card; Settings shows 'Who receives what'
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_diagnostics_scrub.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py` → 10/10 files passed
+- 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` against 1426b85's server.py → FAILED (failures=33, errors=13), including: Regex didn't match nixi-\d{8}-\d{6}-[0-9a-f]{16}\.png in nixi-20261217-101500-1035.png
 
 ## Review triage
 
