@@ -36,7 +36,7 @@ class StageActionsTest(_ServerEnv):
         p = mock.Mock(stdout=iter(lines + [json.dumps({"type": "done"}) + "\n"]))
         ask = mock.Mock(return_value="a1")
         self.s.ST.stage_run, self.s.ST.stage_run_tok = stage_run, "tk"
-        with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m)), \
+        with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True), \
                 mock.patch.object(self.s.BRIDGE, "proc", p), mock.patch.object(self.s.APPROVALS, "ask_bridge", ask):
             self.s.run_bridge("x", lambda **kw: events.append(kw))
             for _ in range(100):                                  # (approve is a worker thread)
@@ -489,7 +489,7 @@ class StageActionsTest(_ServerEnv):
         p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
         for run, want in ((CMD, False), (None, True)):
             self.s.ST.stage_run = run
-            with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m)):
+            with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True):
                 p.stdout = iter([json.dumps({"type": "done"}) + "\n"])
                 self.s.run_bridge("x", lambda **kw: None)
             self.assertEqual("<<stage>>" in sent[-1]["text"], want)
@@ -581,7 +581,7 @@ class StageActionsTest(_ServerEnv):
     def prompt_sent(self):
         sent = []
         p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
-        with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m)):
+        with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True):
             self.s.run_bridge("any other question", lambda **kw: None)
         return sent[-1]["text"]
 

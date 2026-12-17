@@ -222,9 +222,28 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 
 ## Deviations
 
-None yet.
+- Step 1: `tests/test_offer_mechanic.py` and `tests/test_stage_actions.py` are outside `files:`. Their fixtures
+  had to follow two step 1 changes:
+  - the turn now starts with a `steering` event, which `run_turn` filters like `result`;
+  - a failed prompt write now ends the turn, so the `BRIDGE.send` double returns `True`, as the real one does.
+- Step 2: `app/lang/en.json`, `nb.json` and `pl.json` are outside `files:`. They gain the four `page.steer_*`
+  lines, because `pageLine` keys need all three languages (`tests/test_lang.py`).
+- Step 2: page case (e) waits at most 1.5 s for the corrected `send()`. A wrong new `/api/ask` would never end,
+  so without the bound the red run hangs instead of failing.
 
 ## Evidence
+
+- 1: `cd tests && python3 -B -m unittest test_steer_bridge` (in `nix develop`) → 11 tests OK
+- 1: `cd tests && python3 -B -m unittest test_offer_mechanic test_stage_actions test_steer_bridge test_memory_bridge test_lang` (in `nix develop`) → 120 tests OK
+- 1 red: `cd tests && python3 -B -m unittest test_steer_bridge` with the turn check replaced by `ST.lock.locked()` → FAILED (failures=4): test_no_steer_turn, test_failed_prompt_write, test_refusals
+- 1 red: `cd tests && python3 -B -m unittest test_steer_bridge` with the reader's id check removed → FAILED (failures=2): test_unknown_id (foreign id, no id)
+- 2: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK (browser case ran)
+- 2 red: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` with `if(busy&&steerRid)` → CUT (e) turn ends / steering off during the quick wait: asks 1
+- 2 red: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` with the wake stop branch removed → CUT (g) spoken “stop” while busy stops
+- O2: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, cases (a) and (b)
+- O3: `cd tests && python3 -B -m unittest test_steer_bridge` → OK; `tests/test_steer_fit.py` cases (c), (d) and (e) OK
+- O4: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, cases (f) and (g)
+- O5: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, case (i)
 
 ## Review triage
 
