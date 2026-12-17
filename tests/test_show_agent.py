@@ -133,6 +133,7 @@ class ShowAgentTest(_ServerEnv):
                 with sig:
                     sent.append(m)
                     sig.notify_all()
+            return True                                 # as Bridge.send: the write went through (#196)
 
         def ask(title, opts, detail, **kw):
             if title in gates:
