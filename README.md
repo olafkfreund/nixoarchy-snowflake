@@ -125,7 +125,7 @@ command -v nixi-companion
 
 ### 4. Start him, and keep him starting
 
-The module installs the companion. It does not start him at login and does not bind a key. You do both.
+The module also starts him at login and binds his keys. It writes them to `~/.config/hypr/nixi-companion-binds.lua` and never touches your own `bindings.lua` or `hyprland.lua` ([nixi#247](https://github.com/olafkfreund/nixi-nixarchy/issues/247)).
 
 **Do** — the first start:
 
@@ -135,34 +135,48 @@ nixi-companion
 
 **You should see** the snowflake in the bottom-right corner. The first start can take about 30 seconds. Drag it anywhere: it remembers the spot. Running `nixi-companion` again shows or hides it.
 
-Now add start at login and a key. On nixarchy, in a file your `bindings.lua` loads:
+**Do** — make sure Hyprland loads the keys file:
 
-```lua
-o.exec_on_start("nixi-companion show")
-o.bind("SUPER + ALT + S", "Nixi companion: show or hide", "nixi-companion")
-o.bind("SUPER + ALT + SHIFT + S", "Nixi companion: listen", "nixi-companion listen")
+- On nixarchy, it loads on its own once your nixarchy includes [nixarchy#2331](https://github.com/olafkfreund/nixarchy/issues/2331). On an older nixarchy, add this line to `~/.config/hypr/bindings.lua`; it is harmless to keep afterwards:
+
+  ```lua
+  pcall(require, "hypr.nixi-companion-binds")
+  ```
+
+- On plain Hyprland, add this line to `~/.config/hypr/hyprland.lua`:
+
+  ```lua
+  if package.searchpath("nixi-companion-binds", package.path) then require("nixi-companion-binds") end
+  ```
+
+The keys:
+
+| Key | Does |
+|---|---|
+| Super+Alt+H | Show or hide him |
+| Super+Alt+Shift+S | Listen |
+| Ctrl+Alt+Space, held | Push-to-talk: listens while held, sends on release |
+| Super+Shift+Esc | Stop his turn (ai-mirror's kill switch, when ai-mirror is on) |
+| Super+Ctrl+Alt with `-` `=` `0` | Bigger, smaller, normal size |
+| The same with Shift | Card text size |
+
+To move a key or turn it off, set it in your Home Manager config. `null` turns one off:
+
+```nix
+{
+  services.nixi.companion.keys = {
+    toggle = "SUPER + N";
+    pushToTalk = null;
+  };
+  services.nixi.companion.autostart = true;
+}
 ```
 
-On plain Hyprland, in `hyprland.conf`:
+All the options are in [nixi's README](https://github.com/olafkfreund/nixi-nixarchy#the-snowflake-companion-optional). Other desktops are in the Guide, under [Talking to it](docs/GUIDE.md#talking-to-it).
 
-```ini
-exec-once = nixi-companion show
-bind = SUPER ALT, S, exec, nixi-companion
-bind = SUPER ALT SHIFT, S, exec, nixi-companion listen
-```
+**You should see** him again after you log out and in, and Super+Alt+H shows or hides him.
 
-Optional: push-to-talk, which needs a press bind and a release bind. On plain Hyprland:
-
-```ini
-bind = CTRL ALT, SPACE, exec, nixi-companion ptt-down
-bindr = CTRL ALT, SPACE, exec, nixi-companion ptt-up
-```
-
-Other desktops are in the Guide, under [Talking to it](docs/GUIDE.md#talking-to-it).
-
-**You should see** him again after you log out and in, and the key shows or hides him.
-
-**If not**, and nothing appears, run `nixi-companion doctor`: its "window" part says if the window can start. Then read the log with `nixi-companion log`.
+**If not**, and the keys do nothing, check that the line above is in place and run `hyprctl configerrors`. If nothing appears, run `nixi-companion doctor`: its "window" part says if the window can start. Then read the log with `nixi-companion log`.
 
 ### 5. Type to him
 
