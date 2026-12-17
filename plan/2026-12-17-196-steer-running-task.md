@@ -67,8 +67,11 @@ dependencies: []
    - **`run_bridge(prompt, emit, images=None, expect=None, rid=None)`** (`:7896`):
      - `/api/ask` passes `rid=request_id(body)` (`:12943`).
      - After `BRIDGE.start()`, emit `t="steering", on=BRIDGE.steering`.
-     - After the prompt is sent (`:7959`), under a new `STEER_LOCK`, set
-       `ST.steer_turn = {"rid": rid, "proc": p, "ids": set()}`.
+     - Only when the prompt write succeeds (`BRIDGE.send(...)` returns true at `:7959`) and `rid` is a valid
+       request id (a non-empty string from `request_id()`), set
+       `ST.steer_turn = {"rid": rid, "proc": p, "ids": set()}` under a new `STEER_LOCK`.
+       - A failed prompt write emits `t="error"` and returns, and registers nothing.
+       - A turn without a valid id still runs, but can't be steered.
      - Clear it, only if it is still this turn's, on every way out: done, error, fatal, stdout end and
        exceptions. Use `try/finally`.
      - The reader (`:7961-8007`) handles `ack` with `of == "steer"`. When its `id` is in this turn's `ids`, it
@@ -78,6 +81,7 @@ dependencies: []
    - **`POST /api/steer {text, request_id}`**, beside `/api/stop` (`:12029`).
      - Under `STEER_LOCK` it requires all of these:
        - `BRIDGED`;
+       - a valid (non-null) `request_id(body)`;
        - `ST.steer_turn` set, with `rid == request_id(body)` and `proc is BRIDGE.proc`;
        - `BRIDGE.alive()` and `BRIDGE.steering`;
        - `not ST.stopped` and `ST.stage_run is None`;
@@ -103,7 +107,8 @@ dependencies: []
        - stopped;
        - a stage run;
        - empty text;
-       - 2001 characters.
+       - 2001 characters;
+       - a missing or malformed `request_id`, while a turn that had no id runs.
      - (c) `send` returning false: exactly one attempted send, a 409, and the id removed.
      - (d) `run_bridge` with a stubbed stdout and rid. The cases:
        - an own-id `injected` ack gives `steered ok=True` with that id;
@@ -112,7 +117,10 @@ dependencies: []
        - an ack with an unknown id, or none, gives no event;
        - `steering` is emitted first;
        - `steer_turn` is cleared after done, error, fatal and stdout end, and is not cleared when it belongs
-         to a newer turn.
+         to a newer turn;
+       - a failed prompt write with a live process: `run_bridge` emits an error and returns,
+         `steer_turn` stays unset, and a following `/api/steer` gets 409 with no steer written;
+       - `rid=None`: the turn runs and nothing is registered.
      - (e) `Bridge.start` sets `steering` only when both flags are true, and `close()` clears it.
    → verify by `nix develop -c python3 -B tests/test_steer_bridge.py` and
    `nix develop -c python3 -B -m unittest discover -s tests -p 'test_*bridge*.py'`.
@@ -128,13 +136,15 @@ dependencies: []
    - `steered` and `steering` reach the page only through the turn's SSE stream: no new endpoint.
    Skills: none
 2. **Page**, `app/static/index.html`.
-   - **`send()` entry** (`:4939`): note `const steerRid = busy ? turnTiming?.id : null`.
-   - **The steerable branch.** After `/api/quick` (`:4977-4980`), when all of these hold:
-     - `steerRid`;
+   - **`send()` entry** (`:4939`): decide before any await whether this input is for a running steerable turn.
+     It is when all of these hold:
+     - `busy`;
      - `info.bridge && info.steering`;
-     - plain text, meaning no `opts.stage`, `opts.action`, `opts.attach`, `atts` or `cam`.
+     - plain text, meaning no `opts.stage`, `opts.action`, `opts.attach`, `atts`, camera words or live camera.
 
-     Then:
+     Then note `const steerRid = turnTiming?.id`, otherwise `null`. Later changes to `busy` or `info.steering`
+     don't undo this decision.
+   - **The steerable branch.** After `/api/quick` (`:4977-4980`), when `steerRid` is set:
      - a bare stop phrase `^\s*(stop|cancel|never ?mind|forget it)[\s.!]*$` (case-insensitive) calls
        `stopTurn()` when its turn is still running, else nothing;
      - other text calls `steerNow(text, steerRid)` and returns;
@@ -168,14 +178,16 @@ dependencies: []
      - (d) A turn ending with an unanswered steer gives "not sure". So does a response arriving after the
        turn ended.
      - (e) `/api/quick` is held while the turn ends: on release there is no `/api/ask`, and a refusal tick.
-       The same holds when a new turn started meanwhile: nothing goes to the new turn.
+       The same holds when a new turn started meanwhile: nothing goes to the new turn. It also holds when a
+       state refresh switches steering off during the wait: a refusal, and zero new asks.
      - (f) Each bare stop alternative, typed, posts `/api/stop` and never `/api/steer`. "stop using Chrome"
        is steered.
      - (g) A spoken one-word "stop" while busy, through the wake handler, posts `/api/stop`. A spoken
        two-word correction is steered.
      - (h) Nothing is steered with an attachment from `atts`, an `opts.attach`, the camera, `opts.stage` or
        `opts.action`.
-     - (i) With `info.bridge` false, or steering off, today's "one sec" tick, and nothing is posted.
+     - (i) With `info.bridge` false, or steering off: requests counted by endpoint show the one `/api/quick`
+       lookup, today's "one sec" tick, zero `/api/steer` and zero new `/api/ask`.
      - The Python wrapper fails, not skips, when the browser case didn't run under `NIXI_REQUIRE_FIT=1`. Use
        that variable in the check.
    → verify by `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py`.
@@ -223,3 +235,8 @@ None yet.
 - codex-plan r1 F4 The concurrency test can hang or pass despite a forbidden stdout read; send-false is mixed with refusals => fixed (lock double and stdout that raise, test (a); separate test (c))
 - codex-plan r1 F5 The page checks omit excluded inputs and spoken entry points => fixed (spec revision 6; tests (f), (g), (h))
 - codex-plan r1 F6 First-turn steering discovery lacks a check; ok must be JSON true => fixed (spec revision 5, steering event, page test (a); `is True` and the "false" string case in (d))
+- codex-plan r2: 4 findings
+- codex-plan r2 F1 [blocker] A failed prompt write can register a steerable turn => fixed (register only after a successful prompt write; test (d) failed write)
+- codex-plan r2 F2 [blocker] Two missing or malformed request ids match => fixed (a valid non-null id to register and to target; tests (b) and (d))
+- codex-plan r2 F3 [blocker] A correction can still become a new /api/ask when steering turns off during the quick wait => fixed (the steerable decision is made before any await; page test (e))
+- codex-plan r2 F4 The fallback test forbids the required /api/quick lookup => fixed (requests counted by endpoint, page test (i))
