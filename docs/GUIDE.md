@@ -48,6 +48,36 @@ config).
 **Interrupting.** Say **"stop"** (or "wait", "shh", "be quiet") while it talks. Say **"Hey Nixi, …"** mid-sentence to cut
 in with something new. Settings → Voice → "Interrupt him by voice".
 
+**When your turn ends.** After a click or "Hey Nixi" he sends what you said once you pause. Three settings in
+Settings → Voice change how soon:
+
+- **Wait after you stop talking** (`turn_wait`): `relaxed` waits about 1.6 seconds of quiet, `normal` (the default)
+  about 1.2, `quick` about 0.8. `quick` answers sooner, but a pause to think mid-sentence can end your turn, and he
+  then answers half a thought. If that happens, go back to `normal`.
+- **Early transcription** (`stt_early`): he starts turning your words into text during a short pause, so the text
+  is ready when the turn ends. If you carry on talking, that early text is thrown away and the whole recording is
+  transcribed as before. `auto` (the default) turns it on only with an NVIDIA GPU; `on` forces it, which on a CPU
+  can make a turn slower, because a thrown-away run must finish first; `off` never does it.
+- **End turn in steady background noise** (`noise_escape`, off by default): with a fan or a hum in the room, the
+  level never drops to quiet and he waits longer than he should. With this on, he ends the turn when the last
+  three quarters of a second were steady and clearly quieter than your voice. The risk: a pause of about 0.76
+  seconds over steady room noise ends your turn, even on `relaxed`. Leave it off unless a noise keeps him waiting.
+
+None of these apply to push-to-talk, which ends when you let go; early transcription still helps there.
+
+`nixi-companion diagnostics` prints the times of the last request: first transcript, first visible text, first
+audio. A "first desktop action" line appears only when the agent acted on the desktop, and only with a bridge
+that reports it (olafkfreund/nixi-nixarchy#259 or later); with an older bridge the line is absent.
+
+To measure turn-taking on your own machine, run the bench from a checkout. It replays recorded clips, touches no
+microphone, and prints one row per clip with the frame the turn ended at and whether speech was cut off:
+
+```bash
+nix develop .#ci -c python3 -B tests/bench_turns.py                              # no speech model, a few seconds
+nix develop .#ci -c python3 -B tests/bench_turns.py --whisper --set stt_early=on # the real detector and Whisper
+nix develop .#ci -c python3 -B tests/bench_turns.py --set turn_wait=quick --set noise_escape=true
+```
+
 Settings → Look → "Click through around him" lets clicks on the see-through space go to the window behind (off by default).
 
 ## Things it does instantly
@@ -714,6 +744,9 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `listen_on_show` | `false` | Start listening as soon as the window pops up |
 | `barge_in` | `true` | Stop speaking when you say "stop" or "Hey Nixi" |
 | `follow_up` | `4` | Seconds after he finishes speaking that he still listens without "Hey Nixi" (`0` = off) |
+| `turn_wait` | `"normal"` | How long a pause ends your turn: `"relaxed"`, `"normal"` or `"quick"`. Quick answers sooner but may cut you off mid-thought |
+| `stt_early` | `"auto"` | Transcribe during a short pause so the text is ready sooner: `"auto"` (only with an NVIDIA GPU), `"on"` or `"off"` |
+| `noise_escape` | `false` | End the turn when only a steady noise (a fan, a hum) is left after you spoke. A short pause over room noise can end the turn |
 | `ptt_hotkey` | `"Ctrl+Alt+Space"` | Hold this anywhere to talk, let go to send. Bind `nixi-companion ptt-down` and `ptt-up` to it |
 | `mic_auto` | `true` | Keep your voice at a level he hears well: boost it when it comes in quiet, undo that when it clips |
 | `mic_device` | `""` | The input to record from. Empty means the system default; `nixi-companion doctor` lists them |
