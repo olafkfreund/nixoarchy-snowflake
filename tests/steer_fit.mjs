@@ -30,7 +30,8 @@ await ev(`
     if(o?.method==='POST' && ep!=='/api/request-timing') __req.push({ep,body});
     if(ep==='/api/ask'){ let c; const st=new ReadableStream({start(x){c=x;}}); __turns.push(c);
       return new Response(st,{headers:{'X-Nixi-Route':'agent'}}); }
-    if(ep==='/api/quick'){ const h=window.__quickHold; window.__quickHold=null; if(h) await h; return new Response('{}'); }
+    if(ep==='/api/quick'){ const h=window.__quickHold; window.__quickHold=null; if(h) await h;   // like app/quick.py's music matcher, which claims a bare "stop" as pause
+      return new Response(/^\\s*stop[\\s.!]*$/i.test(body.text||'')?'{"handled":true,"say":"Paused."}':'{}'); }
     if(ep==='/api/steer'){ const r=await (window.__steerFn?window.__steerFn(body):{status:200,json:{sent:true,id:'s'+(++__n)}});
       return new Response(JSON.stringify(r.json),{status:r.status}); }
     if(ep==='/api/stop') return new Response('{"ok":true}');

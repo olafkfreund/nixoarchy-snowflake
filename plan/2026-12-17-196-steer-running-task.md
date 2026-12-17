@@ -231,6 +231,7 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
   lines, because `pageLine` keys need all three languages (`tests/test_lang.py`).
 - Step 2: page case (e) waits at most 1.5 s for the corrected `send()`. A wrong new `/api/ask` would never end,
   so without the bound the red run hangs instead of failing.
+- Step 2, after Codex's PR review (P1 on #207): the bare-stop branch now runs right after `steerRid` is decided, before every local handler and `/api/quick`. `app/quick.py`'s music matcher claims a bare "stop" as pause, so typed "stop" never reached the old branch and the task kept running. Same turn-id guard. The page test's `/api/quick` stub now claims a bare "stop" the same way, so case (f) covers it.
 
 ## Evidence
 
@@ -246,6 +247,8 @@ Revert the PR. A host whose bridge lacks `steeringIdleSafe` already behaves as b
 - O3: `cd tests && python3 -B -m unittest test_steer_bridge` → OK; `tests/test_steer_fit.py` cases (c), (d) and (e) OK
 - O4: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, cases (f) and (g)
 - O5: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, case (i)
+- 2: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → OK, with the quick stub claiming bare "stop" (after the stop branch moved)
+- 2 red: `NIXI_REQUIRE_FIT=1 nix develop -c python3 -B tests/test_steer_fit.py` → 3 CUT: (f) typed "stop", "Stop." and "  STOP  " → {"stop":0,"steer":0} (stop branch after /api/quick)
 
 ## Review triage
 
