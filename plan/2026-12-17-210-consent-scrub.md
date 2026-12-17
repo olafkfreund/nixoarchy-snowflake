@@ -132,13 +132,22 @@ no notice is needed. No new dependency.
   result is given to anyone, the handler takes the lock and checks that the counter is unchanged and
   `covered()` still holds. If not, it deletes the file it just wrote and answers as an uncovered path does.
   So a capture that passed the gate before a withdrawal leaves no file and returns no path.
-- **A capture that fails counts too.** `capture()` can raise after its command has already written the
-  file (`:1602-1603`: the file exists and the command exits non-zero), and then there is no path to delete.
-  So the handler makes the same check when `capture(kind)` or `capture_camera` **raises**, not only when it
-  returns. In both cases, when the counter has changed, it empties the screenshot folder again under the
-  lock, with the function `withdraw` uses, before it answers. That also removes a half-written or
-  intermediate file. `capture()` and `capture_camera()` stay unchanged, as the spec says. Accepted: a
-  picture another request took after a newer yes, in that same moment, is removed with it.
+- **A capture that fails counts too, and only its own file is removed.** `capture()` can raise after its
+  command has already written the file (`:1602-1603`: the file exists and the command exits non-zero), and
+  then there is no path to delete. `capture_camera` already removes its file when it fails (`:1755-1758`).
+  So the handler of `/api/capture` makes its check when `capture(kind)` **raises** as well as when it
+  returns, and cleans up after that one capture only, never the whole folder:
+  - at its gate, under the lock, it notes the file names in the screenshot folder (`SHOTS`, `:1498`);
+  - a capture that passes its after-check adds the path it returns to a "taken" set kept under the same
+    lock; `withdraw` clears that set;
+  - when the counter has changed, the handler deletes the files that were not in the folder at its gate
+    and are not in the taken set. A picture another request took after a newer yes is in the taken set and
+    stays;
+  - a newer capture that is still running at that moment is not in the set yet, so its file can go with
+    the old one. Its own after-check therefore also requires that its file still exists; if not, it
+    answers the ordinary capture error and returns no path. Nothing leaks and no dead path is handed out.
+
+  `capture()` and `capture_camera()` stay unchanged, as the spec says.
 - **The bridge's live process changes only under its write lock.** Today `start()` publishes the new
   process (`:7595`) and `close()` clears it (`:7631`) outside `BRIDGE.lock`, so the process can be retired
   between "is it still the live one?" and the write. Publishing in `start()`, retiring in `close()`, the
@@ -162,6 +171,12 @@ no notice is needed. No new dependency.
   and repeats each entry of its list once; the server continues every turn waiting on it. After No, a
   closed card or the 60 seconds the page drops its whole list, and the server ends every waiting turn.
   The order in which the answer and the event arrive changes nothing.
+- **The page remembers a nonce it has answered.** The card can be shown by the bus event and answered
+  before the page's own request has its HTTP answer, so the held list is still empty at that moment. The
+  page therefore keeps each answered nonce with its outcome for two minutes. A `consent` answer that
+  arrives for a nonce already answered Yes is repeated once at once, with no card. One that arrives for a
+  nonce already answered No, closed or lapsed is dropped: the action ends as declined and "Nothing was
+  sent." is shown, with no card. An answer with any other nonce is a new question and shows its card.
 - **No goes back to the action that asked for the capture.** The page's `shoot()`
   (`app/static/index.html:4755-4766`) holds its `/api/capture` request while the card is open and returns
   the attachment after a yes and the one repeat, `false` after No, a closed card or the 60 seconds, and
@@ -297,6 +312,11 @@ run, and a missing function counts only where the step names that exact error.
    - a capture that fails after a withdrawal: the fake screenshot command waits on a barrier, `withdraw` is
      answered and the folder is empty, then the command writes its file and exits non-zero: the screenshot
      folder is empty again and the requester gets the consent answer, not a path and not the file;
+   - the same, with a newer picture that must survive: while the old command is still held, a new yes is
+     given and a second `/api/capture` runs to its end and returns a path; then the old command writes its
+     file and exits non-zero: the old file is gone, and the new path is still there and readable;
+   - a newer capture caught half way: its file is removed by the old capture's clean-up before it returns:
+     it answers the capture error, not a path;
    - two kinds of request on one nonce, in both arrival orders (the webcam turn first, then `/api/capture`;
      and the reverse): both get the same nonce. After yes the webcam turn makes exactly one `capture_camera`
      call and one send, and one repeated `/api/capture` returns a path. After `deny` the turn ends with zero
@@ -334,6 +354,7 @@ run, and a missing function counts only where the step names that exact error.
      the nonce and then repeats each request in the page's own held list once, as "One card, and each
      waiting request is resolved by whoever holds it" says. No, closing the card, or 60 seconds drops the
      list and shows "Nothing was sent."
+   - Answered nonces are kept for two minutes, as "The page remembers a nonce it has answered" says.
    - A second `consent` event or answer with the same nonce changes nothing on screen. An answer to the
      page's own request still adds that request to the held list; a bus event never does.
    - The ask caller (`:5018-5021`): a 409 answer with `consent` is neither an error nor a stream. The ask and
@@ -347,7 +368,11 @@ run, and a missing function counts only where the step names that exact error.
    large sizes; Yes posts the nonce and repeats the request exactly once; a card shown by a bus event
    alone repeats nothing; a bus event and the page's own `/api/capture` answer for the same nonce, in both
    arrival orders, show one card, and Yes then posts the nonce once and `/api/capture` exactly once more,
-   while No posts `/api/capture` zero more times; No and the 60-second lapse post no nonce and show the
+   while No posts `/api/capture` zero more times; the answer held back until **after** the decision: the
+   bus event shows the card, Yes is clicked, and only then the stubbed `/api/capture` answers `consent`
+   with that nonce: `/api/capture` is posted exactly once more and no second card appears; the same with
+   No: zero more posts, no card, and the line is shown; the same pair for `/api/ask` with attachments; No and
+   the 60-second lapse post no nonce and show the
    line; a spoken "yes" posts nothing and the
    card is still open; end to end for an ask: the stubbed `/api/ask` answers 409 with the consent JSON, the bus
    event for the same nonce arrives **before** that answer, one card is shown, Yes posts the nonce and the
@@ -471,3 +496,11 @@ stored state.
   conflicting replay instructions => fixed (plan/2026-12-17-210-consent-scrub.md: "One card, and each
   waiting request is resolved by whoever holds it", the `held` field removed; both arrival orders tested in
   steps 4 and 5)
+- codex r5: 2 findings
+- codex r5 F1 [blocker] a Yes or No given on a card the bus event showed, before the request's own HTTP
+  answer arrives, lost the request: the held list was still empty and the late answer carried a used nonce
+  => fixed (plan/2026-12-17-210-consent-scrub.md: "The page remembers a nonce it has answered" and the
+  held-back-answer cases in step 5)
+- codex r5 F2 [blocker] cleaning up after an old failed capture emptied the whole folder and could delete
+  another request's newer picture => fixed (plan/2026-12-17-210-consent-scrub.md: "A capture that fails
+  counts too, and only its own file is removed"; step 4 adds a newer picture that must survive)
