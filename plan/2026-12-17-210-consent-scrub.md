@@ -83,8 +83,10 @@ no notice is needed. No new dependency.
   process and the existing "the nixi bridge restarted — ask me to look again" line is shown. This holds for
   every prompt send; only a flagged turn is checked for consent. Lock order: the consent lock, then the
   bridge's write lock (`:7621`), never the reverse.
-- **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` stay
-  as they are.
+- **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` get
+  no gate of their own. The one change to `capture()` (spec fourth revision, owner 2026-12-17): when it
+  fails it removes the file its command may have written, before it raises (`:1602-1603`), as
+  `capture_camera` already does (`:1755-1758`).
 - **Asking.** An uncovered path takes no capture. It answers `{"consent": {"receivers", "new", "nonce"}}` and
   publishes the same on the event bus. One card; two requests for the same receivers show one card. Yes posts
   `/api/consent` with the nonce. The server accepts it only with the page token, never the tool token; the
@@ -132,22 +134,11 @@ no notice is needed. No new dependency.
   result is given to anyone, the handler takes the lock and checks that the counter is unchanged and
   `covered()` still holds. If not, it deletes the file it just wrote and answers as an uncovered path does.
   So a capture that passed the gate before a withdrawal leaves no file and returns no path.
-- **A capture that fails counts too, and only its own file is removed.** `capture()` can raise after its
-  command has already written the file (`:1602-1603`: the file exists and the command exits non-zero), and
-  then there is no path to delete. `capture_camera` already removes its file when it fails (`:1755-1758`).
-  So the handler of `/api/capture` makes its check when `capture(kind)` **raises** as well as when it
-  returns, and cleans up after that one capture only, never the whole folder:
-  - at its gate, under the lock, it notes the file names in the screenshot folder (`SHOTS`, `:1498`);
-  - a capture that passes its after-check adds the path it returns to a "taken" set kept under the same
-    lock; `withdraw` clears that set;
-  - when the counter has changed, the handler deletes the files that were not in the folder at its gate
-    and are not in the taken set. A picture another request took after a newer yes is in the taken set and
-    stays;
-  - a newer capture that is still running at that moment is not in the set yet, so its file can go with
-    the old one. Its own after-check therefore also requires that its file still exists; if not, it
-    answers the ordinary capture error and returns no path. Nothing leaks and no dead path is handed out.
-
-  `capture()` and `capture_camera()` stay unchanged, as the spec says.
+- **A capture that fails removes its own file.** `capture()` can raise after its command has already
+  written the file (`:1602-1603`: the file exists and the command exits non-zero). It now deletes that file
+  before it raises, so a capture that fails after a withdrawal leaves nothing behind and touches no other
+  request's picture. The handler still makes its counter check when `capture(kind)` raises: after a
+  withdrawal the requester gets the consent answer, not the capture error.
 - **The bridge's live process changes only under its write lock.** Today `start()` publishes the new
   process (`:7595`) and `close()` clears it (`:7631`) outside `BRIDGE.lock`, so the process can be retired
   between "is it still the live one?" and the write. Publishing in `start()`, retiring in `close()`, the
@@ -274,6 +265,7 @@ run, and a missing function counts only where the step names that exact error.
    Skills: none
 
 4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7570-7600` (`BRIDGE`), `:7896-7960`,
+   `:1600-1603` (`capture()`'s failure),
    `:7449-7460` (`run_claude`'s write), `:7619-7626` (`BRIDGE.send`);
 `tests/test_consent.py`,
    `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the check before every sender, the
@@ -309,14 +301,13 @@ run, and a missing function counts only where the step names that exact error.
    - a capture in flight: `capture` is paused by a barrier before it writes, `withdraw` is answered, the
      capture is let go: the screenshot folder is empty and the requester gets the consent answer, not a path;
      the same for `capture_camera`;
-   - a capture that fails after a withdrawal: the fake screenshot command waits on a barrier, `withdraw` is
-     answered and the folder is empty, then the command writes its file and exits non-zero: the screenshot
-     folder is empty again and the requester gets the consent answer, not a path and not the file;
-   - the same, with a newer picture that must survive: while the old command is still held, a new yes is
-     given and a second `/api/capture` runs to its end and returns a path; then the old command writes its
-     file and exits non-zero: the old file is gone, and the new path is still there and readable;
-   - a newer capture caught half way: its file is removed by the old capture's clean-up before it returns:
-     it answers the capture error, not a path;
+   - `capture()` cleans up when it fails: the fake screenshot command writes its file and then exits
+     non-zero: `capture()` raises and the file is gone;
+   - a capture that fails after a withdrawal, with a newer picture that must survive: the fake screenshot
+     command waits on a barrier, `withdraw` is answered and the folder is empty; a new yes is given and a
+     second `/api/capture` runs to its end and returns a path; then the old command writes its file and
+     exits non-zero: the old requester gets the consent answer, not a path; nothing from the old capture
+     is left in the folder; and the new path is still there and readable;
    - two kinds of request on one nonce, in both arrival orders (the webcam turn first, then `/api/capture`;
      and the reverse): both get the same nonce. After yes the webcam turn makes exactly one `capture_camera`
      call and one send, and one repeated `/api/capture` returns a path. After `deny` the turn ends with zero
@@ -331,8 +322,8 @@ run, and a missing function counts only where the step names that exact error.
    direct-mode case fails "the sender was not called", because `run_claude` is called. The bridge case fails
    "the fake bridge received no picture". The "paused before the final check" case fails for each sender
    "the fake input received nothing", because the prompt is written after the withdrawal. The "retire
-   first" case fails "no prompt after the close line", and the failed-capture case fails "the screenshot
-   folder is empty".
+   first" case fails "no prompt after the close line", and the "`capture()` cleans up when it fails" case
+   fails "the file is gone", because the parent leaves it in the folder.
    Deps: 3
    Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
    time. The final check and the write sit under the consent lock together; take the bridge's write lock
@@ -502,5 +493,7 @@ stored state.
   => fixed (plan/2026-12-17-210-consent-scrub.md: "The page remembers a nonce it has answered" and the
   held-back-answer cases in step 5)
 - codex r5 F2 [blocker] cleaning up after an old failed capture emptied the whole folder and could delete
-  another request's newer picture => fixed (plan/2026-12-17-210-consent-scrub.md: "A capture that fails
-  counts too, and only its own file is removed"; step 4 adds a newer picture that must survive)
+  another request's newer picture => fixed (spec/2026-12-17-210-consent-scrub.md, fourth revision,
+  owner decision 2026-12-17: `capture()` removes its own file when it fails;
+  plan/2026-12-17-210-consent-scrub.md: "A capture that fails removes its own file", and step 4's red test
+  and barrier test with a newer picture that must survive)

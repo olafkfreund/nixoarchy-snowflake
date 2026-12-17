@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 210
 intent: intent/2026-12-17-210-consent-scrub.md
 ---
@@ -65,7 +65,10 @@ each point: the existing refusals first, then consent, then the capture.
   Nixi says so. A turn without the flag is never checked.
 - Not gated: the phone path (`:10303`), which sends to your own phone through Flux and has its own switch
   (decision 10); ordinary typed and spoken prompts (decision 1).
-- `capture()` and `capture_camera()` themselves stay unchanged, so the phone path keeps working.
+- `capture()` and `capture_camera()` get no gate of their own, so the phone path keeps working. One change
+  to `capture()` is allowed (fourth revision): when it fails, it removes the file its command may already
+  have written, before it raises (`:1602-1603`), the way `capture_camera` already does (`:1755-1758`).
+  Nothing else in the two functions changes.
 - **The last check and the write are one step (revision R3-F1).** The checks above run when a sender is
   called, but each sender does more work before it writes: direct mode starts the Claude process first
   (`:7449`) and writes the prompt to it afterwards (`:7457`); the bridge builds its note and then writes
@@ -270,7 +273,7 @@ Approved by the owner (commit bf51ec0).
 
 ### Third revision, after Codex's round-3 plan review
 
-For the owner to approve; not yet decided. Both findings were confirmed in the code.
+Approved by the owner (commit 3c84d4b). Both findings were confirmed in the code.
 
 - **R3-F1. The last consent check and the write of the prompt happen together.** Before: consent was checked
   when a sender was called. Direct mode then starts the Claude process and only afterwards writes the prompt
@@ -288,6 +291,18 @@ For the owner to approve; not yet decided. Both findings were confirmed in the c
   catch-all rule, which is the only rule that can mistake them. Session reading had the same hole and gets
   the same order: one more kind of line (`Bearer` with a pure hex token) is now dropped there. Changed above:
   Part B (the order, and one new point on session reading) and Verification (one new entry).
+
+### Fourth revision, after Codex's round-5 plan review
+
+Owner decision, 2026-12-17.
+
+- **A failed screenshot removes its own file.** Before: the spec said `capture()` stays unchanged. But its
+  screenshot command can write the file and then exit with an error (`:1602-1603`); `capture()` then raises
+  and leaves the file behind. After "Take it back" had emptied the folder, such a late file would stay
+  there. Cleaning up from outside `capture()` could only be done by guessing which file was its own, with
+  a risk to another request's newer picture. Now: `capture()` deletes its own file before it raises, as
+  `capture_camera` already does. This is the only change to the two functions, and they still have no gate
+  of their own. Changed above: Design A.3 (one point). No outcome changes.
 
 ## Decisions
 
