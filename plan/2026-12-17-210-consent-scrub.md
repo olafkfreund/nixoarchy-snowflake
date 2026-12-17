@@ -468,6 +468,14 @@ stored state.
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_camera.py test_capture_nixi.py test_mail.py test_phone.py test_stage_actions.py test_whatsapp.py test_consent_fit.py test_browser.py test_diagnostics_scrub.py` → 10/10 files passed (after the Codex review fixes)
 - 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` with the new tests against b33b13b → FAILED (failures=15), including: withdraw answered while the write is stalled
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` at c8356df → 131/131 files passed
+- O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_consent_fit.py` → 2/2 files passed (in the 10-file run after c8356df)
+- O2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py test_consent_fit.py` → 2/2 files passed
+- O3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → ok, run=105
+- O4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → ok, run=105
+- O5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` → ok
+- O6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py test_sessions.py` → 2/2 files passed
+- O7: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_diagnostics_scrub.py` → ok, run=4
+- O8: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` at c8356df → 131/131 files passed, test_eleven.py, test_eleven_speaker.py and test_voice_fit.py among them
 
 ## Review triage
 
