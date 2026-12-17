@@ -452,6 +452,7 @@ stored state.
 - Step 2, after the review: a record without a numeric `at` is no record.
 - Step 1, after Codex's PR review: an Authorization value that is itself quoted (a JSON or Python string) is scrubbed through to its closing quote, escaped quotes and spaces included.
 - Step 5, after Codex's PR review: a turn stopped while its consent card is open is not replayed after a Yes; the page says Nothing was sent.
+- Step 5, after Codex's PR review: a successful Take it back also drops the attachments waiting in the page, so clipboard text captured before it cannot leave after a later yes.
 
 ## Evidence
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent.py` → 1/1 files passed (22 tests)
@@ -482,6 +483,8 @@ stored state.
 - 1 red: the same scrub test without the fix → AssertionError: 'Fkx9Qrespresprespresp' unexpectedly found in '{"Authorization": <secret> Doe\\", realm=...'
 - 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py test_browser.py test_consent.py test_voice_fit.py` → 4/4 files passed (after the PR review fix)
 - 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` without the fix → FAIL e2e /api/ask 409: Stop, then Yes, does not replay the stopped turn {"asks":2}
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py test_browser.py test_consent.py` → 3/3 files passed (after the second PR review fix)
+- 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` without the fix → FAIL 'Take it back' drops attachments waiting to be sent 1
 
 ## Review triage
 

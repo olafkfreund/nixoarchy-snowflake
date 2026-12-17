@@ -5865,6 +5865,7 @@ async function consentWithdraw(){
         consentRemember(old.nonce,'no'); consentCloseDom(old.prevFocus);
         for(const res of old.held.splice(0)) res('no');
       }
+      atts.length=0; renderAtts();          // attached screenshots are deleted and clipboard text must not leave later either
       tick('Consent withdrawn');
       await consentLoad();
     }

@@ -881,6 +881,7 @@ for (const flow of captureFlows) {
     check(block.switches === 0, "last three lines are text only (no switches in consent block)", JSON.stringify(block));
     check(block.btn === "Take it back", "Settings has 'Take it back' button", JSON.stringify(block));
 
+    await ev("atts = [{kind:'clip', label:'clipboard', text:'old secret'}]; renderAtts(); return 1;");
     await clickSel('#consentWithdraw');
     const withdrew = await waitCalls(c => c.consent_posts.some(p => p.body.withdraw === true), 2000);
     const calls = await ctl("/__test/calls");
@@ -888,6 +889,8 @@ for (const flow of captureFlows) {
       "'Take it back' posts withdraw with page token", JSON.stringify(calls.consent_posts));
 
     const updated = await waitEv("document.querySelector('#consentPics')?.textContent?.toLowerCase()?.includes('not accepted')", 2000);
+    check(await ev("return atts.length;") === 0, "'Take it back' drops attachments waiting to be sent (#213 Codex review)",
+      String(await ev("return atts.length;")));
     check(updated, "Settings refreshes after withdraw", await ev("return document.querySelector('#consentPics')?.textContent || ''"));
     await ev("settings(false); return 1;");
   }
