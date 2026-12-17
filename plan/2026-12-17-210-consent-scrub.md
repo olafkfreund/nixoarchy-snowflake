@@ -86,7 +86,9 @@ no notice is needed. No new dependency.
 - **Not gated:** the phone path (`:10303`) and ordinary text prompts. `capture()` and `capture_camera()` get
   no gate of their own. The one change to `capture()` (spec fourth revision, owner 2026-12-17): when it
   fails it removes the file its command may have written, before it raises (`:1602-1603`), as
-  `capture_camera` already does (`:1755-1758`).
+  `capture_camera` already does (`:1755-1758`). A second change (spec fifth revision, owner 2026-12-17):
+  the random part of the screenshot's file name grows from `token_hex(2)` to `token_hex(8)` (`:1555`), so
+  two captures in the same second cannot share a file.
 - **Asking.** An uncovered path takes no capture. It answers `{"consent": {"receivers", "new", "nonce"}}` and
   publishes the same on the event bus. One card; two requests for the same receivers show one card. Yes posts
   `/api/consent` with the nonce. The server accepts it only with the page token, never the tool token; the
@@ -164,7 +166,10 @@ no notice is needed. No new dependency.
   The order in which the answer and the event arrive changes nothing.
 - **The page remembers a nonce it has answered.** The card can be shown by the bus event and answered
   before the page's own request has its HTTP answer, so the held list is still empty at that moment. The
-  page therefore keeps each answered nonce with its outcome for two minutes. A `consent` answer that
+  page therefore keeps each answered nonce with its outcome. It notes which of its own gated requests
+  (`/api/capture`, `/api/ask` with attachments) were posted and still unanswered when the card was
+  answered, and forgets the nonce only when every one of them has settled (answered, failed or aborted),
+  and never sooner than two minutes after the answer. A slow answer cannot outlive it. A `consent` answer that
   arrives for a nonce already answered Yes is repeated once at once, with no card. One that arrives for a
   nonce already answered No, closed or lapsed is dropped: the action ends as declined and "Nothing was
   sent." is shown, with no card. An answer with any other nonce is a new question and shows its card.
@@ -265,7 +270,7 @@ run, and a missing function counts only where the step names that exact error.
    Skills: none
 
 4. `app/server.py:12456-12470`, `:12720-12725`, `:12906-12950`, `:7570-7600` (`BRIDGE`), `:7896-7960`,
-   `:1600-1603` (`capture()`'s failure),
+   `:1600-1603` (`capture()`'s failure), `:1555` (`capture()`'s file name),
    `:7449-7460` (`run_claude`'s write), `:7619-7626` (`BRIDGE.send`);
 `tests/test_consent.py`,
    `tests/test_camera.py`, `tests/test_capture_nixi.py`: the four gates, the check before every sender, the
@@ -301,6 +306,8 @@ run, and a missing function counts only where the step names that exact error.
    - a capture in flight: `capture` is paused by a barrier before it writes, `withdraw` is answered, the
      capture is let go: the screenshot folder is empty and the requester gets the consent answer, not a path;
      the same for `capture_camera`;
+   - each capture has its own file: with the clock held at one second, two `capture()` calls give two
+     different paths, and the random part of each name is 16 hex characters;
    - `capture()` cleans up when it fails: the fake screenshot command writes its file and then exits
      non-zero: `capture()` raises and the file is gone;
    - a capture that fails after a withdrawal, with a newer picture that must survive: the fake screenshot
@@ -323,7 +330,8 @@ run, and a missing function counts only where the step names that exact error.
    "the fake bridge received no picture". The "paused before the final check" case fails for each sender
    "the fake input received nothing", because the prompt is written after the withdrawal. The "retire
    first" case fails "no prompt after the close line", and the "`capture()` cleans up when it fails" case
-   fails "the file is gone", because the parent leaves it in the folder.
+   fails "the file is gone", because the parent leaves it in the folder. The "own file" case fails "16 hex
+   characters", because the parent's names carry 4.
    Deps: 3
    Traps: read `covered()` again at the send in `run_bridge` and in the dispatch loop, not only at capture
    time. The final check and the write sit under the consent lock together; take the bridge's write lock
@@ -345,7 +353,8 @@ run, and a missing function counts only where the step names that exact error.
      the nonce and then repeats each request in the page's own held list once, as "One card, and each
      waiting request is resolved by whoever holds it" says. No, closing the card, or 60 seconds drops the
      list and shows "Nothing was sent."
-   - Answered nonces are kept for two minutes, as "The page remembers a nonce it has answered" says.
+   - Answered nonces are kept until the requests outstanding at that moment have settled, and at least two
+     minutes, as "The page remembers a nonce it has answered" says.
    - A second `consent` event or answer with the same nonce changes nothing on screen. An answer to the
      page's own request still adds that request to the held list; a bus event never does.
    - The ask caller (`:5018-5021`): a 409 answer with `consent` is neither an error nor a stream. The ask and
@@ -362,7 +371,10 @@ run, and a missing function counts only where the step names that exact error.
    while No posts `/api/capture` zero more times; the answer held back until **after** the decision: the
    bus event shows the card, Yes is clicked, and only then the stubbed `/api/capture` answers `consent`
    with that nonce: `/api/capture` is posted exactly once more and no second card appears; the same with
-   No: zero more posts, no card, and the line is shown; the same pair for `/api/ask` with attachments; No and
+   No: zero more posts, no card, and the line is shown; the same pair for `/api/ask` with attachments;
+   and the same pair with the answer
+   held back for more than two minutes on the page's clock: still one replay after Yes, none after No, and
+   no second card; once that answer has settled and two minutes have passed, the nonce is forgotten; No and
    the 60-second lapse post no nonce and show the
    line; a spoken "yes" posts nothing and the
    card is still open; end to end for an ask: the stubbed `/api/ask` answers 409 with the consent JSON, the bus
@@ -497,3 +509,12 @@ stored state.
   owner decision 2026-12-17: `capture()` removes its own file when it fails;
   plan/2026-12-17-210-consent-scrub.md: "A capture that fails removes its own file", and step 4's red test
   and barrier test with a newer picture that must survive)
+- codex r6: 2 findings
+- codex r6 F1 two captures started in the same second could pick the same 16-bit file suffix
+  (`app/server.py:1555`), so a failing old capture could delete a newer picture => fixed (step 4: the suffix
+  is `token_hex(8)`, spec fifth revision, owner decision 2026-12-17; a same-second test pins two different
+  names and 16 hex characters)
+- codex r6 F2 the page forgot an answered nonce after two minutes even while the request it belonged to
+  was still unanswered => fixed (plan/2026-12-17-210-consent-scrub.md: the nonce is kept until the requests
+  outstanding at the answer have settled, and at least two minutes; a held-back case past two minutes in
+  step 5)

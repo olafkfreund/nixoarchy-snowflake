@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 210
 intent: intent/2026-12-17-210-consent-scrub.md
 ---
@@ -68,7 +68,9 @@ each point: the existing refusals first, then consent, then the capture.
 - `capture()` and `capture_camera()` get no gate of their own, so the phone path keeps working. One change
   to `capture()` is allowed (fourth revision): when it fails, it removes the file its command may already
   have written, before it raises (`:1602-1603`), the way `capture_camera` already does (`:1755-1758`).
-  Nothing else in the two functions changes.
+  A second change is allowed (fifth revision): the random part of the screenshot's file name grows from
+  `token_hex(2)` to `token_hex(8)` (`:1555`), so two captures in the same second cannot share a file and
+  one cannot delete the other's picture. Nothing else in the two functions changes.
 - **The last check and the write are one step (revision R3-F1).** The checks above run when a sender is
   called, but each sender does more work before it writes: direct mode starts the Claude process first
   (`:7449`) and writes the prompt to it afterwards (`:7457`); the bridge builds its note and then writes
@@ -303,6 +305,16 @@ Owner decision, 2026-12-17.
   a risk to another request's newer picture. Now: `capture()` deletes its own file before it raises, as
   `capture_camera` already does. This is the only change to the two functions, and they still have no gate
   of their own. Changed above: Design A.3 (one point). No outcome changes.
+
+### Fifth revision, after Codex's round-6 plan review
+
+Owner decision, 2026-12-17.
+
+- **A screenshot's file name gets a longer random part.** Before: the name was the second plus four hex
+  characters (`:1555`), so two captures started in the same second could pick the same file, and with the
+  fourth revision the older one could then delete the newer picture when it failed. Now: `token_hex(8)`,
+  sixteen hex characters. This is the second and last change to `capture()`. Changed above: Design A.3
+  (one sentence). No outcome changes.
 
 ## Decisions
 
