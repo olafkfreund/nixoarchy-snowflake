@@ -282,7 +282,7 @@ nixi-companion restart
 
 ## Working on it
 
-Run the full test suite with the CI runner. It runs each test file in its own process, with its own HOME and none of your desktop:
+Run the full test suite with the CI runner. It runs each test file in its own process, with its own HOME and runtime folder, and without your display or session bus:
 
 ```bash
 nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py
