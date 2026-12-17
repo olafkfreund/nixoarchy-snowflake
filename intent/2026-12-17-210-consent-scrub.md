@@ -98,3 +98,7 @@ freefall (MIT) ties consent to the set of receivers and asks again only when tha
 "who receives what" list in Settings with its page tests (independent of the gate). Manager: the consent record
 and the gate in the capture paths, which touch every sender in order. A provider other than the implementer
 reviews each diff.
+
+## Decisions
+
+Owner, 2026-12-17: every open question above is settled as its "Proposed" answer.
