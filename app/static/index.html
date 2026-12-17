@@ -1232,6 +1232,8 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><div class="t">Microphone</div><select id="micSel"></select><div class="h" id="heardLine"></div></div>
       <div class="row"><div class="t">Speech recognition</div><div class="h">Better understands you more often but takes a moment longer.</div><div class="seg" id="sttChips"></div><div class="h verr" id="sttErr"></div></div>
       <div class="row"><div class="t">Wait after you stop talking</div><div class="h">How long he waits for a pause before sending. Quick replies sooner; relaxed gives you more time to think.</div><div class="seg" id="turnWaitChips"></div></div>
+      <div class="row"><div class="t">Early transcription</div><div class="h">Starts transcribing during a short pause so your words are ready sooner. Auto turns it on when a GPU is available.</div><div class="seg" id="sttEarlyChips"></div></div>
+      <div class="row"><label class="tg"><input type="checkbox" id="noiseEscapeSw"><span class="sw"></span><span class="l">End turn in steady background noise<small>Stops waiting when only a steady fan or hum is left after you speak.</small></span></label></div>
     </div>
     <!-- ================= BRAIN ================= -->
     <div class="tab" id="panel-brain" role="tabpanel" aria-labelledby="tab-brain" data-tab="brain">
@@ -5770,7 +5772,7 @@ function renderSettings(){
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
-    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true};
+    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn();
@@ -5785,6 +5787,7 @@ function renderSettings(){
   $('#pupChips').innerHTML=[['slit','▮ slits'],['circle','● circles'],['dot','• dots']].map(([id,l])=>`<button data-ps="${id}" class="${ps===id?'on':''}">${l}</button>`).join('');
   { const im=info.idle_mode||'shrink'; $('#idleChips').innerHTML=[['off','Stay'],['shrink','Shrink'],['doze','Shrink, then hide']].map(([id,l])=>`<button data-idle="${id}" class="${im===id?'on':''}">${l}</button>`).join(''); }
   { const tw=info.turn_wait||'normal'; $('#turnWaitChips').innerHTML=[['relaxed','Relaxed'],['normal','Normal'],['quick','Quick']].map(([id,l])=>`<button type="button" data-turn-wait="${id}" class="${tw===id?'on':''}" aria-pressed="${tw===id}">${l}</button>`).join(''); }
+  { const se=info.stt_early||'auto'; $('#sttEarlyChips').innerHTML=[['auto','Auto'],['on','On'],['off','Off']].map(([id,l])=>`<button type="button" data-stt-early="${id}" class="${se===id?'on':''}" aria-pressed="${se===id}">${l}</button>`).join(''); }
   { const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText(); }
   $('#nsChips').innerHTML=['mail','chat','meeting','video','download','other'].map(c=>`<button data-ns="${c}" class="${(info.notify_speak||[]).includes(c)?'on':''}">${c==='video'?'Feeds':c}</button>`).join('');
   const tr=info.trust==='root'?'trust':(info.trust||'ask');
@@ -6061,6 +6064,7 @@ setEl.addEventListener('click',e=>{
   const beng=g('eng'); if(beng){ if(beng.disabled) return; return setSetting({tts:beng.dataset.eng},'#voiceErr').then(ok=>{ if(ok&&beng.dataset.eng!=='off'&&muted) toggleMute(); }); }
   const bfb=g('fb'); if(bfb) return setSetting({tts_fallback:bfb.dataset.fb},'#elevenErr');
   const btw=g('turn-wait'); if(btw) return setSetting({turn_wait:btw.dataset.turnWait});
+  const bse=g('stt-early'); if(bse) return setSetting({stt_early:bse.dataset.sttEarly});
   const beprev=g('eprev'); if(beprev) return previewEleven(beprev.dataset.eprev,beprev);
   const bepick=g('epick'); if(bepick) return setSetting({eleven_voice:bepick.dataset.epick},'#elevenErr');
   const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it){ agentQ.unshift({...it,at:performance.now()}); while(agentQ.length>3) agentQ.pop(); } return; }
@@ -6115,6 +6119,7 @@ setEl.addEventListener('change',e=>{
   if(id==='listenShowSw') setSetting({listen_on_show:on});
   if(id==='wakeSw') setSetting({wake_word:on}).then(()=>tick(on?'say “hey Nixi” any time':'wake word off'));
   if(id==='bargeSw') setSetting({barge_in:on});
+  if(id==='noiseEscapeSw') setSetting({noise_escape:on});
   if(id==='stagesSw') setSetting({answer_stages:on});
   if(id==='sfxSw') setSetting({sfx:on}).then(()=>on&&sfx('ok'));
   if(id==='hoverSw') toggleHover(on);

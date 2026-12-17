@@ -114,8 +114,9 @@ def measure_wake_contention(server, *, fake_clock: bool = True, model_cost_s: fl
     """Measure how long a Wake transcribe_pcm call waits behind an active Listen call."""
     clock = turn_clips.FakeClock() if fake_clock else None
     listen_in_model = threading.Event()
+    wake_timed = threading.Event()
     release_listen = threading.Event()
-    wake_wait_ms = [0]
+    wake_wait_ms = None
 
     class _ContentionModel:
         _nixi_name = "base.en"
@@ -126,7 +127,8 @@ def measure_wake_contention(server, *, fake_clock: bool = True, model_cost_s: fl
             if kw.get("beam_size") == 1:
                 return [type("S", (), {"text": "hey nixi"})()], None
             listen_in_model.set()
-            release_listen.wait(2.0)
+            if not release_listen.wait(5.0):
+                raise TimeoutError("Listen transcription was not released within 5s")
             if fake_clock and clock is not None:
                 clock.advance(model_cost_s)
             else:
@@ -157,17 +159,24 @@ def measure_wake_contention(server, *, fake_clock: bool = True, model_cost_s: fl
             raise TimeoutError("Listen transcription did not enter the model within 2s")
 
         def run_wake():
+            nonlocal wake_wait_ms
             t0 = clock.monotonic() if fake_clock and clock is not None else time.monotonic()
+            wake_timed.set()
             server.transcribe_pcm(pcm, beam=1, hint="Hey Nixi.")
             t1 = clock.monotonic() if fake_clock and clock is not None else time.monotonic()
-            wake_wait_ms[0] = round((t1 - t0) * 1000)
+            wake_wait_ms = round((t1 - t0) * 1000)
 
         t_wake = threading.Thread(target=run_wake, daemon=True)
         t_wake.start()
-        time.sleep(0.02)
-        release_listen.set()
-        t_listen.join(timeout=2.0)
-        t_wake.join(timeout=2.0)
+        try:
+            if not wake_timed.wait(2.0):
+                raise TimeoutError("Wake transcription did not record its start within 2s")
+        finally:
+            release_listen.set()
+            t_listen.join(timeout=2.0)
+            t_wake.join(timeout=2.0)
+        if t_listen.is_alive() or t_wake.is_alive() or wake_wait_ms is None:
+            raise RuntimeError("Contention measurement did not finish")
     finally:
         stack.close()
         server._whisper = old_whisper
@@ -175,7 +184,7 @@ def measure_wake_contention(server, *, fake_clock: bool = True, model_cost_s: fl
         server._whisper_err = old_err
         server.lang.active = old_active
 
-    return wake_wait_ms[0]
+    return wake_wait_ms
 
 
 def format_report(results: list[turn_clips.ReplayResult], wake_wait_ms: int | None = None) -> str:
