@@ -193,3 +193,11 @@ None yet.
 - codex-plan r2 F5 server-only fullscreen (proactive off) has no release the page can see => rejected: out of scope (fullscreen); tracked in #221
 - codex-plan r2 F6 replay and hold conversion bypass held marking, replacement and cap => fixed (spec revision 3, design 4: one insert helper for agentIn and replay)
 - codex-plan r2 F7 a notification arriving mid-caption ages out of the page queue before notifyAt => fixed (spec revision 3, design 6: shared notifyAt gate; a row behind it goes to the shell as today)
+- codex-plan r3: 7 findings
+- codex-plan r3 F1 [blocker] with proactive off the page cannot see fullscreen, so a queued held summary could show over fullscreen during a meeting => deferred: #216
+- codex-plan r3 F2 [blocker] a tick between Ambient.meeting being set and quiet_edge taking Nudge.lock can still expire a nudge => deferred: #216
+- codex-plan r3 F3 [blocker] in-place conversion at meeting entry keeps two same-agent summaries => deferred: #216
+- codex-plan r3 F4 [blocker] with a panel open the caption is invisible, so a held item can be dequeued unseen => deferred: #216
+- codex-plan r3 F5 the #215 fit fixture expects the summary visible at 350 ms, before notifyAt => deferred: #216
+- codex-plan r3 F6 tests/test_nudge.py:191 pins the refusal order that step 1 changes and is in no step => deferred: #216
+- codex-plan r3 F7 step 3 omits the quietShow predicate and uses ts where agentTick has now => deferred: #216
