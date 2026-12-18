@@ -240,6 +240,7 @@ No state, config or data format changes.
 - 3 red: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` with the new fit file on the step-2 page (scratch worktree at 8a0d5a9) → `FAIL 17` (held summary waits for notifyAt; meeting and call held summary shows as text; panel, peek, pacing, conversion, retry and replacement cases)
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 600 test_meeting_quiet_fit.py test_notify_fit.py` → `2/2 files passed`
 - 4 red: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` with the new fit file on the step-3 page (scratch worktree at d198f9a) → `FAIL 5` (keep nudge outlives its wait; held nudge with chip in a meeting; held nudge before the situation event stays queued; idle peek; DND over)
+- 5: `markdownlint --disable MD013 -- docs/GUIDE.md` → 87 lines of output, the same 87 as on main (no new error)
 
 ## Review triage
 
