@@ -3564,7 +3564,8 @@ function agentIn(ev){
 }
 // held (a meeting or call, #216): text only, no expiry, the newest per agent, outside the cap of 3 that spoken ones keep
 function agentPush(e,front){
-  if(e.quiet){ const i=agentQ.findIndex(x=>x.quiet&&x.from===e.from); if(i>=0) agentQ.splice(i,1); }
+  if(e.quiet){ const i=agentQ.findIndex(x=>x.quiet&&x.from===e.from);
+    if(i>=0){ if(agentQ[i].at>e.at) return; agentQ.splice(i,1); } }   // (held: only each agent's newest stays)
   if(front) agentQ.unshift(e); else agentQ.push(e);
   for(let n=agentQ.filter(x=>!x.quiet).length;n>3;n--)       // (as before: a new one drops the oldest, a replay the last)
     agentQ.splice(front?agentQ.findLastIndex(x=>!x.quiet):agentQ.findIndex(x=>!x.quiet),1);
@@ -3884,9 +3885,9 @@ remEl.addEventListener('click',e=>{ const b=e.target.closest('[data-rem]'); if(!
   post('/api/nudge',act==='dismiss'?{id,act}:{id,act,minutes:Number(b.dataset.rem)}).catch(()=>{}); });
 function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete(k);   // stale: the server's deadline passed
   if(!nudgeQ.size||(quietNow()&&!quietShow())||ts<notifyAt||!notifyIdle()) return;   // (a meeting or call shows it as text, #216)
-  const [kind,ev]=nudgeQ.entries().next().value;
-  if(ev.quiet&&document.body.matches(CAP_HID+',.peek')){   // held text is never taken off the queue unseen
-    if(!document.body.matches(CAP_HID)) restore(15000,false); return; }
+  const hid=document.body.matches(CAP_HID+',.peek'), hit=[...nudgeQ].find(([,e])=>!e.quiet||!hid);
+  if(!hit){ if(!document.body.matches(CAP_HID)) restore(15000,false); return; }   // held text is never taken off the queue unseen
+  const [kind,ev]=hit;                                       // (an ordinary one behind a blocked held one still goes)
   nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
   remShow(ev);
   if(kind==='break') rxPlay('workout');

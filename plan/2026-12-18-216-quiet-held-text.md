@@ -239,6 +239,11 @@ No state, config or data format changes.
   even before the situation event; the hidden-caption check also covers `.hover`; a held
   head that cannot show lets an ordinary summary behind it go; a `keep` nudge that
   arrives already held gets no expiry.
+- tests/test_phone.py is outside `files:`: its test_the_call_quiet_holds_every_other_voice
+  pinned the pre-#216 call refusal and no nudge publish in a call. It now expects the approved
+  behaviour (held text, never spoken). Found by the full suite.
+- Diff review r3 fixes: `agentPush` keeps the newer of two same-agent held entries;
+  `nudgeDrain` takes the first nudge that can show, so an ordinary one passes a blocked held one.
 
 ## Evidence
 
@@ -256,6 +261,9 @@ No state, config or data format changes.
 - 3 red: the diff-review fix tests on 433b8cf (scratch worktree) → `FAIL 5` in the fit file (password prompt for summary and nudge, summary asking to speak at the meeting edge, replay starved, long caption) and test_held_survives_the_end_of_the_meeting FAIL
 - 3: `run_tests.py --deadline 600 test_nudge.py test_meeting_quiet.py test_agent_voice.py test_meeting_quiet_fit.py test_agent_voice_fit.py test_notify_fit.py` after the round-2 fixes → `6/6 files passed`
 - 3 red: the round-2 fix tests on f963782 (scratch worktree) → test_check_also_applies_ready FAIL and `FAIL 5` in the fit file (server answer before the situation event, hover for summary and nudge, ordinary summary behind a blocked held head, late keep nudge)
+- 3: `run_tests.py` full suite (all files but the three slow character fits) on 13344f6 → 129 ok, 1 FAIL: test_phone.py test_the_call_quiet_holds_every_other_voice pinned the old call refusal; updated, then `run_tests.py test_phone.py` → `1/1 files passed`
+- 3: `run_tests.py --deadline 600 test_meeting_quiet_fit.py test_notify_fit.py test_agent_voice_fit.py` after the round-3 fixes → `3/3 files passed`
+- 3 red: the round-3 fix tests on 13344f6 (scratch worktree) → `FAIL 2` (refused older summary replaced the newer held one; ordinary nudge blocked behind a held one)
 
 ## Review triage
 
@@ -299,3 +307,6 @@ No state, config or data format changes.
 - codex-diff r2 F2 [blocker] body.hover hides the caption but is not in the held gates => fixed (CAP_HID adds .hover; fit cases for summary and nudge)
 - codex-diff r2 F3 a keep nudge that arrives already held keeps its finite wait => fixed (until=Infinity on arrival for keep and held; fit case)
 - codex-diff r2 F4 a display-blocked held head starves ordinary summaries => fixed (agentHeld returns false when it cannot show; fit case)
+- codex-diff r3: 2 findings
+- codex-diff r3 F1 a refused older summary requeued as held can replace the agent's newer held one => fixed (agentPush compares at; fit case)
+- codex-diff r3 F2 a display-blocked held nudge at the head blocks ordinary nudges => fixed (nudgeDrain takes the first showable entry; fit case)

@@ -351,6 +351,11 @@ await ev(`
     fresh(); sit(); say('codex', 'Panel head', { quiet: true }); B.add('pnl'); say('agy', 'Ordinary behind');
     await wait(1500); out.pass = { speech: window.__speechChecks, held: agentQ.map(x => x.text) }; B.remove('pnl'); shush(); await wait(300);
 
+    fresh(); sit(); window.__holdSpeech = true; say('claude', 'Older asking'); await wait(600);
+    window.__serverMeeting = true; say('claude', 'Newer held', { quiet: true }); B.add('pnl');
+    window.__holdSpeech = false; { const f = window.__releaseSpeech; window.__releaseSpeech = null; if (f) f(); } await wait(300);
+    out.newest = { queue: agentQ.map(x => x.text) }; window.__serverMeeting = false; B.remove('pnl');
+
     fresh(); meet(); say('codex', 'Long. '.repeat(85), { quiet: true }); await wait(900);
     const capEl = document.querySelector('#cap'); await wait(7000);
     out.long = { shown: himEl.textContent.length, off: capEl.classList.contains('off') };
@@ -392,6 +397,7 @@ await ev(`
   check(r.serverFirst.shown.includes("Server first") && r.serverFirst.say === 0, "#216 the server's meeting answer comes before the situation event: shown as text", r.serverFirst);
   check(!r.hover.during.includes("Hover held") && r.hover.queued === 1 && r.hover.after.includes("Hover held"), "#216 hover-hidden caption: held summary waits, then shows", r.hover);
   check(r.pass.speech === 1 && r.pass.held.join() === "Panel head", "#216 a held head that cannot show lets an ordinary summary go", r.pass);
+  eq(r.newest.queue, ["Newer held"], "#216 a refused older summary never replaces the agent's newer held one");
   check(r.long.shown > 400 && !r.long.off, "#216 a long held summary stays up for its reading time", r.long);
 }
 
@@ -429,6 +435,10 @@ await ev(`
     window.__skew = 5000; nudgeDrain(performance.now()); out.late = { queued: nudgeQ.has('water') };
     B.remove('pnl'); nudgeDrain(performance.now()); out.late.after = himEl.textContent; window.__skew = 0;
 
+    fresh(); meet(); B.add('pnl'); nudge({ kind: 'swap', text: 'Blocked held', held: true, wait: null }); sit();
+    nudge({ kind: 'net', text: 'Ordinary after', speak: false, wait: 600 }); nudgeDrain(performance.now());
+    out.passN = { shown: himEl.textContent, left: [...nudgeQ.keys()] }; B.remove('pnl');
+
     fresh(); meet(); B.add('hover'); nudge({ kind: 'mem', text: 'Hover nudge', held: true, wait: null });
     out.hoverN = { during: himEl.textContent, queued: nudgeQ.has('mem') }; B.remove('hover'); nudgeDrain(performance.now()); out.hoverN.after = himEl.textContent;
 
@@ -450,6 +460,7 @@ await ev(`
   check(!r.dnd.during.includes("Held news") && r.dnd.queued, "#216 meeting plus DND: the nudge waits", r.dnd);
   check(r.dnd.after.includes("Held news") && r.dnd.sound === 0, "#216 DND over: it shows, silently", r.dnd);
   check(r.late.queued && r.late.after.includes("Late keep"), "#216 a keep nudge arriving held after the meeting edge outlives its wait", r.late);
+  check(r.passN.shown.includes("Ordinary after") && r.passN.left.join() === "swap", "#216 an ordinary nudge goes past a blocked held one, which stays", r.passN);
   check(!r.hoverN.during.includes("Hover nudge") && r.hoverN.queued && r.hoverN.after.includes("Hover nudge"), "#216 hover-hidden caption: held nudge waits, then shows", r.hoverN);
   check(!r.pw.during.includes("Held disk") && r.pw.queued && r.pw.after.includes("Held disk"), "#216 password prompt: held nudge waits, then shows", r.pw);
 }
