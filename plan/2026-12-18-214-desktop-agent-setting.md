@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 214
 spec: https://github.com/olafkfreund/nixi-nixarchy/blob/feat/249-desktop-agent-setting/spec/2026-12-18-249-desktop-agent-setting.md   # approved intent and spec for both halves live in nixi-nixarchy (#249)
 coders:
