@@ -13198,8 +13198,9 @@ class Handler(BaseHTTPRequestHandler):
                 r = agent_say_ready(b.get("from")) if isinstance(b, dict) else {"speak": False}
                 if isinstance(b, dict) and b.get("text") is True:   # held text only: today's refusals, never speech (#216)
                     return self._json({"go": bool(r["speak"])})
-                ok = r["speak"] and not r.get("held")            # (a meeting or call never speaks)
-                return self._json({"go": bool(ok) and agent_say_run(["held"], 3)})
+                if r.get("held"):                                # (a meeting or call never speaks: the page shows it as text)
+                    return self._json({"go": False, "held": True})
+                return self._json({"go": bool(r["speak"]) and agent_say_run(["held"], 3)})
             if p == "/api/agent-say/more":           # full token only
                 b = json.loads(self._body() or b"{}")
                 turn = b.get("turn") if isinstance(b, dict) else None

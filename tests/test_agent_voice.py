@@ -274,9 +274,9 @@ class AgentEndpointsTest(_ServerEnv):
             self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
             s.CFG["agent_voice_mute"] = []
             with mock.patch.object(s.Ambient, "meeting", True):
-                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
+                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False, "held": True})
             with mock.patch.object(s.Ambient, "phone_call", True):
-                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
+                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False, "held": True})
             with mock.patch.object(s.Wake, "asleep", True):
                 self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
             self.assertEqual(run.call_count, 1)

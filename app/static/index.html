@@ -3574,14 +3574,14 @@ function agentHeldOnly(){   // a meeting starts: everything queued turns held, a
   const best={}; for(const e of agentQ){ e.quiet=true; if(!best[e.from]||e.at>=best[e.from].at) best[e.from]=e; }
   for(let i=agentQ.length-1;i>=0;i--) if(best[agentQ[i].from]!==agentQ[i]) agentQ.splice(i,1);
 }
-const CAP_HID='.bar,.pnl,.appr,.pw';                         // states where #cap is hidden or transparent (peek is handled apart: restore)
+const CAP_HID='.bar,.pnl,.appr,.pw,.hover';                         // states where #cap is hidden or transparent (peek is handled apart: restore)
 const heldReady=()=>(quietShow()||!quietNow())&&performance.now()>=notifyAt&&notifyIdle()&&!agentBusy()
   &&!document.body.matches(CAP_HID+',.peek');               // (the caption must be on screen: never taken off the queue unseen)
 async function agentHeld(now){   // true when a held summary owns this tick
   const e=agentQ.find(x=>x.quiet&&!(x.retryAt>now)); if(!e) return false;   // (one refused agent never blocks the others)
-  if(!quietShow()&&quietNow()) return true;                   // DND, lock or fullscreen: it waits, as before
+  if(!quietShow()&&quietNow()) return false;                  // DND, lock or fullscreen: it waits, as before
   if(document.body.classList.contains('peek')&&!document.body.matches(CAP_HID)){ restore(15000,false); return true; }
-  if(!heldReady()) return true;
+  if(!heldReady()) return false;                              // (it stays queued; an ordinary one may still go)
   agentCheck=true;
   try{
     let go=false;
@@ -3621,8 +3621,10 @@ async function agentTick(){
   agentCheck=true;      // held until this sentence is handed over: the 250 ms tick must not come in while we wait
   try{
     let go=false;
-    try{ go=(await (await post('/api/agent-say/check',{from:c.e.from})).json()).go===true; }catch(e){}
+    let held=false;
+    try{ const j=await (await post('/api/agent-say/check',{from:c.e.from})).json(); go=j.go===true; held=!!j.held; }catch(e){}
     if(agentCur!==c) return;                                   // stopped while checking
+    if(held&&c.i===0&&!go){ agentCur=null; agentPush({...c.e,quiet:true}); return; }   // a meeting began first: shown as text (#216)
     if(!go||muted||agentBusy()){ agentCur=null; return; }             // (call, meeting, anything but "go": the rest of this summary is dropped)
     if(quietNow()){ agentCur=null; return; }                 // (quiet started meanwhile: dropped, as for a meeting)
     if(c.i===0){ restore(Math.min(60000,4000+c.e.text.length*80),false); if(info.hover) await comeBack(); if(agentCur!==c) return;
@@ -3694,7 +3696,7 @@ function onEvent(ev){
     sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); if(!quietLabel()) chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
-  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()||quietShow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(ev.held||quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
+  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()||quietShow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null||(ev.keep&&(ev.held||quietSound()))?Infinity:now+ev.wait*1000; if(ev.held||quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
   else if(ev.t==='situation') onSituation(ev);
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
     if(ev.glint&&info.proactive&&!quietNow()){ poke('t_beam',1800); burstLines('#77b6e1',8); }      // a new NixOS generation: proud

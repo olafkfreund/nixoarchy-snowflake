@@ -234,6 +234,11 @@ No state, config or data format changes.
   summary still waiting for its first speech check turns held at the meeting edge; held
   summaries go in queue order (only a held head takes the held path); a held caption
   stays up for its whole reading time (`quietSince`).
+- Diff review r2 fixes: the speech `/check` in a meeting or call answers
+  `{go:false, held:true}` so the page turns a summary that never started into held text
+  even before the situation event; the hidden-caption check also covers `.hover`; a held
+  head that cannot show lets an ordinary summary behind it go; a `keep` nudge that
+  arrives already held gets no expiry.
 
 ## Evidence
 
@@ -249,6 +254,8 @@ No state, config or data format changes.
 - 2: `run_tests.py test_nudge.py test_meeting_quiet.py test_agent_voice.py` after the diff-review fixes → all passed (run=35, run=19, run=20)
 - 3: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` after the diff-review fixes → `ok` (run=1)
 - 3 red: the diff-review fix tests on 433b8cf (scratch worktree) → `FAIL 5` in the fit file (password prompt for summary and nudge, summary asking to speak at the meeting edge, replay starved, long caption) and test_held_survives_the_end_of_the_meeting FAIL
+- 3: `run_tests.py --deadline 600 test_nudge.py test_meeting_quiet.py test_agent_voice.py test_meeting_quiet_fit.py test_agent_voice_fit.py test_notify_fit.py` after the round-2 fixes → `6/6 files passed`
+- 3 red: the round-2 fix tests on f963782 (scratch worktree) → test_check_also_applies_ready FAIL and `FAIL 5` in the fit file (server answer before the situation event, hover for summary and nudge, ordinary summary behind a blocked held head, late keep nudge)
 
 ## Review triage
 
@@ -287,3 +294,8 @@ No state, config or data format changes.
 - codex-diff r1 F3 [blocker] a summary awaiting its first speech check is lost at the meeting edge => fixed (agentHeldOnly requeues it as held; fit case)
 - codex-diff r1 F4 a held entry behind an ordinary head can starve it => fixed (only a held head takes the held path; fit case)
 - codex-diff r1 F5 a long held caption is hidden after 6.5 s => fixed (quietSince pushed to the reading time; fit case)
+- codex-diff r2: 4 findings
+- codex-diff r2 F1 [blocker] a refused speech check that arrives before the situation event loses an unstarted summary => fixed (/check answers held:true and the page requeues it as held; fit case and test_check_also_applies_ready)
+- codex-diff r2 F2 [blocker] body.hover hides the caption but is not in the held gates => fixed (CAP_HID adds .hover; fit cases for summary and nudge)
+- codex-diff r2 F3 a keep nudge that arrives already held keeps its finite wait => fixed (until=Infinity on arrival for keep and held; fit case)
+- codex-diff r2 F4 a display-blocked held head starves ordinary summaries => fixed (agentHeld returns false when it cannot show; fit case)
