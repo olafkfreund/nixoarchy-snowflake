@@ -283,6 +283,7 @@ In Nixi mode, **Desktop agent** in settings toggles `ai-mirror` when it is insta
 
 - [Getting started](docs/GETTING-STARTED.md): the first day, one choice at a time.
 - [Guide](docs/GUIDE.md): every setting and command.
+- [Working in this repo as an agent](AGENTS.md): make your own plugin, or change Nixi himself.
 - [Make and share a plugin](skills/nixi-plugin/SKILL.md): walkthrough, reference and starter template.
 - [Take calls on Nixi](docs/GUIDE.md#take-calls-on-nixi): answer or reject phone calls from a retro handset next to him, with call audio on the computer over Bluetooth or on the phone through Flux.
 - [Quiet in meetings and calls](docs/GUIDE.md#quiet-in-meetings-and-calls): he stays silent during Meeting Mode, MeetingAI recordings, calendar meetings, and phone or HFP calls while keeping text replies and push-to-talk working.
