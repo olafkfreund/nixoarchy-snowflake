@@ -1,12 +1,12 @@
 ---
-status: approved
+status: draft
 issue: 216
 intent: intent/2026-12-18-216-quiet-held-text.md
 ---
 
 # Spec: text held back in meetings and calls must not expire unseen
 
-Revision 3, for the narrowed intent (meetings and calls only; the other holds are #221).
+Revision 3 (amended once, see design 3), for the narrowed intent (meetings and calls only; the other holds are #221).
 It keeps the parts of revision 2 that apply and closes the round-2 findings that fall in
 this scope: `/check` (F1), page-side nudge expiry (F2), holds between server ticks (F3),
 replay (F6) and the notification/caption timing (F7).
@@ -35,6 +35,11 @@ Server:
    answer has `held`.
 3. `/api/agent-say/check` (:13174): `go` needs `speak` true **and** no `held`, so it
    still refuses in a meeting or call (r2 F1).
+   Amendment (owner, 2026-12-18, after r3 F1): `/check` also takes `"text": true`. Then
+   it answers `{"go": r["speak"]}` from `agent_say_ready` (held allowed), never runs
+   `agent-say held` and never leads to speech. It carries today's DND, locked,
+   fullscreen (with its direct desk lookup when proactive is off) and hidden refusals to
+   held text, which the page cannot see for itself.
 
 Page:
 
@@ -46,8 +51,10 @@ Page:
    `quietSound()`: a replay asked for outside a meeting is spoken as today (r2 F6).
 5. `agentTick` (:3567): held entries skip the `AGENT_STALE` drop. A held entry may start
    when `quietShow()` or when `!quietNow()`; under DND, lock or fullscreen it waits as
-   today. It takes the existing text-only branch (:3583: `capShow(); himSet(text);
-   capQuiet()`), which never calls `/check`, `enqueue` or `sfx`.
+   today. Before showing, it asks `/check` with `"text": true`; on anything but `go` it
+   stays queued and is asked again later. It then takes the existing text-only branch
+   (:3583: `capShow(); himSet(text); capQuiet()`), which never calls `enqueue` or `sfx`;
+   the speech `/check` is never asked for it.
 6. Pacing (O4): a held entry starts only when `ts>=notifyAt&&notifyIdle()` and sets
    `notifyAt=ts+Math.max(6000,text.length*60)`, the same gate nudges and notification rows
    use, so none overwrites another. A notification row that arrives while a summary is
