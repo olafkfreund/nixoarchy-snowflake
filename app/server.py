@@ -2385,6 +2385,8 @@ class Ambient:
     alerted = set()                                            # calendar items already announced
     thread = None
     meeting = music = video = False                            # what the look layer wears, and what quiets him (#133)
+    quiet = None
+    recording = digest_meeting_now = False
     digest_lock = threading.Lock()
     digest_meeting = None
     pending_digests = []
@@ -2811,20 +2813,17 @@ class Ambient:
 
     @classmethod
     def situation(cls):
-        return {k: getattr(cls, k) for k in ("meeting", "phone_call", "music", "video", "track", "cpu_hot", "ram_low", "fullscreen", "locked", "dnd", "coding", "weather", "day", "cold", "windy", "lean", "heavy", "storm", "hot", "night", "party", "presence")}
+        return {k: getattr(cls, k) for k in ("meeting", "phone_call", "quiet", "music", "video", "track", "cpu_hot", "ram_low", "fullscreen", "locked", "dnd", "coding", "weather", "day", "cold", "windy", "lean", "heavy", "storm", "hot", "night", "party", "presence")}
 
     @classmethod
     def sense(cls, now=None, proc="/proc", mono=None):
-        """The fast cues, no forks but a 5 s playerctl: Meeting Mode's flag file, a calendar item a minute away, a player
-        playing, load and RAM from /proc, fullscreen and the lock from Hyprland. Published only when one changes."""
-        import datetime
+        """Update the digest trigger, player, load, RAM, fullscreen and lock cues."""
         before = cls.situation()
-        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
         now = now or datetime.datetime.now().astimezone()
         soon = bool(CFG.get("ambient_calendar")) and any(0 < (st - now).total_seconds() <= 60 for st, _, _ in cls.events)
-        meeting = bool(CFG.get("proactive")) and ((state / "meeting-mode" / "active").exists() or soon)   # (only for those who opted in)
+        cls.digest_meeting_now = bool(CFG.get("proactive")) and (legacy_meeting_mode_active() or soon)
         digest_key = None
-        if meeting and CFG.get("meetingai_on"):
+        if cls.digest_meeting_now and CFG.get("meetingai_on"):
             current = calendar_meeting_now(now)
             if current:
                 ref = current.get("meeting_ref") or {}
@@ -2948,7 +2947,7 @@ class Ambient:
                     cls.track += 1
                 cls.followed = (cur[0], hash(cur[3])) if cur else None
         cls.finish_digest(digest_key)
-        cls.meeting, cls.music, cls.video = meeting, music, video
+        cls.music, cls.video = music, video
         if cls.situation() != before:
             BUS.pub(t="situation", **cls.situation())
         Beat.sync()
@@ -4246,7 +4245,7 @@ class Inbox:
             for row in cls.rows(out):
                 if WA_READY and cls.CHAT.search(row["app"] + " " + row["source"]) and re.search(r"(?i)web\.whatsapp\.com|\bwhatsapp\b", row["app"] + " " + row["source"]):
                     continue
-                if Ambient.hold_notification(row):
+                if Ambient.digest_meeting_now and Ambient.hold_notification(row):
                     # Omarchy records delegated rows in history before handing them to Nixi.
                     cls.unseen.pop(row["key"], None)
                     continue
@@ -10477,9 +10476,83 @@ def calendar_meeting_now(now, linked=False):
         return min(ongoing, key=lambda r: (r["start"], str((r.get("meeting_ref") or {}).get("id")), r.get("title", "")), default=None)
 
 
-def phone_meeting_now():
+def legacy_meeting_mode_active():
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    return (state / "meeting-mode" / "active").exists() or calendar_meeting_now(datetime.datetime.now().astimezone(), linked=True) is not None
+    try:
+        return (state / "meeting-mode" / "active").exists()
+    except OSError:
+        return False
+
+
+def meeting_mode_active():
+    if legacy_meeting_mode_active():
+        return True
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:
+        return False
+    try:
+        mode = json.loads((Path(runtime) / "meeting-mode.json").read_bytes())
+        if not isinstance(mode, dict) or mode.get("active") is not True:
+            return False
+        pid = mode.get("pid")
+        if type(pid) is not int or pid <= 1:
+            return False
+        os.kill(pid, 0)
+        exe = os.path.basename(Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0", 1)[0])
+        return b"quickshell" in exe or exe.strip(b"._").removesuffix(b"-wrapped") == b"qs"   # (NixOS runs ".quickshell-wrapped_")
+    except (OSError, ValueError, OverflowError, RecursionError):
+        return False
+
+
+class Quiet:
+    stop = threading.Event()
+    thread = None
+
+    @classmethod
+    def poll_once(cls, now=None):
+        recording = Ambient.recording
+        meeting = recording or meeting_mode_active()
+        if not meeting:
+            try:
+                meeting = calendar_meeting_now(now or datetime.datetime.now().astimezone()) is not None
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                pass
+        reason = "call" if Ambient.phone_call else "recording" if recording else "meeting" if meeting else None
+        if (meeting, reason) != (Ambient.meeting, Ambient.quiet):
+            Ambient.meeting, Ambient.quiet = meeting, reason
+            BUS.pub(t="situation", **Ambient.situation())
+
+    @classmethod
+    def loop(cls):
+        while not cls.stop.is_set():
+            cls.poll_once()
+            cls.stop.wait(1)
+
+    @staticmethod
+    def poll_recording_once():
+        Ambient.recording = meetingai.recording()
+
+    @classmethod
+    def recording_loop(cls):
+        while not cls.stop.is_set():
+            started = time.monotonic()
+            cls.poll_recording_once()
+            cls.stop.wait(max(0, 3 - (time.monotonic() - started)))
+
+    @classmethod
+    def start(cls):
+        if cls.thread is not None:
+            return
+        cls.thread = threading.Thread(target=cls.loop, daemon=True)
+        cls.thread.start()
+        if shutil.which("nixarchy-meetingai"):
+            threading.Thread(target=cls.recording_loop, daemon=True).start()
+        else:
+            print("[nixi] quiet: nixarchy-meetingai not found on PATH", file=sys.stderr)
+
+
+def phone_meeting_now():
+    return meeting_mode_active() or calendar_meeting_now(datetime.datetime.now().astimezone(), linked=True) is not None
 
 
 Phone.meeting_now = phone_meeting_now
@@ -13567,6 +13640,7 @@ def main():
     Wake.ensure()
     _cams_reset()                                     # (frames a crash left behind; #187)
     Ambient.start()
+    Quiet.start()
     Mirror.start()
     Inbox.start()
     Pbap.start()                                      # (also removes contact files a crash left behind)

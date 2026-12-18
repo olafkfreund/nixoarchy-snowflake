@@ -262,8 +262,17 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 
 - Step 3: agy's fit test called a new `onSituation` directly, so its red run only showed the function missing. The manager drove the events through the existing `onEvent({t:'situation'})` instead, which makes the test fail on the old page for the real reason.
 
+- Step 1: Codex matched the producer's process name against an exact list. On p620 Quickshell runs as `.quickshell-wrapped_`, which that list rejects, so meeting mode would never have counted. The manager changed the check to "contains `quickshell`" (as the plan says) and added that name to the test.
+
 ## Evidence
 
+- 1: tests/test_meeting_quiet.py
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meetingai.py test_situation.py test_ambient_senses.py test_phone.py test_call.py test_nudge.py test_quiet_speech.py` → 8/8 files passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py` (the new test on 522b96d's server) → FAILED (errors=18)
+- O1: tests/test_meeting_quiet.py
+- O2: tests/test_meeting_quiet.py
+- O3: tests/test_meeting_quiet.py
+- O5: tests/test_meeting_quiet.py
 - 3: 1f1d0cd
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_settings_fit.py` → 2/2 files passed
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` (the new test on e47daf4's page) → FAIL 13 (sfx, enqueue, preview, chip, edge and queue cases)
