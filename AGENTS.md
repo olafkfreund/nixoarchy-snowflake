@@ -17,7 +17,7 @@ small programs that show a card.
 | `app/static/index.html` | The page: drawing, captions, queues, settings |
 | `app/plugins.py` | Plugin scan, manifest checks, SVG sanitiser, stage sandbox; `--check` for one folder |
 | `app/stages.py`, `app/quick.py` | Stage cards and quick actions |
-| `plugins/examples/` | Example plugins, one per kind |
+| `plugins/examples/` | Example plugins for most kinds (none yet for a character or reactions) |
 | `skills/nixi-plugin/` | The plugin guide, its reference pages and a starter template |
 | `nix/` | The package (`nix/package.nix`) and `mkCompanionPlugin` (`nix/plugin.nix`) |
 | `tests/` | Unit tests, and `*_fit.mjs` page tests run by their `test_*_fit.py` |
@@ -40,19 +40,23 @@ You need no change to Nixi's code for this. Follow the guide in
    | reactions | An ambient reaction for an app or host | [manifest](skills/nixi-plugin/reference/manifest.md) |
    | stage | A sandboxed program that returns a card | `plugins/examples/nix-status/`, `plugins/examples/rss-headlines/` |
 
-2. **Copy the template** in `skills/nixi-plugin/template/` with
+2. **A private character branches off here.** If your character sets
+   `"private": true`, follow
+   [reference/private.md](skills/nixi-plugin/reference/private.md) instead of the steps
+   below: its art must never pass through `nix build`, the Nix store or a repository.
+3. **Copy the template** in `skills/nixi-plugin/template/` with
    `cp -rL --no-preserve=mode`, set the `id` in `plugin.json` and `pname` in
    `flake.nix` to your lowercase id. Delete `stage` and `run` unless it is a stage
    plugin.
-3. **Check it.** In the plugin folder, `nix build --no-link` runs
+4. **Check it.** In the plugin folder, `nix build --no-link` runs
    `plugins.py --check` (`nix/plugin.nix`). Without Nix, from this repo:
    `python3 app/plugins.py --check /path/to/my-plugin`.
-4. **Try it** as a Folder plugin: copy it to
-   `~/.local/share/nixi-companion/plugins/<id>/`, then turn it on in Settings →
+5. **Try it** as a Folder plugin: copy it to
+   `${XDG_DATA_HOME:-$HOME/.local/share}/nixi-companion/plugins/<id>/`, then turn it on in Settings →
    Plugins.
-5. **Install it for good** with Nix: `services.nixi.companion.plugins` and
+6. **Install it for good** with Nix: `services.nixi.companion.plugins` and
    `mkCompanionPlugin` ([sharing](skills/nixi-plugin/reference/sharing.md)).
-6. **Share it**: its own git repository with the template's `flake.nix`, and the
+7. **Share it**: its own git repository with the template's `flake.nix`, and the
    GitHub topic `nixi-plugin`.
 
 The fields, limits and card schemas are in
@@ -65,9 +69,11 @@ Traps:
   Settings shows the Folder one as "Doesn't load: duplicate id" (the Nix one wins). Two
   Folder copies with the same id both fail.
 - **Folder copies don't update.** A package bump changes the Nix copy, never the one
-  in `~/.local/share/nixi-companion/plugins/`. Copy it again after a change.
-- **No links in a plugin folder.** Symlinks, hard links and a `result` link from
-  `nix build` without `--no-link` make the checker reject the folder.
+  in your Folder plugins directory. Copy it again after a change.
+- **No links in a plugin folder.** Symlinks, including a `result` link from
+  `nix build` without `--no-link`, make the checker reject the folder. Hard links are
+  refused too, but only when a Folder stage plugin runs, so `--check` passing does not
+  rule them out.
 - **Private characters** stay out of Nix, repositories and commits. Follow
   [reference/private.md](skills/nixi-plugin/reference/private.md) before touching any art.
 - **Stage programs run in a sandbox** (bubblewrap; `pasta` for network). Never combine
@@ -85,8 +91,9 @@ Traps:
 
    Copy the shape of a recent file in `plan/`. No code until the plan says
    `status: approved`. Record any deviation in the plan's `## Deviations`.
-3. **Find code with the graph.** Run `graphify query "<question>"` before grep, then
-   read only the lines it names. After a change, run `graphify update .`.
+3. **Find code with the graph.** When `graphify-out/graph.json` exists, run
+   `graphify query "<question>"` before grep, then read only the lines it names. After
+   changing code, run `graphify update .`. Without a graph, search as usual.
 4. **Run tests safely.**
    - Use the CI runner from [README: Working on it](README.md#working-on-it). It gives
      each test file its own HOME and runtime folder. Never run the suite as one
@@ -100,7 +107,8 @@ Traps:
      it has hung the GPU and crashed the desktop.
    - A change to `app/plugins.py`, `tests/test_plugin_sandbox.py` or the wrapper's PATH
      needs `nix develop -c python3 -B tests/test_plugin_sandbox.py` to pass, and the PR
-     must say so.
+     must say so. A change to the wrapper's PATH also needs
+     `nix build .#checks.x86_64-linux.wrapper-has-sandbox-tools`.
    - For a bug, show the test failing on the commit before the fix.
 5. **Open the PR.** Link the issue and the plan, paste the plan's evidence, and say
    which tests ran. Don't merge your own PR. Hosts get the change when the owner bumps
