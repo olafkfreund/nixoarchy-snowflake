@@ -136,3 +136,12 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 7 findings
+- codex-plan r1 F1 [blocker] agent_say_ready refuses every hold reason, so no summary reaches the page during quiet => fixed (spec revision 2: /ready answers speak plus held, accept publishes quiet)
+- codex-plan r1 F2 [blocker] the held mark is lost for DND, lock and fullscreen on page (quietSound) and server (quiet) => fixed (spec revision 2: full hold set on both sides, marked on entry)
+- codex-plan r1 F3 [blocker] O3 tested a new row, not the native WhatsApp and missed-call paths => fixed (spec revision 2: three notification paths, each verified)
+- codex-plan r1 F4 notifyIn same-key and burst paths post seen before notifyDrain; DND still delivers => fixed (spec revision 2: both paths skip under lock and DND)
+- codex-plan r1 F5 shifting deadlines over-credits late offers and still expires nudges behind the 300 s gap => fixed (spec revision 2: held nudges lose their default deadline)
+- codex-plan r1 F6 agentStop on hide, ordinary queue contract, four agents not feasible, notify vs pacing => fixed (spec revision 2: held-only replacement, shared notifyAt gate, three real agents; hide stays out of scope)
+- codex-plan r1 F7 conflicting nudge tests, uncounted /check, missing call and mixed cases => fixed (spec revision 2 Verification)
