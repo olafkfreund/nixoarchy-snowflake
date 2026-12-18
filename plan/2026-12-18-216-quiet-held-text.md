@@ -37,10 +37,16 @@ Approved decisions (intent revision 2, spec revision 3, 2026-12-18):
   the same kind, replaces the older one. A workout's explicit window still applies.
 - Summaries: `/ready` answers `speak: True, held: <reason>` in a meeting or call (after
   the DND, lock and fullscreen refusals), `/api/agent-say` publishes `quiet: True`,
-  `/check` refuses whenever `held` is set. The deployed `agent-say` needs no change.
+  `/check` refuses whenever `held` is set. `/check` with `"text": true` answers `go` from
+  `speak` alone (held allowed), never runs `agent-say held`; the page asks it before
+  showing held text, so the server's DND, lock, fullscreen and hidden checks still apply
+  (owner amendment after codex-plan r3 F1). The deployed `agent-say` needs no change.
 - Page summary queue: one insert helper for `agentIn` and replay; held entries replace a
   held entry from the same agent and sit outside the ordinary cap of 3; ordinary entries
-  keep cap 3, 120 s stale and no replacement. Replay is held only in a meeting.
+  keep cap 3, 120 s stale and no replacement. Replay is held only in a meeting. When a
+  meeting starts, queued entries become held and only the newest per agent is kept.
+- Held text (summaries and nudges) is only taken off its queue when the caption is
+  visible: not while `body` matches `.bar,.pnl,.appr`.
 - Pacing: a held summary waits for `notifyAt` and `notifyIdle()` and sets
   `notifyAt=ts+max(6000,len*60)`. A row behind it goes to the shell as any row does today.
 - Nudges: the server stops holding for meeting and call; default deadlines are removed on
@@ -70,13 +76,20 @@ repository read, and the page steps edit the same code in sequence.
    `{"speak": True, "held": "meeting"}` / `{"speak": True, "held": "call"}`.
    app/server.py:2090-2096 (`agent_say_accept`): add `quiet=True` to the publish when
    `r.get("held")`. app/server.py:13174-13177 (`/api/agent-say/check`): `ok` needs
-   `r["speak"] and not r.get("held")`. Tests in tests/test_agent_voice.py: `/ready` in a
+   `r["speak"] and not r.get("held")`; with `b.get("text") is True` it returns
+   `{"go": bool(r["speak"])}` without calling `agent_say_run`. Tests in
+   tests/test_agent_voice.py: `/ready` in a
    meeting and in a call gives speak plus held; DND, locked, fullscreen, meeting plus DND,
    meeting plus locked, bad agent, muted and hidden refuse; accept publishes `quiet: True`
    only when held; `/check` gives `go: False` in a meeting and in a call with
-   `agent_say_run` mocked to succeed (extend the case near :247); update any case that
-   expects a refusal in a meeting or call
-   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py`
+   `agent_say_run` mocked to succeed (extend the case near :247); `/check` with
+   `text: true` gives `go: True` in a meeting and a call, `go: False` under DND, locked,
+   fullscreen (also proactive off with a fullscreen active window from `Desk.ask`) and
+   hidden, and never calls `agent_say_run`; update any case that expects a refusal in a
+   meeting or call, and `test_agent_say_quiet_reasons_keep_priority` in
+   tests/test_nudge.py (:191), which pins the old order (meeting first) that this step
+   changes to DND, locked, fullscreen first
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py`
    Deps: none
    Traps: tests must not import server under the real HOME (the module's existing
    isolation, `tests/nixi_env.py`); red run in a scratch `git worktree add --detach`
@@ -87,11 +100,16 @@ repository read, and the page steps edit the same code in sequence.
    offer adds the kind, an explicit `until` discards it; when `quiet()` a default-until
    offer stores deadline `None`. app/server.py:10435-10445 (`quiet_edge`): in the same
    `Nudge.lock` block, also set deadline `None` for kinds in `Nudge.default_ttl`.
-   app/server.py:3544 (`_tick`): drop `Ambient.meeting` and `Ambient.phone_call` from the
-   hold; the event (:3564) adds `keep=True` when the kind is in `default_ttl`. Tests in
+   app/server.py:3536-3544 (`_tick`, under `Nudge.lock`): before the stale delete
+   (:3540), when `quiet()`, set deadline `None` for pending kinds in `default_ttl` (so a
+   tick that sees `Ambient.meeting` before `quiet_edge` takes the lock cannot expire
+   them, codex-plan r3 F2); drop `Ambient.meeting` and `Ambient.phone_call` from the
+   hold at :3544; the event (:3564) adds `keep=True` when the kind is in `default_ttl`. Tests in
    tests/test_nudge.py: in a meeting and in a call a nudge is sent with `speak=False`,
    `wait=None`, `keep=True`; a nudge pending when `quiet_edge` runs keeps no deadline and
-   is sent after the meeting ends with no tick during it, `speak=False`; a newer
+   is sent after the meeting ends with no tick during it, `speak=False`; a nudge whose
+   600 s deadline passes just after `Ambient.meeting` is set, with a tick run before
+   `quiet_edge`, survives; a newer
    same-kind offer replaces it; a workout past its window still expires; DND, lock and
    fullscreen still hold. Update `test_speech_budget_and_meeting` (:113-125),
    `test_quiet_cues_hold_until_next_breakpoint` (:142), and the finite-wait expectation
@@ -101,23 +119,37 @@ repository read, and the page steps edit the same code in sequence.
    Traps: as step 1; `quiet()` keeps its meaning for its other callers.
    Skills: none
 
-3. app/static/index.html:3866 (add `quietShow()` after `quietNow()`); :3556-3566
+3. app/static/index.html:3866 (add
+   `function quietShow(){ return (SIT.meeting||SIT.phone_call)&&!SIT.dnd&&!SIT.locked&&!SIT.fullscreen; }`
+   after `quietNow()`); :3556-3566
    (`agentIn`): move the queue insert into a helper `agentPush(e)`: `e.quiet` is
    `!!ev.quiet||quietSound()`; a held entry first removes a queued held entry with the
    same `from`, then is pushed; the cap of 3 counts and trims only ordinary entries.
    :6409 (replay): build the copy with `quiet: quietSound()` and pass it to `agentPush`
    at the front instead of `agentQ.unshift` plus its own trim. :3567-3596 (`agentTick`):
    the `AGENT_STALE` drop (:3577) skips held entries; a held head entry may start when
-   `(quietShow()||!quietNow())&&ts>=notifyAt&&notifyIdle()` (:3578, :3582), takes the
-   text-only branch (:3583), and sets `notifyAt=now+Math.max(6000,e.text.length*60)`;
-   ordinary entries keep today's checks. Tests in tests/meeting_quiet_fit.mjs (count
+   `(quietShow()||!quietNow())&&now>=notifyAt&&notifyIdle()&&!document.body.matches('.bar,.pnl,.appr')`
+   (:3578, :3582; `agentTick`'s clock is `now`); it then posts `/api/agent-say/check`
+   with `{from, text: true}` under the existing `agentCheck` guard, and on anything but
+   `go: true` leaves the entry queued (not dropped) for a later tick; on `go` it takes
+   the text-only branch (:3583) and sets `notifyAt=now+Math.max(6000,e.text.length*60)`;
+   ordinary entries keep today's checks. :3880-3886 (`onSituation`, the meeting-quiet
+   edge): after marking `agentQ` entries held, keep only the newest held entry per
+   `from` (codex-plan r3 F3). Tests in tests/meeting_quiet_fit.mjs (count
    `/api/agent-say/check`, `__sayFetches`, `__ttsFetches`, `__oscStarts`, `__bufStarts`,
    audio plays): a `quiet` summary shows as text in a meeting and in a call, also with
    `performance.now` advanced 60 min; one queued before the meeting starts is held;
    under meeting plus DND it waits; claude, codex, agy and a second claude in a meeting
    show one at a time ≥ 6 s apart and the first claude never; a notification row
-   arriving mid-summary is not drawn over it; not in a meeting a fresh summary calls
-   `/check` once and speaks, a 121 s old one is dropped, and a replay is spoken
+   arriving mid-summary is not drawn over it; two ordinary summaries from one agent
+   queued before a meeting starts leave only the newer one shown; with `body.pnl` set a
+   held summary stays queued, and shows once the panel closes; a text `/check` answering
+   `go: false` (stubbed) keeps it queued and silent; not in a meeting a fresh summary
+   calls the speech `/check` once and speaks, a 121 s old one is dropped, and a replay
+   is spoken. Revise the #215 fixture (tests/meeting_quiet_fit.mjs:200-219), which sets
+   `notifyAt` 3 s ahead and expects the summary at 350 ms: assert it waits before
+   `notifyAt` and shows silently after, keeping its notification assertions
+   (codex-plan r3 F5)
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_agent_voice_fit.py`
    Deps: none (the fit test injects `agent_say` events with and without `quiet`)
    Traps: page tests only in headless Chromium with `--disable-gpu` under `nixi_env`,
@@ -126,11 +158,14 @@ repository read, and the page steps edit the same code in sequence.
 
 4. app/static/index.html:3880-3886 (`onSituation`, the meeting-quiet edge): also set
    `until=Infinity` on `nudgeQ` entries with `keep`. :3846-3847 (`nudgeDrain`) and :3837
-   (`remAllowed`): block on `quietNow()&&!quietShow()` instead of `quietNow()`. Tests in
+   (`remAllowed`): block on `quietNow()&&!quietShow()` instead of `quietNow()`;
+   `nudgeDrain` also leaves a `quiet` nudge queued while `body` matches
+   `.bar,.pnl,.appr` (codex-plan r3 F4). Tests in
    tests/meeting_quiet_fit.mjs: a `keep` nudge with a 600 s wait already in `nudgeQ` when
    a meeting starts shows its text and chip after the stubbed clock passes 600 s, with
-   no sound; a `quiet` break nudge arriving in a meeting shows text and chip; under
-   meeting plus DND it waits
+   no sound; a `quiet` break nudge arriving in a meeting shows text and chip; with
+   `body.pnl` set it stays queued and shows after the panel closes; under meeting plus
+   DND it waits
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_notify_fit.py`
    Deps: 3 (same file; uses `quietShow()`)
    Traps: as step 3.
@@ -194,10 +229,10 @@ None yet.
 - codex-plan r2 F6 replay and hold conversion bypass held marking, replacement and cap => fixed (spec revision 3, design 4: one insert helper for agentIn and replay)
 - codex-plan r2 F7 a notification arriving mid-caption ages out of the page queue before notifyAt => fixed (spec revision 3, design 6: shared notifyAt gate; a row behind it goes to the shell as today)
 - codex-plan r3: 7 findings
-- codex-plan r3 F1 [blocker] with proactive off the page cannot see fullscreen, so a queued held summary could show over fullscreen during a meeting => deferred: #216
-- codex-plan r3 F2 [blocker] a tick between Ambient.meeting being set and quiet_edge taking Nudge.lock can still expire a nudge => deferred: #216
-- codex-plan r3 F3 [blocker] in-place conversion at meeting entry keeps two same-agent summaries => deferred: #216
-- codex-plan r3 F4 [blocker] with a panel open the caption is invisible, so a held item can be dequeued unseen => deferred: #216
-- codex-plan r3 F5 the #215 fit fixture expects the summary visible at 350 ms, before notifyAt => deferred: #216
-- codex-plan r3 F6 tests/test_nudge.py:191 pins the refusal order that step 1 changes and is in no step => deferred: #216
-- codex-plan r3 F7 step 3 omits the quietShow predicate and uses ts where agentTick has now => deferred: #216
+- codex-plan r3 F1 [blocker] with proactive off the page cannot see fullscreen, so a queued held summary could show over fullscreen during a meeting => fixed (spec amendment a1ff7a6; plan steps 1 and 3: text-mode /check)
+- codex-plan r3 F2 [blocker] a tick between Ambient.meeting being set and quiet_edge taking Nudge.lock can still expire a nudge => fixed (plan step 2: _tick clears default deadlines under quiet() before the stale delete)
+- codex-plan r3 F3 [blocker] in-place conversion at meeting entry keeps two same-agent summaries => fixed (plan step 3: newest held entry per agent at the meeting edge)
+- codex-plan r3 F4 [blocker] with a panel open the caption is invisible, so a held item can be dequeued unseen => fixed (plan steps 3 and 4: held items stay queued while .bar, .pnl or .appr)
+- codex-plan r3 F5 the #215 fit fixture expects the summary visible at 350 ms, before notifyAt => fixed (plan step 3: the #215 fixture is revised)
+- codex-plan r3 F6 tests/test_nudge.py:191 pins the refusal order that step 1 changes and is in no step => fixed (plan step 1 updates and runs tests/test_nudge.py:191)
+- codex-plan r3 F7 step 3 omits the quietShow predicate and uses ts where agentTick has now => fixed (plan step 3: quietShow predicate copied, now used)
