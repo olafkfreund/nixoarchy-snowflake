@@ -909,7 +909,8 @@ same connectors list under it:
 
 ### Desktop agent
 
-In Nixi mode, **Settings → Desktop agent** shows a switch for `ai-mirror` when `ai-mirror` is installed.
+In Nixi mode, **Settings → Desktop agent** shows a switch for `ai-mirror` when `ai-mirror` is installed. It appears
+once a conversation has started (after your first message), because the bridge reports it.
 
 - **When:** it applies to your next conversation; a running one keeps its tools.
 - **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.

@@ -203,3 +203,8 @@ None yet.
 - codex-plan r1 F4 O2 is not proven: no restart and the stub echoes the request => fixed (step 1 restart and disagreeing-ack tests; step 2 disagreeing response)
 - codex-plan r1 F5 the HTTP contract is undecided (multi-key, side effects, envelope, fetch rejection) => fixed (Design: HTTP contract; steps 1 and 2)
 - codex-plan r1 F6 the O1 desk check is placed pre-merge => fixed (Done when row 1)
+- claude-diff r1: 4 findings
+- claude-diff r1 F1 the switch is hidden until a bridge runs (the first message), and the docs did not say so => fixed (docs/GUIDE.md and README.md now say it appears after your first message)
+- claude-diff r1 F2 an ok ack with a malformed desktopAgents hides the section => rejected: the bridge always sends {installed, enabled}, pinned by bridge/desktop-agents.test.js in #249; None is the safe reading
+- claude-diff r1 F3 the error path closes whichever bridge is live, not p => rejected: the same pattern as bridge_trust; every bridge starter runs under ST.lock, which this function holds
+- claude-diff r1 F4 reads p.desktop_agents_supported directly => rejected: only Bridge.start publishes a proc, and it sets the attribute first
