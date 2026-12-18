@@ -3690,7 +3690,7 @@ function onEvent(ev){
     sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); if(!quietLabel()) chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
-  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
+  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()||quietShow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(ev.held||quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
   else if(ev.t==='situation') onSituation(ev);
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
     if(ev.glint&&info.proactive&&!quietNow()){ poke('t_beam',1800); burstLines('#77b6e1',8); }      // a new NixOS generation: proud
@@ -3867,7 +3867,7 @@ const nudgeQ=new Map();
 let lastSpokeAt=-1e9;
 const remEl=$('#remChip'); let remId=null, remUntil=0;
 function remClose(){ if(remEl.hidden) return; remEl.hidden=true; remId=null; sendRegion(true); }
-function remAllowed(){ return !quietNow()&&!pendingAppr&&!pendingConsent&&!document.body.matches('.bar,.hover,.calm,.peek'); }
+function remAllowed(){ return (!quietNow()||quietShow())&&!pendingAppr&&!pendingConsent&&!document.body.matches('.bar,.hover,.calm,.peek'); }
 function remSync(ts=performance.now()){ if(!remEl.hidden&&(ts>=remUntil||!remAllowed())) remClose(); }
 function remShow(ev){ if(!['break','water','workout'].includes(ev.kind)||!Number.isInteger(ev.id)) return;   // (another kind leaves the chip up)
   remClose(); if(!remAllowed()) return;
@@ -3877,8 +3877,11 @@ remEl.addEventListener('click',e=>{ const b=e.target.closest('[data-rem]'); if(!
   const id=remId, act=b.dataset.rem==='done'?'dismiss':'snooze'; remClose();
   post('/api/nudge',act==='dismiss'?{id,act}:{id,act,minutes:Number(b.dataset.rem)}).catch(()=>{}); });
 function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete(k);   // stale: the server's deadline passed
-  if(!nudgeQ.size||quietNow()||ts<notifyAt||!notifyIdle()) return;
-  const [kind,ev]=nudgeQ.entries().next().value; nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
+  if(!nudgeQ.size||(quietNow()&&!quietShow())||ts<notifyAt||!notifyIdle()) return;   // (a meeting or call shows it as text, #216)
+  const [kind,ev]=nudgeQ.entries().next().value;
+  if(ev.quiet&&document.body.matches('.bar,.pnl,.appr,.peek')){   // held text is never taken off the queue unseen
+    if(!document.body.matches('.bar,.pnl,.appr')) restore(15000,false); return; }
+  nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
   remShow(ev);
   if(kind==='break') rxPlay('workout');
   if(kind==='break'&&!FID&&mood(ts)==='idle'){ FID={name:'stretch',t0:ts,dur:FIDGETS.stretch.dur}; FIDGETS.stretch.start&&FIDGETS.stretch.start(FID); }
@@ -3916,7 +3919,7 @@ function onSituation(ev){
   if((SIT.quiet&&!quiet0)||(SIT.phone_call&&!call0)){
     shush(); prevTok++; if(prevAudio){ try{ prevAudio.pause(); }catch(e){} } sfxStopAll();
     agentHeldOnly();
-    for(const e of nudgeQ.values()) e.quiet=true;
+    for(const e of nudgeQ.values()){ e.quiet=true; if(e.keep) e.until=Infinity; }   // (a meeting lifts the default wait, #216)
     for(const e of notifyQ) e.quiet=true;
   }
   SIT.music=!!ev.music; SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked;

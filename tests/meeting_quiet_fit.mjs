@@ -360,6 +360,52 @@ await ev(`
   check(r.replayMeeting.shown.includes("Replay two") && r.replayMeeting.sound === 0, "#216 a replay in a meeting is text only", r.replayMeeting);
 }
 
+// 8. #216: nudges in a meeting or call show as text and keep their chip, never spoken, never stale, never unseen
+{
+  const r = await ev(`
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    const B = document.body.classList;
+    const sit = (o) => onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null, dnd: false, locked: false, fullscreen: false, ...o });
+    const meet = (o) => sit({ meeting: true, quiet: 'meeting', ...o });
+    const fresh = () => { nudgeQ.clear(); notifyQ.length = 0; notifyAt = 0; himEl.textContent = ''; remClose(); window.__skew = 0;
+      B.remove('pnl', 'bar', 'appr', 'peek', 'hover', 'calm'); hiddenNow = false; busy = false; info.hover = false; muted = false;
+      lastSpokeAt = -1e9; restore(60000, false); resetCounters(); };
+    const nudge = (o) => onEvent({ t: 'nudge', speak: true, wait: 600, ...o });
+    const sound = () => window.__sayFetches + window.__ttsFetches + window.__oscStarts + window.__bufStarts + window.__audioPlays + window.__karaCalls.length;
+    const out = {};
+
+    fresh(); sit(); notifyAt = performance.now() + 1e9;
+    nudge({ kind: 'break', id: 7, text: 'Stretch keep', keep: true }); meet();
+    window.__skew = 700000; notifyAt = 0; nudgeDrain(performance.now());
+    out.keep = { shown: himEl.textContent, chip: !remEl.hidden, sound: sound() };
+
+    fresh(); meet(); nudge({ kind: 'water', id: 8, text: 'Water held', held: true, wait: null });
+    out.water = { shown: himEl.textContent, chip: !remEl.hidden, sound: sound() };
+
+    fresh(); sit(); B.add('pnl'); nudge({ kind: 'ram', text: 'Held ram', held: true, wait: null });
+    out.panel = { during: himEl.textContent, queued: nudgeQ.has('ram') };
+    meet(); B.remove('pnl'); nudgeDrain(performance.now());
+    out.panel.after = himEl.textContent; out.panel.sound = sound();
+
+    fresh(); meet(); setIdle('peek'); nudge({ kind: 'cpu', text: 'Held cpu', held: true, wait: null });
+    out.peek = { shown: himEl.textContent, peek: B.contains('peek'), display: getComputedStyle(document.querySelector('#cap')).display, sound: sound() };
+
+    fresh(); meet({ dnd: true }); nudge({ kind: 'news', text: 'Held news', held: true, wait: null });
+    out.dnd = { during: himEl.textContent, queued: nudgeQ.has('news') };
+    meet(); nudgeDrain(performance.now());
+    out.dnd.after = himEl.textContent; out.dnd.sound = sound();
+    fresh(); sit();
+    return out;
+  `);
+  check(r.keep.shown.includes("Stretch keep") && r.keep.chip && r.keep.sound === 0, "#216 a keep nudge queued before the meeting outlives its wait and shows with its chip, silently", r.keep);
+  check(r.water.shown.includes("Water held") && r.water.chip && r.water.sound === 0, "#216 a held nudge in a meeting shows text and chip, silently", r.water);
+  check(!r.panel.during.includes("Held ram") && r.panel.queued, "#216 a held nudge before the situation event, panel open: stays queued", r.panel);
+  check(r.panel.after.includes("Held ram") && r.panel.sound === 0, "#216 panel closed: it shows, silently", r.panel);
+  check(r.peek.shown.includes("Held cpu") && !r.peek.peek && r.peek.display !== "none" && r.peek.sound === 0, "#216 idle peek: restored, the held nudge shows visibly and silently", r.peek);
+  check(!r.dnd.during.includes("Held news") && r.dnd.queued, "#216 meeting plus DND: the nudge waits", r.dnd);
+  check(r.dnd.after.includes("Held news") && r.dnd.sound === 0, "#216 DND over: it shows, silently", r.dnd);
+}
+
 ws.close();
 console.log(fails.length ? `FAIL ${fails.length} (${fails.join("; ")})` : "PASS");
 process.exit(fails.length ? 1 : 0);
