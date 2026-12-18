@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 215
 spec: spec/2026-12-18-215-meeting-quiet.md
 coders:
