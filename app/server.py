@@ -7861,6 +7861,15 @@ class ForProc(dict):
     ok = None
 
 
+DESKTOP_AGENTS = ("ai-mirror", "omarchy")
+
+
+def desktop_agent_state(value):
+    if not isinstance(value, dict) or not all(isinstance(value.get(k), list) for k in ("installed", "enabled")):
+        return None
+    return {k: [name for name in value[k] if name in DESKTOP_AGENTS] for k in ("installed", "enabled")}
+
+
 class Bridge:
     """One nixi bridge process per conversation (JSON lines in and out). Started on the first prompt."""
     NOT_PASSED = ("NIXI_COMPANION_TOKEN", "NIXI_COMPANION_PORT", "SUDO_ASKPASS")    # the bridge's agent must never see these
@@ -7869,6 +7878,7 @@ class Bridge:
         self.proc = None
         self.lock = threading.Lock()
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
+        self.desktop_agents = None
         self.steering = False
 
     def env(self):
@@ -7884,7 +7894,8 @@ class Bridge:
         return e
 
     def alive(self):
-        return self.proc is not None and self.proc.poll() is None
+        p = self.proc
+        return p is not None and p.poll() is None
 
     def start(self):
         if self.alive():
@@ -7894,8 +7905,10 @@ class Bridge:
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                              encoding="utf-8", errors="replace", start_new_session=True)
         p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
+        p.desktop_agents_supported = False
         with self.lock:                                  # (published and retired only under the write lock)
             self.proc = p
+            self.desktop_agents = None
         threading.Thread(target=lambda: [print(f"[bridge] {l.rstrip()}", file=sys.stderr) for l in p.stderr],
                          daemon=True).start()
         # a prompt sent before the session exists is refused ("ACP session is not ready"): wait for "ready"
@@ -7909,6 +7922,9 @@ class Bridge:
                     continue
                 if isinstance(o, dict) and o.get("type") == "ready":
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
+                    desktop_agents = desktop_agent_state(o.get("desktopAgents"))
+                    p.desktop_agents_supported = desktop_agents is not None
+                    self.refresh_desktop_agents(p, desktop_agents)
                     self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
                     return p
                 if isinstance(o, dict) and o.get("type") == "fatal":
@@ -7918,6 +7934,13 @@ class Bridge:
             timer.cancel()
         self.close()
         raise OSError("the nixi bridge did not start (no \"ready\" within 30 seconds)")
+
+    def refresh_desktop_agents(self, p, state):
+        with self.lock:
+            if self.proc is not p or not p.desktop_agents_supported:
+                return False
+            self.desktop_agents = state
+            return True
 
     def send(self, obj):
         with self.lock:
@@ -7936,6 +7959,7 @@ class Bridge:
         APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
         with self.lock:                              # retired under the write lock: a prompt is written whole before, or never
             p, self.proc, self.images = self.proc, None, None
+            self.desktop_agents = None
             self.steering = False
             if not p or p.poll() is not None:
                 return
@@ -8330,6 +8354,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
                     turn["ids"].remove(steer_id)
                 emit(t="steered", id=steer_id, ok=o.get("ok") is True and o.get("outcome") == "injected",
                      text=str(o.get("message") or ""))
+            elif ty == "settings" and "desktopAgents" in o:
+                BRIDGE.refresh_desktop_agents(p, desktop_agent_state(o["desktopAgents"]))
             elif ty == "text":
                 if mid is not None and o.get("messageId") != mid:
                     emit(t="break")
@@ -11487,6 +11513,49 @@ def bridge_trust(level):
     return "The nixi bridge stopped before it confirmed the trust level."
 
 
+def bridge_desktop_agents(enabled):
+    """Return an HTTP error and status, or success after the bridge confirms the change."""
+    if not ST.lock.acquire(blocking=False):
+        return "still working on the last one", 409
+    try:
+        p = BRIDGE.proc
+        if not BRIDGED or p is None or p.poll() is not None:
+            return "Nixi isn't running", 409
+        if not p.desktop_agents_supported:
+            return "Please update Nixi to change desktop agents.", 409
+        msg = ForProc({"type": "desktopAgents", "enabled": enabled})
+        msg.proc = p
+        error = "The nixi bridge stopped before it confirmed the desktop agent setting."
+        timer = threading.Timer(10, p.kill)           # a blocked write also holds ST.lock
+        timer.start()
+        try:
+            if BRIDGE.send(msg):
+                for line in p.stdout:
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(o, dict):
+                        continue
+                    if o.get("type") == "ack" and o.get("of") == "desktopAgents":
+                        ok = o.get("ok") is True
+                        if ok or "desktopAgents" in o:
+                            if not BRIDGE.refresh_desktop_agents(p, desktop_agent_state(o.get("desktopAgents"))):
+                                return error, 502
+                        return (None, 200) if ok else (str(o.get("message") or "Couldn't change desktop agents."), 502)
+                    if o.get("type") == "fatal":
+                        error = str(o.get("message") or error)
+                        break
+        except (OSError, ValueError):
+            pass
+        finally:
+            timer.cancel()
+        BRIDGE.close()
+        return error, 502
+    finally:
+        ST.lock.release()
+
+
 def bridge_remember(text):
     """Save a fact through the bridge while the caller holds ST.lock."""
     try:
@@ -11976,6 +12045,7 @@ def state_info():
         "look_presets": LOOK_PRESETS, "look_preset_undo": bool(preset_undo(local)),
         "local_notification_apps": app_overrides,
         "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
+        "desktop_agents": BRIDGE.desktop_agents if BRIDGED and BRIDGE.alive() else None,
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
@@ -12510,6 +12580,12 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
                     return self._json({"error": "settings must be an object"}, 400)
+                if "desktop_agents" in b:
+                    enabled = b["desktop_agents"]
+                    if len(b) != 1 or not isinstance(enabled, list) or any(name not in DESKTOP_AGENTS for name in enabled):
+                        return self._json({"error": "Send desktop_agents by itself as a list of desktop agent names."}, 400)
+                    error, code = bridge_desktop_agents(enabled)
+                    return self._json({"error": error}, code) if error else self._json(state_info())
                 if "look_preset" in b:
                     name = b["look_preset"]
                     if len(b) != 1 or not isinstance(name, str) or (name != "undo" and name not in LOOK_PRESETS):

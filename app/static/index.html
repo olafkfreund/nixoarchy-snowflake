@@ -1158,6 +1158,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="ambCalSw"><span class="sw"></span><span class="l">Next calendar item (uses gog)<small>Ten minutes before, a calendar mark and the title. Asks Google Calendar every 15 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="meetingaiSw"><span class="sw"></span><span class="l">MeetingAI handoff<small>Open local notes from your calendar. Hold ordinary notifications during meetings and show counts afterwards.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="camSw"><span class="sw"></span><span class="l">Camera<small>Lets Nixi take a webcam picture when you ask (“look at me”, “read this”). Off by default.</small></span></label></div>
+      <div class="row" id="desktopAgentsRow" hidden><div class="t">Desktop agent</div><label class="tg"><input type="checkbox" id="desktopAgentAiMirrorSw"><span class="sw"></span><span class="l">ai-mirror</span></label><div class="h">Applies to your next conversation.</div></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambWxSw"><span class="sw"></span><span class="l">Weather look (uses omarchy weather)<small>Frost on his tips below 0 °C, a slight thaw above 28 °C. Fetches the weather every 30 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="proactiveSw"><span class="sw"></span><span class="l">Desktop companion<small>Let him notice what happens on your desktop. Everything below is off until you switch it on.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="newsWatchSw"><span class="sw"></span><span class="l">Notice new headlines<small>Every half hour, from the feeds you saved in the News plugin. Uses the internet. Only the number shows.</small></span></label></div>
@@ -6075,6 +6076,13 @@ function renderSettings(){
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
+  { const da=info.desktop_agents, row=$('#desktopAgentsRow'), swEl=$('#desktopAgentAiMirrorSw');
+    if(row&&swEl){
+      const inst=da&&Array.isArray(da.installed)?da.installed:[], en=da&&Array.isArray(da.enabled)?da.enabled:[];
+      const show=inst.includes('ai-mirror');
+      row.hidden=!show; swEl.checked=show&&en.includes('ai-mirror');
+    }
+  }
   { const e=$('#reactSw'); e.disabled=!info.proactive; e.closest('.row').style.opacity=info.proactive?'':'.5';   // (needs Proactive)
     const off=[['look_music','Headphones for music'],['look_meeting','Tie in meetings'],['look_weather','Dress for the weather'],['react_load','Notice a busy machine'],['react_break','Remind me to move']].filter(([k])=>!info[k]).map(x=>x[1]);
     $('#reactHelp').textContent='Short animations for what he notices. Silent.'+(off.length?' Off, so no reaction for: '+off.join(', ')+'.':''); }
@@ -6427,6 +6435,11 @@ setEl.addEventListener('change',e=>{
   if(id==='ambSysSw') setSetting({ambient_system:on});
   if(id==='meetingaiSw') setSetting({meetingai_on:on});
   if(id==='camSw') setSetting({camera:on});
+  if(id==='desktopAgentAiMirrorSw'){
+    const cur=(info.desktop_agents&&Array.isArray(info.desktop_agents.enabled))?info.desktop_agents.enabled:[];
+    const next=on?(cur.includes('ai-mirror')?cur:[...cur,'ai-mirror']):cur.filter(x=>x!=='ai-mirror');
+    setSetting({desktop_agents:next}).then(ok=>{ if(!ok) renderSettings(); });
+  }
   if(id==='ambCalSw') setSetting({ambient_calendar:on});
   if(id==='ambWxSw') setSetting({ambient_weather:on});
   { const k={proactiveSw:'proactive',newsWatchSw:'news_watch',reactSw:'reactions',takeoverSw:'notifications_takeover',detailsSw:'notify_details',nsoundSw:'notify_sound',lookMeetSw:'look_meeting',lookMusicSw:'look_music',lookBeatSw:'look_beat',musicOnlineLyricsSw:'music_online_lyrics',speakSubjSw:'notify_speak_subject',lookFsSw:'look_fullscreen',reactLoadSw:'react_load',reactBreakSw:'react_break',reactWelcomeSw:'react_welcome',lookCodingSw:'look_coding',lookNightSw:'look_night',lookWeatherSw:'look_weather',lookPartySw:'look_party',reactQuipsSw:'react_quips'}[id]; if(k) setSetting({[k]:on}); }
