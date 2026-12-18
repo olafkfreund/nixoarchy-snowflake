@@ -318,4 +318,4 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - claude-diff r2: 3 findings
 - claude-diff r2 F1 tick() calling quietIndicator() hides every short chip message, errors included, during quiet => fixed (tick owns the chip for its timeout; workChip puts the label back; fit test)
 - claude-diff r2 F2 deferred text expiring during long quiet (r1 F6) => deferred: #216
-- claude-diff r2 F3 while a phone only rings, other speech can start and the ring tone waits for Speaker.idle() => rejected: the owner's "announce only if free" treats a ringing phone as free; the tone waits at most one spoken sentence, as before #215
+- claude-diff r2 F3 while a phone only rings, other speech can start and the ring tone waits for Speaker.idle() => rejected: the owner's "announce only if free" treats a ringing phone as free. Unlike before #215, the ring no longer cuts speech already playing, so the tone can wait for it to finish; raised with the owner in the PR
