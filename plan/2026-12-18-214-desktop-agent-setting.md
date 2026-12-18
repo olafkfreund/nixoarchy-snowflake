@@ -192,6 +192,9 @@ None yet.
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → ok, run=11, skips=0; regression `run_tests.py test_bridge.py test_steer_bridge.py test_camera.py test_memory_bridge.py` → 4/4 files passed
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` with HEAD's app/server.py → FAIL run=11 (bad bodies returned 200, state_info had no desktop_agents)
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py test_settings_fit.py test_desktop_agents.py` on the merged branch → 3/3 files passed
+- O1: tests/test_desktop_agents_fit.py → ok (hidden for null and installed [], one ai-mirror switch, no Omarchy switch)
+- O2: tests/test_desktop_agents.py → ok run=11 (the ack is authoritative and ready recovers it after a restart); end to end against the real #249 bridge: `NIXI_SRC=../nixi-nixarchy-249 run_tests.py test_bridge.py test_desktop_agents.py` → 2/2 passed
+- O3: tests/test_desktop_agents.py → ok (an old bridge's ready without desktopAgents: state None, nothing sent, the bridge stays alive)
 - 3: docs/GUIDE.md (Desktop agent section under Settings reference); README.md (one line after the trust walkthrough) — read back by the manager
 
 ## Review triage
