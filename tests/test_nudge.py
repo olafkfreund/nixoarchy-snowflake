@@ -24,7 +24,7 @@ class NudgeTest(_ServerEnv):
         N, A, D = S.Nudge, S.Ambient, S.Desk
         for k, v in dict(pending={}, last_visual=None, last_speech=None, last_kind={}, active_since=None, seen_unlock=0.0,
                          was_hot=False, was_low=False, n_quip=0, water_since=None, workout_done=set(),
-                         workout_pending=set(), shown={}, snoozed={}, skip_cool=set(), next_id=0, last_sched=None, default_ttl=set()).items():
+                         workout_pending=set(), shown={}, snoozed={}, skip_cool=set(), next_id=0, last_sched=None, default_ttl=set(), held=set()).items():
             setattr(N, k, v)
         for k, v in dict(locked=False, unlocked_at=0.0, last_lock_len=0.0, lock_since=0.0, meeting=False, phone_call=False, ram_low=False, cpu_hot=False, events=[]).items():
             setattr(A, k, v)
@@ -156,6 +156,24 @@ class NudgeTest(_ServerEnv):
         self.tick(5000)
         e = self.sent()[0]
         self.assertEqual((e["kind"], e["speak"], e["wait"]), ("ram", False, None))
+
+    def test_held_survives_the_end_of_the_meeting(self):
+        S, N, A = self.server, self.server.Nudge, self.server.Ambient
+        self.busy(100)
+        N.offer("ram", "tight", True, 100)
+        A.meeting = True
+        with mock.patch.object(S.Speaker, "stop"), mock.patch.object(S.Wake, "end_follow"):
+            S.quiet_edge()
+        A.meeting = False                                   # over before the next breakpoint
+        self.tick(5000)
+        e = self.sent()[0]
+        self.assertEqual((e["kind"], e["speak"], e.get("held")), ("ram", False, True))   # the page keeps it text only
+        self.assertNotIn("ram", N.held)
+        N.last_kind.clear()
+        N.last_visual = None
+        N.offer("ram", "tight", False, 6000)
+        self.tick(6000)
+        self.assertNotIn("held", self.sent()[0])           # a later, unheld offer is ordinary again
 
     def test_a_tick_before_quiet_edge_cannot_expire_a_nudge(self):
         N, A = self.server.Nudge, self.server.Ambient

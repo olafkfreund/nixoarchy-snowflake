@@ -3349,6 +3349,7 @@ class Nudge:
     quipped = {}                                              # last value each look quip fired for
     coding_offered = 0.0                                      # the coding_since a coding quip was offered for
     default_ttl = set()                                       # kinds waiting on the default 600 s deadline: a meeting lifts it (#216)
+    held = set()                                              # kinds held by a meeting or call: text only on the page, even after it
 
     @classmethod
     def offer(cls, kind, text, spoken, t=None, until="default", peer=None):
@@ -3357,6 +3358,7 @@ class Nudge:
         with cls.lock:
             cls.pending.pop(kind, None)                       # newest wins
             (cls.default_ttl.add if until == "default" else cls.default_ttl.discard)(kind)
+            (cls.held.add if quiet() else cls.held.discard)(kind)
             if quiet() and until == "default":
                 deadline = None                               # held by a meeting or call: no expiry while it lasts (#216)
             cls.pending[kind] = (text, spoken and not quiet(), deadline, peer)
@@ -3366,6 +3368,7 @@ class Nudge:
         """A meeting or call: nothing pending speaks, and nothing on the default deadline expires. Call with cls.lock held."""
         for kind, v in list(cls.pending.items()):
             cls.pending[kind] = (v[0], False, None if kind in cls.default_ttl else v[2]) + tuple(v[3:])
+            cls.held.add(kind)
 
     @staticmethod
     def missed(path, since, until):
@@ -3580,8 +3583,9 @@ class Nudge:
         event = dict(t="nudge", kind=kind, text=text, speak=speak, wait=None if deadline is None else max(0, deadline - t))
         if kind in cls.default_ttl:
             event["keep"] = True                                       # (the page lifts its wait when a meeting starts)
-        if quiet():
-            event["held"] = True                                       # text only, even if the page hasn't seen the meeting yet
+        if quiet() or kind in cls.held:
+            event["held"] = True                                       # text only, even if the page hasn't seen the meeting, or it ended
+        cls.held.discard(kind)
         if kind in ("break", "water", "workout"):
             event["id"] = cls.next_id
             cls.shown[kind] = (cls.next_id, text, deadline)

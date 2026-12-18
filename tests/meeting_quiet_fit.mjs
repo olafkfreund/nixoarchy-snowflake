@@ -24,7 +24,7 @@ await ev(`
   window.__ttsFetches = 0; window.__sayFetches = 0;
   window.__shushCalls = 0; window.__karaCalls = [];
   window.__speechChecks = 0; window.__textChecks = 0; window.__textGo = true; window.__textNo = []; window.__holdText = false;
-  window.__heldShows = 0;
+  window.__heldShows = 0; window.__holdSpeech = false;
 
   const mkNode = (kind) => ({
     type: 'sine',
@@ -71,7 +71,7 @@ await ev(`
     }
     if (s === '/api/agent-say/check') {
       const b = JSON.parse((o && o.body) || '{}');
-      if (b.text !== true) { window.__speechChecks++; return new Response('{"go":true}'); }
+      if (b.text !== true) { window.__speechChecks++; if (window.__holdSpeech) await new Promise(r => { window.__releaseSpeech = r; }); return new Response('{"go":true}'); }
       window.__textChecks++;
       if (window.__holdText) await new Promise(r => { window.__releaseText = r; });
       return new Response(JSON.stringify({ go: window.__textGo !== false && !window.__textNo.includes(b.from) }));
@@ -327,6 +327,22 @@ await ev(`
     fresh(); sit(); agentLog.push({ from: 'codex', name: 'codex', turn: 'fit-replay', text: 'Replay one', kind: 'short', at: performance.now(), quiet: true });
     const btn = document.createElement('button'); btn.dataset.areplay = 'fit-replay'; setEl.appendChild(btn); btn.click(); btn.remove(); await wait(2500);
     out.replay = counts(); shush(); await wait(300);
+    fresh(); meet(); B.add('pw'); say('codex', 'Password held', { quiet: true }); await wait(900);
+    out.pw = { during: himEl.textContent, queued: agentQ.length }; B.remove('pw'); await wait(900); out.pw.after = himEl.textContent;
+
+    fresh(); sit(); window.__holdSpeech = true; say('claude', 'Asking one'); await wait(600);
+    meet(); window.__holdSpeech = false; const rs = window.__releaseSpeech; window.__releaseSpeech = null; if (rs) rs(); await wait(1200);
+    out.asking = { shown: himEl.textContent, say: window.__sayFetches + window.__ttsFetches, queued: agentQ.length };
+
+    fresh(); meet(); say('codex', 'Behind one', { quiet: true }); sit(); info.hover = true;
+    agentLog.push({ from: 'agy', name: 'agy', turn: 'fit-front', text: 'Front one', kind: 'short', at: performance.now(), quiet: false });
+    const b3 = document.createElement('button'); b3.dataset.areplay = 'fit-front'; setEl.appendChild(b3); b3.click(); b3.remove(); await wait(1500);
+    out.front = { speech: window.__speechChecks }; info.hover = false; shush(); await wait(300);
+
+    fresh(); meet(); say('codex', 'Long. '.repeat(85), { quiet: true }); await wait(900);
+    const capEl = document.querySelector('#cap'); await wait(7000);
+    out.long = { shown: himEl.textContent.length, off: capEl.classList.contains('off') };
+
     fresh(); meet(); agentLog.push({ from: 'agy', name: 'agy', turn: 'fit-replay2', text: 'Replay two', kind: 'short', at: performance.now(), quiet: false });
     const b2 = document.createElement('button'); b2.dataset.areplay = 'fit-replay2'; setEl.appendChild(b2); b2.click(); b2.remove(); await wait(900);
     out.replayMeeting = { shown: himEl.textContent, sound: sound(), ...counts() };
@@ -358,6 +374,10 @@ await ev(`
   check(r.stale.speech === 0 && r.stale.queued === 0, "#216 not quiet: a 121 s old summary is dropped", r.stale);
   check(r.replay.speech === 1 && r.replay.say + r.replay.tts >= 1, "#216 a replay outside a meeting is spoken", r.replay);
   check(r.replayMeeting.shown.includes("Replay two") && r.replayMeeting.sound === 0, "#216 a replay in a meeting is text only", r.replayMeeting);
+  check(!r.pw.during.includes("Password held") && r.pw.queued === 1 && r.pw.after.includes("Password held"), "#216 password prompt: held summary waits, then shows", r.pw);
+  check(r.asking.shown.includes("Asking one") && r.asking.say === 0, "#216 a summary still asking to speak when a meeting starts shows as text", r.asking);
+  eq(r.front.speech, 1, "#216 an ordinary replay at the head is not starved by a held one behind it");
+  check(r.long.shown > 400 && !r.long.off, "#216 a long held summary stays up for its reading time", r.long);
 }
 
 // 8. #216: nudges in a meeting or call show as text and keep their chip, never spoken, never stale, never unseen
@@ -390,6 +410,9 @@ await ev(`
     fresh(); meet(); setIdle('peek'); nudge({ kind: 'cpu', text: 'Held cpu', held: true, wait: null });
     out.peek = { shown: himEl.textContent, peek: B.contains('peek'), display: getComputedStyle(document.querySelector('#cap')).display, sound: sound() };
 
+    fresh(); meet(); B.add('pw'); nudge({ kind: 'disk', text: 'Held disk', held: true, wait: null });
+    out.pw = { during: himEl.textContent, queued: nudgeQ.has('disk') }; B.remove('pw'); nudgeDrain(performance.now()); out.pw.after = himEl.textContent;
+
     fresh(); meet({ dnd: true }); nudge({ kind: 'news', text: 'Held news', held: true, wait: null });
     out.dnd = { during: himEl.textContent, queued: nudgeQ.has('news') };
     meet(); nudgeDrain(performance.now());
@@ -404,6 +427,7 @@ await ev(`
   check(r.peek.shown.includes("Held cpu") && !r.peek.peek && r.peek.display !== "none" && r.peek.sound === 0, "#216 idle peek: restored, the held nudge shows visibly and silently", r.peek);
   check(!r.dnd.during.includes("Held news") && r.dnd.queued, "#216 meeting plus DND: the nudge waits", r.dnd);
   check(r.dnd.after.includes("Held news") && r.dnd.sound === 0, "#216 DND over: it shows, silently", r.dnd);
+  check(!r.pw.during.includes("Held disk") && r.pw.queued && r.pw.after.includes("Held disk"), "#216 password prompt: held nudge waits, then shows", r.pw);
 }
 
 ws.close();

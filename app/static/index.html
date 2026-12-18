@@ -3570,15 +3570,17 @@ function agentPush(e,front){
     agentQ.splice(front?agentQ.findLastIndex(x=>!x.quiet):agentQ.findIndex(x=>!x.quiet),1);
 }
 function agentHeldOnly(){   // a meeting starts: everything queued turns held, and only each agent's newest stays
+  if(agentCur&&agentCur.i===0&&!agentCur.sent){ agentQ.unshift(agentCur.e); agentCur=null; }   // (still asking to speak: never started)
   const best={}; for(const e of agentQ){ e.quiet=true; if(!best[e.from]||e.at>=best[e.from].at) best[e.from]=e; }
   for(let i=agentQ.length-1;i>=0;i--) if(best[agentQ[i].from]!==agentQ[i]) agentQ.splice(i,1);
 }
+const CAP_HID='.bar,.pnl,.appr,.pw';                         // states where #cap is hidden or transparent (peek is handled apart: restore)
 const heldReady=()=>(quietShow()||!quietNow())&&performance.now()>=notifyAt&&notifyIdle()&&!agentBusy()
-  &&!document.body.matches('.bar,.pnl,.appr,.peek');        // (the caption must be on screen: never taken off the queue unseen)
+  &&!document.body.matches(CAP_HID+',.peek');               // (the caption must be on screen: never taken off the queue unseen)
 async function agentHeld(now){   // true when a held summary owns this tick
   const e=agentQ.find(x=>x.quiet&&!(x.retryAt>now)); if(!e) return false;   // (one refused agent never blocks the others)
   if(!quietShow()&&quietNow()) return true;                   // DND, lock or fullscreen: it waits, as before
-  if(document.body.classList.contains('peek')&&!document.body.matches('.bar,.pnl,.appr')){ restore(15000,false); return true; }
+  if(document.body.classList.contains('peek')&&!document.body.matches(CAP_HID)){ restore(15000,false); return true; }
   if(!heldReady()) return true;
   agentCheck=true;
   try{
@@ -3588,8 +3590,10 @@ async function agentHeld(now){   // true when a held summary owns this tick
     const i=agentQ.indexOf(e);
     if(i<0||!heldReady()) return true;                        // changed while asking: later
     agentQ.splice(i,1);
+    const read=Math.max(6000,e.text.length*60);
     capShow(); setYou(''); himSet(e.text); capQuiet();
-    notifyAt=performance.now()+Math.max(6000,e.text.length*60);   // (nudges and rows wait behind it)
+    quietSince=performance.now()+Math.max(0,read-6500);          // (capTick keeps it up for the whole reading time)
+    notifyAt=performance.now()+read;                            // (nudges and rows wait behind it)
   } finally { agentCheck=false; }
   return true;
 }
@@ -3606,7 +3610,7 @@ async function agentTick(){
     agentCur.sent=0; agentCur.i++; }
   if(!agentCur){
     for(let i=agentQ.length-1;i>=0;i--) if(!agentQ[i].quiet&&now-agentQ[i].at>AGENT_STALE) agentQ.splice(i,1);   // (held ones never go stale)
-    if(await agentHeld(now)) return;
+    if(agentQ[0]?.quiet&&await agentHeld(now)) return;      // (held ones go in queue order: an ordinary head goes first)
     const k=agentQ.findIndex(x=>!x.quiet);
     if(k<0||playing||agentBusy()||quietNow()) return;
     const e=agentQ.splice(k,1)[0]; agentCur={e,ss:agentSplit(e.text),i:0,sent:0,ep:0,reply:nextReply()}; }
@@ -3879,8 +3883,8 @@ remEl.addEventListener('click',e=>{ const b=e.target.closest('[data-rem]'); if(!
 function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete(k);   // stale: the server's deadline passed
   if(!nudgeQ.size||(quietNow()&&!quietShow())||ts<notifyAt||!notifyIdle()) return;   // (a meeting or call shows it as text, #216)
   const [kind,ev]=nudgeQ.entries().next().value;
-  if(ev.quiet&&document.body.matches('.bar,.pnl,.appr,.peek')){   // held text is never taken off the queue unseen
-    if(!document.body.matches('.bar,.pnl,.appr')) restore(15000,false); return; }
+  if(ev.quiet&&document.body.matches(CAP_HID+',.peek')){   // held text is never taken off the queue unseen
+    if(!document.body.matches(CAP_HID)) restore(15000,false); return; }
   nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
   remShow(ev);
   if(kind==='break') rxPlay('workout');

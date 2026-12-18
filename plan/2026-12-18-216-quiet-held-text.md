@@ -229,6 +229,11 @@ No state, config or data format changes.
 - Step 4: a nudge arriving in a meeting now calls `restore()` like one outside quiet, so in
   idle peek it is restored on arrival and shown at once, visibly; the peek gate in
   `nudgeDrain` stays for a nudge already queued when peek starts.
+- Diff review r1 fixes: the server keeps a nudge's held mark until it is published
+  (`Nudge.held`); the hidden-caption check also covers the password prompt (`.pw`); a
+  summary still waiting for its first speech check turns held at the meeting edge; held
+  summaries go in queue order (only a held head takes the held path); a held caption
+  stays up for its whole reading time (`quietSince`).
 
 ## Evidence
 
@@ -241,6 +246,9 @@ No state, config or data format changes.
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 600 test_meeting_quiet_fit.py test_notify_fit.py` → `2/2 files passed`
 - 4 red: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` with the new fit file on the step-3 page (scratch worktree at d198f9a) → `FAIL 5` (keep nudge outlives its wait; held nudge with chip in a meeting; held nudge before the situation event stays queued; idle peek; DND over)
 - 5: `markdownlint --disable MD013 -- docs/GUIDE.md` → 87 lines of output, the same 87 as on main (no new error)
+- 2: `run_tests.py test_nudge.py test_meeting_quiet.py test_agent_voice.py` after the diff-review fixes → all passed (run=35, run=19, run=20)
+- 3: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` after the diff-review fixes → `ok` (run=1)
+- 3 red: the diff-review fix tests on 433b8cf (scratch worktree) → `FAIL 5` in the fit file (password prompt for summary and nudge, summary asking to speak at the meeting edge, replay starved, long caption) and test_held_survives_the_end_of_the_meeting FAIL
 
 ## Review triage
 
@@ -273,3 +281,9 @@ No state, config or data format changes.
 - codex-plan r4 F2 [blocker] idle peek hides the caption and is not in the gate => fixed (plan steps 3 and 4: .peek in the gate, restore then show)
 - codex-plan r4 F3 [blocker] a refused head entry blocks other agents => fixed (plan step 3: first eligible held entry, 5 s retryAt on refusal)
 - codex-plan r4 F4 [blocker] a nudge can arrive before the meeting situation event => fixed (plan steps 2 and 4: server marks held on the event)
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 [blocker] a nudge's held mark is lost when the meeting ends before it is published => fixed (Nudge.held kept until publish; test_held_survives_the_end_of_the_meeting)
+- codex-diff r1 F2 [blocker] the password prompt hides the caption but is not in the held gates => fixed (CAP_HID adds .pw for summaries and nudges; fit cases)
+- codex-diff r1 F3 [blocker] a summary awaiting its first speech check is lost at the meeting edge => fixed (agentHeldOnly requeues it as held; fit case)
+- codex-diff r1 F4 a held entry behind an ordinary head can starve it => fixed (only a held head takes the held path; fit case)
+- codex-diff r1 F5 a long held caption is hidden after 6.5 s => fixed (quietSince pushed to the reading time; fit case)
