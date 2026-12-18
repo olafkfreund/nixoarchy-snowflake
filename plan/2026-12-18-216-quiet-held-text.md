@@ -264,6 +264,7 @@ No state, config or data format changes.
 - 3: `run_tests.py` full suite (all files but the three slow character fits) on 13344f6 → 129 ok, 1 FAIL: test_phone.py test_the_call_quiet_holds_every_other_voice pinned the old call refusal; updated, then `run_tests.py test_phone.py` → `1/1 files passed`
 - 3: `run_tests.py --deadline 600 test_meeting_quiet_fit.py test_notify_fit.py test_agent_voice_fit.py` after the round-3 fixes → `3/3 files passed`
 - 3 red: the round-3 fix tests on 13344f6 (scratch worktree) → `FAIL 2` (refused older summary replaced the newer held one; ordinary nudge blocked behind a held one)
+- 5: `run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on 294036e → `137/137 files passed`
 
 ## Review triage
 
