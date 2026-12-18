@@ -3301,7 +3301,7 @@ const spkMap=new Map(); let mailHearN=0, spkSeq=-Math.floor(Math.random()*2**52)
 function enqueue(text,o={}){
   text=(text||'').trim();
   const reply=o.reply||curReply;
-  if(muted||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); return; }
+  if(muted||quietSound()||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); return; }
   if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
     playing=true; spkGuard=performance.now();
     const ep=sayEpoch;      // sentences still queued when you cut him off must never be sent (or played) afterwards
@@ -3410,16 +3410,18 @@ function karaDrop(){ kara.length=0; }
 let lastFollow=true;
 function speaking(on){ if(info.voice_native) return; if(info.wake_word||info.barge_in) post('/api/speaking',{on,follow:lastFollow}).catch(()=>{}); }
 /* tiny synth blips — soft and short. sfx('wake'|'menu'|'close'|'ok'|'done'|'error'|'remind'|'purr'|'pop') */
+const sfxNodes=new Set();
+function sfxStopAll(){ for(const n of [...sfxNodes]){ try{ n.stop(); }catch(e){} sfxNodes.delete(n); } }
 function sfx(name){
-  if(!info.sfx) return; let a; try{ a=ac(); }catch(e){ return; }
+  if(!info.sfx||quietSound()) return; let a; try{ a=ac(); }catch(e){ return; }
   const now=a.currentTime, out=a.createGain(); out.gain.value=.16; out.connect(a.destination);
   const tone=(f,t0,d,type='sine',f2=null,vol=1)=>{ const o=a.createOscillator(), g=a.createGain(); o.type=type; o.frequency.setValueAtTime(f,now+t0);
     if(f2) o.frequency.exponentialRampToValueAtTime(f2,now+t0+d); g.gain.setValueAtTime(0,now+t0); g.gain.linearRampToValueAtTime(vol,now+t0+.012);
-    g.gain.exponentialRampToValueAtTime(.001,now+t0+d); o.connect(g); g.connect(out); o.start(now+t0); o.stop(now+t0+d+.02); };
+    g.gain.exponentialRampToValueAtTime(.001,now+t0+d); o.connect(g); g.connect(out); sfxNodes.add(o); o.onended=()=>sfxNodes.delete(o); o.start(now+t0); o.stop(now+t0+d+.02); };
   const noise=(t0,d,f0,f1,vol=.6)=>{ const n=a.createBuffer(1,a.sampleRate*d,a.sampleRate), ch=n.getChannelData(0); for(let i=0;i<ch.length;i++) ch[i]=Math.random()*2-1;
     const src=a.createBufferSource(), bp=a.createBiquadFilter(), g=a.createGain(); src.buffer=n; bp.type='bandpass'; bp.Q.value=1.2;
     bp.frequency.setValueAtTime(f0,now+t0); bp.frequency.exponentialRampToValueAtTime(f1,now+t0+d); g.gain.setValueAtTime(0,now+t0);
-    g.gain.linearRampToValueAtTime(vol,now+t0+d*.35); g.gain.linearRampToValueAtTime(0,now+t0+d); src.connect(bp); bp.connect(g); g.connect(out); src.start(now+t0); };
+    g.gain.linearRampToValueAtTime(vol,now+t0+d*.35); g.gain.linearRampToValueAtTime(0,now+t0+d); src.connect(bp); bp.connect(g); g.connect(out); sfxNodes.add(src); src.onended=()=>sfxNodes.delete(src); src.start(now+t0); };
   ({wake:()=>{ tone(660,0,.12); tone(990,.09,.16); },
     menu:()=>noise(0,.32,500,3200), close:()=>noise(0,.26,2800,450,.45),
     ok:()=>{ tone(880,0,.09,'triangle'); tone(1320,.07,.12,'triangle',null,.8); },
@@ -3553,7 +3555,7 @@ $('#mirBarBtn').addEventListener('click',e=>{ e.stopPropagation(); mirRevoke(); 
 const agentLog=[], agentQ=[]; let agentCur=null, agentCheck=false, AGENT_GUARD=30000, AGENT_STALE=120000;
 const agentSplit=t=>(String(t).replace(/\s+/g,' ').trim().match(/.+?(?:[.!?]+['")\]]*(?=\s|$)|$)/g)||[]).map(x=>x.trim()).filter(Boolean);   // (a full stop needs a space after it: "server.py", "1.5")
 function agentIn(ev){
-  const e={from:ev.from,name:ev.name,turn:ev.turn,text:ev.text,kind:ev.kind,at:performance.now()};
+  const e={from:ev.from,name:ev.name,turn:ev.turn,text:ev.text,kind:ev.kind,at:performance.now(),quiet:quietSound()};
   const i=agentLog.findIndex(x=>x.turn===e.turn); if(i>=0) agentLog.splice(i,1);
   agentLog.push(e); while(agentLog.length>5) agentLog.shift();
   agentQ.push(e); while(agentQ.length>3) agentQ.shift();
@@ -3577,7 +3579,7 @@ async function agentTick(){
   const c=agentCur;
   if(c.i>=c.ss.length){ agentCur=null; return; }
   if(agentBusy()||quietNow()){ agentCur=null; return; }
-  if(muted){ if(c.i===0){ capShow(); setYou(''); himSet(c.e.text); capQuiet(); } agentCur=null; return; }     // (muted partway: he just stops, without printing it all again)
+  if(muted||c.e.quiet){ if(c.i===0){ capShow(); setYou(''); himSet(c.e.text); capQuiet(); } agentCur=null; return; }     // (muted partway or queued while quiet: text only)
   agentCheck=true;      // held until this sentence is handed over: the 250 ms tick must not come in while we wait
   try{
     let go=false;
@@ -3654,10 +3656,8 @@ function onEvent(ev){
     sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
-  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
-  else if(ev.t==='situation'){ const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track; SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; const call0=SIT.phone_call; SIT.phone_call=!!ev.phone_call; if(SIT.phone_call&&!call0) shush();   /* (a call starts: the page's own speech stops too, review) */ SIT.music=!!ev.music; /* (the card observes its selected player's resume independently) */ SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked; if(SIT.locked&&stg?.kind==='meeting_note') stageHide(false); SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
-    if(ev.weather==='snow'&&SIT.weather!=='snow'&&info.look_weather&&!quietNow()) poke('excited',1800);      // he loves snow: once, when it starts
-    SIT.video=!!ev.video; SIT.weather=ev.weather||null; remSync(); rxSignals(hot0,low0,trk0); }
+  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
+  else if(ev.t==='situation') onSituation(ev);
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
     if(ev.glint&&info.proactive&&!quietNow()){ poke('t_beam',1800); burstLines('#77b6e1',8); }      // a new NixOS generation: proud
     if(ev.glint&&BODY===CHARACTERS.snowflake&&!quietNow()){ document.querySelectorAll('#body .nix').forEach(n=>{ n.classList.remove('glint'); void n.getBBox(); n.classList.add('glint'); }); setTimeout(()=>document.querySelectorAll('#body .nix').forEach(n=>n.classList.remove('glint')),1700); }
@@ -3857,12 +3857,36 @@ function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete
   else if(kind==='party') poke('happy',1500);
   else if(kind==='coding') poke('wink',900);
   const txt=String(ev.text||'').slice(0,200);
-  if(ev.speak&&!muted&&ts-lastSpokeAt>=600000){ lastSpokeAt=ts; sayAside(txt); }                      // (the words show as he says them)
+  if(ev.speak&&!muted&&!ev.quiet&&ts-lastSpokeAt>=600000){ lastSpokeAt=ts; sayAside(txt); }                      // (the words show as he says them)
   else { karaDrop(); himEl.classList.remove('err'); himEl.textContent=''; plateReset(); ntfDrop(); setYou('');
     const sp=document.createElement('span'); sp.textContent=txt; himEl.appendChild(sp); shownTxt=''; capShow(); sendRegion(true); dropSync();
     setTimeout(()=>{ if(sp.isConnected){ himEl.textContent=''; cap.classList.add('off'); capOn=false; dropSync(); } },6000); } }
-let SIT={track:0,dnd:false,meeting:false,phone_call:false,music:false,video:false,cpu_hot:false,ram_low:false,fullscreen:false,locked:false,coding:false,weather:null,night:false,party:false,heavy:false,windy:false,lean:0,cold:0,day:true};   // situation signals, as the server sends them
+let SIT={track:0,dnd:false,meeting:false,phone_call:false,quiet:null,music:false,video:false,cpu_hot:false,ram_low:false,fullscreen:false,locked:false,coding:false,weather:null,night:false,party:false,heavy:false,windy:false,lean:0,cold:0,day:true};   // situation signals, as the server sends them
 function quietNow(){ return SIT.dnd||SIT.locked||SIT.fullscreen||SIT.meeting||SIT.phone_call; }
+function quietSound(){ return SIT.meeting||SIT.phone_call||!!SIT.quiet; }
+function quietLabel(){ return SIT.quiet==='call'?'Quiet: call':SIT.quiet==='recording'?'Quiet: recording':SIT.quiet?'Quiet: meeting':''; }
+function quietIndicator(){
+  const lbl=quietLabel(), pill=$('#barPill');
+  if(lbl){ chip.textContent=lbl; chip.classList.add('on'); if(pill){ pill.textContent=lbl; pill.dataset.quiet=lbl; } }
+  else { if(chip.textContent.startsWith('Quiet:')){ chip.textContent=''; chip.classList.remove('on'); } if(pill&&pill.dataset.quiet){ pill.textContent=''; delete pill.dataset.quiet; } }
+}
+function onSituation(ev){
+  const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track, call0=SIT.phone_call, quiet0=SIT.quiet;
+  SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; SIT.phone_call=!!ev.phone_call;
+  SIT.quiet=ev.quiet||null;
+  if((SIT.quiet&&!quiet0)||(SIT.phone_call&&!call0)){
+    shush(); prevTok++; if(prevAudio){ try{ prevAudio.pause(); }catch(e){} } sfxStopAll();
+    for(const e of agentQ) e.quiet=true;
+    for(const e of nudgeQ.values()) e.quiet=true;
+    for(const e of notifyQ) e.quiet=true;
+  }
+  SIT.music=!!ev.music; SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked;
+  if(SIT.locked&&stg?.kind==='meeting_note') stageHide(false);
+  SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
+  if(ev.weather==='snow'&&SIT.weather!=='snow'&&info.look_weather&&!quietNow()) poke('excited',1800);
+  SIT.video=!!ev.video; SIT.weather=ev.weather||null;
+  quietIndicator(); remSync(); rxSignals(hot0,low0,trk0);
+}
 // a look goes on after 3 s of signal and off after 8 s without it: timestamps, no timers
 const sitOn={meeting:false,music:false,video:false,fullscreen:false,coding:false,night:false,party:false,rain:false,snow:false,clear:false,partly:false,cloudy:false,windy:false,cold1:false,cold2:false}, sitSeen={...sitOn}, sitAt=Object.fromEntries(Object.keys(sitOn).map(k=>[k,0]));
 function sitStep(ts){ const weather={rain:SIT.weather==='rain',snow:SIT.weather==='snow',clear:SIT.weather==='clear',partly:SIT.weather==='partly',cloudy:SIT.weather==='cloudy',windy:SIT.windy,cold1:SIT.cold>=1,cold2:SIT.cold>=2};
@@ -3922,6 +3946,7 @@ function notifyIn(ev){
   notifyBurst=notifyBurst.cat===ev.category&&now-notifyBurst.t<3000?{cat:ev.category,n:notifyBurst.n+1,t:notifyBurst.t}:{cat:ev.category,n:1,t:now};
   if(ev.category==='chat'&&notifyDecorate(ev)&&propOn&&propOn.cat==='chat'&&now<propOn.until){ propOn.n=(propOn.n||1)+1; propOn.until=now+2800; G.sitChat.kick(.45); if(SIT_P) propIcon(SIT_P.chat,ev); }   // (one bubble, ×N)
   if(!ev.card&&notifyBurst.n>2&&notifyRow&&!notifyRow.card&&notifyRow.span.isConnected){ notifyRow.key=ev.key; notifyRow.span.textContent=notifyText(ev,notifyBurst.n); noteIcon(notifyRow,ev); notifySeen(ev.key); return; }   // 3+ at once: one row with a count
+  if(quietSound()) ev.quiet=true;
   if(notifyQ.length<8) notifyQ.push(ev);
   notifyDrain(now); }
 function notifyDrain(ts){ if(ts<notifyAt||!notifyIdle()) return;
@@ -3952,7 +3977,7 @@ function notifyDrain(ts){ if(ts<notifyAt||!notifyIdle()) return;
   else if(ev.card){ try{ notifyShow(row,notifyText(ev,1),ev); notifySeen(ev.key); }catch(_){ notifyClear(); return; } }   // (seen only once drawn; a failed draw goes back to the shell)
   else notifyShow(row,notifyText(ev,1),ev);
   const [sound,,appSound]=appPreference(notifyAppId(ev.app),'sound');
-  if(!SIT.meeting&&!SIT.phone_call){ if(sound&&!muted&&(!appSound||!quietNow())) sfx(c[5]); if(!muted&&!ev.phone_call&&(info.notify_speak||[]).includes(ev.category)&&!(ev.category==='mail'&&SIT.locked)){
+  if(!SIT.meeting&&!SIT.phone_call&&!ev.quiet){ if(sound&&!muted&&(!appSound||!quietNow())) sfx(c[5]); if(!muted&&!ev.phone_call&&(info.notify_speak||[]).includes(ev.category)&&!(ev.category==='mail'&&SIT.locked)){
     const who=notifyWho(ev); enqueue(ev.category==='mail'?(info.notify_details&&info.notify_speak_subject&&ev.summary?ev.summary:'New mail'+(who?' from '+who:'')):c[1],{follow:false});
     if(ev.category==='mail'){ talk.away=[5,1]; talk.awayUntil=now+1500; } } }   // (not say(): that would wipe the row)
   setTimeout(()=>{ if(notifyRow===row) notifyClear(); },ev.card?7000:5000); }
@@ -6272,10 +6297,12 @@ function locAsk(k,q){ const g=++locGen[k]; clearTimeout(locTm[k]); if(q.trim().l
       if(e.key==='ArrowDown'||e.key==='ArrowUp'){ if(!n) return; e.preventDefault(); locIdx[k]=(locIdx[k]+(e.key==='ArrowDown'?1:-1)+n)%n; locSugShow(k); }
       else if(e.key==='Enter'){ e.preventDefault(); if(locIdx[k]>=0) locPick(k,locIdx[k]); else if(i.value.trim()){ locDrop(k); locAct({act:'set',place:k,name:i.value.trim()}); } }
       else if(e.key==='Escape'&&n){ e.stopPropagation(); locDrop(k); } }); } }
-let prevAudio=null, prevUrl=null;
+let prevAudio=null, prevUrl=null, prevTok=0;
 async function previewEleven(vid,btn){
   const errEl=$('#elevenErr'), label='\u25b6 Preview', reset=()=>{ if(btn){ btn.disabled=false; btn.textContent=label; } };
   if(errEl) errEl.textContent='';
+  if(quietSound()){ if(errEl) errEl.textContent='Quiet during your meeting'; return; }
+  const tok=++prevTok;
   const fail=()=>{ if(!btn) return; btn.disabled=false; btn.textContent='Couldn\u2019t play'; setTimeout(reset,3000); };   // (on the button: the section's error line can be scrolled away)
   if(btn){ btn.disabled=true; btn.textContent='Loading\u2026'; }
   try{
@@ -6283,6 +6310,7 @@ async function previewEleven(vid,btn){
     const r=await fetch('/api/eleven/preview/'+encodeURIComponent(vid),{headers:hdr()});
     if(!r.ok) return fail();
     const blob=await r.blob(), url=URL.createObjectURL(blob);
+    if(tok!==prevTok||quietSound()){ URL.revokeObjectURL(url); reset(); return; }
     if(prevAudio){ try{ prevAudio.pause(); }catch(e){} }
     if(prevUrl) URL.revokeObjectURL(prevUrl);
     const au=new Audio(url); prevAudio=au; prevUrl=url;
