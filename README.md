@@ -268,7 +268,14 @@ nixi-companion restart
 
 - What you ask goes to the agent's provider, through nixi.
 - A webcam picture, only when you ask him to look, or while camera live view is on. It is deleted from this machine as soon as it is sent. The camera is off by default.
+- Before the first picture leaves, a card names each company that will receive it (Anthropic, OpenAI, or the provider of the agent you set). Nothing is captured until you click **Yes**; a spoken "yes" does not count. No, or no answer within 60 seconds, means nothing is sent. He asks again only when the receivers change.
+- Settings → Voice → **Who receives what** shows the receivers and the date of your yes. **Take it back** deletes the yes and the screenshots kept on this machine; the next picture asks again. Sending a screenshot or your clipboard to your own phone is not asked about.
+- The card is a disclosure you answer, not a wall against a hostile agent. More in the guide: [Who receives what](docs/GUIDE.md#who-receives-what).
 - The text he speaks goes to ElevenLabs when you switch ElevenLabs on. That includes what he says about notifications, such as “New mail from …” or a subject you chose to hear. It is off by default.
+
+**When you share a report**
+
+- `nixi-companion diagnostics` and Settings → More → **Copy diagnostics** replace API keys, auth header values, passwords, signed URL values and JWTs with `<secret>`. Git commit ids and Nix store paths stay readable. Read it before you paste it: a secret in an unknown shape can get through.
 
 ## Next
 

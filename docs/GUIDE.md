@@ -119,6 +119,9 @@ The "Look at me" quick action does the same as the first row. Right after he ans
 Nixi"; then, outside camera live view, only a phrase on its own takes a picture, so a remark meant for someone else
 doesn't. During camera live view everything you say goes with a picture.
 
+**The first time.** Before the first picture leaves your machine, a card names who will receive it, and the picture
+is taken only after you click **Yes**. See [Who receives what](#who-receives-what).
+
 **What you see.** While he looks, a **CAM** tag shows and his eyes look up at the lens. The camera light is on only
 while the one picture is taken. Each picture goes to the agent with your message and is deleted from this machine
 straight away. It is never kept in history.
@@ -143,6 +146,64 @@ Mechanic, every command it wants to run, including one that would open the camer
 minutes without keyboard or mouse input, he counts you as idle. This feeds "Welcome back" after half an hour away, and
 resets the break reminder after ten minutes away. Each question to the agent carries one line saying whether you are at
 the desk. None of this uses the camera.
+
+## Who receives what
+
+Before a picture leaves your machine for the first time, Nixi shows a card, **Who will receive this picture**. It
+lists each company that would get it. Nothing is captured until you click **Yes**.
+
+**What it covers:** a webcam picture, and in a build without nixi's bridge also a screenshot, a picture from your
+clipboard, and text from your clipboard that you attach to a question. Plain questions you type or say are not asked
+about.
+
+**Who is named.** Nixi works it out again every time, from the agent that will actually send the picture:
+
+| the agent | the card names |
+|---|---|
+| Claude (the default) | Anthropic |
+| Codex | OpenAI |
+| OpenCode | the provider set in OpenCode |
+| another agent | the agent 'name' and its provider |
+
+If `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` is set, the card says "the Claude
+provider set in your environment" in place of Anthropic. The card is shown for a local provider too. When you change
+the agent setting while nixi's bridge is still running the old agent, the card names the old one, because that is
+the one that would send.
+
+**Answering.**
+
+- **Yes** works only as a click on the card. A spoken "yes" does not count: Nixi says he needs your OK on screen, and
+  the card stays.
+- **No**, closing the card, or leaving it for 60 seconds: nothing is captured, nothing is sent, and the page says
+  "Nothing was sent."
+- After Yes, the request you made carries on by itself, and he does not ask again for the same receivers, also after
+  a restart.
+- When the receivers change, the card comes back once and marks each new name with **new**. After that Yes, both the
+  old and the new receivers are covered.
+- When the agent itself asks for a screenshot (`nixi-companion see`) before you have said yes, it is refused and told
+  to ask you. The card still appears.
+
+**See it and take it back.** Settings → Voice → **Who receives what** shows four lines:
+
+- **Pictures and captured text:** the current receivers, and the date of your yes or "not accepted yet";
+- **Spoken replies (ElevenLabs):** On or Off;
+- **Phone (Flux):** On or Off;
+- **WhatsApp:** On or Off.
+
+The last three are shown for the overview only. You change them where they live: [ElevenLabs](#elevenlabs) and
+[Your phone](#your-phone).
+
+**Take it back** deletes your yes and every screenshot Nixi still keeps on this machine. The next picture asks again.
+A picture that has not been sent yet is not sent: he checks once more right before sending, and says "Nothing was
+sent." A message that already went out cannot be recalled.
+
+**Not asked about:** sending a screenshot or your clipboard to your own phone. That goes to your device over Flux,
+not to a company. ElevenLabs keeps its own notice and switch.
+
+**What this is, and what it is not.** The card is a disclosure that you answer: it tells you where your pictures go
+before the first one leaves. It is not a wall against a hostile agent. An agent that may run commands in Mechanic
+could reach the screen or the camera with its own tools; what stops that is the approval card for each command, not
+this one.
 
 ## While it works
 
@@ -958,6 +1019,23 @@ tests the voice. To share a report when asking for help, run `nixi-companion dia
 Diagnostics includes the running build revision, enabled plugin IDs and versions, and the latest request's input type
 and route. Timing is measured from input completion to transcript, first visible result and first audio, as applicable.
 The report identifies skipped and unavailable stages. The timing sample stays in memory and contains no prompt or reply.
+
+**Secrets are scrubbed from the report**, both from `nixi-companion diagnostics` and from Settings → More → **Copy
+diagnostics**. Each one is replaced in place with `<secret>`, so the line around it stays readable:
+
+- API keys and tokens in the shapes he knows (AWS, GitHub, `sk-…`, Slack, Google), private key headers, and anything
+  after `Bearer`;
+- the value after `Authorization:`, and after `password`, `passwd`, `token`, `secret`, `api-key` or `x-api-key`
+  followed by `=` or `:`. The label stays;
+- the `user:password@` part of a URL. The host stays;
+- signed URL values: `sig`, `signature`, `token`, `key`, `access_token`, and the `X-Amz-` and `X-Goog-` signature and
+  credential fields. The parameter name stays;
+- JWTs;
+- any other run of 40 or more key-like characters.
+
+Git commit ids, Nix store paths and `sha256-…` hashes are kept, so the report still says which build you run. Your
+home folder is shown as `~`. Read the report before you paste it anyway: a secret in a shape he does not know can
+get through.
 
 - **It can't hear you:** run `nixi-companion doctor` and keep talking for the 3 seconds. **"NO VOICE … only background
   noise"** means the mic sends no voice: it is muted on the headset, or it is not the mic you are talking into. Pick

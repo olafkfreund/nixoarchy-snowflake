@@ -764,6 +764,22 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 #appr .bar,#plugCons .bar{justify-content:flex-end}
 #appr .yes,#plugCons .yes{background:#2f7d4f;border-color:#55c285;color:#fff}
 #appr .hint,#plugCons .hint{flex:1;color:var(--dim);font-size:11px}
+#consentCard{position:absolute;left:14px;width:312px;top:256px;padding:11px 12px 12px;border-radius:16px;background:#0c0c0cf7;
+  border:1px solid #6b4a10;box-shadow:0 6px 20px #000a,0 0 18px #ffb02a22;z-index:22;box-sizing:border-box;
+  opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
+#consentCard.on{opacity:1;transform:none;pointer-events:auto}
+#consentCard .q{font-size:12.5px;color:#ffd38a;margin-bottom:6px;display:flex;gap:6px;align-items:flex-start;justify-content:space-between;overflow-wrap:anywhere}
+#consentCard .cx{background:none;border:0;color:var(--dim);font-size:13px;line-height:1;padding:2px 4px;border-radius:6px;cursor:pointer;flex:none}
+#consentCard .cx:hover,#consentCard .cx:focus-visible{color:var(--text);outline:1px solid var(--hot)}
+#consentList{list-style:none;margin:0 0 8px;padding:7px 9px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);
+  max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+#consentList .consent-rcv{font-size:12px;line-height:1.35;color:var(--text);display:flex;align-items:center;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
+#consentList .consent-new{font-size:10px;padding:1px 6px;border-radius:999px;background:#6b4a10;color:#ffd38a;flex:none}
+#consentNew{margin:0 0 8px;font-size:11px;color:#ffd38a;overflow-wrap:anywhere}
+#consentCard .bar{justify-content:flex-end;flex-wrap:wrap}
+#consentCard .yes{background:#2f7d4f;border-color:#55c285;color:#fff}
+#consentCard .hint{flex:1 1 130px;color:var(--dim);font-size:11px}
+#consentCard button:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
 #pwbox{position:absolute;left:14px;right:14px;top:256px;padding:11px 12px 10px;border-radius:16px;background:#0c0c0cf7;margin:0;
   border:1px solid #7a1414;box-shadow:0 6px 20px #000a,0 0 18px #ff2a2a22;z-index:23;
   opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
@@ -776,7 +792,7 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 #pwbox .hint{margin-top:6px;color:var(--dim);font-size:10.5px}
 #pwbox.bad{animation:pwShake .4s}
 @keyframes pwShake{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-body.pw #cap,body.pw #appr{opacity:0}
+body.pw #cap,body.pw #appr,body.pw #consentCard{opacity:0}
 
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(45% 35% at 50% 36%,var(--flash,#ff2a2a) 0%,transparent 70%)}
 #flash.go{animation:flash .9s var(--ease)}
@@ -1203,6 +1219,14 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <div class="h">Used when ElevenLabs is off, over your daily cap, or unreachable.</div>
         <div class="seg" id="fallbackChips"></div>
       </div>
+      <div class="row" id="consentRow">
+        <div class="t">Who receives what</div>
+        <div class="h" id="consentPics"></div>
+        <div class="h" id="consentSpoken"></div>
+        <div class="h" id="consentPhone"></div>
+        <div class="h" id="consentWa"></div>
+        <div class="bar" style="margin-top:6px"><button type="button" class="btn sm danger" id="consentWithdraw">Take it back</button></div>
+      </div>
       <div class="row" id="agentRow">
         <div class="t" id="agentTitle">Agents</div>
         <div class="h" id="agentHint">Speak turn summaries from your coding agents.</div>
@@ -1309,6 +1333,12 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <div id="appr"><div class="q">✋ <span id="apQ">Can I run this?</span></div><pre id="apCmd"></pre>
   <div class="bar"><span class="hint" id="apHint">say “yes” or “no”</span><button class="btn sm" data-ans="always" title="don't ask again for this exact command in this chat">always</button><button class="btn sm" data-ans="no">no</button><button class="btn sm yes" data-ans="yes">yes</button></div>
   <div class="bar" id="apTerm" hidden style="margin-top:6px"><button class="btn sm" data-term>Answer in the terminal</button></div></div>
+<div id="consentCard" role="dialog" aria-labelledby="consentQ" aria-hidden="true" inert>
+  <div class="q"><span id="consentQ">Who will receive this picture</span><button type="button" class="cx" data-consent="close" aria-label="Close">✕</button></div>
+  <ul id="consentList"></ul>
+  <div class="h" id="consentNew" hidden></div>
+  <div class="bar"><span class="hint" id="consentHint">Click Yes or No on screen — voice can't confirm</span><button type="button" class="btn sm" data-consent="no">No</button><button type="button" class="btn sm yes" data-consent="yes">Yes</button></div>
+</div>
 
 <form id="pwbox" autocomplete="off"><div class="q">🔑 <span id="pwQ">He needs root for this</span></div>
   <div class="pwrow"><input id="pwIn" type="password" spellcheck="false" placeholder="your sudo password" aria-label="sudo password">
@@ -2326,7 +2356,7 @@ function applyAnchors(character=BODY,roots=[$('#accBack'),$('#accFront'),$('#sit
 let RX=null, RXT=0, RXS=new Set(), RX_AT={}, rxKey='', rxShown='';
 let evUntil=0;
 const evHold=ms=>{ evUntil=Math.max(evUntil,performance.now()+ms); };
-const stageFocus=now=>pendingAppr||pwEl.classList.contains('on')||apEl.classList.contains('on')||MIR.owner==='pending'||notifyRow&&notifyRow.card&&notifyRow.span&&notifyRow.span.isConnected||stgOpen()||!$('#musCard').hidden?'answer':now<evUntil?'event':CP.working()?'work':sitOn.music||sitOn.video?'media':'ambient';
+const stageFocus=now=>pendingAppr||pendingConsent||pwEl.classList.contains('on')||apEl.classList.contains('on')||consentEl.classList.contains('on')||MIR.owner==='pending'||notifyRow&&notifyRow.card&&notifyRow.span&&notifyRow.span.isConnected||stgOpen()||!$('#musCard').hidden?'answer':now<evUntil?'event':CP.working()?'work':sitOn.music||sitOn.video?'media':'ambient';
 function focusSync(now){ const f=stageFocus(now); if(document.body.dataset.focus===f) return; document.body.dataset.focus=f; rxCheck(); CP.sync(); musSync(); }
 let musKeep=false;   // after the card's own Pause: chip and card stay, with Play
 const RX_SIT={meeting:'meeting',rain:'rain',snow:'snow',windy:'wind'}, RX_DUR={music:4000},
@@ -2640,7 +2670,8 @@ const TOOL_MOOD={Read:'reading',Glob:'reading',Grep:'reading',LS:'reading',Noteb
   Edit:'editing',Write:'editing',MultiEdit:'editing',NotebookEdit:'editing',
   Bash:'running',BashOutput:'running',KillShell:'running',KillBash:'running',
   WebSearch:'searching',WebFetch:'searching',Task:'thinking',Agent:'thinking',TodoWrite:'thinking'};
-let pendingAppr=null;
+let pendingAppr=null, pendingConsent=null;
+const consentEl=$('#consentCard');
 function mood(now){
   if(rec && !rec.stopping) return 'listening';
   if(follow && !busy && !playing) return 'listening';
@@ -3529,7 +3560,7 @@ function agentIn(ev){
   if(setEl.classList.contains('on')) renderAgents();
 }
 function agentStop(){ agentQ.length=0; agentCur=null; shush(); }
-const agentBusy=()=>busy||rec||transcribing||pendingAppr||follow;     // (a summary never talks over any of these)
+const agentBusy=()=>busy||rec||transcribing||pendingAppr||pendingConsent||follow;     // (a summary never talks over any of these)
 async function agentTick(){
   if(agentCheck) return;
   if(hiddenNow){ if(agentCur||agentQ.length) agentStop(); return; }
@@ -3573,6 +3604,7 @@ function onEvent(ev){
   if(ev.t==='follow'){ follow=!!ev.on; hearRaw=0; if(follow) wake(); return; }
   if(ev.t==='hear'){ hearRaw=ev.v; return; }
   if(ev.t==='wake'){ if(rec||transcribing) return;
+    if(pendingConsent&&ev.text&&CONSENT_VOICE_YES.test(ev.text.trim())){ consentVoiceRefuse(); return; }
     if(ev.follow&&hiddenNow) return;          // you sent him away: talking afterwards isn't for him (only "hey Nixi" is)
     if(hiddenNow) native('show');
     restore(15000,true);
@@ -3588,6 +3620,7 @@ function onEvent(ev){
     if(ev.text && ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else if(!busy) startRec('auto',heard); else if(STOP_ONLY.test(ev.text||'')) stopTurn(); else tick("one sec — I'm still on the last thing");
   }
   else if(ev.t==='barge'){ if(!playing) return; agentStop(); sfx('pop'); poke('surprised',600);
+    if(pendingConsent&&ev.text&&CONSENT_VOICE_YES.test(ev.text.trim())){ consentVoiceRefuse(); return; }
     if(ev.listen){ const heard=ev.path?{path:ev.path,media:ev.media}:null; if(ev.text&&ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else startRec('auto',heard); } else tick('okay, okay — shh'); }
   else if(ev.t==='remind'){ if(hiddenNow) native('show'); restore(12000,false); if(info.hover) comeBack(); sfx('remind'); poke('excited',1800); say(ev.text); tick('⏰ '+ev.text); }
   // ids from 1e9 are the server's mail summaries (#210): track them so mute and a click stop them
@@ -3603,6 +3636,7 @@ function onEvent(ev){
   else if(ev.t==='note'){ tick(ev.text); }
   else if(ev.t==='phone_cap') phoneCap(ev.text);
   else if(ev.t==='approve'){ restore(20000,true); queueApproval(ev); }
+  else if(ev.t==='consent'){ restore(20000,true); consentShow(ev); }
   else if(ev.t==='agent_say') agentIn(ev);
   else if(ev.t==='agent_result') agentResult(ev);
   else if(ev.t==='attention'){                            // an agent (claude/codex/agy…) is waiting for you: `nixi-companion attention`
@@ -3799,7 +3833,7 @@ const nudgeQ=new Map();
 let lastSpokeAt=-1e9;
 const remEl=$('#remChip'); let remId=null, remUntil=0;
 function remClose(){ if(remEl.hidden) return; remEl.hidden=true; remId=null; sendRegion(true); }
-function remAllowed(){ return !quietNow()&&!pendingAppr&&!document.body.matches('.bar,.hover,.calm,.peek'); }
+function remAllowed(){ return !quietNow()&&!pendingAppr&&!pendingConsent&&!document.body.matches('.bar,.hover,.calm,.peek'); }
 function remSync(ts=performance.now()){ if(!remEl.hidden&&(ts>=remUntil||!remAllowed())) remClose(); }
 function remShow(ev){ if(!['break','water','workout'].includes(ev.kind)||!Number.isInteger(ev.id)) return;   // (another kind leaves the chip up)
   remClose(); if(!remAllowed()) return;
@@ -3880,7 +3914,7 @@ function cardEl(ev,row){ const c=ev.card, el=(t,cls,x)=>{ const e=document.creat
       bs.appendChild(b); }); d.appendChild(bs); }
   return d; }
 function notifySeen(key){ post('/api/notify/seen',{key}).catch(()=>{}); }
-function notifyIdle(){ return !(SIT.fullscreen||busy||playing||rec||transcribing||pendingAppr||follow||hiddenNow||info.hover); }
+function notifyIdle(){ return !(SIT.fullscreen||busy||playing||rec||transcribing||pendingAppr||pendingConsent||follow||hiddenNow||info.hover); }
 function notifyIn(ev){
   if(!/^[A-Za-z0-9:_-]{1,64}$/.test(ev.key||'')) return;
   const now=performance.now(); ev.rt=now;                  // (only a row that is SHOWN counts as seen: the server gives the rest back to the shell)
@@ -4757,14 +4791,34 @@ function renderAtts(){ $('#atts').innerHTML=atts.map((a,i)=>`<div class="at">${a
 $('#atts').addEventListener('click',e=>{ const b=e.target.closest('[data-rm]'); if(b){ atts.splice(+b.dataset.rm,1); renderAtts(); } });
 async function shoot(kind,quiet){
   const hideMe=(kind==='screen'||kind==='window')&&NATIVE&&!hiddenNow;
+  let replayed=false;
   try{
-    if(hideMe){ native('peek:hide'); await sleep(260); }
-    const r=await post('/api/capture',{kind}); const j=await r.json();
-    if(hideMe) native('peek:show');
-    if(!r.ok) throw new Error(j.error||'capture failed');
-    atts=atts.filter(a=>!(a.kind===j.kind)); atts.push(j); renderAtts();
-    if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:'got it — I can see your screen'); }
-    return j;
+    for(;;){
+      if(hideMe){ native('peek:hide'); await sleep(260); }
+      const tok=consentStartGated();
+      let r, j;
+      try{
+        r=await post('/api/capture',{kind});
+        j=await r.json().catch(()=>({}));
+      }catch(e){
+        consentSettleGated(tok);
+        throw e;
+      }
+      if(hideMe) native('peek:show');
+      if(j&&j.consent){
+        const prev=consentLookupAnswered(j.consent.nonce);
+        consentSettleGated(tok);
+        if(replayed){ consentDeclinedNote(); return false; }
+        const dec=prev||await consentWait(j.consent);
+        if(dec==='yes'){ replayed=true; continue; }
+        consentDeclinedNote(); return false;
+      }
+      consentSettleGated(tok);
+      if(!r.ok) throw new Error(j.error||'capture failed');
+      atts=atts.filter(a=>!(a.kind===j.kind)); atts.push(j); renderAtts();
+      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:'got it — I can see your screen'); }
+      return j;
+    }
   }catch(e){ if(hideMe) native('peek:show'); if(e.message!=='cancelled') tick(e.message,true); return null; }
 }
 $('#clipB').addEventListener('click',()=>shoot('window').then(()=>input.focus()));
@@ -4901,6 +4955,164 @@ function agentResult(ev){ const n=agentName(ev.agent), st=ev.state;
   else if(st==='unclear') tick(`${n}: two matching requests, result unclear`);
   else if(st==='unknown') tick('approved, result unknown'); }
 
+/* ================= picture consent (#210) ================= */
+const CONSENT_TTL_MS=60000, CONSENT_MEM_MS=120000;
+const CONSENT_VOICE_YES=/^(?:hey\s+nixi[,\s]+)?(?:please[,\s]+)?(?:yes|yeah|yep|yup|sure|ok|okay|approve|approved|go ahead|do it|allow|accept)(?:[,\s]+(?:please|nixi))?\s*[.!?]*$/i;
+const consentInFlight=new Set(), consentAnswered=new Map();
+let consentWant=[0,0];
+function consentStartGated(){ const tok={}; consentInFlight.add(tok); return tok; }
+function consentPruneAnswered(){
+  const now=Date.now();
+  for(const [nonce,rec] of [...consentAnswered.entries()]){
+    if(rec.waitFor.size===0&&now-rec.at>=CONSENT_MEM_MS) consentAnswered.delete(nonce);
+  }
+}
+function consentSettleGated(tok){
+  if(!tok) return;
+  consentInFlight.delete(tok);
+  for(const rec of consentAnswered.values()) rec.waitFor.delete(tok);
+  consentPruneAnswered();
+}
+function consentLookupAnswered(nonce){
+  consentPruneAnswered();
+  const rec=nonce?consentAnswered.get(String(nonce)):null;
+  return rec?rec.outcome:null;
+}
+function consentRemember(nonce,outcome){
+  if(!nonce) return;
+  consentAnswered.set(String(nonce),{outcome,at:Date.now(),waitFor:new Set(consentInFlight)});
+  setTimeout(consentPruneAnswered,CONSENT_MEM_MS);
+}
+function consentDeclinedNote(){
+  const msg=pageLine('page.consent_declined','Nothing was sent.');
+  capShow(); himSet(msg); capQuiet(); tick(msg);
+}
+function consentVoiceRefuse(){
+  const msg=pageLine('page.consent_screen_only','I need your OK on screen — click Yes or No.');
+  const h=$('#consentHint'); if(h) h.textContent=msg;
+  capShow(); himSet(msg); capQuiet(); tick(msg);
+  if(!muted&&voiced()) enqueue(msg);
+}
+function consentNormalize(raw){
+  const d=(raw&&typeof raw.consent==='object'&&raw.consent)?raw.consent:raw;
+  if(!d||typeof d!=='object'||!d.nonce) return null;
+  const receivers=Array.isArray(d.receivers)?d.receivers.map(String):[];
+  const rawNew=Array.isArray(d.new)?d.new:Array.isArray(d.newList)?d.newList:[];
+  const newList=rawNew.map(String);
+  return {nonce:String(d.nonce),receivers,newList};
+}
+function consentPlace(){
+  if(!consentEl) return;
+  const k=fitK||1, vw=Math.floor(innerWidth/k), vh=Math.floor(innerHeight/k);
+  const w=Math.min(360,Math.max(240,vw-16));
+  consentEl.style.width=w+'px';
+  const b=document.querySelector('#body > .ball').getBoundingClientRect(), n=document.querySelector('#body .nix');
+  const reach=n?n.getBoundingClientRect().width/2:b.width/2, h=consentEl.offsetHeight||160;
+  const top=Math.round(clamp(b.top/k+(b.height/k)/2+reach/k+10-layoutY,4-layoutY,Math.max(4-layoutY,vh-layoutY-h-4)));
+  const left=Math.round(clamp(170-w/2,4-layoutX,Math.max(4-layoutX,vw-layoutX-w-4)));
+  consentEl.style.top=top+'px'; consentEl.style.left=left+'px';
+}
+function fitConsentCard(){
+  if(!pendingConsent||!consentEl) return;
+  consentPlace();
+  const w=consentEl.offsetWidth||312, top=parseInt(consentEl.style.top,10)||4;
+  consentWant=[Math.max(0,w+16-340),Math.max(0,top+consentEl.offsetHeight+14-460)];
+  sizeWindow(); consentPlace(); sendRegion(true);
+}
+function consentCloseDom(prevFocus){
+  consentEl.classList.remove('on'); consentEl.setAttribute('aria-hidden','true'); consentEl.inert=true;
+  document.body.classList.remove('consent');
+  consentWant=[0,0]; sizeWindow(); sendRegion(true);
+  if(prevFocus&&prevFocus.isConnected&&typeof prevFocus.focus==='function') prevFocus.focus();
+}
+function consentShow(raw){
+  const infoC=consentNormalize(raw); if(!infoC) return null;
+  if(consentLookupAnswered(infoC.nonce)) return null;
+  if(pendingConsent&&pendingConsent.nonce===infoC.nonce) return pendingConsent;
+  if(pendingConsent){
+    const old=pendingConsent; clearTimeout(old.timer); pendingConsent=null;
+    consentRemember(old.nonce,'no');
+    for(const res of old.held.splice(0)) res('no');
+  }
+  const prevFocus=document.activeElement;
+  const c={nonce:infoC.nonce,receivers:infoC.receivers,newList:infoC.newList,held:[],timer:null,answering:false,prevFocus};
+  pendingConsent=c;
+  if(hiddenNow) native('show');
+  remClose();
+  const listEl=$('#consentList'); listEl.replaceChildren();
+  const newSet=new Set(c.newList);
+  for(const name of c.receivers){
+    const li=document.createElement('li'); li.className='consent-rcv';
+    const nm=document.createElement('span'); nm.textContent=name; li.appendChild(nm);
+    if(newSet.has(name)){ const tag=document.createElement('span'); tag.className='consent-new'; tag.textContent='new'; li.appendChild(tag); }
+    listEl.appendChild(li);
+  }
+  const newEl=$('#consentNew');
+  if(c.newList.length){ newEl.textContent='New: '+c.newList.join(', '); newEl.hidden=false; }
+  else { newEl.textContent=''; newEl.hidden=true; }
+  $('#consentHint').textContent="Click Yes or No on screen — voice can't confirm";
+  for(const b of consentEl.querySelectorAll('button')) b.disabled=false;
+  consentEl.inert=false; consentEl.setAttribute('aria-hidden','false'); consentEl.classList.add('on');
+  document.body.classList.add('consent');
+  fitConsentCard();
+  const noBtn=consentEl.querySelector('[data-consent="no"]'); if(noBtn) noBtn.focus({preventScroll:true});
+  c.timer=setTimeout(()=>{ if(pendingConsent===c) consentLapse(c); },CONSENT_TTL_MS);
+  return c;
+}
+function consentWait(raw){
+  const infoC=consentNormalize(raw); if(!infoC) return Promise.resolve('no');
+  const prev=consentLookupAnswered(infoC.nonce); if(prev) return Promise.resolve(prev);
+  const c=consentShow(infoC); if(!c) return Promise.resolve(consentLookupAnswered(infoC.nonce)||'no');
+  return new Promise(resolve=>{ c.held.push(resolve); });
+}
+function consentLapse(c){
+  if(!c||pendingConsent!==c||c.answering) return;
+  clearTimeout(c.timer); pendingConsent=null;
+  consentRemember(c.nonce,'no');
+  consentCloseDom(c.prevFocus);
+  const held=c.held.splice(0);
+  consentDeclinedNote();
+  for(const res of held) res('no');
+}
+async function consentAnswer(ans){
+  const c=pendingConsent; if(!c||c.answering) return;
+  c.answering=true; clearTimeout(c.timer);
+  for(const b of consentEl.querySelectorAll('button')) b.disabled=true;
+  if(ans==='yes'){
+    let ok=false, errMsg='';
+    try{
+      const r=await post('/api/consent',{nonce:c.nonce},{signal:AbortSignal.timeout(10000)});   // a stalled yes counts as no
+      const j=await r.json().catch(()=>({}));
+      ok=r.ok&&j.ok!==false&&!j.error;
+      if(!ok) errMsg=j.error||'';
+    }catch(e){ ok=false; }
+    if(pendingConsent===c) pendingConsent=null;
+    const outcome=ok?'yes':'no';
+    consentRemember(c.nonce,outcome);
+    if(!pendingConsent) consentCloseDom(c.prevFocus);   // a newer question replaced this card while the yes was in flight: keep it
+    const held=c.held.splice(0);
+    if(!ok){ if(errMsg) tick(errMsg,true); consentDeclinedNote(); }
+    else { poke('joy',800); if(setEl.classList.contains('on')) consentLoad(); }
+    for(const res of held) res(outcome);
+    return;
+  }
+  if(pendingConsent===c) pendingConsent=null;
+  consentRemember(c.nonce,'no');
+  consentCloseDom(c.prevFocus);
+  post('/api/consent',{deny:c.nonce}).catch(()=>{});
+  const held=c.held.splice(0);
+  consentDeclinedNote(); poke('sad',900);
+  for(const res of held) res('no');
+}
+consentEl.addEventListener('click',e=>{
+  const b=e.target.closest('[data-consent]'); if(!b) return;
+  consentAnswer(b.dataset.consent==='yes'?'yes':'no');
+});
+consentEl.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); consentAnswer('no'); }
+  else if(e.key==='Enter'||e.key===' ') e.stopPropagation();
+});
+
 /* ================= talk to claude code ================= */
 const MEM_ADD=/^(?:hey\s+nixi[,\s]+)?(?:please\s+)?(?:remember|don'?t forget|note down|make a note)\s*(?:that|this|:)?\s+(.{3,})$/i;
 const MEM_DEL=/^(?:hey\s+nixi[,\s]+)?(?:please\s+)?forget\s+(?:that|about|the)?\s*(.{3,})$/i;
@@ -4960,6 +5172,8 @@ async function steerNow(text,rid){
 }
 async function send(text,opts={}){
   text=(text||'').trim(); if(!text&&!atts.length) return;
+  const isVoice=!!(opts.voice||opts.timing?.input==='voice');
+  if(pendingConsent&&isVoice&&CONSENT_VOICE_YES.test(text)){ consentVoiceRefuse(); return; }
   if(!opts.follow&&((rec&&rec.mode!=='approve')||follow)) endListening();
   const startTiming=()=>{ const t=opts.timing||beginTiming(opts.voice?'voice':'typed',opts.transcript,opts.elapsed);
     t.route='local'; publishTiming(t); return t; };
@@ -5010,10 +5224,10 @@ async function send(text,opts={}){
   if(!opts.action){
     if(!opts.stage && !atts.length && !cam && SCREEN_RE.test(text)){   // after /api/quick: "lock my screen" is a quick command, not a look
       if(info.bridge){ capShow(); setYou(text); replyLocal(pageLine('page.screen_nixi_off',"I didn't get a picture of your screen. Describe what you want me to look at.")); poke('wink',1200); return; }
-      await shoot(WHOLE_RE.test(text)?'screen':'window'); }
-    if(!info.bridge && !opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j) j.live=true; }
+      if((await shoot(WHOLE_RE.test(text)?'screen':'window'))===false) return; }
+    if(!info.bridge && !opts.stage && liveOn() && !atts.some(a=>['window','screen','region'].includes(a.kind))){ const j=await shoot('window',true); if(j===false) return; if(j) j.live=true; }
     if(liveOn()) setLive(!info.bridge);        // still talking to him: the 10 minutes start over; in Nixi mode nothing is watched, so switch it off
-    if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)) await shoot('clipboard');
+    if(!opts.stage && !atts.some(a=>a.kind.startsWith('clip')) && CLIP_RE.test(text)){ if((await shoot('clipboard'))===false) return; }
   }
   if(!current()) return;
   if(NICE.test(text)) poke(/cute|love/i.test(text)?'shy':'love',1800);
@@ -5022,7 +5236,7 @@ async function send(text,opts={}){
   turnTiming=timing; STEERS.set(timing.id,new Map()); busy=true; toolMood=null; workWhat='thinking'; workT0=performance.now(); document.body.classList.add('busy');
   const kv=voiced(); let fresh=true;        // kv: the caption follows his voice instead of racing ahead of it
   const ep0=sayEpoch, reply=nextReply();
-  let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, guideRefused=false, tools=0; const t0=performance.now();
+  let buf='', spoken=0, all='', failed=false, stopped=false, ignored=false, declined=false, guideRefused=false, tools=0; const t0=performance.now();
   const flush=end=>{ const rest=buf.slice(spoken); if((buf.match(/```/g)||[]).length%2 && !end) return;
     const m2=end?[rest]:(rest.match(/^[\s\S]*[.!?:](?=\s)/)||(spoken===0?rest.match(/^[\s\S]{70,}?[,;—–](?=\s)/):null)); if(m2&&m2[0].trim()){ const raw=plain(m2[0]); const cut=sayEpoch!==ep0;      // you cut him off: the rest of this answer is written, never spoken
       if(kv){ if(cut) karaNow(raw,fresh,false,timing); else enqueue(untag(raw),{cap:raw,fresh,reply,timing}); fresh=false; } else if(!cut) enqueue(untag(raw),{reply,timing}); spoken+=m2[0].length; } };
@@ -5045,10 +5259,33 @@ async function send(text,opts={}){
     case 'ignored': timing.cancelled=true; ignored=true; break; } };   // a follow-up that wasn't meant for him
   try{
     timing.route='unavailable'; publishTiming(timing);
-    const res=await post('/api/ask',{request_id:timing.id,prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{}),...(opts.action?{picker_plugin:opts.action}:{})});
-    timing.route=res.headers.get('X-Nixi-Route')||'unavailable'; publishTiming(timing);
-    if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
-    await readSSE(res,handle);
+    const askBody={request_id:timing.id,prompt:asked,you:text,attach,follow:!!opts.follow,...(opts.heard?{heard:opts.heard}:{}),...(opts.stage?{stage:opts.stage,act:'run'}:{}),...(opts.action?{picker_plugin:opts.action}:{})};
+    let askReplayed=false, res=null;
+    for(;;){
+      const gatedTok=attach.length?consentStartGated():null;
+      try{ res=await post('/api/ask',askBody); }
+      catch(e){ if(gatedTok) consentSettleGated(gatedTok); throw e; }
+      if(res.status===409){
+        const j=await res.json().catch(()=>({}));
+        if(j&&j.consent){
+          const prev=consentLookupAnswered(j.consent.nonce);
+          if(gatedTok) consentSettleGated(gatedTok);
+          if(askReplayed){ declined=true; consentDeclinedNote(); break; }
+          const dec=prev||await consentWait(j.consent);
+          if(dec==='yes'&&!timing.cancelled){ askReplayed=true; continue; }   // a turn stopped while the card was open stays stopped
+          declined=true; consentDeclinedNote(); break;
+        }
+        if(gatedTok) consentSettleGated(gatedTok);
+        throw new Error(j.error||res.statusText);
+      }
+      if(gatedTok) consentSettleGated(gatedTok);
+      break;
+    }
+    if(!declined){
+      timing.route=res.headers.get('X-Nixi-Route')||'unavailable'; publishTiming(timing);
+      if(!res.ok){ const j=await res.json().catch(()=>({})); throw new Error(j.error||res.statusText); }
+      await readSSE(res,handle);
+    }
   }catch(e){ failed=true; if(current()) himSet(e.message,true,timing); }
   { const m=STEERS.get(timing.id); STEERS.delete(timing.id);      // sent, never answered: say so, don't guess (#196)
     if(m&&[...m.values()].some(s=>s.resp&&!s.answered)) tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it.")); }
@@ -5056,6 +5293,7 @@ async function send(text,opts={}){
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
   for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
   if(pendingAppr&&!pendingAppr.agent){ pendingAppr=null; nextApproval(); }
+  if(declined){ sfx('pop'); poke('sad',1100); return; }
   if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing
   if(guideRefused && !stopped && !ignored) showGuideOffer();
@@ -5185,7 +5423,7 @@ panelEl.addEventListener('click',async e=>{
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }
     const b=e.target.closest('[data-qa]'); if(!b) return; const a=(info.quick_actions||[])[+b.dataset.qa]; closePanels();
     if(a.attach==='camera'){ endListening(); send(a.prompt,{attach:[{kind:'camera'}]}); return; }    // the server takes it (#187)
-    if(a.attach){ endListening(); await shoot(a.attach); }
+    if(a.attach){ endListening(); if((await shoot(a.attach))===false) return; }
     send(a.prompt);
   }
 });
@@ -5464,7 +5702,7 @@ function settings(on,tab){ const prevFocus=on&&!setWasOpen?document.activeElemen
   if(on){ if(NATIVE) native('rezoom'); menu(false); hideAsk(); panelEl.classList.remove('on'); panelKind=null;
     if(tab) showTab(tab); else try{ showTab(localStorage.getItem('nixi.tab')||'look'); }catch(e){ showTab('look'); } }
   panelSize(prevFocus);
-  if(on){ renderSettings(); loadMics(); heardLine(); locLoad(); plugLoad(); requestAnimationFrame(moveInd);
+  if(on){ renderSettings(); consentLoad(); loadMics(); heardLine(); locLoad(); plugLoad(); requestAnimationFrame(moveInd);
     if(info.update_check!==false) post('/api/update/check',{stale:1800}).then(r=>r.json()).then(u=>{ info.update=u; renderUpdate(); }).catch(()=>{}); } }   // fresh "latest" when you look
 function moveInd(){ const b=$('#tabs button.on'), ind=$('#tabInd'); if(!b||!ind) return; ind.style.width=b.offsetWidth+'px'; ind.style.transform=`translateX(${b.offsetLeft-3}px)`; }
 function showTab(t,focus){ if(!TABS.includes(t)) t='look';
@@ -5576,6 +5814,66 @@ $('#pkRnd').addEventListener('click',()=>{ const kind=pkPart.startsWith('white')
 $('#pkAll').addEventListener('click',()=>{ const L=curLook(), R=randomLook(L); Object.assign(L,R); L.random=false; info.look=L; applyLook(L);
   post('/api/settings',{look:L}).then(r=>r.json()).then(j=>{ info=j; }); selectPart(pkPart); poke('excited',900); });
 
+let consentInfo=null, consentWithdrawing=false;
+function formatConsentDate(v){
+  if(v==null||v==='') return '';
+  if(typeof v==='string'){
+    if(/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0,10);
+    const d=new Date(v); return Number.isNaN(d.getTime())?v:d.toISOString().slice(0,10);
+  }
+  if(typeof v==='number'&&Number.isFinite(v)){
+    const d=new Date(v<1e12?v*1000:v); return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);
+  }
+  return '';
+}
+function renderConsentSettings(){
+  const pics=$('#consentPics'), spk=$('#consentSpoken'), ph=$('#consentPhone'), wa=$('#consentWa'), btn=$('#consentWithdraw');
+  if(!pics) return;
+  if(consentInfo){
+    const rcv=Array.isArray(consentInfo.receivers)?consentInfo.receivers.map(String):[];
+    const acc=Array.isArray(consentInfo.accepted)?consentInfo.accepted.map(String):[];
+    const dt=formatConsentDate(consentInfo.when??consentInfo.at);
+    const rcvTxt=rcv.length?rcv.join(', '):'none';
+    if(acc.length){
+      const covered=rcv.every(x=>acc.includes(x));
+      pics.textContent=covered
+        ?`Pictures and captured text: ${rcvTxt}${dt?' (accepted '+dt+')':' (accepted)'}`
+        :`Pictures and captured text: ${rcvTxt} — accepted ${acc.join(', ')}${dt?' on '+dt:''}`;
+    } else {
+      pics.textContent=`Pictures and captured text: ${rcvTxt} (not accepted yet)`;
+    }
+  } else {
+    pics.textContent='Pictures and captured text: loading…';
+  }
+  spk.textContent=`Spoken replies (ElevenLabs): ${info.eleven&&info.eleven.on?'On':'Off'}`;
+  ph.textContent=`Phone (Flux): ${info.phone_on?'On':'Off'}`;
+  wa.textContent=`WhatsApp: ${info.whatsapp_on?'On':'Off'}`;
+  if(btn) btn.disabled=consentWithdrawing;
+}
+async function consentLoad(){
+  try{ await tokenReady; const r=await fetch('/api/consent',{headers:hdr()});
+    if(r.ok){ consentInfo=await r.json(); renderConsentSettings(); } }catch(e){}
+}
+async function consentWithdraw(){
+  if(consentWithdrawing) return;
+  consentWithdrawing=true; renderConsentSettings();
+  try{
+    const r=await post('/api/consent',{withdraw:true});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.ok===false||j.error) tick(j.error||"Couldn't take it back",true);
+    else{
+      if(pendingConsent){
+        const old=pendingConsent; clearTimeout(old.timer); pendingConsent=null;
+        consentRemember(old.nonce,'no'); consentCloseDom(old.prevFocus);
+        for(const res of old.held.splice(0)) res('no');
+      }
+      atts.length=0; renderAtts();          // attached screenshots are deleted and clipboard text must not leave later either
+      tick('Consent withdrawn');
+      await consentLoad();
+    }
+  }catch(e){ tick("Couldn't take it back",true); }
+  finally{ consentWithdrawing=false; renderConsentSettings(); }
+}
 function renderPhone(){ const sw=$('#phoneSw'); if(!sw) return; sw.checked=!!info.phone_on; const st=$('#phoneStat'); st.textContent=info.phone_status||''; st.hidden=!(info.phone_on&&info.phone_status);
   const box=$('#phoneDevs'); box.replaceChildren();
   for(const d of (info.phone_on?info.phone_devices||[]:[])){ const r=document.createElement('div'); r.className='h';
@@ -5775,7 +6073,7 @@ function renderSettings(){
     updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
-  renderMail(); renderPhone(); renderConn();
+  renderMail(); renderPhone(); renderConn(); renderConsentSettings();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
   { const e=$('#reactSw'); e.disabled=!info.proactive; e.closest('.row').style.opacity=info.proactive?'':'.5';   // (needs Proactive)
     const off=[['look_music','Headphones for music'],['look_meeting','Tie in meetings'],['look_weather','Dress for the weather'],['react_load','Notice a busy machine'],['react_break','Remind me to move']].filter(([k])=>!info[k]).map(x=>x[1]);
@@ -6091,6 +6389,7 @@ setEl.addEventListener('click',e=>{
   if(e.target.closest('#pttSet')){ pttCapture=true; renderPtt(); }
   if(e.target.closest('#pttOff')) setSetting({ptt_hotkey:''}).then(()=>{ native('ptt:'); renderPtt(); tick('push-to-talk hotkey off'); });
   if(e.target.closest('#diagCopy')) copyDiagnostics();
+  if(e.target.closest('#consentWithdraw')) consentWithdraw();
   if(e.target.closest('#ctxTidy')) tidyNow();
   if(e.target.closest('#ctxNew')) slash('/new');
   if(e.target.closest('#diagReport')) post('/api/report').then(()=>tick('opening GitHub — paste the report there')).catch(()=>tick('couldn’t open the browser',true));
@@ -6162,7 +6461,7 @@ setInterval(()=>{ if(info.lang_status||(setEl.classList.contains('on')&&(info.vo
 /* ================= action picker ================= */
 const actionList=$('#actionList');
 let picker=null, actionKey='';
-function localActionWhy(){ return pwReq?'Finish the password request first':pendingAppr?'Answer the approval request first':''; }
+function localActionWhy(){ return pwReq?'Finish the password request first':pendingAppr?'Answer the approval request first':pendingConsent?'Answer the consent card first':''; }
 const DESKTOP_ACTIONS=[
   {id:'settings',label:()=> 'Nixi Settings',terms:['preferences'],shortcut:'Ctrl+,',run:()=>slash('/settings')},
   {id:'history',label:()=> 'Nixi History',terms:['past chats'],shortcut:'Ctrl+H',run:()=>slash('/history')},
@@ -6379,8 +6678,8 @@ window.nixiCmd=async c=>{
 
 // click-through: tell the window which bits are solid (the ball + whatever is open); the rest passes clicks to your desktop
 let lastRegion='', mode={layer:false,cursor:true};
-function calmCheck(){ document.body.classList.toggle('calm', setEl.classList.contains('on')||panelEl.classList.contains('on')||apEl.classList.contains('on'));
-  const el=document.body.classList.contains('calm')&&MIR.owner==='agent'&&[setEl,panelEl,apEl].find(e=>e.classList.contains('on'));     // the red bar sits on top of whichever is open
+function calmCheck(){ document.body.classList.toggle('calm', setEl.classList.contains('on')||panelEl.classList.contains('on')||apEl.classList.contains('on')||consentEl.classList.contains('on'));
+  const el=document.body.classList.contains('calm')&&MIR.owner==='agent'&&[setEl,panelEl,apEl,consentEl].find(e=>e.classList.contains('on'));     // the red bar sits on top of whichever is open
   if(el){ const v=el.getBoundingClientRect(), B=document.body.getBoundingClientRect(), k=fitK||1, b=$('#mirBar').style;   /* scaled page: the body is the bar's containing block, so use its own units */
     const r=k===1?v:{left:(v.left-B.left)/k, top:(v.top-B.top)/k, width:v.width/k};
     b.left=r.left+'px'; b.width=r.width+'px'; b.top=(r.top>=30?r.top-30:r.top)+'px'; } }
@@ -6399,7 +6698,7 @@ function attachmentFace(){
 }
 function reportAttachment(){
   if(!attachmentState) return;
-  const blocked=document.body.matches('.pnl,.appr,.pw,.menu')||$('#ask').classList.contains('on')||musShown();
+  const blocked=document.body.matches('.pnl,.appr,.consent,.pw,.menu')||$('#ask').classList.contains('on')||musShown();
   const face=blocked?null:attachmentFace();
   if(face) document.body.style.setProperty('--attachment-edge', (face[1]/fitK)+'px');
   const report=JSON.stringify([attachmentSerial,face,ZOOM.page]);
@@ -6416,7 +6715,7 @@ window.nixiAttachment=(state,serial)=>{
 };
 // room for a long approval card / terminal sheet: ask the window for extra width and height (it shrinks back at [0,0])
 let cardWant=[0,0], sheetWant=[0,0], stageWant=[0,0], setWant=[0,0], callWant=[0,0];
-function sizeWindow(){ const pnl=document.body.classList.contains('pnl'), w=Math.max(cardWant[0],sheetWant[0],pnl?0:popWant[0],pnl?0:stageWant[0],pnl?0:callWant[0],setWant[0]), h=Math.max(cardWant[1],sheetWant[1],pnl?0:popWant[1],pnl?0:stageWant[1],pnl?0:callWant[1],setWant[1]);
+function sizeWindow(){ const pnl=document.body.classList.contains('pnl'), w=Math.max(cardWant[0],consentWant[0],sheetWant[0],pnl?0:popWant[0],pnl?0:stageWant[0],pnl?0:callWant[0],setWant[0]), h=Math.max(cardWant[1],consentWant[1],sheetWant[1],pnl?0:popWant[1],pnl?0:stageWant[1],pnl?0:callWant[1],setWant[1]);
   native('size:'+w+','+h); }   // (sent every time: the window ignores a repeat, and a lost message would leave the card clipped)
 function fit(){ const k=Math.min(1, innerWidth/340, innerHeight/460); fitK=k>0.995?1:k; const bs=document.body.style;
   bs.transformOrigin='0 0'; bs.margin='0'; bs.marginLeft=layoutX+'px'; bs.marginTop=layoutY+'px';
@@ -6424,8 +6723,8 @@ function fit(){ const k=Math.min(1, innerWidth/340, innerHeight/460); fitK=k>0.9
   reportAttachment();
   if(NATIVE&&fitK<1) console.log(`[nixi] window is ${innerWidth}x${innerHeight} (expected 340x460) — scaling the page to fit`); }
 // the window widened for a panel: it grew to the left by ox px, so shift the page back and he stays exactly where he was
-window.nixiLayout=(ox,oy)=>{ layoutX=+ox; layoutY=+oy; fit(); cardPlace(); stagePlace(); musPlace(); HS.place(); sendRegion(true); requestAnimationFrame(moveInd); };
-addEventListener('resize',()=>{ fit(); cardPlace(); stagePlace(); musPlace(); sendRegion(true); moveInd(); }); fit();
+window.nixiLayout=(ox,oy)=>{ layoutX=+ox; layoutY=+oy; fit(); cardPlace(); consentPlace(); stagePlace(); musPlace(); HS.place(); sendRegion(true); requestAnimationFrame(moveInd); };
+addEventListener('resize',()=>{ fit(); cardPlace(); consentPlace(); stagePlace(); musPlace(); sendRegion(true); moveInd(); }); fit();
 if(NATIVE){ native('wide:off'); sizeWindow(); }   // (a reload forgets any panel: the window must not keep its size)
 function sendRegion(force){
   calmCheck();
@@ -6460,14 +6759,14 @@ function sendRegion(force){
   HS.region(add);
   if(setEl.classList.contains('on')) add(setEl,4);
   if(panelEl.classList.contains('on')) add(panelEl,4);
-  if(apEl.classList.contains('on')) add(apEl,4); if(pwEl.classList.contains('on')) add(pwEl,4);
+  if(apEl.classList.contains('on')) add(apEl,4); if(consentEl.classList.contains('on')) add(consentEl,4); if(pwEl.classList.contains('on')) add(pwEl,4);
   $$('#atts .at').forEach(a=>add(a,2));
   if(moreEl.classList.contains('on')) add(moreEl,2);
   if(nixiEl.classList.contains('on')) add(nixiEl,2);
   const s=JSON.stringify(rs); if(!force&&s===lastRegion) return; lastRegion=s; native('region:'+s);
 }
 setInterval(()=>{ remSync(); HS.sync(); sendRegion(false); stageVisSync(); },400);
-function nixiRefit(){ cardPlace(); if(pendingAppr) fitCard(); stagePlace(); HS.place(); sizeWindow(); CP.refit(); sendRegion(true); }
+function nixiRefit(){ cardPlace(); if(pendingAppr) fitCard(); consentPlace(); if(pendingConsent) fitConsentCard(); stagePlace(); HS.place(); sizeWindow(); CP.refit(); sendRegion(true); }
 window.nixiZoom=o=>{ if(!o||typeof o!=='object') return;
   for(const k of ['page','nk','cardPx','monW','size','cardText']) if(Number.isFinite(+o[k])) ZOOM[k]=+o[k];
   info.size=ZOOM.size; info.card_text=ZOOM.cardText;
@@ -6478,7 +6777,7 @@ window.nixiZoom=o=>{ if(!o||typeof o!=='object') return;
 };
 $('#stage').addEventListener('transitionend',e=>{ if(e.target===e.currentTarget) nixiRefit(); });   // (the peek's size changes over .65 s: re-measure when it lands)
 // panels slide in — re-measure once they've landed so their clickable area matches what you see
-addEventListener('transitionend',e=>{ if(e.target.matches&&e.target.matches('#menu,.pn,#appr,#ask,#pwbox')) sendRegion(true); });
+addEventListener('transitionend',e=>{ if(e.target.matches&&e.target.matches('#menu,.pn,#appr,#consentCard,#ask,#pwbox')) sendRegion(true); });
 
 // the ball: click = talk (hands-free), drag = move the window, right-click = menu
 let downAt=null, dragged=false, clicks=[];
@@ -6490,7 +6789,7 @@ window.nixiIdleScale=k=>{ IDLE_K=k; };      // test hook: multiplies the timers
 window.nixiCorner=c=>{ corner=c; const dx=170-68*ZOOM.nk, dy=165-66*ZOOM.nk, x=c[1]==='l'?-dx:dx, y=c[0]==='t'?-dy:dy; document.body.style.setProperty('--px',x+'px'); document.body.style.setProperty('--py',y+'px'); };
 // idleActive: your own action, or something that needs you: he stays (or comes back) up. idleShowing: a passive indicator: he just doesn't shrink further.
 function idleActive(){ const on=el=>el.classList.contains('on'), B=document.body.classList;
-  return attachmentState==='active'||busy||!!rec||transcribing||follow||menuOn||!!pendingAppr||on(pwEl)||on(apEl)||on(ask)||on(setEl)||on(panelEl)
+  return attachmentState==='active'||busy||!!rec||transcribing||follow||menuOn||!!pendingAppr||!!pendingConsent||on(pwEl)||on(apEl)||on(consentEl)||on(ask)||on(setEl)||on(panelEl)
     ||B.contains('hover')||B.contains('bar')||HS.shown()||!!downAt||hiddenNow||MIR.owner==='pending'||MIR.owner==='agent'||CP.working(); }
 function idleShowing(){ const now=performance.now();
   return playing||capOn||!!notifyRow||chip.classList.contains('act')||!!AM||(!!attnPend&&now-attnPend.at<60000)
@@ -6551,13 +6850,13 @@ E.body.addEventListener('click',()=>{ if(dragged){ dragged=false; return; } down
   if(clicks.length===4){ dodge(); poke('surprised',800); return; }
   G.jelly.kick(.6);
   if(agentCur){ agentStop(); return; }          // a summary: stop only the speech (no /api/stop, no mic)
-  if(pendingAppr) return;
+  if(pendingAppr||pendingConsent) return;
   if(follow){ post('/api/follow',{act:'finish'}); return; }   // he's hearing you after his answer: click = I'm done, go
   if(rec) stopRec(false); else if(busy||playing) interrupt().then(()=>{ if(!busy&&!rec) startRec('auto'); }); else startRec('auto'); });
 E.body.addEventListener('contextmenu',e=>{ e.preventDefault(); hideAsk(); closePanels(); G.jelly.kick(.4); menu(!menuOn); });
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mouseup',()=>{ if(dragNative){ dragNative=false; native('dragend'); } downAt=null; });
-addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#atts,#pwbox,#mirBar,#guideOffer')){ menu(false); closePanels(); if(!input.value) hideAsk(); } });
+addEventListener('mousedown',e=>{ if(!e.target.closest('#body,#barPill,#menu,#ask,.pn,#appr,#consentCard,#atts,#pwbox,#mirBar,#guideOffer')){ menu(false); closePanels(); if(!input.value) hideAsk(); } });
 
 function textStep(cur,dir){
   if(dir==='reset') return 1;
@@ -6575,6 +6874,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   }
   const askOn=ask.classList.contains('on'), k=e.key.toLowerCase(), typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&document.activeElement!==input;
   if(mailCard&&mailCard.el.isConnected&&(e.key==='Enter'||k==='y')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){ e.preventDefault(); return; }   // (the mail reply card is up: Enter and y never reach the ask box or an approval)
+  if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
     if(menuOn) return menu(false);

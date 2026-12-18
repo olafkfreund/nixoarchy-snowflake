@@ -75,6 +75,8 @@ class MailBoardTest(_ServerEnv):
         saved = dict(s.CFG)
         self.addCleanup(lambda: (s.CFG.clear(), s.CFG.update(saved)))
         s.CFG.update(mail_on=True, mail_accounts=[ME], mail_model="")
+        s.consent_store(s.picture_receivers())             # the yes is given: the capture test here is about mail (#210)
+        self.addCleanup(s.CONSENT_PATH.unlink, missing_ok=True)
         self.events = []
         self.gog = Gog()
         for p in (mock.patch.object(s, "BRIDGED", True), mock.patch.object(s.BUS, "pub", side_effect=lambda **e: self.events.append(e)),
