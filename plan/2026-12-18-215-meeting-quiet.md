@@ -260,9 +260,14 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 
 ## Deviations
 
-None yet.
+- Step 3: agy's fit test called a new `onSituation` directly, so its red run only showed the function missing. The manager drove the events through the existing `onEvent({t:'situation'})` instead, which makes the test fail on the old page for the real reason.
 
 ## Evidence
+
+- 3: 1f1d0cd
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_settings_fit.py` → 2/2 files passed
+- 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` (the new test on e47daf4's page) → FAIL 13 (sfx, enqueue, preview, chip, edge and queue cases)
+- O7: tests/test_meeting_quiet_fit.py
 
 ## Review triage
 
