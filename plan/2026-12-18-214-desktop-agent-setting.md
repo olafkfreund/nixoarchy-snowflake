@@ -1,12 +1,13 @@
 ---
 status: draft
 issue: 214
+spec: https://github.com/olafkfreund/nixi-nixarchy/blob/feat/249-desktop-agent-setting/spec/2026-12-18-249-desktop-agent-setting.md   # approved intent and spec for both halves live in nixi-nixarchy (#249)
 coders:
   1: codex   # owner asked for Codex and agy (2026-12-18); another provider named
   2: agy     # owner asked for Codex and agy; independent: the page tests stub /api, so they pass without step 1
   3: agy     # same; docs only
 tiers:
-  1: "standard — new bridge event fields and a setting endpoint that forwards a validated list; the bridge is the gate"
+  1: "heavy — concurrency: takes ST.lock and reads the bridge's stdout for an ack, as bridge_trust does; a wrong timeout or reader can hang or kill a live bridge"
   2: "standard — a Settings section and switch with a page fit test"
   3: "light — GUIDE and README text only"
 reviewers:
@@ -57,6 +58,27 @@ These decisions come from the approved nixi-nixarchy spec:
 - **Rejected:**
   - a `config.json` key, the `camera` pattern: a second copy that can drift, and the bridge is the gate;
   - reading `nixi.json` directly: the bridge is the only writer, and it reports the resolved value.
+- **Who reads the bridge's stdout** (codex r1 F1). The companion has no idle reader. stdout belongs to the turn's
+  reader (`app/server.py:8319-8366`) or, while it holds `ST.lock`, to `bridge_trust`.
+  - The endpoint takes `ST.lock` nonblocking, exactly as `/mechanic` does (`:13190-13191`). While a turn runs it
+    returns 409 "still working on the last one".
+  - Holding the lock, it reads until the `desktopAgents` ack. The ack carries the resolved value, so it does not
+    wait for the `settings` event that follows.
+  - The next turn's reader handles any later `settings` event, and a file edit made while idle, by updating
+    `desktop_agents`. Idle file edits become visible at the next turn or the next ready, which is accepted.
+- **Bounded, and nothing sent to an old bridge** (codex r1 F2).
+  - Send only when the live bridge's last `ready` carried `desktopAgents`. Otherwise return 409 "update Nixi" and
+    send nothing, so an old bridge is never killed by a timeout for a message it ignores.
+  - Start the 10 s timer before `send`. On timeout, EOF, `fatal` or a negative ack, release the lock and return an
+    error. On timeout the bridge is closed, as `bridge_trust` does (`:11486-11487`). A capable bridge that does not
+    ack in 10 s is stuck.
+- **HTTP contract** (codex r1 F5).
+  - `desktop_agents` must be the only key in the `/api/settings` body (route `:12509`). It is validated as a list of
+    enum strings before any side effect, so `stages_off()` and the rest never run for it.
+  - The response is the full `state_info()`, because `setSetting` (`index.html:6303-6315`) replaces the page state
+    with the response.
+- **Cache lifetime.** `desktop_agents` is set and cleared with `self.images` (`:7871`, `:7938`). A closed bridge
+  gives `None`.
 - **Risks.**
   - Version skew: an old bridge sends no `desktopAgents`, so `None` hides the section (O3).
   - Starting the bridge only to show Settings would be wrong. The section uses the last `ready` value, and before
@@ -66,31 +88,43 @@ These decisions come from the approved nixi-nixarchy spec:
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 Settings shows one switch per installed agent, hidden when none, no Omarchy before A3 | tests/test_desktop_agents_fit.py page cases; desk check on p620 | pre-merge |
+| O1 Settings shows one switch per installed agent, hidden when none, no Omarchy before A3 | tests/test_desktop_agents_fit.py page cases (desk check on p620 is post-merge step 2) | pre-merge |
 | O2 a switch sends the message and shows the bridge's answer, surviving a restart | tests/test_desktop_agents.py fake-bridge round trip | pre-merge |
 | O3 an old bridge leaves the section hidden | tests/test_desktop_agents.py ready without desktopAgents | pre-merge |
 
 ## Steps
 
 1. `app/server.py`:
-   - **Capture.** Where the bridge's `ready` is read (`:7910-7913`, beside `self.images`), keep
-     `self.desktop_agents`: a dict `{installed, enabled}` filtered to the enum, or `None` when absent or malformed.
-     Refresh it on the bridge's `settings` events and on the `desktopAgents` ack, in the event loop beside `ack` and
-     `diagnostic` (`:8325-8375`).
+   - **Capture.** Where the bridge's `ready` is read (`:7910-7913`, beside `self.images`; initialised and cleared
+     with it at `:7871`, `:7938`), keep `self.desktop_agents`: a dict `{installed, enabled}` filtered to the enum,
+     or `None` when absent or malformed. Refresh it on the `desktopAgents` ack, and on `settings` events in the
+     turn's reader beside `ack` and `diagnostic` (`:8325-8375`).
    - **State.** `state_info()` (`:11960`) exposes `desktop_agents` (`None` or the dict).
-   - **Endpoint.** Add `bridge_desktop_agents(enabled)`, modelled on `bridge_trust` (`:11464-11480`): send, wait for
-     the ack with the same 10 s timer, and return the ack's `desktopAgents`. The settings endpoint (`:12598`, beside
-     `camera`) accepts `"desktop_agents"` only as a JSON list of enum strings, and otherwise returns 400. It never
-     starts the bridge for this when none is running: it returns 409 "Nixi isn't running".
+   - **Endpoint.** Add `bridge_desktop_agents(enabled)`, modelled on `bridge_trust` (`:11464-11490`), with the
+     Design's rules: lock taken nonblocking, capability check, timer started before `send`, and cleanup on every
+     exit path.
+     - In `/api/settings` (`:12509`), a body with `desktop_agents` must have no other key. The value is validated
+       before any side effect: a list of strings, each in the enum, otherwise 400.
+     - If no bridge is running, it returns 409 "Nixi isn't running" and never starts one.
+     - On success it returns `state_info()`.
    - **Tests.** New `tests/test_desktop_agents.py`, using `nixi_env` and the fake-bridge pattern of
      `tests/test_bridge.py`:
-     - ready with and without `desktopAgents`;
-     - a malformed field gives `None`;
-     - the endpoint sends the message and returns the ack's value;
-     - bad bodies (a string, an unknown name, `"false"`) are rejected;
-     - a `settings` event updates `state_info`.
+     Use a controllable subprocess bridge, like the fixture at `tests/test_camera.py:437`; `test_bridge.py` needs a
+     real bridge checkout and can skip.
+     - `ready` with and without `desktopAgents`; a malformed field gives `None`.
+     - The endpoint sends the message, and `state_info` follows the **ack**, even when the ack deliberately
+       disagrees with the request.
+     - A restart: recreate the companion against the same fixture, deliver `ready`, and the recovered state is the
+       bridge's.
+     - Bad bodies return 400 and send nothing: a string, an unknown name, `"false"`, nested or non-string elements,
+       or an extra key.
+     - With no bridge running: 409, and no bridge is started.
+     - An old bridge (its `ready` has no `desktopAgents`) gets nothing written and is still alive.
+     - A negative ack, a timeout and EOF each return an error, and the next request can take `ST.lock`.
+     - A request while a turn holds the lock gets 409.
+     - A `settings` event in a turn's reader updates `state_info`.
 
-   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py --include test_desktop_agents.py`.
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py`.
    Deps: none
    Traps:
    - Tests must not import `server` under the real HOME. Use `nixi_env` and a temp HOME; XDG_RUNTIME_DIR reaches the
@@ -103,17 +137,19 @@ These decisions come from the approved nixi-nixarchy spec:
      `info.desktop_agents` (init near `:6072`): one switch for `ai-mirror` when it is in `installed`, checked when it
      is in `enabled`. The section is hidden when the field is `null` or `installed` lacks `ai-mirror`. Below it:
      "Applies to your next conversation."
-   - On toggle (as `setSetting` at `:6429`), POST `{desktop_agents: [...]}`. Set the switch from the response's
-     `desktop_agents`. On an error, revert the switch and show the message.
+   - On toggle, POST `{desktop_agents: [...]}` through `setSetting` (defined at `:6303`; the camera call is at
+     `:6429`). The response is the full state, so the switch follows `desktop_agents` from it. On a non-2xx response
+     **and** on a rejected fetch, revert the switch and show the message.
    - New `tests/desktop_agents_fit.mjs` and its runner `tests/test_desktop_agents_fit.py`, patterned on
      `camera_fit.mjs` and `test_camera_fit.py`, stubbing `/api` responses:
      - hidden for `null` and for `installed: []`;
      - one switch for `["ai-mirror"]`;
      - no Omarchy switch when `installed` has `omarchy`;
      - a toggle posts the list;
-     - an error reverts the switch.
+     - the switch follows a response that disagrees with the click;
+     - a non-2xx response reverts the switch, and so does a rejected fetch, tested separately.
 
-   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py --include test_desktop_agents_fit.py`.
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py`.
    Deps: none (stubbed API)
    Traps:
    - No Chrome or GPU previews; headless `--disable-gpu` only (memory: no-gpu-chrome-previews).
@@ -138,8 +174,8 @@ These decisions come from the approved nixi-nixarchy spec:
 
 ## Tests
 
-- The two `run_tests.py --include` commands above pass.
-- `nix develop .#ci -c python3 -B .github/ci/run_tests.py --include test_settings_fit.py` still passes.
+- The two `run_tests.py` commands above pass.
+- `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_settings_fit.py` still passes.
 - The full suite runs through the CI runner (README "Working on it"). No plugin sandbox change, so the plugin sandbox
   tests are not needed.
 
@@ -154,3 +190,11 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 6 findings
+- codex-plan r1 F1 [blocker] no idle reader owns the bridge stdout; the ack and the settings event can be lost or stolen => fixed (Design: who reads the bridge's stdout; step 1 tests)
+- codex-plan r1 F2 [blocker] the timer starts after send and an old bridge can be killed => fixed (Design: bounded, and nothing sent to an old bridge; step 1 tests)
+- codex-plan r1 F3 [blocker] run_tests.py has no --include flag => fixed (positional patterns in every command)
+- codex-plan r1 F4 O2 is not proven: no restart and the stub echoes the request => fixed (step 1 restart and disagreeing-ack tests; step 2 disagreeing response)
+- codex-plan r1 F5 the HTTP contract is undecided (multi-key, side effects, envelope, fetch rejection) => fixed (Design: HTTP contract; steps 1 and 2)
+- codex-plan r1 F6 the O1 desk check is placed pre-merge => fixed (Done when row 1)
