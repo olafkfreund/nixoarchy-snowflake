@@ -204,3 +204,11 @@ None yet.
 - codex-plan r1 F5 shifting deadlines over-credits late offers and still expires nudges behind the 300 s gap => fixed (spec revision 2: held nudges lose their default deadline)
 - codex-plan r1 F6 agentStop on hide, ordinary queue contract, four agents not feasible, notify vs pacing => fixed (spec revision 2: held-only replacement, shared notifyAt gate, three real agents; hide stays out of scope)
 - codex-plan r1 F7 conflicting nudge tests, uncounted /check, missing call and mixed cases => fixed (spec revision 2 Verification)
+- codex-plan r2: 7 findings
+- codex-plan r2 F1 [blocker] /check gates speech on agent_say_ready speak, so a held summary could speak => deferred: #216
+- codex-plan r2 F2 [blocker] a nudge already in the page queue with a finite wait still expires when DND starts => deferred: #216
+- codex-plan r2 F3 [blocker] a hold that starts and ends between server ticks keeps deadline and speech; existing test expects finite waits => deferred: #216
+- codex-plan r2 F4 [blocker] native WhatsApp and missed calls are consumed under fullscreen, and lock clears WA_PENDING => deferred: #216
+- codex-plan r2 F5 server-only fullscreen (proactive off) has no release the page can see => deferred: #216
+- codex-plan r2 F6 replay and hold conversion bypass held marking, replacement and cap => deferred: #216
+- codex-plan r2 F7 a notification arriving mid-caption ages out of the page queue before notifyAt => deferred: #216
