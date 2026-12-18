@@ -132,7 +132,7 @@ on a note ("add these to my notes") and it goes through the usual approval.
 **When he won't look:**
 
 - the screen is locked, or he can't tell whether it is (that needs Hyprland);
-- you're in a meeting (Meeting Mode, or a calendar item starting within a minute) or on a phone call;
+- you're in a meeting (Meeting Mode, a MeetingAI recording, or a calendar meeting in progress; see [Quiet in meetings and calls](#quiet-in-meetings-and-calls)) or on a phone call;
 - phone messages are on screen;
 - another app is using the camera, which he answers with "camera in use".
 
@@ -238,7 +238,7 @@ also has **Read mail subjects aloud** and **Pulse to the beat**, which the table
 | Show the notification text | Without it he shows only the kind and the app (“New message in Teams”) |
 | Notification sounds | A short sound per kind (on by default once the takeover is on) |
 | Say out loud | Which kinds he speaks: meetings only by default |
-| Tie in meetings | He wears a tie while Meeting Mode is on, or when a calendar item is a minute away |
+| Tie in meetings | He wears a tie while you're in a meeting: Meeting Mode, a MeetingAI recording, or a calendar meeting in progress |
 | Headphones for music | He wears headphones while a player is playing |
 | Shades in fullscreen | He wears shades while a window is fullscreen |
 | Notice a busy machine | A sweat drop when the CPU works hard for a while; a word when memory runs low |
@@ -269,6 +269,10 @@ still answers when you ask him something, and “hey Nixi” is paused.
 
 > [!NOTE]
 > The takeover needs nixarchy's notification patch (903). On a shell without it, the popups stay as they are.
+
+### Quiet in meetings and calls
+
+He goes quiet on his own whenever any of four signals is active: Meeting Mode is on, a MeetingAI recording is running (even if paused), a calendar meeting is in progress (when calendar awareness is on), or a phone or HFP call is active. Only sound stops — his replies and notifications still show as text, and nothing held back is spoken afterwards. The chip shows `Quiet: meeting`, `Quiet: recording`, or `Quiet: call`. The wake word ("Hey Nixi") pauses while you are in a meeting or call, though push-to-talk still works. For a meeting nothing detects automatically, turn Meeting Mode on by hand and it stays on until you turn it off. No **Desktop companion** opt-in is needed for any of this.
 
 ## Your phone
 
@@ -866,7 +870,7 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `ambient_system` | `true` | A mark on his tip when a user service fails, and a glint after each new NixOS generation (local) |
 | `ambient_calendar` | `false` | Next calendar item (uses `gog`): ten minutes before, a calendar mark and the title |
 | `ambient_weather` | `false` | Weather look (uses omarchy weather): frost on his tips below 0 °C, a slight thaw above 28 °C |
-| `look_meeting` | `false` | A tie while Meeting Mode is on, or when a calendar item is a minute away |
+| `look_meeting` | `false` | A tie while you're in a meeting: Meeting Mode, a MeetingAI recording, or a calendar meeting in progress |
 | `look_music` | `false` | Headphones while a player is playing |
 | `look_beat` | `false` | Pulse to the beat: he listens to what is playing (not your mic) while music plays |
 | `look_fullscreen` | `false` | Shades while a window is fullscreen |

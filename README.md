@@ -283,6 +283,7 @@ nixi-companion restart
 - [Guide](docs/GUIDE.md): every setting and command.
 - [Make and share a plugin](skills/nixi-plugin/SKILL.md): walkthrough, reference and starter template.
 - [Take calls on Nixi](docs/GUIDE.md#take-calls-on-nixi): answer or reject phone calls from a retro handset next to him, with call audio on the computer over Bluetooth or on the phone through Flux.
+- [Quiet in meetings and calls](docs/GUIDE.md#quiet-in-meetings-and-calls): he stays silent during Meeting Mode, MeetingAI recordings, calendar meetings, and phone or HFP calls while keeping text replies and push-to-talk working.
 - [Place calls](docs/GUIDE.md#place-calls): "call Anna" or a number, then click **Call** on the confirmation card.
 - [WhatsApp](docs/GUIDE.md#whatsapp): read, answer and send files on WhatsApp as a linked device, every send by your click.
 - Tips, and what is off in nixi mode: [Getting started](docs/GETTING-STARTED.md#handy-to-know).
