@@ -907,6 +907,14 @@ same connectors list under it:
 - **Where:** only the companion's Settings has the switch; nixi's own card starts its chats as before. It needs a nixi
   bridge with Light mode (olafkfreund/nixi-nixarchy#243); an older one ignores it.
 
+### Desktop agent
+
+In Nixi mode, **Settings → Desktop agent** shows a switch for `ai-mirror` when `ai-mirror` is installed.
+
+- **When:** it applies to your next conversation; a running one keeps its tools.
+- **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.
+- **While a reply is running:** the switch says "still working on the last one".
+
 ## Commands
 
 All subcommands handled by `bin/nixi-companion`:
