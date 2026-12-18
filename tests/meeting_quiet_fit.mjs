@@ -23,6 +23,8 @@ await ev(`
   window.__audioPlays = 0; window.__audioPauses = 0;
   window.__ttsFetches = 0; window.__sayFetches = 0;
   window.__shushCalls = 0; window.__karaCalls = [];
+  window.__speechChecks = 0; window.__textChecks = 0; window.__textGo = true; window.__textNo = []; window.__holdText = false;
+  window.__heldShows = 0;
 
   const mkNode = (kind) => ({
     type: 'sine',
@@ -67,7 +69,13 @@ await ev(`
       }
       return new Response(new Blob(['fake-preview']), { status: 200 });
     }
-    if (s === '/api/agent-say/check') return new Response('{"go":true}');
+    if (s === '/api/agent-say/check') {
+      const b = JSON.parse((o && o.body) || '{}');
+      if (b.text !== true) { window.__speechChecks++; return new Response('{"go":true}'); }
+      window.__textChecks++;
+      if (window.__holdText) await new Promise(r => { window.__releaseText = r; });
+      return new Response(JSON.stringify({ go: window.__textGo !== false && !window.__textNo.includes(b.from) }));
+    }
     if (/\\/api\\/ask/.test(s)) {
       return new Response('data: {"t":"result","text":"Quiet reply text"}\\n\\ndata: {"t":"done"}\\n\\n', { headers: { 'X-Nixi-Route': 'agent' } });
     }
@@ -84,7 +92,13 @@ await ev(`
     window.__audioPlays = 0; window.__audioPauses = 0;
     window.__ttsFetches = 0; window.__sayFetches = 0;
     window.__shushCalls = 0; window.__karaCalls = [];
+    window.__speechChecks = 0; window.__textChecks = 0; window.__heldShows = 0;
   };
+  const cq = capQuiet;
+  capQuiet = (...a) => { window.__heldShows++; return cq(...a); };
+  const pn = performance.now.bind(performance);
+  window.__skew = 0;
+  performance.now = () => pn() + window.__skew;
   return 1;
 `);
 
@@ -197,11 +211,16 @@ await ev(`
     onEvent({ t: 'situation', meeting: true, phone_call: false, quiet: "meeting" });
     onEvent({t:'notify',key:'quiet-during',category:'chat',app:'Fixture',summary:'During quiet note'});
     onEvent({t:'agent_say',from:'codex',name:'Codex',turn:'quiet-fit',text:'During quiet agent summary'});
-    notifyAt=performance.now()+3000; // Keep notification rows queued until the agent tick has rendered its caption.
+    notifyAt=performance.now()+3000; // a held summary waits for notifyAt like the rows (#216)
     onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null });
     busy=false;
     await new Promise(res => setTimeout(res, 350));
+    const early=himEl.textContent;
+    const rows=notifyQ.splice(0);   // (the rows are drained by hand below: let the summary take the caption first)
+    notifyAt=0;
+    await new Promise(res => setTimeout(res, 700));
     const agent=himEl.textContent;
+    for(const x of rows){ x.rt=performance.now(); notifyQ.push(x); }
     shush(); // Isolate the notification drain even when the agent speech gate is broken.
     notifyAt=0; notifyDrain(performance.now());
     const before=himEl.textContent;
@@ -210,12 +229,13 @@ await ev(`
     const during=himEl.textContent;
     await Promise.resolve();
     return { tts: window.__ttsFetches, say: window.__sayFetches, osc: window.__oscStarts, buf: window.__bufStarts,
-             agent, before, during };
+             agent, early, before, during };
   `);
   eq(r.tts, 0, "queued items from quiet drain with no /api/tts");
   eq(r.say, 0, "queued items from quiet drain with no /api/say");
   eq(r.osc, 0, "queued items from quiet drain with no sfx");
   eq(r.buf, 0, "queued items from quiet drain with no buffer starts");
+  check(!r.early.includes("During quiet agent summary"), "held summary waits for notifyAt", r.early);
   check(r.agent.includes("During quiet agent summary"), "quiet agent summary renders after quiet", r.agent);
   check(r.before.includes("Before edge note"), "notification queued before the edge renders", r.before);
   check(r.during.includes("During quiet note"), "notification queued during quiet renders", r.during);
@@ -230,6 +250,114 @@ await ev(`
     return { osc: window.__oscStarts, buf: window.__bufStarts };
   `);
   check(r.osc + r.buf > 0, "after quiet:null, sfx('ok') plays again", r);
+}
+
+// 7. #216: held agent summaries in a meeting or call show as text, never spoken, never stale, paced, never unseen
+{
+  const r = await ev(`
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    const B = document.body.classList;
+    const sit = (o) => onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null, dnd: false, locked: false, fullscreen: false, ...o });
+    const meet = (o) => sit({ meeting: true, quiet: 'meeting', ...o });
+    const release = () => { const f = window.__releaseText; window.__releaseText = null; if (f) f(); };
+    const fresh = () => { window.__holdText = false; release(); agentQ.length = 0; agentCur = null; notifyQ.length = 0; notifyAt = 0; himEl.textContent = '';
+      B.remove('pnl', 'bar', 'appr', 'peek'); hiddenNow = false; busy = false; info.hover = false; muted = false;
+      window.__textGo = true; window.__textNo = []; window.__holdText = false; window.__skew = 0; restore(60000, false); resetCounters(); };
+    const say = (from, text, o) => onEvent({ t: 'agent_say', from, name: from, turn: 'fit-' + text, text, kind: 'short', ...o });
+    const counts = () => ({ speech: window.__speechChecks, say: window.__sayFetches, tts: window.__ttsFetches, kara: window.__karaCalls.length,
+      osc: window.__oscStarts, buf: window.__bufStarts, plays: window.__audioPlays });
+    const sound = () => window.__speechChecks + window.__sayFetches + window.__ttsFetches + window.__oscStarts + window.__bufStarts + window.__audioPlays;
+    const out = {};
+
+    fresh(); meet(); say('codex', 'Meeting held one', { quiet: true }); await wait(900);
+    out.meeting = { shown: himEl.textContent, sound: sound(), text: window.__textChecks };
+
+    fresh(); sit({ phone_call: true, quiet: 'call' }); say('agy', 'Call held one', { quiet: true }); await wait(900);
+    out.call = { shown: himEl.textContent, sound: sound() };
+
+    fresh(); meet(); B.add('pnl'); say('claude', 'Panel held one', { quiet: true }); await wait(600);
+    window.__skew = 3600000; await wait(600);
+    out.panel = { during: himEl.textContent, queued: agentQ.length };
+    B.remove('pnl'); await wait(900);
+    out.panel.after = himEl.textContent; out.panel.sound = sound();
+
+    fresh(); sit(); busy = true; say('claude', 'Pre one'); say('claude', 'Pre two'); meet();
+    out.pre = { queue: agentQ.map(x => x.text + ':' + x.quiet) }; busy = false; await wait(900);
+    out.pre.shown = himEl.textContent; out.pre.sound = sound();
+
+    fresh(); meet({ dnd: true }); say('codex', 'Dnd held one', { quiet: true }); await wait(900);
+    out.dnd = { during: himEl.textContent, queued: agentQ.length }; meet(); await wait(900);
+    out.dnd.after = himEl.textContent; out.dnd.sound = sound();
+
+    fresh(); meet(); busy = true;
+    say('claude', 'C one', { quiet: true }); say('codex', 'X one', { quiet: true }); say('agy', 'A one', { quiet: true }); say('claude', 'C two', { quiet: true });
+    out.pace = { queue: agentQ.map(x => x.text), seen: [] }; busy = false;
+    for (let i = 0; i < 3; i++) { await wait(900); out.pace.seen.push(himEl.textContent); out.pace['gap' + i] = Math.round(notifyAt - performance.now());
+      if (i === 0) { await wait(1500); out.pace.held = himEl.textContent;
+        onEvent({ t: 'notify', key: 'fit-row', category: 'chat', app: 'Fixture', summary: 'Row mid summary' }); out.pace.row = himEl.textContent;
+        notifyQ.length = 0; }   // (the row waits; drop it so the next summary is what the gap frees)
+      notifyAt = 0; }
+    out.pace.sound = sound();
+
+    fresh(); meet(); setIdle('peek'); say('codex', 'Peek held one', { quiet: true }); await wait(1500);
+    out.peek = { shown: himEl.textContent, display: getComputedStyle(document.querySelector('#cap')).display, peek: B.contains('peek') };
+
+    fresh(); meet(); window.__textGo = false; say('codex', 'Retry one', { quiet: true }); await wait(900);
+    out.retry = { during: himEl.textContent, queued: agentQ.length };
+    window.__textGo = true; agentQ.forEach(x => x.retryAt = 0); await wait(900);
+    out.retry.after = himEl.textContent; out.retry.shows = window.__heldShows; await wait(600); out.retry.shows2 = window.__heldShows;
+
+    fresh(); meet(); window.__textNo = ['claude']; say('claude', 'Muted one', { quiet: true }); say('codex', 'Codex one', { quiet: true }); await wait(1200);
+    out.muted = { shown: himEl.textContent, left: agentQ.map(x => x.from) };
+
+    fresh(); meet(); window.__holdText = true; say('codex', 'Deferred one', { quiet: true }); await wait(600);
+    B.add('pnl'); release(); await wait(200);
+    out.defer = { panel: himEl.textContent, queued: agentQ.length };
+    window.__holdText = true; B.remove('pnl'); await wait(600);
+    meet({ dnd: true }); release(); await wait(200); out.defer.dnd = himEl.textContent;
+    window.__holdText = true; meet(); await wait(600);
+    say('codex', 'Deferred two', { quiet: true }); release(); await wait(200);
+    out.defer.replaced = himEl.textContent; window.__holdText = false; release(); await wait(900);
+    out.defer.after = himEl.textContent; out.defer.sound = sound();
+
+    fresh(); sit(); say('claude', 'Spoken one'); await wait(2500);
+    out.spoken = counts(); shush();
+    fresh(); sit(); agentQ.push({ from: 'claude', text: 'Stale one', turn: 'fit-stale', at: performance.now() - 121000, quiet: false }); await wait(900);
+    out.stale = { speech: window.__speechChecks, queued: agentQ.length };
+    fresh(); sit(); agentLog.push({ from: 'codex', name: 'codex', turn: 'fit-replay', text: 'Replay one', kind: 'short', at: performance.now(), quiet: true });
+    const btn = document.createElement('button'); btn.dataset.areplay = 'fit-replay'; setEl.appendChild(btn); btn.click(); btn.remove(); await wait(2500);
+    out.replay = counts(); shush(); await wait(300);
+    fresh(); meet(); agentLog.push({ from: 'agy', name: 'agy', turn: 'fit-replay2', text: 'Replay two', kind: 'short', at: performance.now(), quiet: false });
+    const b2 = document.createElement('button'); b2.dataset.areplay = 'fit-replay2'; setEl.appendChild(b2); b2.click(); b2.remove(); await wait(900);
+    out.replayMeeting = { shown: himEl.textContent, sound: sound(), ...counts() };
+    fresh(); sit();
+    return out;
+  `);
+  check(r.meeting.shown.includes("Meeting held one") && r.meeting.sound === 0 && r.meeting.text >= 1, "#216 meeting: held summary shows as text, silently, after a text check", r.meeting);
+  check(r.call.shown.includes("Call held one") && r.call.sound === 0, "#216 call: held summary shows as text, silently", r.call);
+  check(!r.panel.during.includes("Panel held one") && r.panel.queued === 1, "#216 panel open: held summary stays queued, also 60 min on", r.panel);
+  check(r.panel.after.includes("Panel held one") && r.panel.sound === 0, "#216 panel closed: it shows, silently", r.panel);
+  eq(r.pre.queue, ["Pre two:true"], "#216 meeting edge: queued summaries turn held, newest per agent");
+  check(r.pre.shown.includes("Pre two") && r.pre.sound === 0, "#216 the converted summary shows silently", r.pre);
+  check(!r.dnd.during.includes("Dnd held one") && r.dnd.queued === 1, "#216 meeting plus DND: it waits", r.dnd);
+  check(r.dnd.after.includes("Dnd held one") && r.dnd.sound === 0, "#216 DND over, meeting on: it shows silently", r.dnd);
+  eq(r.pace.queue, ["X one", "A one", "C two"], "#216 a newer held summary replaces the same agent's older one");
+  check(r.pace.seen[0].includes("X one") && r.pace.seen[1].includes("A one") && r.pace.seen[2].includes("C two"), "#216 backlog shows one at a time", r.pace.seen);
+  check(r.pace.gap0 >= 5000 && r.pace.held.includes("X one"), "#216 a shown summary holds the caption about 6 s", r.pace);
+  check(r.pace.row.includes("X one"), "#216 a row arriving mid-summary is not drawn over it", r.pace.row);
+  eq(r.pace.sound, 0, "#216 backlog makes no sound");
+  check(r.peek.shown.includes("Peek held one") && r.peek.display !== "none" && !r.peek.peek, "#216 idle peek: restored, then shown visibly", r.peek);
+  check(!r.retry.during.includes("Retry one") && r.retry.queued === 1, "#216 a refused text check keeps it queued", r.retry);
+  check(r.retry.after.includes("Retry one") && r.retry.shows === 1 && r.retry.shows2 === 1, "#216 then go: exactly one silent show", r.retry);
+  check(r.muted.shown.includes("Codex one") && r.muted.left.join() === "claude", "#216 a refused agent never blocks the others", r.muted);
+  check(!r.defer.panel.includes("Deferred one") && r.defer.queued === 1, "#216 panel opened during the check: not shown", r.defer);
+  check(!r.defer.dnd.includes("Deferred one"), "#216 DND started during the check: not shown", r.defer.dnd);
+  check(!r.defer.replaced.includes("Deferred one"), "#216 replaced during the check: the old one is not shown", r.defer.replaced);
+  check(r.defer.after.includes("Deferred two") && r.defer.sound === 0, "#216 the newer one shows, silently", r.defer);
+  check(r.spoken.speech === 1 && r.spoken.say + r.spoken.tts >= 1, "#216 not quiet: a fresh summary asks the speech check once and speaks", r.spoken);
+  check(r.stale.speech === 0 && r.stale.queued === 0, "#216 not quiet: a 121 s old summary is dropped", r.stale);
+  check(r.replay.speech === 1 && r.replay.say + r.replay.tts >= 1, "#216 a replay outside a meeting is spoken", r.replay);
+  check(r.replayMeeting.shown.includes("Replay two") && r.replayMeeting.sound === 0, "#216 a replay in a meeting is text only", r.replayMeeting);
 }
 
 ws.close();

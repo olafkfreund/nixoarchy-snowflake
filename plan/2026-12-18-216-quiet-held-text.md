@@ -223,7 +223,9 @@ No state, config or data format changes.
 
 ## Deviations
 
-None yet.
+- Step 3: spoken summaries reach `/api/say` (server speech), not `/api/tts`; the not-quiet
+  and replay assertions count `say + tts`. The #215 fixture 5 moves its queued rows aside
+  while the summary takes the caption, then drains them by hand as before.
 
 ## Evidence
 
@@ -231,6 +233,8 @@ None yet.
 - 1 red: `run_tests.py test_agent_voice.py test_nudge.py` with the new tests on the unchanged server (scratch worktree at 742817d) → `0/2 files passed`: test_check_text_mode_never_speaks, test_meeting_and_call_publish_text_only, test_ready_reasons, test_agent_say_quiet_reasons_keep_priority FAIL
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_nudge.py test_meeting_quiet.py test_agent_voice.py` → `3/3 files passed` (run=34, run=19, run=20)
 - 2 red: `run_tests.py test_nudge.py test_meeting_quiet.py` with the new tests on the step-1 server (scratch worktree at 1aad441) → `FAILED (failures=1, errors=5)`: nothing sent in a meeting (IndexError), the nudge expires before quiet_edge (KeyError), deadlines not lifted by quiet_edge (FAIL); test_meeting_quiet errors only on the missing default_ttl attribute
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 600 test_meeting_quiet_fit.py test_agent_voice_fit.py test_notify_fit.py` → `3/3 files passed`
+- 3 red: `run_tests.py --deadline 600 test_meeting_quiet_fit.py` with the new fit file on the step-2 page (scratch worktree at 8a0d5a9) → `FAIL 17` (held summary waits for notifyAt; meeting and call held summary shows as text; panel, peek, pacing, conversion, retry and replacement cases)
 
 ## Review triage
 
