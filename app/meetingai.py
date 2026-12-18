@@ -16,7 +16,7 @@ def _id(value):
 
 
 def _read(command, meeting=None):
-    if not ((command == "session.list" and meeting is None) or
+    if not ((command in ("session.list", "state.get") and meeting is None) or
             (command in ("notes.get", "items.list") and _id(meeting))):
         raise ValueError("invalid request")
     argv = ["nixarchy-meetingai", "ctl", "--agent", command]
@@ -45,6 +45,16 @@ def _read(command, meeting=None):
     if not isinstance(reply, dict) or reply.get("ok") is not True:
         raise ValueError("unavailable")
     return reply["data"]
+
+
+def recording():
+    """Return the recording flag, or None when the daemon's state is unknown."""
+    try:
+        data = _read("state.get")
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError, RecursionError):
+        return None
+    flag = data.get("recording") if isinstance(data, dict) else None
+    return flag if type(flag) is bool else None
 
 
 def _instant(value):

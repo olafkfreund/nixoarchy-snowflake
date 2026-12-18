@@ -77,18 +77,20 @@ class MeetingTest(unittest.TestCase):
 
 
 class MeetingIntegration(_ServerEnv):
-    def test_calendar_event_alone_does_not_extend_meeting_quiet(self):
+    def test_ongoing_calendar_event_keeps_quiet_without_extending_digest(self):
         s, a = self.server, self.server.Ambient
         now = datetime.datetime.fromisoformat(EVENT["start"])
         row = {"start": now, "end": now + datetime.timedelta(hours=1), "title": "Focus"}
         with patch.dict(s.CFG, meetingai_on=True, proactive=True, ambient_calendar=True, ambient_weather=False,
                         look_music=False, phone_on=False, react_load=False), patch.object(a, "cal_items", [row]), \
-                patch.object(a, "events", []), patch.object(a, "meeting", False), patch.object(a, "machine"), \
+                patch.object(a, "events", []), patch.multiple(a, meeting=False, quiet=None, digest_meeting_now=False), \
+                patch.object(a, "machine"), \
                 patch.object(a, "finish_digest") as digest, patch.object(s.Desk, "locked", return_value=False), \
                 patch.object(s.Call, "sync"), patch.object(s.Hfp, "any_call", return_value=False), \
                 patch.object(s.Inbox, "call", return_value="off"), patch.object(s.Beat, "sync"), patch.object(s.BUS, "pub"):
+            s.Quiet.poll_once(now=now)
             a.sense(now=now)
-            self.assertFalse(a.meeting)
+            self.assertTrue(a.meeting)  # #215: an ongoing calendar event counts for quiet.
             digest.assert_called_once_with(None)
 
     def test_digest_only_counts_ordinary_rows_once_per_completion(self):

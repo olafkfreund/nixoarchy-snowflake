@@ -11,7 +11,7 @@ from test_speakable import _ServerEnv
 
 
 class SituationTest(_ServerEnv):
-    """#133: Meeting Mode's flag and a calendar item a minute away put him in a meeting; a meeting pauses the wake word."""
+    """Meeting mode and calendar quiet, plus the situational cues."""
 
     def setUp(self):
         S = self.server
@@ -34,7 +34,7 @@ class SituationTest(_ServerEnv):
         self.lock = lk.start()
         self.addCleanup(lk.stop)
         S.Ambient.meeting = S.Ambient.music = S.Ambient.video = False
-        self.addCleanup(lambda: setattr(S.Ambient, "meeting", False))
+        self.addCleanup(lambda: (setattr(S.Ambient, "meeting", False), setattr(S.Ambient, "quiet", None)))
         self.addCleanup(lambda: (setattr(S.Ambient, "music", False), setattr(S.Ambient, "video", False)))
         self.addCleanup(lambda: S.Ambient.__dict__ and [setattr(S.Ambient, k, False) for k in ("cpu_hot", "ram_low", "fullscreen", "locked")])
         S.Ambient.hot_since, S.Ambient.lock_since = None, 0.0
@@ -54,34 +54,36 @@ class SituationTest(_ServerEnv):
     def test_flag_file_means_meeting(self):
         A = self.server.Ambient
         self.flag(False)
-        A.sense()
+        self.server.Quiet.poll_once()
         self.assertFalse(A.meeting)
         self.flag(True)
-        A.sense()
+        self.server.Quiet.poll_once()
         self.assertTrue(A.meeting)
         self.flag(False)
-        A.sense()
+        self.server.Quiet.poll_once()
         self.assertFalse(A.meeting)
 
-    def test_no_meeting_unless_opted_in(self):
+    def test_legacy_flag_counts_without_proactive_opt_in(self):
         A = self.server.Ambient
         self.server.CFG["proactive"] = False
         self.flag(True)
-        A.sense()
-        self.assertFalse(A.meeting)
+        self.addCleanup(self.flag, False)
+        self.server.Quiet.poll_once()
+        self.assertTrue(A.meeting)  # #215: the legacy flag counts with proactive off.
 
     def test_calendar_item_a_minute_away(self):
         S = self.server
         now = datetime.datetime.now().astimezone()
         self.flag(False)
-        with mock.patch.object(S.Ambient, "events", [(now + datetime.timedelta(seconds=45), "standup", "e1")]):
-            S.Ambient.sense(now)
+        end = now + datetime.timedelta(minutes=30)
+        with mock.patch.object(S.Ambient, "cal_items", [{"start": now + datetime.timedelta(seconds=45), "end": end}]):
+            S.Quiet.poll_once(now)
             self.assertFalse(S.Ambient.meeting)           # calendar cues are off
             S.CFG["ambient_calendar"] = True
-            S.Ambient.sense(now)
+            S.Quiet.poll_once(now)
             self.assertTrue(S.Ambient.meeting)
-        with mock.patch.object(S.Ambient, "events", [(now + datetime.timedelta(minutes=5), "later", "e2")]):
-            S.Ambient.sense(now)
+        with mock.patch.object(S.Ambient, "cal_items", [{"start": now + datetime.timedelta(minutes=5), "end": end}]):
+            S.Quiet.poll_once(now)
             self.assertFalse(S.Ambient.meeting)
 
     def test_wake_word_pauses_in_a_meeting(self):
