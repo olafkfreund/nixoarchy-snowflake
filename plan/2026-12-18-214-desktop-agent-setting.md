@@ -189,6 +189,9 @@ None yet.
 
 ## Evidence
 
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → ok, run=11, skips=0; regression `run_tests.py test_bridge.py test_steer_bridge.py test_camera.py test_memory_bridge.py` → 4/4 files passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` with HEAD's app/server.py → FAIL run=11 (bad bodies returned 200, state_info had no desktop_agents)
+
 ## Review triage
 
 - codex-plan r1: 6 findings
