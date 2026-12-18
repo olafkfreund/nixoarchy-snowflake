@@ -107,6 +107,7 @@ await ev(`
     const attentionChip=document.querySelector('#chip');
     const attentionLabel=attentionChip.textContent, attentionAction=attentionChip.classList.contains('act');
     tick("couldn't copy", true);
+    workChip();                                                              // (runs on its own while busy; must not cut the message)
     const tickShown=document.querySelector('#chip').textContent;
     clearTimeout(chipT); chipT=null; chip.className=''; workChip();          // (what tick's timer does when it ends)
     const tickAfter=document.querySelector('#chip').textContent;
