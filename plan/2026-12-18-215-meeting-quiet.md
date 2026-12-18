@@ -23,7 +23,9 @@ files:
   - tests/test_meeting_quiet.py       # new
   - tests/meeting_quiet_fit.mjs       # new (pattern: tests/camera_fit.mjs)
   - tests/test_meeting_quiet_fit.py   # new (pattern: tests/test_camera_fit.py)
-  - tests/test_meetingai.py           # only if the allow-list test pins the old list
+  - tests/test_meetingai.py           # the calendar-ongoing expectation changes (meeting now true)
+  - tests/test_situation.py           # the legacy flag with proactive off now counts
+  - tests/test_phone.py               # no ring announcement during a call
   - docs/GUIDE.md
   - README.md
 dependencies: []
@@ -34,19 +36,33 @@ dependencies: []
 The approved spec's decisions are summarised below, so this plan can be followed without opening the intent or the
 spec. Line numbers are against `origin/main` c58f53c.
 
-**Decisions**
+**Decisions** (spec revision 2)
 
-- **One input.** `Ambient.sense()` (`app/server.py:2817-2825`) sets `meeting` from four sources, with **no
-  `proactive` gate**:
-  1. `$XDG_RUNTIME_DIR/meeting-mode.json`, `"active": true`, honoured only while its `pid` is alive
-     (`os.kill(pid, 0)`). The legacy `~/.local/state/meeting-mode/active` file is still honoured.
+- **A dedicated quiet loop.** `Quiet.loop`, a daemon thread, runs `Quiet.poll_once()` every 1 s until the
+  `Quiet.stop` Event is set. `poll_once()` does nothing slow; it reads only:
+  - the meeting-mode file;
+  - the cached `Ambient.recording`;
+  - `Ambient.cal_items` in memory, through `calendar_meeting_now`;
+  - `Ambient.phone_call`.
+
+  It sets `Ambient.meeting` and `Ambient.quiet`, runs `quiet_edge()` on a `None` → reason change, and publishes
+  `situation` on any change. `Ambient.sense()` stops setting `meeting` (`:2825`, `:2951`), so a stalled calendar
+  fetch or `playerctl` cannot delay quiet.
+- **One input.** `meeting` comes from four sources, with **no `proactive` gate**:
+  1. `$XDG_RUNTIME_DIR/meeting-mode.json` with `"active": true`. It counts only when all of these hold: `pid` is an
+     int greater than 1 and not a bool; `os.kill(pid, 0)` succeeds; and `/proc/<pid>/cmdline` contains `quickshell`
+     or `qs`. The legacy `~/.local/state/meeting-mode/active` file is still honoured.
   2. `Ambient.recording`, the cached MeetingAI flag.
   3. `calendar_meeting_now(now) is not None` (`:10473`). It already requires `ambient_calendar` and spans one minute
      before the start to the end.
   4. `Ambient.phone_call` stays separate, set by `phone_call_sync` (`:10368`).
 - **`Ambient.quiet`** is `"call"` if `phone_call`, else `"recording"`, else `"meeting"`, else `None`. It is added to
   `situation()` (`:2814`). `Ambient.meeting` stays a bool, so every existing reader is unchanged.
-- **Fail quiet.** A source that can't be read counts as false for that source only.
+- **Fail quiet.** A source that can't be read counts as false for that source only. An invalid meeting-mode file
+  never masks a recording or a calendar meeting.
+- **The digest keeps its old trigger.** `Ambient.digest_meeting_now` is `proactive` and (the legacy flag or a
+  calendar item a minute away), computed in `sense()`. It replaces `meeting` at the digest's own reads (`:2827` and
+  `finish_digest`'s caller near `:2957`; the skip at `:4249`).
 - **`phone_meeting_now()`** (`:10478-10480`) uses the same meeting-mode reader.
 - **MeetingAI.**
   - `app/meetingai.py` gets `recording()`. It calls `_read("state.get")` after `state.get` is added to the
@@ -57,20 +73,29 @@ spec. Line numbers are against `origin/main` c58f53c.
   - `quiet_edge()` holds the three stop calls now inside `phone_call_sync` (`:10375-10379`): `Speaker.stop()`,
     `Wake.end_follow("cancel")` and stopping a live `Listen`. Both `phone_call_sync` and `sense()` call it when
     `quiet` goes from `None` to a reason.
-  - It also clears `spoken` on every pending `Nudge` (`Nudge.pending` values are `(text, spoken, deadline, ...)`;
-    `:3533`), so nothing held back is spoken afterwards.
+  - It also clears `spoken` on every pending `Nudge` (`Nudge.pending` values are `(text, spoken, deadline, peer)`;
+    `:3349`). `Nudge.offer` (`:3345`) stores `spoken=False` while quiet. Either way nothing held back is spoken
+    afterwards.
 - **Server gates** (`quiet()` = `Ambient.meeting or Ambient.phone_call`):
   - **`Speaker.say`** (`:6764`): when quiet, `BUS.pub(t="spk_skip", id=sid)` and return.
-  - **The playback loop** (`:6964-7023`): drop an item when quiet.
+  - **The playback loop** (`:6964-7023`): check quiet when an item is popped, again after the floor wait and before
+    the player opens, and before every PCM chunk `_write` (`:6924`). A dropped item releases the floor.
   - **`/api/say`** (`:12336-12342`): the `follow: false`-only condition goes, because `Speaker.say` gates.
-  - **`/api/tts`** (`:12296`): when quiet, return `409 {"error":"quiet","reason":Ambient.quiet}`.
+  - **`/api/tts`** (`:12296`): check before synthesis and after it. When quiet, return
+    `409 {"error":"quiet","reason":Ambient.quiet}`.
   - **`phone_may_announce()`** (`:10384`): add `and not Ambient.phone_call`.
   - **`notify()`** (`:1958`): when quiet, add `-h boolean:suppress-sound:true`.
 - **Page gates** (`quietSound()` = `SIT.meeting||SIT.phone_call||!!SIT.quiet`):
-  - The first line of `sfx()` (`index.html:3413`), `enqueue()` (`:3301`) and `previewEleven()` (`:6276`) returns
-    early when quiet. `previewEleven` shows "Quiet during your meeting" instead.
-  - A `situation` event whose `quiet` turns non-null calls `shush()` (`:3466`), as `phone_call` does at
-    `:3658-3660`.
+  - **`sfx()`** (`index.html:3413`) returns early when quiet. It also tracks its scheduled nodes in a set.
+  - **`enqueue()`** (`:3301`): quiet joins the mute branch, `if(muted||quietSound()||...)`, which still shows the
+    caption through `karaNow`. Never an early return before it.
+  - **`previewEleven()`** (`:6276`) returns early with "Quiet during your meeting". A preview token is checked
+    after the fetch and blob, before `play()`.
+  - **The edge** (a `situation` event whose `quiet` turns non-null, beside `:3658-3660`): `shush()`, then pause
+    `prevAudio` and bump the preview token, then stop every scheduled `sfx` node.
+  - **The queues:** items arriving in `agentQ`, `nudgeQ` (`:3832`) or `notifyQ` (`:3875`) while quiet are stamped
+    `quiet: true`, and the items already queued are stamped on the edge. A stamped item drains as text only, with no
+    `enqueue` and no `sfx`.
   - While `SIT.quiet` is set, `#chip` and `#barPill` show "Quiet: call", "Quiet: recording" or "Quiet: meeting".
 - **Out of scope:** a manual quiet switch, PipeWire mic detection, muting the system audio, and music the user
   starts on purpose (`mpv`).
@@ -79,7 +104,7 @@ spec. Line numbers are against `origin/main` c58f53c.
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 while meeting mode is active, no sound within 5 s | tests/test_meeting_quiet.py meeting-mode cases; desk check on p620 in a real call | pre-merge |
+| O1 while meeting mode is active, no sound within 5 s | tests/test_meeting_quiet.py meeting-mode cases and a poll_once with sense() stalled | pre-merge |
 | O2 while MeetingAI records, paused or not, no sound | tests/test_meeting_quiet.py fake nixarchy-meetingai cases | pre-merge |
 | O3 while a calendar meeting is in progress, no sound | tests/test_meeting_quiet.py calendar cases | pre-merge |
 | O4 during a phone or HFP call, no sound; no ring announcement during a meeting or recording | tests/test_meeting_quiet.py call cases | pre-merge |
@@ -96,19 +121,36 @@ The p620 desk check for O1 (a real call and a real MeetingAI recording) is post-
    - `app/meetingai.py:19-21`: add `state.get` to the allow-list, and add `recording()`.
    - `app/server.py`:
      - `Ambient.sense()` (`:2817-2825`): compute `meeting` from the four sources, without `proactive`.
-     - Add `Ambient.quiet` and `Ambient.recording` (class attributes near `:2387`), and put `quiet` in
-       `situation()` (`:2814`).
+     - Add `Ambient.quiet`, `Ambient.recording` and `Ambient.digest_meeting_now` (class attributes near `:2387`), and
+       put `quiet` in `situation()` (`:2814`).
+     - Add the `Quiet` class: `poll_once()`, `loop()` and a `stop` Event. Start it beside `Ambient.start`
+       (`:13569`). `sense()` stops setting `meeting` and sets `digest_meeting_now` instead, and the digest reads use
+       it.
      - Add a `meeting_mode_active()` helper: read the JSON, check the pid, keep the legacy file. Use it in `sense()`
        and in `phone_meeting_now()` (`:10478-10480`).
-     - Add the MeetingAI poller thread, started beside `Ambient.start` (`:13569`).
+     - Add the MeetingAI poller: `Quiet.poll_recording_once()`, plus a thread that runs it every 3 s until
+       `Quiet.stop` is set, started only when `shutil.which("nixarchy-meetingai")`. It logs once when the binary is
+       missing.
    - New `tests/test_meeting_quiet.py`, under `nixi_env` with a temp HOME and `XDG_RUNTIME_DIR`, covering:
      - O1's file cases: `active` with a live pid; a dead pid, bad JSON and a missing file each count as not quiet;
        the legacy file still counts;
-     - O2 with a fake `nixarchy-meetingai` on `PATH` printing `recording` true and false, exiting 1, and hanging
-       past the budget;
+     - O2 with a fake `nixarchy-meetingai` on `PATH` printing the real envelope `{"ok":true,"data":{"recording":
+       true}}` and `false`, exiting 1, and hanging past the budget. Drive true → hang → true through
+       `poll_recording_once()`: the hung child is killed, and the flag recovers;
+     - O1's bound: with `Ambient.sense` patched to block, `Quiet.poll_once()` still sets quiet;
+     - pid validation: `pid` of `true`, `0`, `1`, a dead pid, and a live pid whose cmdline isn't Quickshell. Each
+       counts as false, and an invalid file does not mask a recording;
+     - the digest: with `meetingai_on` and a MeetingAI recording but `proactive` off, `digest_meeting_now` stays
+       false, and an ordinary notification body reaches `BUS`;
      - O3 with an item in progress, with `ambient_calendar` on and off;
      - O5, all of the above with `proactive: false`;
      - the `quiet` precedence: call, then recording, then meeting.
+
+   - Update the expectations that change on purpose:
+     - `tests/test_situation.py:66`: the legacy flag now counts with `proactive` off. Use `cal_items` for its
+       calendar case.
+     - `tests/test_meetingai.py:80`: an ongoing calendar event now makes `meeting` true.
+     - Each changed assertion gets a one-line comment naming #215.
 
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meetingai.py
    test_situation.py test_ambient_senses.py`.
@@ -131,14 +173,20 @@ The p620 desk check for O1 (a real call and a real MeetingAI recording) is post-
    - Add `not Ambient.phone_call` to `phone_may_announce` (`:10384`).
    - Add the suppress-sound hint to `notify` (`:1958`).
    - Extend `tests/test_meeting_quiet.py`:
-     - `/api/say` with follow true and false gives `spk_skip` and an empty `Speaker.todo`;
-     - `/api/tts` gives 409;
+     - `/api/say` with a fake working engine, compared both ways: with quiet off, `follow: true` queues; with quiet
+       on, `follow: true` gives `spk_skip` and an empty `Speaker.todo`;
+     - `/api/tts` gives 409 when quiet at entry, and when quiet starts during a synthesis delayed across the edge;
+     - the player race: pause the player after it pops an item, start quiet while it waits for the floor, then
+       release it. Assert 0 PCM bytes written and the floor released. An active local stream stops within one
+       chunk;
      - `Speaker.say` from the "Sorry." path, mail and the ring is dropped;
      - an item already queued at the edge never reaches the player (a stub);
      - `Wake.end_follow` is called on the edge;
      - `phone_may_announce()` is False during a call;
      - `notify` argv carries the hint;
-     - O8: a nudge offered with `spoken=True` during quiet is delivered afterwards with `speak: false`.
+     - O8, both orders: a nudge offered before the edge, and one offered during quiet, are each delivered afterwards
+       with `speak: false`.
+   - Update `tests/test_phone.py:770`: no ring announcement during a call, with a comment naming #215.
 
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_quiet_speech.py
    test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py`.
@@ -160,7 +208,12 @@ The p620 desk check for O1 (a real call and a real MeetingAI recording) is post-
      - with a `situation` event `{meeting: true, quiet: "meeting"}`: `sfx('wake')`, `sfx('ok')` and `sfx('remind')`
        make no oscillator or buffer start; `enqueue('hello')` makes no `/api/tts` or `/api/say` fetch, and the reply
        text still renders through `send()`'s path; `previewEleven` makes no `Audio.play`;
-     - `shush()` runs on the edge;
+     - on the edge, `shush()` runs, a playing preview is paused, and a preview whose fetch resolves after the edge
+       never plays;
+     - a scheduled `sfx` node is stopped at the edge;
+     - a captioned `enqueue(text,{cap:true})` during quiet still shows its words through `karaNow`;
+     - a notification and an agent summary that arrive during quiet, and one queued before the edge, each drain
+       after quiet ends as text with no sound;
      - the chip shows "Quiet: meeting", then "Quiet: recording" and "Quiet: call" for the other reasons;
      - after `{quiet: null}`, `sfx('ok')` plays again.
 
@@ -212,3 +265,14 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 9 findings
+- codex-plan r1 F1 [blocker] the 5 s bound fails, because quiet sits inside a slow sense() loop => fixed (spec r2: a dedicated Quiet loop; step 1 stalled-sense test; Done-when O1 no longer lists the post-merge desk check)
+- codex-plan r1 F2 [blocker] an enqueue early return drops captions, and the widened meeting starts the digest => fixed (spec r2: quiet joins the mute branch; digest_meeting_now keeps the old trigger; tests in steps 1 and 3)
+- codex-plan r1 F3 [blocker] the page edge leaves the preview and scheduled sfx alive => fixed (spec r2: preview token, prevAudio paused, sfx nodes tracked and stopped; step 3 tests)
+- codex-plan r1 F4 [blocker] one clear at the edge cannot deliver O8 (offers during quiet, page queues) => fixed (spec r2: Nudge.offer stamps silent while quiet; page queue items stamped; tests for both orders)
+- codex-plan r1 F5 the playback test can pass without the race, and /api/tts is checked only at entry => fixed (checks at pop, after the floor wait and per chunk; /api/tts before and after synthesis; race tests in step 2)
+- codex-plan r1 F6 three existing tests pin the old behaviour => fixed (test_situation, test_meetingai and test_phone are in files and steps)
+- codex-plan r1 F7 the poller has no lifetime or recovery check; the deployed PATH is unverified => fixed (Quiet.stop and poll_recording_once; a true-hang-true test; the PATH risk in spec r2, logged once and checked at the desk)
+- codex-plan r1 F8 pid liveness is partial => fixed (int > 1, not a bool, live, Quickshell cmdline; meeting mode stopping while its shell survives is an accepted risk in spec r2)
+- codex-plan r1 F9 the launcher's notify-send bypasses notify() => rejected: a rare startup-failure popup, shown before the server can know the quiet state (spec r2 Risks)

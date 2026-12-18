@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 215
 intent: intent/2026-12-18-215-meeting-quiet.md
 ---
@@ -16,6 +16,16 @@ Their findings were checked against the code before this spec used them.
 
 ## Design
 
+> **Revision 2** (2026-12-18), after the Codex plan review r1 found four design gaps:
+> - **A bounded quiet loop.** A dedicated 1 s `Quiet` loop replaces quiet detection inside `Ambient.sense()`, which
+>   a calendar fetch can delay.
+> - **Captions survive.** Quiet goes through the page's mute branch, which keeps captions.
+> - **The digest is unchanged.** MeetingAI's digest keeps its old trigger, so no notification text is lost.
+> - **Nothing held back makes sound later.** The edge stops the preview and scheduled sounds, a nudge offered during
+>   quiet is marked silent, and page items that arrive during quiet never make sound later.
+>
+> Each changed decision below is marked *(r2)*.
+
 ### 1. One quiet state, one reason
 
 The existing gates all key on `Ambient.meeting` or `Ambient.phone_call` (readers at `app/server.py:2061`, `:3539`,
@@ -23,7 +33,20 @@ The existing gates all key on `Ambient.meeting` or `Ambient.phone_call` (readers
 `index.html:3865`). So the fix widens **what sets** `Ambient.meeting`. Every gate that exists today then covers the
 new signals with no edit of its own.
 
-`Ambient.sense()` (`:2817-2825`) computes `meeting` from four sources, with **no `proactive` gate** (O5):
+**A dedicated `Quiet` loop *(r2)*.** A daemon thread, `Quiet.loop`, runs every 1 s and does nothing slow. It reads:
+
+- the meeting-mode file;
+- the cached MeetingAI flag;
+- the calendar items already in memory (`Ambient.cal_items`);
+- `Ambient.phone_call`.
+
+From those it sets `Ambient.meeting` and `Ambient.quiet`, runs the edge, and publishes `situation` on a change.
+
+`Ambient.sense()` no longer computes `meeting`. It is no longer on the quiet path, so a stalled calendar fetch
+(10 s timeout, `:2634`) or `playerctl` cannot delay quiet (O1's 5 s). `Quiet.poll_once()` is a plain function the
+tests call directly. `Quiet.stop` is an Event the tests set, so no thread outlives a test.
+
+`meeting` comes from four sources, with **no `proactive` gate** (O5):
 
 | Source | Read | Counts when |
 |---|---|---|
@@ -37,6 +60,18 @@ new signals with no edit of its own.
   `Ambient.meeting` stays a plain bool, so its readers are unchanged.
 - **Fail quiet** (intent constraint). Each source that can't be read counts as false for that source only: a
   missing file, bad JSON, a daemon that is down, a timeout.
+- **Stale meeting-mode file *(r2)*.** `active: true` counts only when all of these hold:
+  - `pid` is an int greater than 1 (not a bool);
+  - `os.kill(pid, 0)` succeeds;
+  - `/proc/<pid>/cmdline` names `quickshell` or `qs`, the producer, which is a Quickshell service
+    (nixarchy-meeting-mode `Service.qml:388`).
+
+  This covers a crashed shell and a reused pid. It cannot cover meeting mode stopping while its shell survives;
+  meeting mode itself clears `active` then. Accepted.
+- **The MeetingAI digest keeps its old trigger *(r2)*.** The digest ("hold ordinary notifications during meetings
+  and show counts afterwards", `meetingai_on`, `:2827`, `:2957`, `:4249`) keys on the **old** condition, kept as
+  `Ambient.digest_meeting_now`: `proactive` and (the legacy flag or a calendar item a minute away). Widening
+  `meeting` therefore never starts a digest that `finish_digest()` could clear with its text unseen.
 - **The look layer.** `Ambient.meeting` also drives the meeting look and the agent digest. Dropping the `proactive`
   gate means the tie can now show for someone who never opted in. That is acceptable, because the look has its own
   switch, `look_meeting`. The digest keeps its own `meetingai_on` check (`:2827`).
@@ -74,10 +109,14 @@ new signals with no edit of its own.
   covers every caller: `/api/say` with `follow` true **and** false (`:12336-12342`; the old `follow: false`-only
   condition goes), the "Sorry." line (`:5745`), the local speaker check (`:7160`), mail (`:8720`), the ring
   (`:10402`) and SMS read-outs (`:10824`).
-- **The playback loop** (`:6964-7023`): before each item, a quiet check drops it. This generalises the mail, SMS and
-  ring re-checks at `:7002-7010`, so an item queued just before the edge never plays.
-- **`/api/tts`** (`:12296-12335`): when quiet, return `409 {"error":"quiet","reason":...}` with no audio. This is
-  a backstop, because the page gates first.
+- **The playback loop *(r2)*** (`:6964-7023`, PCM writer `:6924`). Quiet is checked at three points:
+  1. when an item is popped;
+  2. again after the floor wait and before the player opens;
+  3. before every PCM chunk `_write`, so an item already playing stops within one chunk.
+
+  A dropped item releases the floor. This generalises the mail, SMS and ring re-checks at `:7002-7010`.
+- **`/api/tts` *(r2)*** (`:12296-12335`): quiet is checked before synthesis **and** after it. Either one returns
+  `409 {"error":"quiet","reason":...}` with no audio. This is a backstop, because the page gates first.
 - **`phone_may_announce()`** (`:10384`): add `not Ambient.phone_call`, so a second call during a call (call waiting)
   is not announced (O4).
 - **`notify()`** (`:1958`, `notify-send`): when quiet, add `-h boolean:suppress-sound:true`, so the notification
@@ -87,18 +126,29 @@ new signals with no edit of its own.
 
 - **`sfx()`** (`index.html:3413`): `if(quietSound()) return;`, one line covering all 15+ call sites the inventory
   listed.
-- **`enqueue()`** (`:3301`): the same check. The text is already on screen by then, from `send()`, `remind`,
-  `attention` and the rest, so the reply stays visible (O7).
-- **`previewEleven()`** (`:6276`): the same check, with a short "Quiet during your meeting" status in place of the
-  preview.
+- **`enqueue()` *(r2)*** (`:3301`): quiet joins the existing mute branch, `if(muted||quietSound()||...)`. That branch
+  still shows the caption through `karaNow(o.cap...)`, so a captioned reply or aside keeps its words (O7). An early
+  return would drop them.
+- **`previewEleven()` *(r2)*** (`:6276`): the same check, with a short "Quiet during your meeting" status in place
+  of the preview. Each preview takes a token, and after its fetch and blob it plays only if the token is still
+  current and the page is not quiet.
+- **The page edge *(r2)*:** when quiet starts, the page calls `shush()`. It also pauses `prevAudio` and bumps the
+  preview token, and stops every `sfx` node still scheduled. `sfx()` tracks its oscillators and buffer sources in a
+  set, which is emptied as each one ends.
 - **The indicator:** while `SIT.quiet` is set, `#chip` and `#barPill` show "Quiet: call", "Quiet: recording" or
   "Quiet: meeting". It reuses the existing chip; there is no new element.
 
 ### 5. No replay afterwards (O8)
 
-- **Nudges.** `Nudge.tick` keeps a nudge pending through a meeting (`:3539`) and delivers it afterwards, spoken
-  when its `spoken` flag allows (`:3556`). On the quiet edge, every pending nudge's `spoken` flag is cleared. It may
-  still show afterwards as text, but it is never spoken.
+- **Nudges *(r2)*.** `Nudge.tick` keeps a nudge pending through a meeting (`:3539`) and delivers it afterwards,
+  spoken when its `spoken` flag allows (`:3556`). The flag is cleared in two places:
+  - for the nudges already pending, on the quiet edge;
+  - for a nudge offered while quiet, in `Nudge.offer` (`:3345`), before it is stored.
+
+  Either way it may still show afterwards as text, but it is never spoken.
+- **Page queues *(r2)*.** `agentQ`, `nudgeQ` (`:3832`) and `notifyQ` (`:3875`) items that arrive while quiet are
+  stamped `quiet: true` on arrival. Items already queued are stamped on the edge. A stamped item drains later as text
+  only: no `enqueue` and no `sfx`.
 - **Everything else** refused while quiet (Speaker items, `/api/say`, agent summaries) is dropped, not queued.
   Nothing else holds sound for later.
 
@@ -119,6 +169,11 @@ new signals with no edit of its own.
   `pid`, so `active` is honoured only while that pid is alive (`os.kill(pid, 0)`). Otherwise it counts as false.
 - **The tie shows more often** for someone without the opt-in. The look has its own switch (above).
 - **`ctl` cost:** one short process every 3 s, only when MeetingAI is installed.
+- **Deployed `PATH`.** The package wrapper prefixes its own tools and inherits the rest (`nix/package.nix:105`).
+  `nixarchy-meetingai` must be on the companion service's inherited `PATH`; if it isn't, O2 silently does nothing.
+  The desk check confirms it, and the poller logs once when the binary is missing.
+- **The launcher's startup-failure `notify-send`** (`bin/nixi-companion:415`) runs before the server can know the
+  quiet state. It is a rare error popup, so it is out of scope.
 - **Hosts:** p620 and razer, after a deploy with the owner's OK. The desk check needs a real Teams or Zoom call and
   a MeetingAI recording.
 
