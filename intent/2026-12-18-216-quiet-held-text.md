@@ -28,11 +28,12 @@ the user has no other place it shows up in Nixi.
 
 ## Proposed outcome
 
-- **O1.** An agent summary that arrives during quiet is still visible to the user, as
-  text, after a quiet spell of any length (tested with 60 minutes), and is never spoken
-  aloud for having been held.
-- **O2.** A nudge held during quiet is shown as text when quiet ends, unless it was
-  dismissed or replaced in the meantime, instead of being deleted at its 600 s deadline.
+- **O1.** An agent summary that arrives during a meeting or call is shown as text while
+  it lasts; one that arrives during other quiet is shown as text when that quiet ends,
+  after a spell of any length (tested with 60 minutes). Neither is spoken.
+- **O2.** A nudge held by quiet is shown as text (in a meeting or call, during it;
+  otherwise when quiet ends), unless replaced in the meantime, instead of being deleted
+  at its 600 s deadline.
 - **O3.** A WhatsApp or missed-call notification that arrives during quiet is visible to
   the user after quiet ends (from Nixi or the shell), not lost.
 - **O4.** Nothing held back makes a sound or speaks, during quiet or when it ends. What
@@ -59,10 +60,14 @@ the user has no other place it shows up in Nixi.
 
 ## Open questions
 
-1. When should held text show: during quiet, silently in the caption or a badge, or
-   only when quiet ends? (The issue allows either. Showing it during a meeting puts text
-   on a screen that may be shared.)
-2. Which quiet reasons does this cover: only meeting and phone call, or also DND, locked
-   screen and fullscreen? (Locked screen: nobody sees text shown then, so it must wait.)
-3. Is there an upper bound after which held items may expire, e.g. a summary from an
-   agent turn that a newer turn of the same agent already superseded?
+None. Decided by the owner on 2026-12-18 ("visual notifications are OK, just not sound";
+the recommendations below were accepted):
+
+1. In a meeting or phone call, held text shows silently while the quiet lasts: text and
+   visuals are fine, sound is not. For do-not-disturb, a locked screen and fullscreen it
+   waits and shows when that quiet ends (nobody sees a locked screen; DND and fullscreen
+   asked for no interruption).
+2. All five quiet reasons are covered, split as in 1.
+3. Nothing held expires by time. A newer summary from the same agent replaces its older
+   one, and a newer nudge of the same kind replaces the older one (as the server already
+   does), so only superseded items are dropped.
