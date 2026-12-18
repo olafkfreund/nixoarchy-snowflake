@@ -3556,11 +3556,47 @@ $('#mirBarBtn').addEventListener('click',e=>{ e.stopPropagation(); mirRevoke(); 
 const agentLog=[], agentQ=[]; let agentCur=null, agentCheck=false, AGENT_GUARD=30000, AGENT_STALE=120000;
 const agentSplit=t=>(String(t).replace(/\s+/g,' ').trim().match(/.+?(?:[.!?]+['")\]]*(?=\s|$)|$)/g)||[]).map(x=>x.trim()).filter(Boolean);   // (a full stop needs a space after it: "server.py", "1.5")
 function agentIn(ev){
-  const e={from:ev.from,name:ev.name,turn:ev.turn,text:ev.text,kind:ev.kind,at:performance.now(),quiet:quietSound()};
+  const e={from:ev.from,name:ev.name,turn:ev.turn,text:ev.text,kind:ev.kind,at:performance.now(),quiet:!!ev.quiet||quietSound()};
   const i=agentLog.findIndex(x=>x.turn===e.turn); if(i>=0) agentLog.splice(i,1);
   agentLog.push(e); while(agentLog.length>5) agentLog.shift();
-  agentQ.push(e); while(agentQ.length>3) agentQ.shift();
+  agentPush(e);
   if(setEl.classList.contains('on')) renderAgents();
+}
+// held (a meeting or call, #216): text only, no expiry, the newest per agent, outside the cap of 3 that spoken ones keep
+function agentPush(e,front){
+  if(e.quiet){ const i=agentQ.findIndex(x=>x.quiet&&x.from===e.from);
+    if(i>=0){ if(agentQ[i].at>e.at) return; agentQ.splice(i,1); } }   // (held: only each agent's newest stays)
+  if(front) agentQ.unshift(e); else agentQ.push(e);
+  for(let n=agentQ.filter(x=>!x.quiet).length;n>3;n--)       // (as before: a new one drops the oldest, a replay the last)
+    agentQ.splice(front?agentQ.findLastIndex(x=>!x.quiet):agentQ.findIndex(x=>!x.quiet),1);
+}
+function agentHeldOnly(){   // a meeting starts: everything queued turns held, and only each agent's newest stays
+  if(agentCur&&agentCur.i===0&&!agentCur.sent){ agentQ.unshift(agentCur.e); agentCur=null; }   // (still asking to speak: never started)
+  const best={}; for(const e of agentQ){ e.quiet=true; if(!best[e.from]||e.at>=best[e.from].at) best[e.from]=e; }
+  for(let i=agentQ.length-1;i>=0;i--) if(best[agentQ[i].from]!==agentQ[i]) agentQ.splice(i,1);
+}
+const CAP_HID='.bar,.pnl,.appr,.pw,.hover';                         // states where #cap is hidden or transparent (peek is handled apart: restore)
+const heldReady=()=>(quietShow()||!quietNow())&&performance.now()>=notifyAt&&notifyIdle()&&!agentBusy()
+  &&!document.body.matches(CAP_HID+',.peek');               // (the caption must be on screen: never taken off the queue unseen)
+async function agentHeld(now){   // true when a held summary owns this tick
+  const e=agentQ.find(x=>x.quiet&&!(x.retryAt>now)); if(!e) return false;   // (one refused agent never blocks the others)
+  if(!quietShow()&&quietNow()) return false;                  // DND, lock or fullscreen: it waits, as before
+  if(document.body.classList.contains('peek')&&!document.body.matches(CAP_HID)){ restore(15000,false); return true; }
+  if(!heldReady()) return false;                              // (it stays queued; an ordinary one may still go)
+  agentCheck=true;
+  try{
+    let go=false;
+    try{ go=(await (await post('/api/agent-say/check',{from:e.from,text:true})).json()).go===true; }catch(err){}   // the server sees fullscreen, DND, lock, mute
+    if(!go){ e.retryAt=performance.now()+5000; return true; }
+    const i=agentQ.indexOf(e);
+    if(i<0||!heldReady()) return true;                        // changed while asking: later
+    agentQ.splice(i,1);
+    const read=Math.max(6000,e.text.length*60);
+    capShow(); setYou(''); himSet(e.text); capQuiet();
+    quietSince=performance.now()+Math.max(0,read-6500);          // (capTick keeps it up for the whole reading time)
+    notifyAt=performance.now()+read;                            // (nudges and rows wait behind it)
+  } finally { agentCheck=false; }
+  return true;
 }
 function agentStop(){ agentQ.length=0; agentCur=null; shush(); }
 const agentBusy=()=>busy||rec||transcribing||pendingAppr||pendingConsent||follow;     // (a summary never talks over any of these)
@@ -3574,9 +3610,11 @@ async function agentTick(){
     if(agentCur.hush){ agentCur=null; return; }             // (quiet came while a sentence played: the rest is dropped)
     agentCur.sent=0; agentCur.i++; }
   if(!agentCur){
-    while(agentQ.length&&now-agentQ[0].at>AGENT_STALE) agentQ.shift();
-    if(!agentQ.length||playing||agentBusy()||quietNow()) return;
-    const e=agentQ.shift(); agentCur={e,ss:agentSplit(e.text),i:0,sent:0,ep:0,reply:nextReply()}; }
+    for(let i=agentQ.length-1;i>=0;i--) if(!agentQ[i].quiet&&now-agentQ[i].at>AGENT_STALE) agentQ.splice(i,1);   // (held ones never go stale)
+    if(agentQ[0]?.quiet&&await agentHeld(now)) return;      // (held ones go in queue order: an ordinary head goes first)
+    const k=agentQ.findIndex(x=>!x.quiet);
+    if(k<0||playing||agentBusy()||quietNow()) return;
+    const e=agentQ.splice(k,1)[0]; agentCur={e,ss:agentSplit(e.text),i:0,sent:0,ep:0,reply:nextReply()}; }
   const c=agentCur;
   if(c.i>=c.ss.length){ agentCur=null; return; }
   if(agentBusy()||quietNow()){ agentCur=null; return; }
@@ -3584,8 +3622,10 @@ async function agentTick(){
   agentCheck=true;      // held until this sentence is handed over: the 250 ms tick must not come in while we wait
   try{
     let go=false;
-    try{ go=(await (await post('/api/agent-say/check',{from:c.e.from})).json()).go===true; }catch(e){}
+    let held=false;
+    try{ const j=await (await post('/api/agent-say/check',{from:c.e.from})).json(); go=j.go===true; held=!!j.held; }catch(e){}
     if(agentCur!==c) return;                                   // stopped while checking
+    if(held&&c.i===0&&!go){ agentCur=null; agentPush({...c.e,quiet:true}); return; }   // a meeting began first: shown as text (#216)
     if(!go||muted||agentBusy()){ agentCur=null; return; }             // (call, meeting, anything but "go": the rest of this summary is dropped)
     if(quietNow()){ agentCur=null; return; }                 // (quiet started meanwhile: dropped, as for a meeting)
     if(c.i===0){ restore(Math.min(60000,4000+c.e.text.length*80),false); if(info.hover) await comeBack(); if(agentCur!==c) return;
@@ -3657,7 +3697,7 @@ function onEvent(ev){
     sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); if(!quietLabel()) chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
-  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
+  else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()||quietShow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null||(ev.keep&&(ev.held||quietSound()))?Infinity:now+ev.wait*1000; if(ev.held||quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
   else if(ev.t==='situation') onSituation(ev);
   else if(ev.t==='ambient'){ if(ev.alert&&!quietNow()) restore(12000,false); const more=(ev.sys||[]).length>(AMB.sys||[]).length; AMB={sys:ev.sys||[],cal:ev.cal,weather:ev.weather}; renderCue(); if(more&&info.proactive&&!quietNow()) poke('confused',1500); if(more) rxPlay('error'); if(ev.alert&&ev.cal) rxPlay('soon');
     if(ev.glint&&info.proactive&&!quietNow()){ poke('t_beam',1800); burstLines('#77b6e1',8); }      // a new NixOS generation: proud
@@ -3834,7 +3874,7 @@ const nudgeQ=new Map();
 let lastSpokeAt=-1e9;
 const remEl=$('#remChip'); let remId=null, remUntil=0;
 function remClose(){ if(remEl.hidden) return; remEl.hidden=true; remId=null; sendRegion(true); }
-function remAllowed(){ return !quietNow()&&!pendingAppr&&!pendingConsent&&!document.body.matches('.bar,.hover,.calm,.peek'); }
+function remAllowed(){ return (!quietNow()||quietShow())&&!pendingAppr&&!pendingConsent&&!document.body.matches('.bar,.hover,.calm,.peek'); }
 function remSync(ts=performance.now()){ if(!remEl.hidden&&(ts>=remUntil||!remAllowed())) remClose(); }
 function remShow(ev){ if(!['break','water','workout'].includes(ev.kind)||!Number.isInteger(ev.id)) return;   // (another kind leaves the chip up)
   remClose(); if(!remAllowed()) return;
@@ -3844,8 +3884,11 @@ remEl.addEventListener('click',e=>{ const b=e.target.closest('[data-rem]'); if(!
   const id=remId, act=b.dataset.rem==='done'?'dismiss':'snooze'; remClose();
   post('/api/nudge',act==='dismiss'?{id,act}:{id,act,minutes:Number(b.dataset.rem)}).catch(()=>{}); });
 function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete(k);   // stale: the server's deadline passed
-  if(!nudgeQ.size||quietNow()||ts<notifyAt||!notifyIdle()) return;
-  const [kind,ev]=nudgeQ.entries().next().value; nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
+  if(!nudgeQ.size||(quietNow()&&!quietShow())||ts<notifyAt||!notifyIdle()) return;   // (a meeting or call shows it as text, #216)
+  const hid=document.body.matches(CAP_HID+',.peek'), hit=[...nudgeQ].find(([,e])=>!e.quiet||!hid);
+  if(!hit){ if(!document.body.matches(CAP_HID)) restore(15000,false); return; }   // held text is never taken off the queue unseen
+  const [kind,ev]=hit;                                       // (an ordinary one behind a blocked held one still goes)
+  nudgeQ.delete(kind); notifyAt=ts+5000; evHold(4000); wake();
   remShow(ev);
   if(kind==='break') rxPlay('workout');
   if(kind==='break'&&!FID&&mood(ts)==='idle'){ FID={name:'stretch',t0:ts,dur:FIDGETS.stretch.dur}; FIDGETS.stretch.start&&FIDGETS.stretch.start(FID); }
@@ -3865,6 +3908,7 @@ function nudgeDrain(ts){ for(const [k,e] of nudgeQ) if(ts>e.until) nudgeQ.delete
 let SIT={track:0,dnd:false,meeting:false,phone_call:false,quiet:null,music:false,video:false,cpu_hot:false,ram_low:false,fullscreen:false,locked:false,coding:false,weather:null,night:false,party:false,heavy:false,windy:false,lean:0,cold:0,day:true};   // situation signals, as the server sends them
 function quietNow(){ return SIT.dnd||SIT.locked||SIT.fullscreen||SIT.meeting||SIT.phone_call; }
 function quietSound(){ return SIT.meeting||SIT.phone_call||!!SIT.quiet; }
+function quietShow(){ return (SIT.meeting||SIT.phone_call)&&!SIT.dnd&&!SIT.locked&&!SIT.fullscreen; }   // held text may show now, silently (#216)
 function quietLabel(){ return SIT.quiet==='call'?'Quiet: call':SIT.quiet==='recording'?'Quiet: recording':SIT.quiet?'Quiet: meeting':''; }
 function quietIndicator(){
   const lbl=quietLabel(), pill=$('#barPill');
@@ -3881,8 +3925,8 @@ function onSituation(ev){
   SIT.quiet=ev.quiet||null;
   if((SIT.quiet&&!quiet0)||(SIT.phone_call&&!call0)){
     shush(); prevTok++; if(prevAudio){ try{ prevAudio.pause(); }catch(e){} } sfxStopAll();
-    for(const e of agentQ) e.quiet=true;
-    for(const e of nudgeQ.values()) e.quiet=true;
+    agentHeldOnly();
+    for(const e of nudgeQ.values()){ e.quiet=true; if(e.keep) e.until=Infinity; }   // (a meeting lifts the default wait, #216)
     for(const e of notifyQ) e.quiet=true;
   }
   SIT.music=!!ev.music; SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked;
@@ -6406,7 +6450,7 @@ setEl.addEventListener('click',e=>{
   const bse=g('stt-early'); if(bse) return setSetting({stt_early:bse.dataset.sttEarly});
   const beprev=g('eprev'); if(beprev) return previewEleven(beprev.dataset.eprev,beprev);
   const bepick=g('epick'); if(bepick) return setSetting({eleven_voice:bepick.dataset.epick},'#elevenErr');
-  const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it){ agentQ.unshift({...it,at:performance.now()}); while(agentQ.length>3) agentQ.pop(); } return; }
+  const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it) agentPush({...it,at:performance.now(),quiet:quietSound(),retryAt:0},true); return; }
   if(g('amore')){ const l=agentLog[agentLog.length-1]; return l?post('/api/agent-say/more',{turn:l.turn}):null; }
   const bm=g('m'), bv=g('v'), bp=g('ps'), bi=g('idle'), bs=g('stt'), bt=g('trust'), bo=g('open'), bc=g('character'), bk=g('skin'), bsw=g('sw'), bpd=g('pdel');
   const part=e.target.closest('#lookPrev [data-part], #partChips [data-part]');

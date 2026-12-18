@@ -24,12 +24,12 @@ class NudgeTest(_ServerEnv):
         N, A, D = S.Nudge, S.Ambient, S.Desk
         for k, v in dict(pending={}, last_visual=None, last_speech=None, last_kind={}, active_since=None, seen_unlock=0.0,
                          was_hot=False, was_low=False, n_quip=0, water_since=None, workout_done=set(),
-                         workout_pending=set(), shown={}, snoozed={}, skip_cool=set(), next_id=0, last_sched=None).items():
+                         workout_pending=set(), shown={}, snoozed={}, skip_cool=set(), next_id=0, last_sched=None, default_ttl=set(), held=set()).items():
             setattr(N, k, v)
-        for k, v in dict(locked=False, unlocked_at=0.0, last_lock_len=0.0, lock_since=0.0, meeting=False, ram_low=False, cpu_hot=False, events=[]).items():
+        for k, v in dict(locked=False, unlocked_at=0.0, last_lock_len=0.0, lock_since=0.0, meeting=False, phone_call=False, ram_low=False, cpu_hot=False, events=[]).items():
             setattr(A, k, v)
         A.dnd, A.dnd_due, A.fullscreen = False, 0.0, False
-        self.addCleanup(lambda: [setattr(A, k, False) for k in ("dnd", "fullscreen", "meeting", "locked")])   # (a held cue would silence later suites)
+        self.addCleanup(lambda: [setattr(A, k, False) for k in ("dnd", "fullscreen", "meeting", "locked", "phone_call")])   # (a held cue would silence later suites)
         ipc = mock.patch.object(S.Inbox, "call", return_value=None)
         self.ipc = ipc.start()
         self.addCleanup(ipc.stop)
@@ -119,14 +119,82 @@ class NudgeTest(_ServerEnv):
         self.tick(1400)                                      # a second spoken line inside 10 minutes
         self.assertFalse(self.sent()[0]["speak"])
         A.meeting = True
+        N.last_speech = None                              # a fresh speech budget: the meeting alone keeps it silent
         N.offer("welcome", "hi", True, 5000)
+        self.tick(5000)                                   # shown during the meeting, as text (#216)
+        e = self.sent()[0]
+        self.assertEqual((e["kind"], e["speak"], e["wait"], e.get("held"), e.get("keep")), ("welcome", False, None, True, True))
+
+    def test_meeting_and_call_show_nudges_as_text(self):
+        N, A = self.server.Nudge, self.server.Ambient
+        for i, cue in enumerate(("meeting", "phone_call")):
+            with self.subTest(cue=cue):
+                t = 1000 + i * 1000
+                setattr(A, cue, True)
+                N.offer("ram", "tight", True, t)
+                self.tick(t)
+                e = self.sent()[0]
+                self.assertEqual((e["kind"], e["speak"], e["wait"], e.get("held"), e.get("keep")), ("ram", False, None, True, True))
+                setattr(A, cue, False)
+                N.last_kind.clear()
+        N.offer("ram", "tight", False, 5000)
         self.tick(5000)
-        self.assertEqual(self.sent(), [])
-        self.assertIn("welcome", N.pending)
-        A.meeting = False
-        N.last_speech = 4900                              # a fresh speech budget still makes the held nudge silent
-        self.tick(5001)
-        self.assertFalse(self.sent()[0]["speak"])
+        e = self.sent()[0]
+        self.assertEqual((e["wait"], "held" in e, e.get("keep")), (600, False, True))   # not held: today's 600 s wait
+
+    def test_meeting_lifts_pending_deadlines_without_a_tick(self):
+        S, N, A = self.server, self.server.Nudge, self.server.Ambient
+        self.busy(100)
+        N.offer("ram", "tight", True, 100)                  # deadline 700, spoken
+        self.tick(100)
+        self.assertIn("ram", N.pending)
+        A.meeting = True
+        with mock.patch.object(S.Speaker, "stop"), mock.patch.object(S.Wake, "end_follow"):
+            S.quiet_edge()
+        A.meeting = False                                   # the meeting ends before any tick
+        self.assertEqual(N.pending["ram"][1:3], (False, None))
+        self.tick(5000)
+        e = self.sent()[0]
+        self.assertEqual((e["kind"], e["speak"], e["wait"]), ("ram", False, None))
+
+    def test_held_survives_the_end_of_the_meeting(self):
+        S, N, A = self.server, self.server.Nudge, self.server.Ambient
+        self.busy(100)
+        N.offer("ram", "tight", True, 100)
+        A.meeting = True
+        with mock.patch.object(S.Speaker, "stop"), mock.patch.object(S.Wake, "end_follow"):
+            S.quiet_edge()
+        A.meeting = False                                   # over before the next breakpoint
+        self.tick(5000)
+        e = self.sent()[0]
+        self.assertEqual((e["kind"], e["speak"], e.get("held")), ("ram", False, True))   # the page keeps it text only
+        self.assertNotIn("ram", N.held)
+        N.last_kind.clear()
+        N.last_visual = None
+        N.offer("ram", "tight", False, 6000)
+        self.tick(6000)
+        self.assertNotIn("held", self.sent()[0])           # a later, unheld offer is ordinary again
+
+    def test_a_tick_before_quiet_edge_cannot_expire_a_nudge(self):
+        N, A = self.server.Nudge, self.server.Ambient
+        self.busy(100)
+        N.offer("ram", "tight", True, 100)                  # deadline 700
+        A.meeting = True                                    # (Quiet.update sets this before quiet_edge runs)
+        self.busy(800)
+        self.tick(800)                                      # past the deadline, but in a meeting
+        self.assertEqual(N.pending["ram"][1:3], (False, None))
+
+    def test_meeting_keeps_newest_and_explicit_windows(self):
+        N, A = self.server.Nudge, self.server.Ambient
+        A.meeting = True
+        self.busy(100)
+        N.offer("ram", "old", True, 100)
+        N.offer("ram", "new", True, 101)
+        N.offer("workout", "w", False, 100, until=110)      # a workout window that ends at 110
+        self.busy(200)
+        self.tick(200)
+        self.assertEqual(N.pending["ram"][0], "new")
+        self.assertNotIn("workout", N.pending)              # an explicit window still ends
 
     def test_dnd_poll_keeps_last_answer_and_runs_with_proactive_off(self):
         S, A = self.server, self.server.Ambient
@@ -141,7 +209,7 @@ class NudgeTest(_ServerEnv):
 
     def test_quiet_cues_hold_until_next_breakpoint(self):
         N, A = self.server.Nudge, self.server.Ambient
-        for cue in ("dnd", "fullscreen", "meeting", "locked"):
+        for cue in ("dnd", "fullscreen", "locked"):        # (a meeting or call no longer holds: it shows text, #216)
             with self.subTest(cue=cue):
                 N.pending.clear()
                 N.last_visual = None
@@ -192,9 +260,11 @@ class NudgeTest(_ServerEnv):
         S, A = self.server, self.server.Ambient
         with mock.patch.object(S.Wake, "asleep", False), mock.patch.dict(S.CFG, {"agent_voice_mute": []}):
             A.meeting = A.dnd = A.locked = A.fullscreen = True
-            for cue, reason in (("meeting", "meeting"), ("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):
+            for cue, reason in (("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):   # these refuse first (#216)
                 self.assertEqual(S.agent_say_ready("claude"), {"speak": False, "reason": reason})
                 setattr(A, cue, False)
+            self.assertEqual(S.agent_say_ready("claude"), {"speak": True, "held": "meeting"})
+            A.meeting = False
             self.assertEqual(S.agent_say_ready("claude"), {"speak": True})
 
     def test_agent_say_asks_the_desk_with_proactive_off(self):

@@ -2052,17 +2052,14 @@ _AGENT_TURN = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,63}")
 
 
 def agent_say_ready(frm):
-    """{speak: True}, or {speak: False, reason} when the summary needn't even be written."""
+    """{speak: True}, {speak: True, held} (meeting or call: write it, show it as text only, never speak it),
+    or {speak: False, reason} when the summary needn't even be written."""
     if frm not in AGENT_NAMES:
         return {"speak": False, "reason": "bad-agent"}
     if frm in (CFG.get("agent_voice_mute") or []):
         return {"speak": False, "reason": "muted-agent"}
     if Wake.asleep:
         return {"speak": False, "reason": "hidden"}
-    if Ambient.meeting:
-        return {"speak": False, "reason": "meeting"}
-    if Ambient.phone_call:
-        return {"speak": False, "reason": "call"}
     if Ambient.dnd:
         return {"speak": False, "reason": "dnd"}
     if CFG.get("proactive"):
@@ -2074,6 +2071,10 @@ def agent_say_ready(frm):
         return {"speak": False, "reason": "locked"}
     if full:
         return {"speak": False, "reason": "fullscreen"}
+    if Ambient.meeting:                                       # (after DND, lock and fullscreen: those still refuse, #216)
+        return {"speak": True, "held": "meeting"}
+    if Ambient.phone_call:
+        return {"speak": True, "held": "call"}
     return {"speak": True}
 
 
@@ -2092,7 +2093,10 @@ def agent_say_accept(b):
         return {"accepted": False, "reason": r["reason"]}
     if not BUS.subs:
         return {"accepted": False, "reason": "no-page"}
-    BUS.pub(t="agent_say", **{"from": b["from"], "name": name, "turn": b["turn"], "text": text, "kind": b["kind"]})
+    ev = {"from": b["from"], "name": name, "turn": b["turn"], "text": text, "kind": b["kind"]}
+    if r.get("held"):
+        ev["quiet"] = True                                    # text only on the page: never spoken, then or later
+    BUS.pub(t="agent_say", **ev)
     return {"accepted": True}
 
 
@@ -3344,6 +3348,8 @@ class Nudge:
     was_hot = was_low = False
     quipped = {}                                              # last value each look quip fired for
     coding_offered = 0.0                                      # the coding_since a coding quip was offered for
+    default_ttl = set()                                       # kinds waiting on the default 600 s deadline: a meeting lifts it (#216)
+    held = set()                                              # kinds held by a meeting or call: text only on the page, even after it
 
     @classmethod
     def offer(cls, kind, text, spoken, t=None, until="default", peer=None):
@@ -3351,7 +3357,18 @@ class Nudge:
         deadline = (None if kind in ("break", "water") else t + 600) if until == "default" else until
         with cls.lock:
             cls.pending.pop(kind, None)                       # newest wins
+            (cls.default_ttl.add if until == "default" else cls.default_ttl.discard)(kind)
+            (cls.held.add if quiet() else cls.held.discard)(kind)
+            if quiet() and until == "default":
+                deadline = None                               # held by a meeting or call: no expiry while it lasts (#216)
             cls.pending[kind] = (text, spoken and not quiet(), deadline, peer)
+
+    @classmethod
+    def hold_for_quiet(cls):
+        """A meeting or call: nothing pending speaks, and nothing on the default deadline expires. Call with cls.lock held."""
+        for kind, v in list(cls.pending.items()):
+            cls.pending[kind] = (v[0], False, None if kind in cls.default_ttl else v[2]) + tuple(v[3:])
+            cls.held.add(kind)
 
     @staticmethod
     def missed(path, since, until):
@@ -3537,11 +3554,13 @@ class Nudge:
             cls.pending.pop("host", None)
         if "news" in cls.pending and not Ambient.news_ok():            # switched off, or the plugin gone, while it waited
             cls.pending.pop("news", None)
+        if quiet():
+            cls.hold_for_quiet()                                       # (before the stale sweep: a tick can beat quiet_edge)
         for k in [k for k, v in cls.pending.items() if v[2] is not None and t > v[2]]:
             del cls.pending[k]                                      # gone stale while it waited
             if k == "workout":
                 cls.workout_pending.clear()
-        if not cls.pending or Ambient.locked or Ambient.dnd or Ambient.fullscreen or Ambient.meeting or Ambient.phone_call:
+        if not cls.pending or Ambient.locked or Ambient.dnd or Ambient.fullscreen:   # (a meeting or call shows it as text, #216)
             return
         at_break = (Ambient.unlocked_at and t - Ambient.unlocked_at <= 10) or (Desk.last_switch and t - Desk.last_switch <= 10) \
             or (Desk.last_event > 0 and t - Desk.last_event >= 20)
@@ -3562,6 +3581,11 @@ class Nudge:
         if speak:
             cls.last_speech = t
         event = dict(t="nudge", kind=kind, text=text, speak=speak, wait=None if deadline is None else max(0, deadline - t))
+        if kind in cls.default_ttl:
+            event["keep"] = True                                       # (the page lifts its wait when a meeting starts)
+        if quiet() or kind in cls.held:
+            event["held"] = True                                       # text only, even if the page hasn't seen the meeting, or it ended
+        cls.held.discard(kind)
         if kind in ("break", "water", "workout"):
             event["id"] = cls.next_id
             cls.shown[kind] = (cls.next_id, text, deadline)
@@ -10439,9 +10463,7 @@ def quiet_edge():
     if ls and Listen.lock.locked():
         ls.stop(cancel=True)
     with Nudge.lock:
-        for kind, (text, spoken, deadline, peer) in Nudge.pending.items():
-            if spoken:
-                Nudge.pending[kind] = (text, False, deadline, peer)
+        Nudge.hold_for_quiet()
 
 
 def phone_call_sync():
@@ -13173,8 +13195,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(agent_say_accept(b))
             if p == "/api/agent-say/check":          # full token only: this agent still may speak, and `agent-say held` exits 0; anything else is stop
                 b = json.loads(self._body() or b"{}")
-                ok = isinstance(b, dict) and agent_say_ready(b.get("from"))["speak"]
-                return self._json({"go": bool(ok) and agent_say_run(["held"], 3)})
+                r = agent_say_ready(b.get("from")) if isinstance(b, dict) else {"speak": False}
+                if isinstance(b, dict) and b.get("text") is True:   # held text only: today's refusals, never speech (#216)
+                    return self._json({"go": bool(r["speak"])})
+                if r.get("held"):                                # (a meeting or call never speaks: the page shows it as text)
+                    return self._json({"go": False, "held": True})
+                return self._json({"go": bool(r["speak"]) and agent_say_run(["held"], 3)})
             if p == "/api/agent-say/more":           # full token only
                 b = json.loads(self._body() or b"{}")
                 turn = b.get("turn") if isinstance(b, dict) else None

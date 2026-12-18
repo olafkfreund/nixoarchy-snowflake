@@ -451,7 +451,7 @@ class MeetingQuietTest(_ServerEnv):
         s.CFG["proactive"] = True
         with mock.patch.multiple(a, locked=False, dnd=False, fullscreen=False, unlocked_at=30), \
                 mock.patch.multiple(n, last_visual=None, last_speech=None, last_kind={}, skip_cool=set(),
-                                    watch=mock.Mock()):
+                                    default_ttl=set(), held=set(), watch=mock.Mock()):
             n.offer("ram", "Before quiet", True, t=10)
             self.legacy.touch()
             s.Quiet.poll_once()
@@ -463,4 +463,4 @@ class MeetingQuietTest(_ServerEnv):
                     n.last_visual = n.last_speech = None
                     n.tick(mono=31)
                     self.publish.assert_any_call(t="nudge", kind=kind, text=line, speak=False,
-                                                 wait=579 if kind == "ram" else 589)
+                                                 wait=None, keep=True, held=True)   # (a meeting lifted their deadlines, #216)

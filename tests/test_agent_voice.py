@@ -211,7 +211,16 @@ class AgentEndpointsTest(_ServerEnv):
         with mock.patch.object(s.Wake, "asleep", True):
             self.assertEqual(s.agent_say_ready("claude")["reason"], "hidden")
         with mock.patch.object(s.Ambient, "meeting", True):
-            self.assertEqual(s.agent_say_ready("claude")["reason"], "meeting")
+            self.assertEqual(s.agent_say_ready("claude"), {"speak": True, "held": "meeting"})     # written, shown as text (#216)
+        with mock.patch.object(s.Ambient, "phone_call", True):
+            self.assertEqual(s.agent_say_ready("claude"), {"speak": True, "held": "call"})
+        for cue, reason in (("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):   # still refused, meeting or not
+            for meeting in (False, True):
+                with mock.patch.dict(s.CFG, {"proactive": True}), mock.patch.object(s.Ambient, cue, True), \
+                        mock.patch.object(s.Ambient, "meeting", meeting):
+                    self.assertEqual(s.agent_say_ready("claude"), {"speak": False, "reason": reason}, (cue, meeting))
+        with mock.patch.object(s.Ambient, "meeting", True), mock.patch.object(s.Wake, "asleep", True):
+            self.assertEqual(s.agent_say_ready("claude")["reason"], "hidden")
         self.assertFalse(s.agent_say_ready("x")["speak"])
 
     def test_accept_publishes_and_each_reason(self):
@@ -225,11 +234,21 @@ class AgentEndpointsTest(_ServerEnv):
         s.CFG["agent_voice_mute"] = []
         with mock.patch.object(s.Wake, "asleep", True):
             self.assertEqual(self.post("/api/agent-say", self.body())[0]["reason"], "hidden")
-        with mock.patch.object(s.Ambient, "meeting", True):
-            self.assertEqual(self.post("/api/agent-say", self.body())[0]["reason"], "meeting")
         with mock.patch.object(s.BUS, "subs", []):
             self.assertEqual(self.post("/api/agent-say", self.body())[0]["reason"], "no-page")
         self.assertFalse(self.events)
+
+    def test_meeting_and_call_publish_text_only(self):
+        s = self.server
+        self.assertEqual(self.post("/api/agent-say", self.body())[0], {"accepted": True})
+        self.assertNotIn("quiet", self.events[-1])                                         # not held: spoken as today
+        for cue in ("meeting", "phone_call"):
+            with mock.patch.object(s.Ambient, cue, True):
+                self.assertEqual(self.post("/api/agent-say", self.body())[0], {"accepted": True}, cue)
+            self.assertIs(self.events[-1]["quiet"], True, cue)
+        with mock.patch.dict(s.CFG, {"proactive": True}), mock.patch.object(s.Ambient, "meeting", True), \
+                mock.patch.object(s.Ambient, "dnd", True):
+            self.assertEqual(self.post("/api/agent-say", self.body())[0]["reason"], "dnd")
 
     def test_bad_input_and_secret(self):
         for kw in ({"from": "bob"}, {"kind": "long"}, {"turn": "../x"}, {"turn": 5}, {"name": 5},
@@ -255,10 +274,35 @@ class AgentEndpointsTest(_ServerEnv):
             self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
             s.CFG["agent_voice_mute"] = []
             with mock.patch.object(s.Ambient, "meeting", True):
-                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
+                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False, "held": True})
+            with mock.patch.object(s.Ambient, "phone_call", True):
+                self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False, "held": True})
             with mock.patch.object(s.Wake, "asleep", True):
                 self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0], {"go": False})
             self.assertEqual(run.call_count, 1)
+
+    def test_check_text_mode_never_speaks(self):
+        s = self.server
+        text = lambda frm="claude": self.post("/api/agent-say/check", {"from": frm, "text": True})[0]
+        with mock.patch.object(s, "agent_say_run", return_value=True) as run:
+            self.assertEqual(text(), {"go": True})
+            for cue in ("meeting", "phone_call"):
+                with mock.patch.object(s.Ambient, cue, True):
+                    self.assertEqual(text(), {"go": True}, cue)
+            for cue in ("dnd", "locked", "fullscreen"):
+                with mock.patch.dict(s.CFG, {"proactive": True}), mock.patch.object(s.Ambient, cue, True), \
+                        mock.patch.object(s.Ambient, "meeting", True):
+                    self.assertEqual(text(), {"go": False}, cue)
+            with mock.patch.dict(s.CFG, {"proactive": False}), mock.patch.object(s.Ambient, "meeting", True), \
+                    mock.patch.object(s.Desk, "locked", return_value=False), \
+                    mock.patch.object(s.Desk, "ask", return_value={"fullscreen": 2}):
+                self.assertEqual(text(), {"go": False})                                    # the desk is asked with sensing off
+            with mock.patch.object(s.Wake, "asleep", True):
+                self.assertEqual(text(), {"go": False})
+            s.CFG["agent_voice_mute"] = ["claude"]
+            self.assertEqual(text(), {"go": False})
+            self.assertEqual(text("bob"), {"go": False})
+            run.assert_not_called()
 
     def test_more_validates_turn(self):
         s = self.server

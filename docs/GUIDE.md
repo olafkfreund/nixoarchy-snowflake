@@ -272,7 +272,7 @@ still answers when you ask him something, and “hey Nixi” is paused.
 
 ### Quiet in meetings and calls
 
-He goes quiet on his own whenever any of four signals is active: Meeting Mode is on, a MeetingAI recording is running (even if paused), a calendar meeting is in progress (when calendar awareness is on), or a phone or HFP call is active. Only sound stops — his replies and notifications still show as text, and nothing held back is spoken afterwards. The chip shows `Quiet: meeting`, `Quiet: recording`, or `Quiet: call`. The wake word ("Hey Nixi") pauses while you are in a meeting or call, though push-to-talk still works. For a meeting nothing detects automatically, turn Meeting Mode on by hand and it stays on until you turn it off. No **Desktop companion** opt-in is needed for any of this.
+He goes quiet on his own whenever any of four signals is active: Meeting Mode is on, a MeetingAI recording is running (even if paused), a calendar meeting is in progress (when calendar awareness is on), or a phone or HFP call is active. Only sound stops — his replies, notifications, reminders and the summaries your coding agents send all still show as text while the meeting or call lasts, one at a time, and none of them is spoken, then or afterwards. Under do-not-disturb, a locked screen or a fullscreen app they wait, as before. The chip shows `Quiet: meeting`, `Quiet: recording`, or `Quiet: call`. The wake word ("Hey Nixi") pauses while you are in a meeting or call, though push-to-talk still works. For a meeting nothing detects automatically, turn Meeting Mode on by hand and it stays on until you turn it off. No **Desktop companion** opt-in is needed for any of this.
 
 ## Your phone
 

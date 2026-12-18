@@ -836,12 +836,15 @@ class Calls(_Phone4):
         s = self.server
         s.Ambient.phone_call = True
         self.assertFalse(s.mail_may_speak())
-        self.assertEqual(s.agent_say_ready("claude"), {"speak": False, "reason": "call"})
+        self.assertEqual(s.agent_say_ready("claude"), {"speak": True, "held": "call"})   # text only (#216)
         s.Nudge.pending.clear()
         s.Nudge.offer("break", "x", True)
         with mock.patch.object(s.BUS, "pub") as pub:
             s.Nudge.tick()
-        pub.assert_not_called()
+        for c in pub.call_args_list:                           # a call shows reminders as text, never spoken (#216)
+            ev = next(x for x in c.args if isinstance(x, dict))
+            self.assertFalse(ev.get("speak"))
+            self.assertTrue(ev.get("held"))
         s.Nudge.pending.clear()
 
     def test_flux_call_row_marked_before_redaction_not_with_old_flux(self):
