@@ -229,6 +229,8 @@ None yet.
 
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py` → `2/2 files passed` (run=20, run=30)
 - 1 red: `run_tests.py test_agent_voice.py test_nudge.py` with the new tests on the unchanged server (scratch worktree at 742817d) → `0/2 files passed`: test_check_text_mode_never_speaks, test_meeting_and_call_publish_text_only, test_ready_reasons, test_agent_say_quiet_reasons_keep_priority FAIL
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_nudge.py test_meeting_quiet.py test_agent_voice.py` → `3/3 files passed` (run=34, run=19, run=20)
+- 2 red: `run_tests.py test_nudge.py test_meeting_quiet.py` with the new tests on the step-1 server (scratch worktree at 1aad441) → `FAILED (failures=1, errors=5)`: nothing sent in a meeting (IndexError), the nudge expires before quiet_edge (KeyError), deadlines not lifted by quiet_edge (FAIL); test_meeting_quiet errors only on the missing default_ttl attribute
 
 ## Review triage
 

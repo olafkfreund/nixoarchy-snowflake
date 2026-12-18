@@ -3348,6 +3348,7 @@ class Nudge:
     was_hot = was_low = False
     quipped = {}                                              # last value each look quip fired for
     coding_offered = 0.0                                      # the coding_since a coding quip was offered for
+    default_ttl = set()                                       # kinds waiting on the default 600 s deadline: a meeting lifts it (#216)
 
     @classmethod
     def offer(cls, kind, text, spoken, t=None, until="default", peer=None):
@@ -3355,7 +3356,16 @@ class Nudge:
         deadline = (None if kind in ("break", "water") else t + 600) if until == "default" else until
         with cls.lock:
             cls.pending.pop(kind, None)                       # newest wins
+            (cls.default_ttl.add if until == "default" else cls.default_ttl.discard)(kind)
+            if quiet() and until == "default":
+                deadline = None                               # held by a meeting or call: no expiry while it lasts (#216)
             cls.pending[kind] = (text, spoken and not quiet(), deadline, peer)
+
+    @classmethod
+    def hold_for_quiet(cls):
+        """A meeting or call: nothing pending speaks, and nothing on the default deadline expires. Call with cls.lock held."""
+        for kind, v in list(cls.pending.items()):
+            cls.pending[kind] = (v[0], False, None if kind in cls.default_ttl else v[2]) + tuple(v[3:])
 
     @staticmethod
     def missed(path, since, until):
@@ -3541,11 +3551,13 @@ class Nudge:
             cls.pending.pop("host", None)
         if "news" in cls.pending and not Ambient.news_ok():            # switched off, or the plugin gone, while it waited
             cls.pending.pop("news", None)
+        if quiet():
+            cls.hold_for_quiet()                                       # (before the stale sweep: a tick can beat quiet_edge)
         for k in [k for k, v in cls.pending.items() if v[2] is not None and t > v[2]]:
             del cls.pending[k]                                      # gone stale while it waited
             if k == "workout":
                 cls.workout_pending.clear()
-        if not cls.pending or Ambient.locked or Ambient.dnd or Ambient.fullscreen or Ambient.meeting or Ambient.phone_call:
+        if not cls.pending or Ambient.locked or Ambient.dnd or Ambient.fullscreen:   # (a meeting or call shows it as text, #216)
             return
         at_break = (Ambient.unlocked_at and t - Ambient.unlocked_at <= 10) or (Desk.last_switch and t - Desk.last_switch <= 10) \
             or (Desk.last_event > 0 and t - Desk.last_event >= 20)
@@ -3566,6 +3578,10 @@ class Nudge:
         if speak:
             cls.last_speech = t
         event = dict(t="nudge", kind=kind, text=text, speak=speak, wait=None if deadline is None else max(0, deadline - t))
+        if kind in cls.default_ttl:
+            event["keep"] = True                                       # (the page lifts its wait when a meeting starts)
+        if quiet():
+            event["held"] = True                                       # text only, even if the page hasn't seen the meeting yet
         if kind in ("break", "water", "workout"):
             event["id"] = cls.next_id
             cls.shown[kind] = (cls.next_id, text, deadline)
@@ -10443,9 +10459,7 @@ def quiet_edge():
     if ls and Listen.lock.locked():
         ls.stop(cancel=True)
     with Nudge.lock:
-        for kind, (text, spoken, deadline, peer) in Nudge.pending.items():
-            if spoken:
-                Nudge.pending[kind] = (text, False, deadline, peer)
+        Nudge.hold_for_quiet()
 
 
 def phone_call_sync():
