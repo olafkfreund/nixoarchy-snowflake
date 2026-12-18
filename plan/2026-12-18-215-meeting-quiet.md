@@ -266,6 +266,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - Step 2: Codex also updated the Flux reconnect ring test in tests/test_phone.py (a ring during a call stays silent, and its callback stays deduplicated), and made `Nudge.lock` an RLock held at every `Nudge.pending` write, so the edge's flag clear cannot race the Ambient thread.
 - Step 4: the manager also updated three older GUIDE lines (the quiet list, and the tie row in Settings and in the config table) that described the narrower old meeting signal.
 - Review fixes (claude-diff r1): MeetingAI's recording flag now holds through two failed or unknown polls, and an explicit `false` still ends it at once. This changes the spec's "a failed read is false" for this one signal: a single slow reply must not end quiet mid-recording. `meetingai.recording()` returns `None` when the state is unknown. While quiet, the page chip always shows the Quiet label, so short chip messages wait until quiet ends. The "sense blocked" test now runs the real calendar fetch path.
+- Ring (owner decision on claude-diff r1 F1/F2, "announce only if free"): a phone that is only ringing no longer counts as a call (`phone_call_in_progress()`: a Flux call that is not plain ringing or is waiting, or an HFP call that is neither incoming nor disconnected). So a ring is announced and its tone plays when you're free. In a meeting, a recording or an answered call, both stay silent, and a playing ring tone stops when quiet starts. Codex also updated tests/test_call.py for this.
 
 ## Evidence
 
@@ -282,6 +283,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - O6: tests/test_meeting_quiet.py
 - O8: tests/test_meeting_quiet.py
 - 4: docs/GUIDE.md
+- O4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py` → 12/12 files passed (after the ring change)
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py test_settings_fit.py` → 13/13 files passed (after the claude-diff r1 fixes)
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py` (the r1 tests on ec8523f) → FAILED (failures=5, errors=2); FAIL 3 (chip cases)
 - 3: 1f1d0cd

@@ -9961,7 +9961,7 @@ class Ring:
 
     @staticmethod
     def allowed():
-        return (bool(CFG.get("phone_on")) and Desk.locked() is False and not Ambient.meeting
+        return (bool(CFG.get("phone_on")) and Desk.locked() is False and not quiet()
                 and not phone_meeting_now() and not Ambient.dnd and not Wake.asleep and audio_player_cmd(RING_RATE) is not None)
 
     @classmethod
@@ -9984,9 +9984,10 @@ class Ring:
             if cls.allowed():
                 try:
                     p = make_player(RING_RATE)
-                    p.stdin.write(ring_pcm())
+                    if not quiet() and not ev.is_set():
+                        p.stdin.write(ring_pcm())
                     p.stdin.close()
-                    while p.poll() is None and not ev.wait(.05):
+                    while p.poll() is None and not quiet() and not ev.wait(.05):
                         pass
                     if p.poll() is None:
                         p.kill()
@@ -10418,13 +10419,22 @@ def quiet_edge():
 
 
 def phone_call_sync():
-    """Follow a phone or HFP call and enter quiet immediately on the call edge."""
+    """Keep ongoing calls quiet while an initial incoming ring can still sound."""
     with Quiet.lock:
-        now = bool(CFG.get("phone_on")) and (Phone.call_active or Hfp.any_call())
+        now = bool(CFG.get("phone_on")) and phone_call_in_progress()
         if now == Ambient.phone_call:
             return
         Ambient.phone_call = now
         Quiet.update(Ambient.meeting, Ambient.recording, phone_changed=True)
+
+
+def phone_call_in_progress():
+    # Flux can show the waiting caller instead of the call already in progress.
+    if any(not isinstance(call, dict) or call.get("state") != "ringing" or call.get("waiting")
+           for d in Phone.devices() if (call := d.get("call"))):
+        return True
+    with Hfp.lock:
+        return any(call["state"] not in ("incoming", "disconnected") for call in Hfp.calls.values())
 
 
 def phone_may_announce():

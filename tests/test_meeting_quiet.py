@@ -186,13 +186,83 @@ class MeetingQuietTest(_ServerEnv):
         s.CFG["phone_on"] = True
         s.Ambient.meeting, s.Ambient.quiet = True, "meeting"
         listen = mock.Mock()
-        with mock.patch.object(s, "Phone", mock.Mock(call_active=True)), \
+        with mock.patch.object(s, "Phone", mock.Mock(call_active=True, devices=lambda: [{"call": {"state": "talking"}}])), \
                 mock.patch.multiple(s.Listen, current=listen, lock=mock.Mock(locked=lambda: True)):
             s.phone_call_sync()
             s.phone_call_sync()
         self.assertEqual(s.Ambient.quiet, "call")
         listen.stop.assert_called_once_with(cancel=True)
         s.Wake.end_follow.assert_called_once_with("cancel")
+
+    def test_ringing_announcement_and_tone_only_when_free(self):
+        s = self.server
+        s.CFG.update(phone_on=True, proactive=True)
+        phone, hfp = s.phone.Phone(), s.hfp.Hfp()
+        ring = {"state": "ringing", "caller": "Anna", "since": 1}
+        pixel = {"id": "pixel", "name": "Pixel", "paired": True, "call": ring}
+        with mock.patch.multiple(s, Phone=phone, Hfp=hfp, audio_player_cmd=mock.Mock(return_value=["fake-player"]),
+                                 tts_engine=mock.Mock(return_value="local")), \
+                mock.patch.object(s.Desk, "locked", return_value=False), mock.patch.object(s.Wake, "asleep", False), \
+                mock.patch.object(s.Ambient, "dnd", False):
+            for case, meeting, recording, devices, hfp_states, reason in (
+                ("free", False, False, [pixel], [], None),
+                ("HFP incoming", False, False, [pixel], ["incoming"], None),
+                ("meeting", True, False, [pixel], [], "meeting"),
+                ("recording", False, True, [pixel], [], "recording"),
+                ("Flux answered", False, False, [pixel, {"paired": True, "call": {"state": "talking"}}], [], "call"),
+                ("Flux waiting", False, False, [{**pixel, "call": {**ring, "waiting": True}}], [], "call"),
+                ("HFP answered", False, False, [pixel], ["incoming", "active"], "call"),
+                ("HFP held", False, False, [pixel], ["incoming", "held"], "call"),
+            ):
+                with self.subTest(case=case):
+                    phone.snap = {"approvals": [], "devices": devices}
+                    hfp.calls = {str(i): {"state": state} for i, state in enumerate(hfp_states)}
+                    if meeting:
+                        self.legacy.touch()
+                    else:
+                        self.legacy.unlink(missing_ok=True)
+                    s.Ambient.recording = recording
+                    s.Quiet.poll_once()
+                    s.phone_call_sync()
+                    s.Speaker.todo.clear()
+                    s.phone_on_call(("call", "pixel", 1), ring)
+                    self.assertEqual(s.Ambient.situation()["quiet"], reason)
+                    self.assertEqual(s.Ambient.phone_call, reason == "call")
+                    self.assertEqual(s.Ring.allowed(), reason is None)
+                    self.assertEqual([item[2] for item in s.Speaker.todo],
+                                     ["Anna is calling on your Pixel"] if reason is None else [])
+
+    def test_playing_ring_stops_on_meeting_or_answered_edge(self):
+        s = self.server
+        s.CFG["phone_on"] = True
+        phone = s.phone.Phone()
+        with mock.patch.multiple(s, Phone=phone, audio_player_cmd=mock.Mock(return_value=["fake-player"])), \
+                mock.patch.object(s.Desk, "locked", return_value=False), mock.patch.object(s.Wake, "asleep", False), \
+                mock.patch.object(s.Ambient, "dnd", False), mock.patch.object(s.Speaker, "idle", return_value=True):
+            for reason in ("meeting", "call"):
+                with self.subTest(reason=reason):
+                    started, killed, stop = threading.Event(), threading.Event(), threading.Event()
+                    proc = mock.Mock()
+                    proc.stdin.write.side_effect = lambda data: started.set()
+                    proc.poll.side_effect = lambda: 0 if killed.is_set() else None
+                    proc.kill.side_effect = killed.set
+                    with mock.patch.object(s, "make_player", return_value=proc), \
+                            concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
+                        future = worker.submit(s.Ring._loop, stop)
+                        try:
+                            self.assertTrue(started.wait(2))
+                            if reason == "meeting":
+                                self.legacy.touch()
+                                s.Quiet.poll_once()
+                            else:
+                                phone.snap = {"approvals": [], "devices": [{"paired": True, "call": {"state": "talking"}}]}
+                                s.phone_call_sync()
+                            self.assertTrue(killed.wait(1), f"ring kept playing on the {reason} edge")
+                        finally:
+                            stop.set()
+                            future.result(timeout=2)
+                            self.legacy.unlink(missing_ok=True)
+                            s.Quiet.poll_once()
 
     def test_calendar_opt_in_and_reason_precedence(self):
         s = self.server

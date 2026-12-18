@@ -271,6 +271,8 @@ class Wiring(Calls):
             self.assertTrue(s.Ring.allowed())
             with mock.patch.object(s.Ambient, "dnd", True):
                 self.assertFalse(s.Ring.allowed())
+            with mock.patch.object(s.Ambient, "phone_call", True):
+                self.assertFalse(s.Ring.allowed())  # #215: call waiting stays silent.
             with mock.patch.object(s.Desk, "locked", lambda: None):
                 self.assertFalse(s.Ring.allowed())
 
@@ -302,7 +304,7 @@ class Wiring(Calls):
     def test_hfp_only_call_quiets_him(self):
         s = self.s
         self.phone.call_active = False
-        self.hfp.any_call = lambda: True               # (mock reserves the name any_call)
+        self.host(state="active")
         with mock.patch.object(s.Ambient, "phone_call", False), mock.patch.object(s.Speaker, "stop") as stop, \
                 mock.patch.object(s.Wake, "end_follow"):
             s.phone_call_sync()

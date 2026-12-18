@@ -749,12 +749,17 @@ class Calls(_Phone4):
     def ring(self, caller="Anna", state="ringing", since=1):
         return ("call", "pixel", since), {"state": state, "caller": caller, "number": "123", "since": since}
 
-    def test_new_ringing_record_stops_speech_and_followup(self):
+    def test_answering_a_ring_stops_speech_and_followup(self):
         s = self.server
         ls = mock.Mock()
         self.phone.call_active = True
+        self.phone._devices[0]["call"] = {"state": "ringing"}
+        s.phone_call_sync()
+        self.assertFalse(s.Ambient.phone_call)  # #215: an initial ring can still sound.
+        self.stop.assert_not_called()
+        self.phone._devices[0]["call"]["state"] = "talking"
         with mock.patch.object(s.Listen, "current", ls), mock.patch.object(s.Listen, "lock", mock.Mock(locked=lambda: True)):
-            s.phone_state()
+            s.phone_call_sync()
         self.assertTrue(s.Ambient.phone_call)
         self.assertFalse(s.Ambient.meeting)                           # (the tie look is not his to wear)
         self.stop.assert_called_once_with()
@@ -762,10 +767,11 @@ class Calls(_Phone4):
         ls.stop.assert_called_once_with(cancel=True)
         self.assertTrue(s.Ambient.situation()["phone_call"])
         self.assertFalse(s.Wake.should_run())                         # (wake is held while it lasts)
-        s.phone_state()                                               # (no second edge)
+        s.phone_call_sync()                                           # (no second edge)
         self.stop.assert_called_once_with()
         self.phone.call_active = False
-        s.phone_state()
+        self.phone._devices[0].pop("call")
+        s.phone_call_sync()
         self.assertFalse(s.Ambient.phone_call)
 
     def test_ringing_is_announced_in_the_normal_voice_outside_a_call(self):
@@ -773,7 +779,8 @@ class Calls(_Phone4):
         s.Ambient.phone_call = True
         s.phone_on_call(*self.ring())
         self.say.assert_not_called()  # #215: quiet suppresses a ring announcement during a call.
-        s.Ambient.phone_call = False
+        self.phone._devices[0]["call"] = {"state": "ringing"}
+        s.phone_call_sync()
         s.phone_on_call(*self.ring())
         self.assertEqual(self.say.call_args.args[0], "Anna is calling on your Pixel")
         self.assertEqual(self.say.call_args.args[2:], (None, False, None))
@@ -897,6 +904,7 @@ class CallRecords(_FluxCase, _PhoneEnv):
         s.CFG.update(phone_on=True, proactive=True)
         self.say = mock.patch.object(s.Speaker, "say").start()
         for p in (mock.patch.object(s.Speaker, "stop"), mock.patch.object(s.Wake, "end_follow"), mock.patch.object(s.BUS, "pub"),
+                  mock.patch.object(s.Ring, "follow"),
                   mock.patch.object(s.Speaker, "available", return_value=True), mock.patch.object(s.Desk, "locked", return_value=False),
                   mock.patch.object(s.Ambient, "meeting", False), mock.patch.object(s.Ambient, "dnd", False),
                   mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "phone_call", False),
@@ -912,19 +920,26 @@ class CallRecords(_FluxCase, _PhoneEnv):
 
     def test_call_present_at_startup_not_announced_and_a_reconnect_does_not_repeat(self):
         s = self.server
+        def snapshot_call():
+            return next((d.get("call") for d in self.client.devices() if d.get("call")), {})
+
         self.flux.push_state(snapshot([device(call={"state": "ringing", "caller": "Anna", "since": 1})]))
-        self.assertTrue(wait_for(lambda: s.Ambient.phone_call))
+        self.assertTrue(wait_for(lambda: snapshot_call().get("since") == 1 and not self.client._first))
+        self.assertFalse(s.Ambient.phone_call)
         self.say.assert_not_called()
         self.flux.push_state(snapshot([device(call={"state": "ringing", "caller": "Bob", "since": 2})]))
-        self.assertTrue(wait_for(lambda: self.client.on_call.call_count == 1))
+        self.assertTrue(wait_for(lambda: self.say.call_count == 1))
+        self.assertIn("Bob is calling", self.say.call_args.args[0])  # #215: announce a ring while free.
         self.flux.close_client()
         self.assertTrue(wait_for(lambda: self.flux.accepted == 2, 3))
         self.flux.push_state(snapshot([device(call={"state": "ringing", "caller": "Bob", "since": 2})]))
-        self.assertTrue(wait_for(lambda: self.client.connected and s.Ambient.phone_call))
-        self.flux.push_state(snapshot([device()]))                    # the call ends: the quiet ends
+        self.assertTrue(wait_for(lambda: self.client.connected and snapshot_call().get("since") == 2))
+        self.flux.push_state(snapshot([device(call={"state": "talking", "caller": "Bob", "since": 2})]))
+        self.assertTrue(wait_for(lambda: s.Ambient.phone_call))
+        self.flux.push_state(snapshot([device()]))
         self.assertTrue(wait_for(lambda: not s.Ambient.phone_call))
         self.assertEqual(self.client.on_call.call_count, 1)
-        self.say.assert_not_called()  # #215: the ring stayed silent while call quiet was active.
+        self.assertEqual(self.say.call_count, 1)
 
 
 class Messages(_PhoneEnv):
