@@ -46,7 +46,8 @@ Approved decisions (intent revision 2, spec revision 3, 2026-12-18):
   keep cap 3, 120 s stale and no replacement. Replay is held only in a meeting. When a
   meeting starts, queued entries become held and only the newest per agent is kept.
 - Held text (summaries and nudges) is only taken off its queue when the caption is
-  visible: not while `body` matches `.bar,.pnl,.appr`.
+  visible: not while `body` matches `.bar,.pnl,.appr,.peek`. In idle peek it calls
+  `restore()` first and shows on a later tick.
 - Pacing: a held summary waits for `notifyAt` and `notifyIdle()` and sets
   `notifyAt=ts+max(6000,len*60)`. A row behind it goes to the shell as any row does today.
 - Nudges: the server stops holding for meeting and call; default deadlines are removed on
@@ -104,7 +105,9 @@ repository read, and the page steps edit the same code in sequence.
    (:3540), when `quiet()`, set deadline `None` for pending kinds in `default_ttl` (so a
    tick that sees `Ambient.meeting` before `quiet_edge` takes the lock cannot expire
    them, codex-plan r3 F2); drop `Ambient.meeting` and `Ambient.phone_call` from the
-   hold at :3544; the event (:3564) adds `keep=True` when the kind is in `default_ttl`. Tests in
+   hold at :3544; the event (:3564) adds `keep=True` when the kind is in `default_ttl`
+   and `held=True` when `quiet()` at publish time, so the page knows even if the
+   `situation` event comes after it (codex-plan r4 F4). Tests in
    tests/test_nudge.py: in a meeting and in a call a nudge is sent with `speak=False`,
    `wait=None`, `keep=True`; a nudge pending when `quiet_edge` runs keeps no deadline and
    is sent after the meeting ends with no tick during it, `speak=False`; a nudge whose
@@ -127,13 +130,19 @@ repository read, and the page steps edit the same code in sequence.
    same `from`, then is pushed; the cap of 3 counts and trims only ordinary entries.
    :6409 (replay): build the copy with `quiet: quietSound()` and pass it to `agentPush`
    at the front instead of `agentQ.unshift` plus its own trim. :3567-3596 (`agentTick`):
-   the `AGENT_STALE` drop (:3577) skips held entries; a held head entry may start when
-   `(quietShow()||!quietNow())&&now>=notifyAt&&notifyIdle()&&!document.body.matches('.bar,.pnl,.appr')`
-   (:3578, :3582; `agentTick`'s clock is `now`); it then posts `/api/agent-say/check`
-   with `{from, text: true}` under the existing `agentCheck` guard, and on anything but
-   `go: true` leaves the entry queued (not dropped) for a later tick; on `go` it takes
-   the text-only branch (:3583) and sets `notifyAt=now+Math.max(6000,e.text.length*60)`;
-   ordinary entries keep today's checks. :3880-3886 (`onSituation`, the meeting-quiet
+   the `AGENT_STALE` drop (:3577) skips held entries. A helper `heldReady()` is
+   `(quietShow()||!quietNow())&&performance.now()>=notifyAt&&notifyIdle()&&!document.body.matches('.bar,.pnl,.appr,.peek')`.
+   When the first queued entry is held: if only `.peek` stands in the way, call
+   `restore(15000,false)` and return; otherwise, when `heldReady()`, pick the first held
+   entry whose `retryAt` (default 0) has passed, so one refused agent never blocks the
+   others (codex-plan r4 F3); post `/api/agent-say/check` with `{from, text: true}`
+   under the existing `agentCheck` guard; on anything but `go: true` set
+   `retryAt=performance.now()+5000` and leave it queued. After the answer, show it only
+   if it is still in `agentQ` (same object) and `heldReady()` still holds; otherwise
+   leave it queued (codex-plan r4 F1). On showing: remove it from `agentQ`, take the
+   text-only branch (:3583), and set
+   `notifyAt=performance.now()+Math.max(6000,e.text.length*60)` from that moment.
+   Ordinary entries keep today's checks. :3880-3886 (`onSituation`, the meeting-quiet
    edge): after marking `agentQ` entries held, keep only the newest held entry per
    `from` (codex-plan r3 F3). Tests in tests/meeting_quiet_fit.mjs (count
    `/api/agent-say/check`, `__sayFetches`, `__ttsFetches`, `__oscStarts`, `__bufStarts`,
@@ -143,8 +152,13 @@ repository read, and the page steps edit the same code in sequence.
    show one at a time ≥ 6 s apart and the first claude never; a notification row
    arriving mid-summary is not drawn over it; two ordinary summaries from one agent
    queued before a meeting starts leave only the newer one shown; with `body.pnl` set a
-   held summary stays queued, and shows once the panel closes; a text `/check` answering
-   `go: false` (stubbed) keeps it queued and silent; not in a meeting a fresh summary
+   held summary stays queued, and shows once the panel closes; in idle peek
+   (`setIdle('peek')`) `restore()` runs and the caption is rendered visible (computed
+   `display`, not just `textContent`); a text `/check` answering `go: false` once, then
+   `go: true`, gives exactly one silent display; with claude refused (muted) and codex
+   allowed, codex shows and claude stays queued; a deferred text `/check` answer during
+   which a panel opens, DND starts, or a newer claude entry replaces the head, shows
+   nothing until the conditions hold again; not in a meeting a fresh summary
    calls the speech `/check` once and speaks, a 121 s old one is dropped, and a replay
    is spoken. Revise the #215 fixture (tests/meeting_quiet_fit.mjs:200-219), which sets
    `notifyAt` 3 s ahead and expects the summary at 350 ms: assert it waits before
@@ -159,13 +173,16 @@ repository read, and the page steps edit the same code in sequence.
 4. app/static/index.html:3880-3886 (`onSituation`, the meeting-quiet edge): also set
    `until=Infinity` on `nudgeQ` entries with `keep`. :3846-3847 (`nudgeDrain`) and :3837
    (`remAllowed`): block on `quietNow()&&!quietShow()` instead of `quietNow()`;
-   `nudgeDrain` also leaves a `quiet` nudge queued while `body` matches
-   `.bar,.pnl,.appr` (codex-plan r3 F4). Tests in
+   Nudge arrival (:3660) sets `ev.quiet` when `ev.held||quietSound()`. `nudgeDrain`
+   leaves a `quiet` nudge queued while `body` matches `.bar,.pnl,.appr,.peek`, calling
+   `restore(15000,false)` in peek (codex-plan r3 F4, r4 F2). Tests in
    tests/meeting_quiet_fit.mjs: a `keep` nudge with a 600 s wait already in `nudgeQ` when
    a meeting starts shows its text and chip after the stubbed clock passes 600 s, with
    no sound; a `quiet` break nudge arriving in a meeting shows text and chip; with
-   `body.pnl` set it stays queued and shows after the panel closes; under meeting plus
-   DND it waits
+   `body.pnl` set it stays queued and shows after the panel closes; in idle peek it
+   restores and shows; a `held` nudge delivered before the meeting `situation` event,
+   with a panel open, is marked quiet and stays queued until the panel closes, then shows
+   silently; under meeting plus DND it waits
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_notify_fit.py`
    Deps: 3 (same file; uses `quietShow()`)
    Traps: as step 3.
@@ -236,3 +253,8 @@ None yet.
 - codex-plan r3 F5 the #215 fit fixture expects the summary visible at 350 ms, before notifyAt => fixed (plan step 3: the #215 fixture is revised)
 - codex-plan r3 F6 tests/test_nudge.py:191 pins the refusal order that step 1 changes and is in no step => fixed (plan step 1 updates and runs tests/test_nudge.py:191)
 - codex-plan r3 F7 step 3 omits the quietShow predicate and uses ts where agentTick has now => fixed (plan step 3: quietShow predicate copied, now used)
+- codex-plan r4: 4 findings
+- codex-plan r4 F1 [blocker] a delayed text /check answer can show a summary after the display conditions changed => fixed (plan step 3: recheck identity and heldReady after the answer; pacing from render)
+- codex-plan r4 F2 [blocker] idle peek hides the caption and is not in the gate => fixed (plan steps 3 and 4: .peek in the gate, restore then show)
+- codex-plan r4 F3 [blocker] a refused head entry blocks other agents => fixed (plan step 3: first eligible held entry, 5 s retryAt on refusal)
+- codex-plan r4 F4 [blocker] a nudge can arrive before the meeting situation event => fixed (plan steps 2 and 4: server marks held on the event)
