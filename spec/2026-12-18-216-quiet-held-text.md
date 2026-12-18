@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 216
 intent: intent/2026-12-18-216-quiet-held-text.md
 ---
