@@ -10556,6 +10556,7 @@ class Quiet:
     stop = threading.Event()
     thread = None
     lock = threading.Lock()
+    recording_failures = 0
 
     @classmethod
     def poll_once(cls, now=None):
@@ -10575,26 +10576,45 @@ class Quiet:
         reason = "call" if Ambient.phone_call else "recording" if meeting and recording else "meeting" if meeting else None
         if phone_changed or (meeting, reason) != (Ambient.meeting, before):
             Ambient.meeting, Ambient.quiet = meeting, reason
-            if before is None and reason is not None:
+            if reason is not None and (before is None or (phone_changed and Ambient.phone_call)):
                 quiet_edge()
             BUS.pub(t="situation", **Ambient.situation())
 
     @classmethod
     def loop(cls):
-        while not cls.stop.is_set():
-            cls.poll_once()
-            cls.stop.wait(1)
+        cls._poll_loop(cls.poll_once, 1, "signals")
 
-    @staticmethod
-    def poll_recording_once():
-        Ambient.recording = meetingai.recording()
+    @classmethod
+    def poll_recording_once(cls):
+        recording = None
+        try:
+            recording = meetingai.recording()
+        finally:
+            if recording is not None:
+                cls.recording_failures = 0
+                Ambient.recording = recording
+            elif Ambient.recording:
+                cls.recording_failures += 1
+                if cls.recording_failures >= 3:
+                    Ambient.recording = False
 
     @classmethod
     def recording_loop(cls):
+        cls._poll_loop(cls.poll_recording_once, 3, "recording")
+
+    @classmethod
+    def _poll_loop(cls, poll, interval, label):
+        logged = set()
         while not cls.stop.is_set():
             started = time.monotonic()
-            cls.poll_recording_once()
-            cls.stop.wait(max(0, 3 - (time.monotonic() - started)))
+            try:
+                poll()
+            except Exception as e:  # noqa: BLE001
+                error = f"{type(e).__name__}: {e}"
+                if error not in logged:
+                    logged.add(error)
+                    print(f"[nixi] quiet {label}: {error}", file=sys.stderr)
+            cls.stop.wait(max(0, interval - (time.monotonic() - started)))
 
     @classmethod
     def start(cls):

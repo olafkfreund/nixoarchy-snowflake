@@ -1,4 +1,5 @@
 import concurrent.futures
+import contextlib
 import datetime
 import io
 import json
@@ -35,6 +36,7 @@ class MeetingQuietTest(_ServerEnv):
                             drop_before=0, current_engine=None, current_sid=None,
                             stats={"sentences": 0, "audio_s": 0.0}, _start=mock.Mock()).start()
         mock.patch.object(s.Nudge, "pending", {}).start()
+        mock.patch.object(s.Quiet, "recording_failures", 0, create=True).start()
         fake_bin = Path(self.tmp) / "bin"
         fake_bin.mkdir(exist_ok=True)
         self.binary = fake_bin / "nixarchy-meetingai"
@@ -106,9 +108,11 @@ class MeetingQuietTest(_ServerEnv):
         for value in (True, False, 1, "true"):
             with self.subTest(recording=value):
                 self.reply(value)
-                self.assertIs(s.meetingai.recording(), value is True)
+                self.assertIs(s.meetingai.recording(), value if type(value) is bool else None)
+        self.install('print(\'{"ok":true,"data":[]}\')\n')
+        self.assertIsNone(s.meetingai.recording())
         self.install("sys.exit(1)\n")
-        self.assertIs(s.meetingai.recording(), False)
+        self.assertIsNone(s.meetingai.recording())
 
     def test_recording_timeout_kills_child_and_recovers(self):
         s = self.server
@@ -119,32 +123,76 @@ class MeetingQuietTest(_ServerEnv):
         self.install(f"import os, time\nwith open({str(pid_file)!r}, 'w') as f: f.write(str(os.getpid()))\n"
                      "time.sleep(30)\n")
         with mock.patch.object(s.meetingai, "BUDGET", 0.5):
-            s.Quiet.poll_recording_once()
-        with self.assertRaises(ProcessLookupError):
-            os.kill(int(pid_file.read_text()), 0)
-        self.assert_quiet(None, False)
+            for expected in (True, True, False):
+                s.Quiet.poll_recording_once()
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid_file.read_text()), 0)
+                self.assert_quiet("recording" if expected else None, expected)
         self.reply(True)
         s.Quiet.poll_recording_once()
         self.assert_quiet("recording", True)
+        self.reply(False)
+        s.Quiet.poll_recording_once()
+        self.assert_quiet(None, False)
 
-    def test_quiet_detects_meeting_while_sense_is_blocked(self):
+    def test_quiet_poll_runs_during_a_blocked_ambient_calendar_fetch(self):
         s = self.server
         started, release = threading.Event(), threading.Event()
+        s.CFG.update(ambient_system=False, ambient_calendar=True)
 
-        def stalled():
+        def stalled(argv, **kwargs):
+            self.assertEqual(argv[:5], ["gog", "--readonly", "--json", "calendar", "events"])
             started.set()
             release.wait()
 
-        with mock.patch.object(s.Ambient, "sense", side_effect=stalled):
-            thread = threading.Thread(target=s.Ambient.sense)
-            thread.start()
+        with mock.patch.multiple(s.Ambient, run=mock.Mock(side_effect=stalled), cal_ids=mock.Mock(return_value=["fixture"]),
+                                 due={"cal": 0},
+                                 data={"sys": [], "cal": None, "weather": None}), \
+                concurrent.futures.ThreadPoolExecutor(max_workers=2) as worker:
+            ambient = worker.submit(s.Ambient.step)
             try:
                 self.assertTrue(started.wait(2))
                 self.legacy.touch()
-                self.assert_quiet("meeting", True)
+                worker.submit(s.Quiet.poll_once).result(timeout=2)
+                self.assertIs(s.Ambient.meeting, True)
+                self.assertEqual(s.Ambient.quiet, "meeting")
+                self.assertFalse(ambient.done())
             finally:
                 release.set()
-                thread.join()
+            ambient.result(timeout=2)
+
+    def test_poll_loops_recover_and_log_distinct_errors_once(self):
+        q = self.server.Quiet
+        for loop, poll, errors in ((q.loop, "poll_once", ["poll interrupted"]),
+                                   (q.recording_loop, "poll_recording_once",
+                                    ["poll interrupted", "poll interrupted", "something else"])):
+            with self.subTest(poll=poll):
+                stop, stderr = threading.Event(), io.StringIO()
+
+                def attempt():
+                    if fn.call_count <= len(errors):
+                        raise RuntimeError(errors[fn.call_count - 1])
+                    stop.set()
+
+                with mock.patch.object(stop, "wait"), mock.patch.object(q, "stop", stop), \
+                        mock.patch.object(q, poll, side_effect=attempt) as fn, contextlib.redirect_stderr(stderr):
+                    loop()
+                self.assertEqual(fn.call_count, len(errors) + 1)
+                for error in set(errors):
+                    self.assertEqual(stderr.getvalue().count(error), 1)
+
+    def test_call_still_cancels_follow_and_listen_during_a_meeting(self):
+        s = self.server
+        s.CFG["phone_on"] = True
+        s.Ambient.meeting, s.Ambient.quiet = True, "meeting"
+        listen = mock.Mock()
+        with mock.patch.object(s, "Phone", mock.Mock(call_active=True)), \
+                mock.patch.multiple(s.Listen, current=listen, lock=mock.Mock(locked=lambda: True)):
+            s.phone_call_sync()
+            s.phone_call_sync()
+        self.assertEqual(s.Ambient.quiet, "call")
+        listen.stop.assert_called_once_with(cancel=True)
+        s.Wake.end_follow.assert_called_once_with("cancel")
 
     def test_calendar_opt_in_and_reason_precedence(self):
         s = self.server

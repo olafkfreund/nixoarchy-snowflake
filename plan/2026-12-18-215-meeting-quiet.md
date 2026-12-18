@@ -265,6 +265,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - Step 1: Codex matched the producer's process name against an exact list. On p620 Quickshell runs as `.quickshell-wrapped_`, which that list rejects, so meeting mode would never have counted. The manager changed the check to "contains `quickshell`" (as the plan says) and added that name to the test.
 - Step 2: Codex also updated the Flux reconnect ring test in tests/test_phone.py (a ring during a call stays silent, and its callback stays deduplicated), and made `Nudge.lock` an RLock held at every `Nudge.pending` write, so the edge's flag clear cannot race the Ambient thread.
 - Step 4: the manager also updated three older GUIDE lines (the quiet list, and the tie row in Settings and in the config table) that described the narrower old meeting signal.
+- Review fixes (claude-diff r1): MeetingAI's recording flag now holds through two failed or unknown polls, and an explicit `false` still ends it at once. This changes the spec's "a failed read is false" for this one signal: a single slow reply must not end quiet mid-recording. `meetingai.recording()` returns `None` when the state is unknown. While quiet, the page chip always shows the Quiet label, so short chip messages wait until quiet ends. The "sense blocked" test now runs the real calendar fetch path.
 
 ## Evidence
 
@@ -281,6 +282,8 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - O6: tests/test_meeting_quiet.py
 - O8: tests/test_meeting_quiet.py
 - 4: docs/GUIDE.md
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py test_settings_fit.py` → 13/13 files passed (after the claude-diff r1 fixes)
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py` (the r1 tests on ec8523f) → FAILED (failures=5, errors=2); FAIL 3 (chip cases)
 - 3: 1f1d0cd
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_settings_fit.py` → 2/2 files passed
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` (the new test on e47daf4's page) → FAIL 13 (sfx, enqueue, preview, chip, edge and queue cases)
@@ -298,3 +301,13 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - codex-plan r1 F7 the poller has no lifetime or recovery check; the deployed PATH is unverified => fixed (Quiet.stop and poll_recording_once; a true-hang-true test; the PATH risk in spec r2, logged once and checked at the desk)
 - codex-plan r1 F8 pid liveness is partial => fixed (int > 1, not a bool, live, Quickshell cmdline; meeting mode stopping while its shell survives is an accepted risk in spec r2)
 - codex-plan r1 F9 the launcher's notify-send bypasses notify() => rejected: a rare startup-failure popup, shown before the server can know the quiet state (spec r2 Risks)
+- claude-diff r1: 9 findings
+- claude-diff r1 F1 phone_may_announce's quiet() gate blocks every ring announcement, because a ringing phone already counts as phone_call => fixed (owner chose "announce only if free", O4: ring announced unless in a meeting, a recording or an answered call)
+- claude-diff r1 F2 the Ring tone ignores phone_call, so call waiting rings during a call => fixed (same owner decision: the tone is silent during a meeting, a recording or an answered call)
+- claude-diff r1 F3 Quiet.loop has no try/except; one exception ends quiet detection => fixed (loops log and continue; test)
+- claude-diff r1 F4 one failed MeetingAI poll ends quiet mid-recording => fixed (the last true holds through two failed polls; an explicit false ends it at once)
+- claude-diff r1 F5 a call starting during meeting quiet no longer stops a live Listen => fixed (the call edge always stops Listen and the wake follow)
+- claude-diff r1 F6 text deferred during quiet can expire (agent summaries 120 s, nudges 600 s) now that meeting is wider => deferred: #216
+- claude-diff r1 F7 fit test case 5 passes without the fix => fixed (rewritten through onEvent; shown failing without the ev.quiet checks)
+- claude-diff r1 F8 the sense-blocked test cannot fail => fixed (replaced or removed; see Deviations)
+- claude-diff r1 F9 agent-work chip writes wipe the Quiet label => fixed (quietIndicator re-applied; fit test)

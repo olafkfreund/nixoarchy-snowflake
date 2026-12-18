@@ -67,6 +67,7 @@ await ev(`
       }
       return new Response(new Blob(['fake-preview']), { status: 200 });
     }
+    if (s === '/api/agent-say/check') return new Response('{"go":true}');
     if (/\\/api\\/ask/.test(s)) {
       return new Response('data: {"t":"result","text":"Quiet reply text"}\\n\\ndata: {"t":"done"}\\n\\n', { headers: { 'X-Nixi-Route': 'agent' } });
     }
@@ -97,7 +98,16 @@ await ev(`
     await previewEleven();
     const chip = document.querySelector('#chip')?.textContent?.trim() || '';
     const pill = document.querySelector('#barPill')?.textContent?.trim() || '';
-    return { osc: window.__oscStarts, buf: window.__bufStarts, tts: window.__ttsFetches, say: window.__sayFetches, plays: window.__audioPlays, chip, pill };
+    clearTimeout(chipT); chipT=null;
+    busy=true; workT0=performance.now(); workWhat='Reading app.py';
+    workChip();
+    const workChipLabel=document.querySelector('#chip').textContent;
+    busy=false;
+    onEvent({t:'attention',kind:'ask',from:'codex',name:'Codex',text:'needs your input'});
+    const attentionChip=document.querySelector('#chip');
+    return { osc: window.__oscStarts, buf: window.__bufStarts, tts: window.__ttsFetches, say: window.__sayFetches,
+             plays: window.__audioPlays, chip, pill, workChipLabel,
+             attentionLabel:attentionChip.textContent, attentionAction:attentionChip.classList.contains('act') };
   `);
   eq(r.osc, 0, "quiet meeting: sfx makes no oscillator start");
   eq(r.buf, 0, "quiet meeting: sfx makes no buffer start");
@@ -106,6 +116,9 @@ await ev(`
   eq(r.plays, 0, "quiet meeting: previewEleven makes no Audio.play");
   check(r.chip.includes("Quiet: meeting"), "chip shows Quiet: meeting", r.chip);
   check(r.pill.includes("Quiet: meeting"), "barPill shows Quiet: meeting", r.pill);
+  eq(r.workChipLabel, "Quiet: meeting", "working chip preserves the quiet label");
+  eq(r.attentionLabel, "Quiet: meeting", "attention chip preserves the quiet label");
+  eq(r.attentionAction, false, "quiet chip does not become an attention action");
 }
 
 // 2. captioned enqueue during quiet still shows words through karaNow
@@ -170,22 +183,34 @@ await ev(`
   const r = await ev(`
     onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null });
     resetCounters();
-    // Queue one before the edge
-    if (typeof notifyQ !== 'undefined') notifyQ.push({ text: 'pre-edge note', title: 'Pre' });
-    // Edge
+    hiddenNow=false; info.hover=false; muted=false; info.notify_sound=true; info.notify_speak=['chat'];
+    busy=true;
+    onEvent({t:'notify',key:'quiet-before',category:'chat',app:'Fixture',summary:'Before edge note'});
     onEvent({ t: 'situation', meeting: true, phone_call: false, quiet: "meeting" });
-    // Arrive during quiet
-    if (typeof notifyQ !== 'undefined') notifyQ.push({ text: 'during-quiet note', title: 'During' });
-    if (typeof agentQ !== 'undefined') agentQ.push({ text: 'during-quiet agent', title: 'Agent' });
-    // End quiet
+    onEvent({t:'notify',key:'quiet-during',category:'chat',app:'Fixture',summary:'During quiet note'});
+    onEvent({t:'agent_say',from:'codex',name:'Codex',turn:'quiet-fit',text:'During quiet agent summary'});
+    notifyAt=performance.now()+3000; // Keep notification rows queued until the agent tick has rendered its caption.
     onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null });
-    if (typeof drainQueues === 'function') drainQueues();
-    await new Promise(res => setTimeout(res, 100));
-    return { tts: window.__ttsFetches, say: window.__sayFetches, osc: window.__oscStarts };
+    busy=false;
+    await new Promise(res => setTimeout(res, 350));
+    const agent=himEl.textContent;
+    shush(); // Isolate the notification drain even when the agent speech gate is broken.
+    notifyAt=0; notifyDrain(performance.now());
+    const before=himEl.textContent;
+    shush();
+    notifyAt=0; notifyDrain(performance.now());
+    const during=himEl.textContent;
+    await Promise.resolve();
+    return { tts: window.__ttsFetches, say: window.__sayFetches, osc: window.__oscStarts, buf: window.__bufStarts,
+             agent, before, during };
   `);
   eq(r.tts, 0, "queued items from quiet drain with no /api/tts");
   eq(r.say, 0, "queued items from quiet drain with no /api/say");
   eq(r.osc, 0, "queued items from quiet drain with no sfx");
+  eq(r.buf, 0, "queued items from quiet drain with no buffer starts");
+  check(r.agent.includes("During quiet agent summary"), "quiet agent summary renders after quiet", r.agent);
+  check(r.before.includes("Before edge note"), "notification queued before the edge renders", r.before);
+  check(r.during.includes("During quiet note"), "notification queued during quiet renders", r.during);
 }
 
 // 6. after {quiet: null}, sfx('ok') plays again

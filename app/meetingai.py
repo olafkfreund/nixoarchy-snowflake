@@ -48,11 +48,13 @@ def _read(command, meeting=None):
 
 
 def recording():
+    """Return the recording flag, or None when the daemon's state is unknown."""
     try:
         data = _read("state.get")
-        return isinstance(data, dict) and data.get("recording") is True
     except (KeyError, OSError, ValueError, subprocess.SubprocessError, RecursionError):
-        return False
+        return None
+    flag = data.get("recording") if isinstance(data, dict) else None
+    return flag if type(flag) is bool else None
 
 
 def _instant(value):

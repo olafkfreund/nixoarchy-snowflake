@@ -3534,7 +3534,7 @@ function agentMark(from,kind){ const c={claude:'amC',codex:'amX',agy:'amA'}[from
   AM={from,kind,t0:now,until:now+(kind==='ask'?60000:2500)}; AMX.mk.setAttribute('pointer-events',kind==='ask'?'all':'none'); renderCue(); return true; }
 let attnPend=null;     // the last agent nudge nobody has acted on yet (≤ 60 s): where a click on the notch / hovering orb jumps to
 function attnJump(){ const p=attnPend; attnPend=null; if(!p||performance.now()-p.at>60000) return false; if(AM){ AM.until=0; AMX.mk.setAttribute('pointer-events','none'); }
-  post('/api/attention/focus',{from:p.from}).catch(()=>{}); chip.classList.remove('on','act'); renderCue(); sendRegion(); return true; }
+  post('/api/attention/focus',{from:p.from}).catch(()=>{}); chip.classList.remove('on','act'); quietIndicator(); renderCue(); sendRegion(); return true; }
 function mirSet(m){ const was=MIR.owner; MIR={owner:m&&['off','pending','agent'].includes(m.owner)?m.owner:null,watching:!!(m&&m.watching)};
   const B=document.body.classList, k=mirKind(); B.toggle('mir-agent',MIR.owner==='agent'); B.toggle('mir-pending',MIR.owner==='pending');
   if(k){ MX.ttl.textContent=MIR_TXT[k]; MX.mk.setAttribute('aria-label',MIR_TXT[k]); }
@@ -3652,8 +3652,8 @@ function onEvent(ev){
     if(ask||!quietNow()) restore(ask?20000:11000,false);
     if(info.hover&&(ask||!quietNow())) comeBack(); wake(); agentMark(ev.from,ask?'ask':'done'); if(ask) rxPlay('ask');
     if(!ask&&((attnPend&&performance.now()-attnPend.at<60000)||(AM&&AM.kind==='ask'&&performance.now()<AM.until))){ if(!quietNow()){ sfx('done'); poke('t_beam',1400); } return; }   // (a finish never takes over a question)
-    if(!ask){ rxPlay('done'); if(!quietNow()){ sfx('done'); poke('t_beam',1400); } tick(head+pj); chip.classList.add('act'); chip.dataset.from=ev.from; sendRegion(); return; }   // (no flash, no talking)
-    sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
+    if(!ask){ rxPlay('done'); if(!quietNow()){ sfx('done'); poke('t_beam',1400); } tick(head+pj); if(!quietLabel()) chip.classList.add('act'); chip.dataset.from=ev.from; sendRegion(); return; }   // (no flash, no talking)
+    sfx('remind'); poke('pleading',4000); flash('#ffb02a'); tick(head+pj); if(!quietLabel()) chip.classList.add('act'); chip.dataset.from=ev.from; attnPend={from:ev.from,at:performance.now()}; renderCue(); setTimeout(renderCue,60500); sendRegion();
     if(!muted) sayAside(head+(ev.project?', in '+ev.project:'')); }
   else if(ev.t==='notify') notifyIn(ev);
   else if(ev.t==='nudge') { if(['break','water','workout'].includes(ev.kind)&&Number.isInteger(ev.id)) remClose(); if(!quietNow()) restore(11000,false); const now=performance.now(); ev.rt=now; ev.until=ev.wait==null?Infinity:now+ev.wait*1000; if(quietSound()) ev.quiet=true; nudgeQ.set(ev.kind,ev); nudgeDrain(now); }
@@ -3867,7 +3867,11 @@ function quietSound(){ return SIT.meeting||SIT.phone_call||!!SIT.quiet; }
 function quietLabel(){ return SIT.quiet==='call'?'Quiet: call':SIT.quiet==='recording'?'Quiet: recording':SIT.quiet?'Quiet: meeting':''; }
 function quietIndicator(){
   const lbl=quietLabel(), pill=$('#barPill');
-  if(lbl){ chip.textContent=lbl; chip.classList.add('on'); if(pill){ pill.textContent=lbl; pill.dataset.quiet=lbl; } }
+  if(lbl){
+    if(chip.textContent!==lbl){ chip.textContent=lbl; chip.dataset.w=''; }
+    if(chip.className!=='on') chip.className='on';
+    if(pill&&pill.textContent!==lbl){ pill.textContent=lbl; pill.dataset.quiet=lbl; }
+  }
   else { if(chip.textContent.startsWith('Quiet:')){ chip.textContent=''; chip.classList.remove('on'); } if(pill&&pill.dataset.quiet){ pill.textContent=''; delete pill.dataset.quiet; } }
 }
 function onSituation(ev){
@@ -4769,11 +4773,12 @@ function showHim(s,end,timing){
 }
 chip.addEventListener('click',()=>{ if(!chip.classList.contains('act')) return; attnPend={from:chip.dataset.from,at:performance.now()}; attnJump(); });
 let chipT=null; function tick(t,bad){ chip.textContent=t; chip.dataset.w=''; chip.className='on'+(bad?' bad':''); clearTimeout(chipT);
-  chipT=setTimeout(()=>{ chipT=null; chip.className=''; workChip(); },bad?6500:3400); }
+  chipT=setTimeout(()=>{ chipT=null; chip.className=''; workChip(); },bad?6500:3400); quietIndicator(); }
 // while Claude works: "⟳ reading app.py · 0:12" stays up top the whole time
 function workChip(){
   const done=$('#phoneDone'); done.hidden=!(busy&&info.phone_on&&(info.phone_devices||[]).some(d=>d.online));
   done.textContent=pageLine('phone.when_done_button','📱');
+  if(quietLabel()){ quietIndicator(); return; }
   if(chipT) return;
   if(!busy){ if(chip.classList.contains('work')) chip.className=''; return; }
   const s=Math.floor((performance.now()-workT0)/1000), txt=`${workWhat||'thinking'} · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
