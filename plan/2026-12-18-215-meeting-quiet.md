@@ -265,7 +265,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - Step 1: Codex matched the producer's process name against an exact list. On p620 Quickshell runs as `.quickshell-wrapped_`, which that list rejects, so meeting mode would never have counted. The manager changed the check to "contains `quickshell`" (as the plan says) and added that name to the test.
 - Step 2: Codex also updated the Flux reconnect ring test in tests/test_phone.py (a ring during a call stays silent, and its callback stays deduplicated), and made `Nudge.lock` an RLock held at every `Nudge.pending` write, so the edge's flag clear cannot race the Ambient thread.
 - Step 4: the manager also updated three older GUIDE lines (the quiet list, and the tie row in Settings and in the config table) that described the narrower old meeting signal.
-- Review fixes (claude-diff r1): MeetingAI's recording flag now holds through two failed or unknown polls, and an explicit `false` still ends it at once. This changes the spec's "a failed read is false" for this one signal: a single slow reply must not end quiet mid-recording. `meetingai.recording()` returns `None` when the state is unknown. While quiet, the page chip always shows the Quiet label, so short chip messages wait until quiet ends. The "sense blocked" test now runs the real calendar fetch path.
+- Review fixes (claude-diff r1): MeetingAI's recording flag now holds through two failed or unknown polls, and an explicit `false` still ends it at once. This changes the spec's "a failed read is false" for this one signal: a single slow reply must not end quiet mid-recording. `meetingai.recording()` returns `None` when the state is unknown. While quiet, short chip messages (errors, refusals, attention) still show for their few seconds; then the Quiet label comes back (claude-diff r2 F1). The bar pill keeps the label throughout. The "sense blocked" test now runs the real calendar fetch path.
 - Ring (owner decision on claude-diff r1 F1/F2, "announce only if free"): a phone that is only ringing no longer counts as a call (`phone_call_in_progress()`: a Flux call that is not plain ringing or is waiting, or an HFP call that is neither incoming nor disconnected). So a ring is announced and its tone plays when you're free. In a meeting, a recording or an answered call, both stay silent, and a playing ring tone stops when quiet starts. Codex also updated tests/test_call.py for this.
 
 ## Evidence
@@ -283,6 +283,8 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - O6: tests/test_meeting_quiet.py
 - O8: tests/test_meeting_quiet.py
 - 4: docs/GUIDE.md
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` → ok (after the claude-diff r2 F1 fix)
+- 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` (the r2 test on 201f3b5's page) → FAIL 2 (attention text and a short chip message hidden during quiet)
 - O4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py` → 12/12 files passed (after the ring change)
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py test_settings_fit.py` → 13/13 files passed (after the claude-diff r1 fixes)
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_meeting_quiet_fit.py` (the r1 tests on ec8523f) → FAILED (failures=5, errors=2); FAIL 3 (chip cases)
@@ -313,3 +315,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - claude-diff r1 F7 fit test case 5 passes without the fix => fixed (rewritten through onEvent; shown failing without the ev.quiet checks)
 - claude-diff r1 F8 the sense-blocked test cannot fail => fixed (replaced or removed; see Deviations)
 - claude-diff r1 F9 agent-work chip writes wipe the Quiet label => fixed (quietIndicator re-applied; fit test)
+- claude-diff r2: 3 findings
+- claude-diff r2 F1 tick() calling quietIndicator() hides every short chip message, errors included, during quiet => fixed (tick owns the chip for its timeout; workChip puts the label back; fit test)
+- claude-diff r2 F2 deferred text expiring during long quiet (r1 F6) => deferred: #216
+- claude-diff r2 F3 while a phone only rings, other speech can start and the ring tone waits for Speaker.idle() => rejected: the owner's "announce only if free" treats a ringing phone as free; the tone waits at most one spoken sentence, as before #215

@@ -105,9 +105,14 @@ await ev(`
     busy=false;
     onEvent({t:'attention',kind:'ask',from:'codex',name:'Codex',text:'needs your input'});
     const attentionChip=document.querySelector('#chip');
-    return { osc: window.__oscStarts, buf: window.__bufStarts, tts: window.__ttsFetches, say: window.__sayFetches,
+    const attentionLabel=attentionChip.textContent, attentionAction=attentionChip.classList.contains('act');
+    tick("couldn't copy", true);
+    const tickShown=document.querySelector('#chip').textContent;
+    clearTimeout(chipT); chipT=null; chip.className=''; workChip();          // (what tick's timer does when it ends)
+    const tickAfter=document.querySelector('#chip').textContent;
+    return { tickShown, tickAfter, osc: window.__oscStarts, buf: window.__bufStarts, tts: window.__ttsFetches, say: window.__sayFetches,
              plays: window.__audioPlays, chip, pill, workChipLabel,
-             attentionLabel:attentionChip.textContent, attentionAction:attentionChip.classList.contains('act') };
+             attentionLabel, attentionAction };
   `);
   eq(r.osc, 0, "quiet meeting: sfx makes no oscillator start");
   eq(r.buf, 0, "quiet meeting: sfx makes no buffer start");
@@ -117,7 +122,9 @@ await ev(`
   check(r.chip.includes("Quiet: meeting"), "chip shows Quiet: meeting", r.chip);
   check(r.pill.includes("Quiet: meeting"), "barPill shows Quiet: meeting", r.pill);
   eq(r.workChipLabel, "Quiet: meeting", "working chip preserves the quiet label");
-  eq(r.attentionLabel, "Quiet: meeting", "attention chip preserves the quiet label");
+  check(r.attentionLabel.includes("needs your input"), "attention text still shows during quiet", r.attentionLabel);
+  eq(r.tickShown, "couldn't copy", "a short chip message still shows during quiet");
+  eq(r.tickAfter, "Quiet: meeting", "the quiet label returns when the chip message ends");
   eq(r.attentionAction, false, "quiet chip does not become an attention action");
 }
 

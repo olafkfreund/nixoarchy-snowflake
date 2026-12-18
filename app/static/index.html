@@ -4773,7 +4773,7 @@ function showHim(s,end,timing){
 }
 chip.addEventListener('click',()=>{ if(!chip.classList.contains('act')) return; attnPend={from:chip.dataset.from,at:performance.now()}; attnJump(); });
 let chipT=null; function tick(t,bad){ chip.textContent=t; chip.dataset.w=''; chip.className='on'+(bad?' bad':''); clearTimeout(chipT);
-  chipT=setTimeout(()=>{ chipT=null; chip.className=''; workChip(); },bad?6500:3400); quietIndicator(); }
+  chipT=setTimeout(()=>{ chipT=null; chip.className=''; workChip(); },bad?6500:3400); }   // (while quiet, workChip puts the Quiet label back afterwards)
 // while Claude works: "⟳ reading app.py · 0:12" stays up top the whole time
 function workChip(){
   const done=$('#phoneDone'); done.hidden=!(busy&&info.phone_on&&(info.phone_devices||[]).some(d=>d.online));
