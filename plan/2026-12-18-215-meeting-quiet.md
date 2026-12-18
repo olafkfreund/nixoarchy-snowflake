@@ -263,6 +263,7 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - Step 3: agy's fit test called a new `onSituation` directly, so its red run only showed the function missing. The manager drove the events through the existing `onEvent({t:'situation'})` instead, which makes the test fail on the old page for the real reason.
 
 - Step 1: Codex matched the producer's process name against an exact list. On p620 Quickshell runs as `.quickshell-wrapped_`, which that list rejects, so meeting mode would never have counted. The manager changed the check to "contains `quickshell`" (as the plan says) and added that name to the test.
+- Step 2: Codex also updated the Flux reconnect ring test in tests/test_phone.py (a ring during a call stays silent, and its callback stays deduplicated), and made `Nudge.lock` an RLock held at every `Nudge.pending` write, so the edge's flag clear cannot race the Ambient thread.
 
 ## Evidence
 
@@ -273,6 +274,11 @@ Revert the merge commit. Nothing is stored; quiet is computed from live signals.
 - O2: tests/test_meeting_quiet.py
 - O3: tests/test_meeting_quiet.py
 - O5: tests/test_meeting_quiet.py
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py test_quiet_speech.py test_call.py test_phone.py test_nudge.py test_agent_voice.py test_floor.py test_beat.py test_meetingai.py test_situation.py test_ambient_senses.py test_meeting_quiet_fit.py` → 12/12 files passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet.py` (the new test on c7f10ba's server) → FAILED (failures=11)
+- O4: tests/test_meeting_quiet.py
+- O6: tests/test_meeting_quiet.py
+- O8: tests/test_meeting_quiet.py
 - 3: 1f1d0cd
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_settings_fit.py` → 2/2 files passed
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` (the new test on e47daf4's page) → FAIL 13 (sfx, enqueue, preview, chip, edge and queue cases)

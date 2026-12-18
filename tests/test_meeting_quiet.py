@@ -1,4 +1,6 @@
+import concurrent.futures
 import datetime
+import io
 import json
 import os
 import subprocess
@@ -26,6 +28,13 @@ class MeetingQuietTest(_ServerEnv):
         for name, value in (("quiet", None), ("recording", False), ("digest_meeting_now", False)):
             mock.patch.object(s.Ambient, name, value, create=True).start()
         self.publish = mock.patch.object(s.BUS, "pub").start()
+        mock.patch.object(s, "FLOOR", mock.Mock()).start()
+        mock.patch.multiple(s.Wake, hush=mock.Mock(), end_follow=mock.Mock(), talking_until=mock.Mock()).start()
+        mock.patch.multiple(s.Speaker, todo=[], ready=[], strict=set(), queued_at={}, mail_sids={}, phone_sids={},
+                            phone_call_sids=set(), proc=None, written=0, t0=0.0, prate=1000, gen=0,
+                            drop_before=0, current_engine=None, current_sid=None,
+                            stats={"sentences": 0, "audio_s": 0.0}, _start=mock.Mock()).start()
+        mock.patch.object(s.Nudge, "pending", {}).start()
         fake_bin = Path(self.tmp) / "bin"
         fake_bin.mkdir(exist_ok=True)
         self.binary = fake_bin / "nixarchy-meetingai"
@@ -36,7 +45,8 @@ class MeetingQuietTest(_ServerEnv):
         self.mode.write_text(json.dumps({"active": True, "pid": pid}))
 
     def process(self, name):
-        proc = subprocess.Popen([name, "-c", "import time; time.sleep(30)"], executable=sys.executable)
+        # Use the already running interpreter's executable so a Nix wrapper cannot re-exec during the cmdline read.
+        proc = subprocess.Popen([name, "-c", "import time; time.sleep(30)"], executable="/proc/self/exe")
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
         return proc
@@ -173,3 +183,166 @@ class MeetingQuietTest(_ServerEnv):
                     mock.patch.object(s.Plug, "reaction", return_value=None):
                 s.Inbox.tick()
         self.publish.assert_any_call(t="notify", **row)
+
+    def post(self, path, **body):
+        s = self.server
+        h = object.__new__(s.Handler)
+        h.path = path
+        h.headers = {"X-Nixi-Token": s.TOKEN}
+        h._host_ok = lambda: True
+        h._body = lambda: json.dumps(body).encode()
+        h.wfile = io.BytesIO()
+        h.send_response = mock.Mock()
+        h.send_header = mock.Mock()
+        h.end_headers = mock.Mock()
+        h.do_POST()
+        return h.send_response.call_args.args[0], h.wfile.getvalue()
+
+    def test_say_follow_reply_only_queues_outside_quiet(self):
+        s = self.server
+        with mock.patch.object(s, "tts_engine", return_value="local"):
+            self.assertEqual(self.post("/api/say", text="Hello.", id=1, follow=True)[0], 200)
+            self.assertEqual([row[1] for row in s.Speaker.todo], [1])
+            s.Speaker.todo.clear()
+            s.Ambient.meeting = True
+            self.assertEqual(self.post("/api/say", text="Hello.", id=2, follow=True)[0], 200)
+            self.assertEqual(s.Speaker.todo, [])
+            self.publish.assert_any_call(t="spk_skip", id=2)
+
+    def test_tts_returns_conflict_at_entry_and_across_synthesis(self):
+        s = self.server
+        with mock.patch.object(s, "tts_engine", return_value="local"), \
+                mock.patch.object(s, "speak_sentence", return_value=None) as synth:
+            s.Ambient.meeting, s.Ambient.quiet = True, "meeting"
+            with self.subTest(when="entry"):
+                code, body = self.post("/api/tts", text="Hello.")
+                synth.assert_not_called()
+                self.assertEqual((code, json.loads(body)), (409, {"error": "quiet", "reason": "meeting"}))
+            s.Ambient.meeting, s.Ambient.quiet = False, None
+            self.legacy.touch()
+            synth.side_effect = lambda *args, **kwargs: s.Quiet.poll_once()
+            with self.subTest(when="during synthesis"):
+                code, body = self.post("/api/tts", text="Hello.")
+                self.assertEqual(code, 409)
+                self.assertEqual(json.loads(body), {"error": "quiet", "reason": "meeting"})
+
+    def ready(self):
+        self.server.Speaker.ready.append((0, 17, "Hello", b"\0" * 200, 1000, None, None, 0, True, "local", None))
+
+    def play_ready(self):
+        s = self.server
+
+        class Done(Exception):
+            pass
+
+        with mock.patch.object(s.Speaker.cv, "wait", side_effect=Done):
+            with self.assertRaises(Done):
+                s.Speaker._player_loop()
+
+    def test_player_releases_floor_when_quiet_starts_during_hold(self):
+        s = self.server
+        waiting, release = threading.Event(), threading.Event()
+        proc = mock.Mock()
+        self.ready()
+
+        def hold(*args, **kwargs):
+            waiting.set()
+            return release.wait(3)
+
+        s.FLOOR.hold.side_effect = hold
+        with mock.patch.object(s.Speaker, "_player", side_effect=lambda rate: setattr(s.Speaker, "proc", proc)) as player, \
+                concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
+            future = worker.submit(self.play_ready)
+            try:
+                self.assertTrue(waiting.wait(2))
+                self.assertFalse(s.Speaker.ready)
+                s.Ambient.meeting = True
+            finally:
+                release.set()
+            future.result(timeout=3)
+        player.assert_not_called()
+        proc.stdin.write.assert_not_called()
+        s.FLOOR.release.assert_called_once_with("speaker", 0)
+
+    def test_live_local_stream_stops_after_first_chunk(self):
+        s = self.server
+        s.Speaker.proc = mock.Mock()
+        s.Speaker.current_engine = "local"
+        s.Speaker.proc.stdin.write.side_effect = lambda data: setattr(s.Ambient, "meeting", True)
+        self.assertFalse(s.Speaker._write(b"\0" * 200, s.Speaker.gen))
+        s.Speaker.proc.stdin.write.assert_called_once_with(b"\0" * 40)
+
+    def test_quiet_edge_discards_queued_audio_and_ends_follow(self):
+        s = self.server
+        self.ready()
+        self.legacy.touch()
+        s.Quiet.poll_once()
+        with mock.patch.object(s.Speaker, "_player") as player:
+            self.play_ready()
+        player.assert_not_called()
+        s.Wake.end_follow.assert_called_once_with("cancel")
+
+    def test_sorry_mail_and_ring_are_dropped_at_speaker(self):
+        s = self.server
+        s.Ambient.meeting = True
+        with mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
+                mock.patch.object(s.WaVoice, "overlaps", return_value=False), \
+                mock.patch.multiple(s.Wake, in_window=mock.Mock(return_value=False), speaking=mock.Mock(return_value=False)), \
+                mock.patch.object(s.MicAuto, "learn"), mock.patch.object(s, "speech_seconds", return_value=1), \
+                mock.patch.object(s, "transcribe_pcm", return_value="that wasn't for you"), \
+                mock.patch.object(s.stages, "lang_active", return_value="en"), \
+                mock.patch.object(s.HeardCounts, "mark_not_me", return_value=True), mock.patch.object(s, "stop_proc"):
+            s.Wake.check(b"\0" * 32000, 0)
+        self.publish.assert_any_call(t="spk_skip", id=None)
+        with mock.patch.multiple(s, MAIL_SID=17, _gog=mock.Mock(return_value={"body": "Hello"}),
+                                 ollama_summary=mock.Mock(return_value="A summary"),
+                                 mail_hear_current=mock.Mock(return_value=True), _mail_hear_ok=mock.Mock(return_value=True),
+                                 mail_may_speak=mock.Mock(return_value=True)), \
+                mock.patch.object(s.Speaker, "available", return_value=True):
+            summary = s.mail_hear_work("token", "test@example.org", "id", "model", 0)
+        self.assertIn("A summary", summary["summary"])
+        self.publish.assert_any_call(t="spk_skip", id=18)
+        with mock.patch.object(s, "PHONE_SID", 18), mock.patch.object(s, "phone_may_announce", return_value=True), \
+                mock.patch.object(s.Phone, "devices", return_value=[{"id": "pixel", "name": "Pixel"}]):
+            s.phone_on_call(("call", "pixel", 1), {"state": "ringing", "caller": "Anna"})
+        self.publish.assert_any_call(t="spk_skip", id=19)
+        self.assertFalse(s.Speaker.mail_sids)
+        self.assertFalse(s.Speaker.phone_call_sids)
+        self.assertFalse(s.Speaker.todo)
+
+    def test_call_privacy_and_notify_sound_hint(self):
+        s = self.server
+        s.CFG.update(phone_on=True, proactive=True)
+        with mock.patch.object(s.Desk, "locked", return_value=False), \
+                mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "dnd", False), \
+                mock.patch.object(s.Speaker, "available", return_value=True), \
+                mock.patch.object(s.shutil, "which", return_value="/fake/notify-send"), \
+                mock.patch.object(s.subprocess, "Popen") as popen:
+            self.assertTrue(s.phone_may_announce())
+            s.notify("Title", "Body")
+            self.assertNotIn("boolean:suppress-sound:true", popen.call_args.args[0])
+            s.Ambient.phone_call = True
+            with self.subTest(gate="ring"):
+                self.assertFalse(s.phone_may_announce())
+            with self.subTest(gate="notification"):
+                s.notify("Title", "Body")
+                self.assertEqual(popen.call_args.args[0][-4:], ["-h", "boolean:suppress-sound:true", "Title", "Body"])
+
+    def test_nudges_from_before_and_during_quiet_drain_as_text(self):
+        s, a, n = self.server, self.server.Ambient, self.server.Nudge
+        s.CFG["proactive"] = True
+        with mock.patch.multiple(a, locked=False, dnd=False, fullscreen=False, unlocked_at=30), \
+                mock.patch.multiple(n, last_visual=None, last_speech=None, last_kind={}, skip_cool=set(),
+                                    watch=mock.Mock()):
+            n.offer("ram", "Before quiet", True, t=10)
+            self.legacy.touch()
+            s.Quiet.poll_once()
+            n.offer("cpu", "During quiet", True, t=20)
+            self.legacy.unlink()
+            s.Quiet.poll_once()
+            for kind, line in (("ram", "Before quiet"), ("cpu", "During quiet")):
+                with self.subTest(kind=kind):
+                    n.last_visual = n.last_speech = None
+                    n.tick(mono=31)
+                    self.publish.assert_any_call(t="nudge", kind=kind, text=line, speak=False,
+                                                 wait=579 if kind == "ram" else 589)

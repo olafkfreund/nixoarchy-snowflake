@@ -1957,7 +1957,8 @@ def attach_prompt(atts):
 
 def notify(title, body):
     if shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "Nixi", "-i", str(STATIC / "icon.png"), title, body[:300]],
+        hint = ["-h", "boolean:suppress-sound:true"] if quiet() else []
+        subprocess.Popen(["notify-send", "-a", "Nixi", "-i", str(STATIC / "icon.png"), *hint, title, body[:300]],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -2507,9 +2508,10 @@ class Ambient:
             cls.peer_last = {row["name"]: row["state"] for row in rows}
             with cls.later_lock:
                 cls.later = [item for item in cls.later if item[3] is None or cls.peer_last.get(item[3]) == "up"]
-            host = Nudge.pending.get("host")
-            if host and len(host) > 3 and host[3] is not None and cls.peer_last.get(host[3]) != "up":
-                Nudge.pending.pop("host", None)
+            with Nudge.lock:
+                host = Nudge.pending.get("host")
+                if host and len(host) > 3 and host[3] is not None and cls.peer_last.get(host[3]) != "up":
+                    Nudge.pending.pop("host", None)
 
     @staticmethod
     def route_up(proc="/proc"):
@@ -2545,14 +2547,16 @@ class Ambient:
             cls.peer_due = 0.0
             with cls.peer_lock:
                 cls.peer_last = {}
-            for kind in ("error", "disk", "offline", "host"):
-                Nudge.pending.pop(kind, None)
+            with Nudge.lock:
+                for kind in ("error", "disk", "offline", "host"):
+                    Nudge.pending.pop(kind, None)
             return
         if not plugins.peers_allowed():
             cls.peer_due = 0.0
             with cls.peer_lock:
                 cls.peer_last = {}
-            Nudge.pending.pop("host", None)
+            with Nudge.lock:
+                Nudge.pending.pop("host", None)
         elif t >= cls.peer_due:
             cls.peer_due = t + 300
             peers.snapshot()
@@ -2591,7 +2595,8 @@ class Ambient:
         route = cls.route_up(proc)
         if route is True:
             cls.off_since, cls.offline = None, False
-            Nudge.pending.pop("offline", None)                   # back before it showed: no line
+            with Nudge.lock:
+                Nudge.pending.pop("offline", None)               # back before it showed: no line
         elif route is False:
             cls.off_since = t if cls.off_since is None else cls.off_since
             if not cls.offline and t - cls.off_since >= 30:
@@ -3321,7 +3326,7 @@ class Nudge:
     20 s without window events), and a budget keeps them rare: one visual per 5 minutes, one spoken per 10, a cooldown per kind."""
     COOL = {"cpu": 1800, "ram": 1800, "break": 3600, "workout": 0, "water": 0, "welcome": 0, "rain": 72000, "snow": 72000, "night": 72000, "party": 72000, "coding": 7200, "news": 1800,
             "error": 1800, "disk": 21600, "offline": 1800, "host": 1800, "storm": 72000, "hot": 72000, "phone_battery": 1800}
-    lock = threading.Lock()
+    lock = threading.RLock()
     pending = {}                                              # kind -> (text, spoken, deadline, peer); oldest first
     last_visual = last_speech = None
     last_kind = {}
@@ -3344,8 +3349,9 @@ class Nudge:
     def offer(cls, kind, text, spoken, t=None, until="default", peer=None):
         t = time.monotonic() if t is None else t
         deadline = (None if kind in ("break", "water") else t + 600) if until == "default" else until
-        cls.pending.pop(kind, None)                           # newest wins
-        cls.pending[kind] = (text, spoken, deadline, peer)
+        with cls.lock:
+            cls.pending.pop(kind, None)                       # newest wins
+            cls.pending[kind] = (text, spoken and not quiet(), deadline, peer)
 
     @staticmethod
     def missed(path, since, until):
@@ -6762,6 +6768,12 @@ class Speaker:
     @classmethod
     def say(cls, text, sid, epoch=None, follow=True, reply=None, local=False, strict=False):
         with cls.cv:
+            if quiet():
+                cls.mail_sids.pop(sid, None)
+                cls.phone_sids.pop(sid, None)
+                cls.phone_call_sids.discard(sid)
+                BUS.pub(t="spk_skip", id=sid)
+                return
             if epoch is not None and epoch < cls.epoch:      # sent before you cut him off, arrived after
                 if strict:
                     BUS.pub(t="spk_skip", id=sid)
@@ -6926,7 +6938,7 @@ class Speaker:
         step = max(2, int(cls.prate * 0.02)) * 2
         for i in range(0, len(data), step):
             while True:
-                if g != cls.gen and cls.current_engine in (None, "elevenlabs"):
+                if cls._cancelled(g):
                     return False
                 ahead = cls.written / cls.prate - (time.monotonic() - cls.t0)
                 if ahead <= cls.LEAD:
@@ -6944,8 +6956,11 @@ class Speaker:
                 m = cls.stats.get("min_ahead_ms")
                 cls.stats["min_ahead_ms"] = round(ahead * 1000) if m is None else min(m, round(ahead * 1000))
             try:
-                cls.proc.stdin.write(data[i:i + step])
-                cls.proc.stdin.flush()
+                proc = cls.proc
+                if cls._cancelled(g):
+                    return False
+                proc.stdin.write(data[i:i + step])
+                proc.stdin.flush()
             except (BrokenPipeError, OSError, AttributeError):
                 return False
             cls.written += len(data[i:i + step]) // 2
@@ -6958,6 +6973,10 @@ class Speaker:
             idle = not cls.ready and not cls.todo and not cls.making
         if idle:
             FLOOR.release("speaker", 0)
+
+    @classmethod
+    def _cancelled(cls, g):
+        return quiet() or g < cls.drop_before or (g != cls.gen and cls.current_engine in (None, "elevenlabs"))
 
     @classmethod
     def _player_loop(cls):
@@ -6981,17 +7000,25 @@ class Speaker:
                 cls.current_engine, cls.current_sid = engine, sid
                 cls.cv.notify_all()
             # The floor is taken before the player starts and the clock is read (the wait can be long).
-            if not FLOOR.hold("speaker", cancelled=lambda: g != cls.gen and cls.current_engine in (None, "elevenlabs")):
-                continue
-            if g != cls.gen and cls.current_engine in (None, "elevenlabs"):
+            if cls._cancelled(g):
+                BUS.pub(t="spk_skip", id=sid)
                 cls._release_if_idle()
                 continue
+            if not FLOOR.hold("speaker", cancelled=lambda: cls._cancelled(g)):
+                continue
             try:
-                cls._player(prate)
+                with cls.cv:
+                    cancelled = cls._cancelled(g)
+                    if not cancelled:
+                        cls._player(prate)
             except Exception as e:  # noqa: BLE001
                 print(f"[nixi] audio player: {type(e).__name__ if sid in cls.mail_sids or (isinstance(sid, int) and sid >= 2_000_000_000) else e}", file=sys.stderr)
                 BUS.pub(t="spk_skip", id=sid)
                 cls._release_if_idle()
+                continue
+            if cancelled:
+                BUS.pub(t="spk_skip", id=sid)
+                FLOOR.release("speaker", 0)
                 continue
             with cls.cv:
                 mail_gen = cls.mail_sids.pop(sid, None)
@@ -7019,8 +7046,14 @@ class Speaker:
                 cls.t0, cls.written, cls.filled = now, 0, False
             start = cls.t0 + cls.written / cls.prate
             dur = len(pcm) / 2 / prate
-            if g == cls.gen or cls.current_engine not in (None, "elevenlabs"):
-                Wake.talking_until(start + dur + 0.45, follow)
+            with cls.cv:
+                cancelled = cls._cancelled(g)
+                if not cancelled:
+                    Wake.talking_until(start + dur + 0.45, follow)
+            if cancelled:
+                BUS.pub(t="spk_skip", id=sid)
+                FLOOR.release("speaker", 0)
+                continue
             cls.stats["sentences"] = cls.stats.get("sentences", 0) + 1
             cls.stats["audio_s"] = round(cls.stats.get("audio_s", 0) + dur, 2)
             BUS.pub(t="spk", id=sid, at=round((start - now + cls.LAT) * 1000), dur=round(dur, 3), words=words,
@@ -7028,10 +7061,14 @@ class Speaker:
             with cls.cv:
                 cls.strict.discard(sid)
             if not cls._write(pcm, g):
-                cls._release_if_idle()
+                if quiet() or g < cls.drop_before:
+                    FLOOR.release("speaker", 0)
+                else:
+                    cls._release_if_idle()
                 continue
             pause = 0.3 if re.search(r"[.!?]['\")]*$", text) else 0.14 if re.search(r"[,;:—–]$", text) else 0.06
-            cls._write(b"\0\0" * int(prate * pause), g)
+            if not cls._write(b"\0\0" * int(prate * pause), g):
+                cls._release_if_idle()
 
 
 class PageFloor:
@@ -10364,27 +10401,38 @@ def phone_battery_check(devs):
             Nudge.offer("phone_battery", lang.t("phone.battery_low", name=d["name"], n=round(charge)), False)
 
 
+def quiet():
+    return Ambient.meeting or Ambient.phone_call
+
+
+def quiet_edge():
+    Speaker.stop()
+    Wake.end_follow("cancel")
+    ls = Listen.current
+    if ls and Listen.lock.locked():
+        ls.stop(cancel=True)
+    with Nudge.lock:
+        for kind, (text, spoken, deadline, peer) in Nudge.pending.items():
+            if spoken:
+                Nudge.pending[kind] = (text, False, deadline, peer)
+
+
 def phone_call_sync():
-    """Ambient.phone_call follows Phone.call_active. On the edge to true he stops talking and listening, like a meeting starting."""
-    now = bool(CFG.get("phone_on")) and (Phone.call_active or Hfp.any_call())
-    if now == Ambient.phone_call:
-        return
-    Ambient.phone_call = now
-    if now:
-        Speaker.stop()                                   # what he says and what is queued
-        Wake.end_follow("cancel")                        # the follow-up window, as /api/listen does
-        ls = Listen.current
-        if ls and Listen.lock.locked():
-            ls.stop(cancel=True)
-    BUS.pub(t="situation", **Ambient.situation())
+    """Follow a phone or HFP call and enter quiet immediately on the call edge."""
+    with Quiet.lock:
+        now = bool(CFG.get("phone_on")) and (Phone.call_active or Hfp.any_call())
+        if now == Ambient.phone_call:
+            return
+        Ambient.phone_call = now
+        Quiet.update(Ambient.meeting, Ambient.recording, phone_changed=True)
 
 
 def phone_may_announce():
-    return bool(CFG.get("phone_on") and CFG.get("proactive")) and not Wake.asleep and Desk.locked() is False and not Ambient.meeting and not Ambient.dnd and Speaker.available()
+    return bool(CFG.get("phone_on") and CFG.get("proactive")) and not Wake.asleep and Desk.locked() is False and not quiet() and not Ambient.dnd and Speaker.available()
 
 
 def phone_on_call(key, rec):
-    """A call record Nixi hasn't seen: a ringing one is announced once, in his normal voice. This is the one speech the call quiet lets through."""
+    """Announce a new ringing record once when the speech gate allows it."""
     if not isinstance(rec, dict) or rec.get("state") != "ringing" or not phone_may_announce():
         return
     dev = next((d for d in Phone.devices() if d["id"] == key[1]), None)
@@ -10507,6 +10555,7 @@ def meeting_mode_active():
 class Quiet:
     stop = threading.Event()
     thread = None
+    lock = threading.Lock()
 
     @classmethod
     def poll_once(cls, now=None):
@@ -10517,9 +10566,17 @@ class Quiet:
                 meeting = calendar_meeting_now(now or datetime.datetime.now().astimezone()) is not None
             except (AttributeError, TypeError, ValueError, OverflowError):
                 pass
-        reason = "call" if Ambient.phone_call else "recording" if recording else "meeting" if meeting else None
-        if (meeting, reason) != (Ambient.meeting, Ambient.quiet):
+        with cls.lock:
+            cls.update(meeting, recording)
+
+    @staticmethod
+    def update(meeting, recording, phone_changed=False):
+        before = Ambient.quiet
+        reason = "call" if Ambient.phone_call else "recording" if meeting and recording else "meeting" if meeting else None
+        if phone_changed or (meeting, reason) != (Ambient.meeting, before):
             Ambient.meeting, Ambient.quiet = meeting, reason
+            if before is None and reason is not None:
+                quiet_edge()
             BUS.pub(t="situation", **Ambient.situation())
 
     @classmethod
@@ -12367,6 +12424,8 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 return self._json(stage_act(str(b.get("token") or ""), str(b.get("act") or "")))
             if p == "/api/tts":
+                if quiet():
+                    return self._json({"error": "quiet", "reason": Ambient.quiet}, 409)
                 b = json.loads(self._body() or b"{}")
                 text = speakable(b.get("text", ""), board_up())
                 if not text or (not tts_engine() and tts_mode() != "elevenlabs"):
@@ -12376,6 +12435,8 @@ class Handler(BaseHTTPRequestHandler):
                 with Speaker.cv:
                     gen, engine = Speaker.gen, tts_engine()
                 made = speak_sentence(text, gen, b.get("reply"), engine, strict=b.get("strict") is True)
+                if quiet():
+                    return self._json({"error": "quiet", "reason": Ambient.quiet}, 409)
                 if made is None:
                     self.send_response(204)
                     self.end_headers()
@@ -12409,7 +12470,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/say":                       # speak this (played by the server, see Speaker)
                 b = json.loads(self._body() or b"{}")
                 text = speakable(b.get("text", ""), board_up())
-                if not text or (not tts_engine() and tts_mode() != "elevenlabs") or ((Ambient.meeting or Ambient.phone_call) and b.get("follow", True) is False):   # (no unasked speech in a meeting or a call)
+                if not text or (not tts_engine() and tts_mode() != "elevenlabs"):
                     BUS.pub(t="spk_skip", id=b.get("id"))
                 else:
                     Speaker.say(text, b.get("id"), b.get("epoch"), b.get("follow", True) is not False, b.get("reply"), strict=b.get("strict") is True)

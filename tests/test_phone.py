@@ -741,7 +741,8 @@ class Calls(_Phone4):
         self.follow = mock.patch.object(s.Wake, "end_follow").start()
         for p in (mock.patch.object(s.Speaker, "available", return_value=True), mock.patch.object(s.Desk, "locked", return_value=False),
                   mock.patch.object(s.Ambient, "meeting", False), mock.patch.object(s.Ambient, "dnd", False),
-                  mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "phone_call", False)):
+                  mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "phone_call", False),
+                  mock.patch.object(s.Ambient, "quiet", None)):
             p.start()
         self.addCleanup(mock.patch.stopall)
 
@@ -767,9 +768,12 @@ class Calls(_Phone4):
         s.phone_state()
         self.assertFalse(s.Ambient.phone_call)
 
-    def test_ringing_is_announced_once_in_the_normal_voice_even_in_a_call(self):
+    def test_ringing_is_announced_in_the_normal_voice_outside_a_call(self):
         s = self.server
         s.Ambient.phone_call = True
+        s.phone_on_call(*self.ring())
+        self.say.assert_not_called()  # #215: quiet suppresses a ring announcement during a call.
+        s.Ambient.phone_call = False
         s.phone_on_call(*self.ring())
         self.assertEqual(self.say.call_args.args[0], "Anna is calling on your Pixel")
         self.assertEqual(self.say.call_args.args[2:], (None, False, None))
@@ -895,11 +899,12 @@ class CallRecords(_FluxCase, _PhoneEnv):
         for p in (mock.patch.object(s.Speaker, "stop"), mock.patch.object(s.Wake, "end_follow"), mock.patch.object(s.BUS, "pub"),
                   mock.patch.object(s.Speaker, "available", return_value=True), mock.patch.object(s.Desk, "locked", return_value=False),
                   mock.patch.object(s.Ambient, "meeting", False), mock.patch.object(s.Ambient, "dnd", False),
-                  mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "phone_call", False)):
+                  mock.patch.object(s.Wake, "asleep", False), mock.patch.object(s.Ambient, "phone_call", False),
+                  mock.patch.object(s.Ambient, "quiet", None)):
             p.start()
         self.addCleanup(mock.patch.stopall)
         self.client = phone.Phone()
-        self.client.on_call, self.client.on_state = s.phone_on_call, s.phone_state
+        self.client.on_call, self.client.on_state = mock.Mock(wraps=s.phone_on_call), s.phone_state
         mock.patch.object(s, "Phone", self.client).start()
         self.client.start()
         self.addCleanup(self.client.stop)
@@ -911,16 +916,15 @@ class CallRecords(_FluxCase, _PhoneEnv):
         self.assertTrue(wait_for(lambda: s.Ambient.phone_call))
         self.say.assert_not_called()
         self.flux.push_state(snapshot([device(call={"state": "ringing", "caller": "Bob", "since": 2})]))
-        self.assertTrue(wait_for(lambda: self.say.call_count == 1))
-        self.assertIn("Bob is calling", self.say.call_args.args[0])
+        self.assertTrue(wait_for(lambda: self.client.on_call.call_count == 1))
         self.flux.close_client()
         self.assertTrue(wait_for(lambda: self.flux.accepted == 2, 3))
         self.flux.push_state(snapshot([device(call={"state": "ringing", "caller": "Bob", "since": 2})]))
         self.assertTrue(wait_for(lambda: self.client.connected and s.Ambient.phone_call))
-        time.sleep(0.2)
-        self.assertEqual(self.say.call_count, 1)
         self.flux.push_state(snapshot([device()]))                    # the call ends: the quiet ends
         self.assertTrue(wait_for(lambda: not s.Ambient.phone_call))
+        self.assertEqual(self.client.on_call.call_count, 1)
+        self.say.assert_not_called()  # #215: the ring stayed silent while call quiet was active.
 
 
 class Messages(_PhoneEnv):
