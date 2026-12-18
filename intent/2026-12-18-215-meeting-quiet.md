@@ -68,9 +68,9 @@ after a read-only Codex scout:
 
 ## Open questions
 
-1. **A reply you asked for, during a meeting: text only?** Recommended: yes. If you type or push-to-talk a question
-   in a meeting, he answers in text and never aloud.
-2. **The wake word during the quiet: stop listening?** Recommended: yes, the same as a phone call today. Otherwise
-   meeting audio could trigger him and is transcribed locally. Push-to-talk still works.
-3. **A manual "quiet now" switch for a meeting none of the signals catch** (an in-person meeting, for example)?
-   Recommended: not in this item. Meeting mode's own "force" toggle already covers it, because it sets `active`.
+Decided by the owner on 2026-12-18, who took the recommendations:
+
+1. **A reply you asked for, during a meeting:** text only, never aloud.
+2. **The wake word during the quiet:** stop listening, as during a phone call. Push-to-talk still works.
+3. **A manual "quiet now" switch:** not in this item. Meeting mode's hand-on toggle (`forcedOn`, which stays on until
+   turned off by hand, nixarchy-meeting-mode `Service.qml:204`) sets `active` and covers it.
