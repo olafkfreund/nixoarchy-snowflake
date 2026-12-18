@@ -2052,17 +2052,14 @@ _AGENT_TURN = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,63}")
 
 
 def agent_say_ready(frm):
-    """{speak: True}, or {speak: False, reason} when the summary needn't even be written."""
+    """{speak: True}, {speak: True, held} (meeting or call: write it, show it as text only, never speak it),
+    or {speak: False, reason} when the summary needn't even be written."""
     if frm not in AGENT_NAMES:
         return {"speak": False, "reason": "bad-agent"}
     if frm in (CFG.get("agent_voice_mute") or []):
         return {"speak": False, "reason": "muted-agent"}
     if Wake.asleep:
         return {"speak": False, "reason": "hidden"}
-    if Ambient.meeting:
-        return {"speak": False, "reason": "meeting"}
-    if Ambient.phone_call:
-        return {"speak": False, "reason": "call"}
     if Ambient.dnd:
         return {"speak": False, "reason": "dnd"}
     if CFG.get("proactive"):
@@ -2074,6 +2071,10 @@ def agent_say_ready(frm):
         return {"speak": False, "reason": "locked"}
     if full:
         return {"speak": False, "reason": "fullscreen"}
+    if Ambient.meeting:                                       # (after DND, lock and fullscreen: those still refuse, #216)
+        return {"speak": True, "held": "meeting"}
+    if Ambient.phone_call:
+        return {"speak": True, "held": "call"}
     return {"speak": True}
 
 
@@ -2092,7 +2093,10 @@ def agent_say_accept(b):
         return {"accepted": False, "reason": r["reason"]}
     if not BUS.subs:
         return {"accepted": False, "reason": "no-page"}
-    BUS.pub(t="agent_say", **{"from": b["from"], "name": name, "turn": b["turn"], "text": text, "kind": b["kind"]})
+    ev = {"from": b["from"], "name": name, "turn": b["turn"], "text": text, "kind": b["kind"]}
+    if r.get("held"):
+        ev["quiet"] = True                                    # text only on the page: never spoken, then or later
+    BUS.pub(t="agent_say", **ev)
     return {"accepted": True}
 
 
@@ -13173,7 +13177,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(agent_say_accept(b))
             if p == "/api/agent-say/check":          # full token only: this agent still may speak, and `agent-say held` exits 0; anything else is stop
                 b = json.loads(self._body() or b"{}")
-                ok = isinstance(b, dict) and agent_say_ready(b.get("from"))["speak"]
+                r = agent_say_ready(b.get("from")) if isinstance(b, dict) else {"speak": False}
+                if isinstance(b, dict) and b.get("text") is True:   # held text only: today's refusals, never speech (#216)
+                    return self._json({"go": bool(r["speak"])})
+                ok = r["speak"] and not r.get("held")            # (a meeting or call never speaks)
                 return self._json({"go": bool(ok) and agent_say_run(["held"], 3)})
             if p == "/api/agent-say/more":           # full token only
                 b = json.loads(self._body() or b"{}")

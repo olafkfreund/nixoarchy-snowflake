@@ -227,6 +227,9 @@ None yet.
 
 ## Evidence
 
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py` → `2/2 files passed` (run=20, run=30)
+- 1 red: `run_tests.py test_agent_voice.py test_nudge.py` with the new tests on the unchanged server (scratch worktree at 742817d) → `0/2 files passed`: test_check_text_mode_never_speaks, test_meeting_and_call_publish_text_only, test_ready_reasons, test_agent_say_quiet_reasons_keep_priority FAIL
+
 ## Review triage
 
 - codex-plan r1: 7 findings

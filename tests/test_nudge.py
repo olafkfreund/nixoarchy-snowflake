@@ -192,9 +192,11 @@ class NudgeTest(_ServerEnv):
         S, A = self.server, self.server.Ambient
         with mock.patch.object(S.Wake, "asleep", False), mock.patch.dict(S.CFG, {"agent_voice_mute": []}):
             A.meeting = A.dnd = A.locked = A.fullscreen = True
-            for cue, reason in (("meeting", "meeting"), ("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):
+            for cue, reason in (("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):   # these refuse first (#216)
                 self.assertEqual(S.agent_say_ready("claude"), {"speak": False, "reason": reason})
                 setattr(A, cue, False)
+            self.assertEqual(S.agent_say_ready("claude"), {"speak": True, "held": "meeting"})
+            A.meeting = False
             self.assertEqual(S.agent_say_ready("claude"), {"speak": True})
 
     def test_agent_say_asks_the_desk_with_proactive_off(self):
