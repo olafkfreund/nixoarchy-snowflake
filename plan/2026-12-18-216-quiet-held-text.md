@@ -3,114 +3,173 @@ status: draft
 issue: 216
 spec: spec/2026-12-18-216-quiet-held-text.md
 tiers:
-  1: "heavy — privacy: changes when agent summaries reach the page during a meeting; a miss speaks into a call"
-  2: "heavy — privacy: nudges now sent during meetings and calls; a miss speaks into a recorded call"
-  3: "heavy — privacy: nudge chip and notification gates during quiet; a miss chimes into a call"
-  4: "light — GUIDE text only"
+  1: "heavy — privacy: agent summaries now accepted during every hold; a miss speaks into a call"
+  2: "heavy — privacy: page summary queue during quiet; a miss speaks or chimes into a call"
+  3: "heavy — privacy: nudges sent during meetings, deadlines removed while held; a miss speaks after DND"
+  4: "heavy — privacy: nudge and notification gates on the page; a miss marks a row seen nobody saw, or chimes"
+  5: "standard — tests that WhatsApp and missed-call holds survive; a fix only if they are pruned"
+  6: "light — GUIDE text only"
 reviewers:
   - codex (plan)    # agent-team default plan reviewer
   - codex (diff)    # agent-team diff reviewer: the manager (Claude) implements every step
 files:
   - plan/2026-12-18-216-quiet-held-text.md
-  - app/static/index.html
   - app/server.py
+  - app/static/index.html
+  - tests/test_agent_voice.py
   - tests/meeting_quiet_fit.mjs
   - tests/test_meeting_quiet_fit.py   # only if the runner needs a longer timeout for new cases
-  - tests/notify_fit.mjs
+  - tests/agent_voice_fit.mjs         # only if a held-only change needs a fixture tweak; its assertions stay
   - tests/test_nudge.py
+  - tests/test_meeting_quiet.py
+  - tests/notify_fit.mjs
+  - tests/test_inbox.py
+  - tests/test_whatsapp.py
+  - tests/test_phone.py
   - docs/GUIDE.md
 dependencies: []
 ---
 
 # Plan: text held back during quiet must not expire unseen
 
-Approved decisions (intent and spec, 2026-12-18):
+Approved decisions (intent, and spec revision 2, 2026-12-18):
 
-- Two kinds of quiet. `quietShow()` = meeting or phone call, with no DND, lock or
-  fullscreen: held text shows now, silently. Any other `quietNow()`: hold until it ends.
+- A hold is any `quietNow()` reason (page) or `held()` (server: meeting, call, DND, locked,
+  fullscreen). In a meeting or call with no other reason (`quietShow()`), held text shows
+  now, silently. Under DND, lock or fullscreen it waits until that ends.
+- An item that arrives during a hold, or is queued when one starts, is held for good:
+  text only, never spoken, never a chime, also after the hold.
 - Nothing held expires by time. Only a newer summary from the same agent, or a newer nudge
-  of the same kind, replaces an older one.
-- No speech, tts or sfx for anything held, during quiet or after. Outside quiet nothing
-  changes (a fresh summary is still spoken; one older than 120 s is still dropped).
-- Reuse the existing text-only paths (`c.e.quiet` in `agentTick`, `ev.quiet` in
-  `nudgeDrain` and `notifyDrain`). No new UI, no new dependency.
-- Nudges stay owned by the server: it stops holding them for meeting and call, and pauses
-  their deadlines while it holds them for DND, lock or fullscreen.
-- Locked screen: Nixi does not show notification rows, so the server hands them back to
-  the shell's history.
+  of the same kind, replaces an older one. A workout's own time window still applies.
+- Agent summaries: `/ready` answers `speak: true` plus `held` during a hold, so the
+  deployed `agent-say` still writes them; `/api/agent-say` publishes `quiet: true`; the
+  page shows them through the existing text-only branch, paced by the shared `notifyAt`.
+  `/check` is unchanged and never reached by a held summary. Ordinary summaries keep
+  today's contract (cap 3, 120 s stale, no replacement).
+- Nudges: the server stops holding for meeting and call, keeps holding for DND, lock and
+  fullscreen, and removes default deadlines while held. The 300 s gap stays.
+- Notifications: under DND and lock the page neither shows nor marks rows seen, so the
+  server hands them to the shell's history. Native WhatsApp and missed calls keep being
+  held through every hold, meeting included (owner-confirmed exception), and are staged
+  after it.
+- Out of scope: hiding Nixi still drops summaries (hidden means off).
 - Accepted risk: text shown during a meeting is visible on a shared screen.
 
-All steps stay with the manager: steps 1 and 3 edit the same page code in sequence, and
-step 2 is about 20 lines, cheaper than a fresh agent's repository read.
+All steps stay with the manager: page steps 2 and 4 edit the same code in sequence, and
+the server steps are short next to a fresh agent's repository read.
 
 ## Done when
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 a summary arriving in a meeting or call shows as text while it lasts; under other quiet it shows when quiet ends, after any length (60 min tested); never spoken | tests/test_meeting_quiet_fit.py new agent cases (meeting, DND, 60 min clock) | pre-merge |
-| O2 a nudge held by quiet shows as text (in a meeting or call during it, otherwise after), unless replaced, not deleted at 600 s | tests/test_nudge.py new hold cases; tests/test_meeting_quiet_fit.py nudge chip case | pre-merge |
-| O3 a WhatsApp or missed-call notification during quiet is visible after quiet ends, not lost | tests/test_notify_fit.py locked case; existing meeting cases | pre-merge |
-| O4 nothing held makes a sound or speaks; not-quiet behaviour unchanged | sound counters in every new fit case; the not-quiet speak and 120 s drop case | pre-merge |
-| O5 a long quiet spell's backlog is shown a few at a time, none lost | fit case: five summaries from four agents, one at a time 6 s apart; test_nudge.py 300 s gap after quiet | pre-merge |
+| O1 a summary arriving in a meeting or call shows as text while it lasts; under other quiet it shows when quiet ends, after any length (60 min tested); never spoken | tests/test_agent_voice.py hold cases; tests/test_meeting_quiet_fit.py held summary cases | pre-merge |
+| O2 a nudge held by quiet shows as text (in a meeting or call during it, otherwise after), unless replaced, not deleted at 600 s | tests/test_nudge.py hold cases; tests/test_meeting_quiet_fit.py nudge chip case | pre-merge |
+| O3 a WhatsApp or missed-call notification during quiet is visible after quiet ends, not lost | tests/test_notify_fit.py lock and DND cases; tests/test_inbox.py showKey; tests/test_whatsapp.py and tests/test_phone.py hold cases | pre-merge |
+| O4 nothing held makes a sound or speaks; not-quiet behaviour unchanged | speech and sound counters in every new fit case; tests/test_agent_voice_fit.py green; not-quiet speak and 120 s drop case | pre-merge |
+| O5 a long quiet spell's backlog is shown a few at a time, none lost | fit pacing case with claude, codex, agy; tests/test_nudge.py three kinds after a hold | pre-merge |
 
 ## Steps
 
-1. app/static/index.html:3556-3596 (`agentIn`, `agentTick`) and :3866 (add `quietShow()`
-   after `quietNow()`): in `agentIn` drop a queued entry with the same `from` before the
-   push, and raise the cap from 3 to 6; in `agentTick` skip `quiet` entries in the
-   `AGENT_STALE` drop; let a `quiet` entry past the two `quietNow()` checks (lines 3578,
-   3582) when `quietShow()`, so it takes the text-only branch (line 3583); add
-   `agentNextAt` and do not start a summary before it, set to
-   `now+Math.max(6000,text.length*60)` after a text-only show. Tests in
-   tests/meeting_quiet_fit.mjs: meeting summary shows with no `__sayFetches`,
-   `__ttsFetches`, `__oscStarts`; DND summary waits 60 min (stub `performance.now`) and
-   shows after DND ends; same-agent replacement; five summaries paced ≥ 6 s; not-quiet
-   fresh summary still reaches `/api/agent-say/check`, and one 121 s old is dropped
-   → verify by `python -m pytest tests/test_meeting_quiet_fit.py -q`
+1. app/server.py:2054-2097 (`agent_say_ready`, `agent_say_accept`): in `agent_say_ready`
+   the meeting, call, DND, locked and fullscreen branches return
+   `{"speak": True, "held": "<reason>"}` instead of refusing; bad agent, muted agent and
+   `Wake.asleep` still refuse. `agent_say_accept` adds `quiet=True` to the `agent_say`
+   publish when `r.get("held")`. Leave `/api/agent-say/check` (:13174) alone. Tests in
+   tests/test_agent_voice.py: for each hold reason `/ready` gives speak true plus held, and
+   accept publishes `quiet: true`; not held publishes no `quiet`; bad, muted and hidden
+   still refuse; `/check` still refuses in a meeting; update any existing case that
+   expects a refusal for a hold reason
+   → verify by `python -m pytest tests/test_agent_voice.py -q`
    Deps: none
-   Traps: run the fit test under `nixi_env` with headless Chromium `--disable-gpu`, never a
-   desktop browser; do the red run in a scratch `git worktree add --detach` (stash is
-   denied); a red run must fail on the previous commit, rerun it yourself.
+   Traps: tests must not import server under the real HOME (use the module's existing
+   isolation, `nixi_env`); do the red run in a scratch `git worktree add --detach` (stash
+   is denied) and rerun red yourself on the previous commit.
    Skills: none
 
-2. app/server.py:3517-3570 (`Nudge.tick`): drop `Ambient.meeting` and
-   `Ambient.phone_call` from the hold at line 3544 (line 3561 already sets `speak=False`
-   for them); add class attribute `held_since=None`; when `tick` holds for lock, DND or
-   fullscreen set `held_since=t` if unset, and on the first tick that no longer holds add
-   `t-held_since` to every pending deadline that is not `None`, then clear it; the stale
-   delete at line 3540 skips while held. Tests in tests/test_nudge.py: a nudge in a meeting
-   is sent with `speak=False`; one under DND survives 3600 s of DND and is sent after it
-   ends; a newer same-kind offer replaces it; the 300 s `last_visual` gap still holds
-   after quiet → verify by `python -m pytest tests/test_nudge.py tests/test_meeting_quiet.py -q`
+2. app/static/index.html:3556-3596 (`agentIn`, `agentTick`), :3866 (add
+   `quietShow()=()=>(SIT.meeting||SIT.phone_call)&&!SIT.dnd&&!SIT.locked&&!SIT.fullscreen`
+   after `quietNow()`), :3878-3888 (`onSituation`): `agentIn` sets
+   `quiet: !!ev.quiet||quietNow()||quietSound()`; a held entry first removes a queued held
+   entry with the same `from`, and held entries do not count toward the cap of 3 (one per
+   agent, so at most 3 more). `agentTick`: the `AGENT_STALE` drop skips held entries; a
+   held entry passes the `quietNow()` checks (:3578, :3582) when `quietShow()` or no hold,
+   but only when `ts>=notifyAt&&notifyIdle()`; after its text-only show (:3583) set
+   `notifyAt=now+Math.max(6000,text.length*60)`. `onSituation` marks `agentQ`, `nudgeQ` and
+   `notifyQ` entries `quiet` on entry into any `quietNow()` reason, not only the
+   `quietSound()` or call edge. Tests in tests/meeting_quiet_fit.mjs (count
+   `/api/agent-say/check` calls, `__sayFetches`, `__ttsFetches`, `__oscStarts`, audio
+   plays): held summary shows in a meeting and in a call; under DND, lock and
+   meeting-plus-lock it waits 60 min (stub `performance.now`) and shows after; an entry
+   queued before DND starts is held; claude, codex, agy plus a second claude in a meeting
+   show one at a time ≥ 6 s apart and the first claude never; not quiet, a fresh summary
+   calls `/check` once and speaks, one 121 s old is dropped
+   → verify by `python -m pytest tests/test_meeting_quiet_fit.py tests/test_agent_voice_fit.py -q`
+   Deps: none (the fit test injects `agent_say` events with and without `quiet`)
+   Traps: headless Chromium with `--disable-gpu` under `nixi_env`, never a desktop
+   browser; red run as step 1; the #215 cases in the fit file stay green.
+   Skills: none
+
+3. app/server.py:3349-3356 (`Nudge.offer`), :3522-3548 (`Nudge._tick`), :10431 (add
+   `held()` after `quiet()`): `held()` = `quiet() or Ambient.dnd or Ambient.locked or
+   Ambient.fullscreen`. `offer` records kinds offered with the default deadline in a class
+   set `default_ttl` (discard on an explicit `until`), and uses `spoken and not held()`;
+   when `held()`, it stores deadline `None` for a default-deadline kind. `_tick`, before
+   the stale delete (:3540): when `held()`, rewrite every pending entry to `spoken=False`
+   and, for kinds in `default_ttl`, deadline `None`. The hold at :3544 drops
+   `Ambient.meeting` and `Ambient.phone_call`. Tests in tests/test_nudge.py: meeting and
+   call send with `speak=False`; a nudge offered under DND and one pending when DND starts
+   survive 3600 s and are sent after with `speak=False`, with speech on and its cooldown
+   clear; a newer same-kind offer replaces it; a workout past its window still expires;
+   three kinds pending at release are all delivered across the 300 s gaps. Update
+   `test_speech_budget_and_meeting` (:113-125) and
+   `test_quiet_cues_hold_until_next_breakpoint` (:142) so a meeting no longer holds.
+   Check tests/test_meeting_quiet.py's nudge case (:449) still passes
+   → verify by `python -m pytest tests/test_nudge.py tests/test_meeting_quiet.py -q`
    Deps: none
-   Traps: tests must not import server under the real HOME (use the test module's
-   existing isolation); `tests/test_meeting_quiet.py` O8 case ("nothing replayed") must
-   still pass: sent with `speak=False` is text, not a replay.
+   Traps: as step 1; `quiet()` keeps its meaning (other callers use it).
    Skills: none
 
-3. app/static/index.html:3837 (`remAllowed`), :3847 (`nudgeDrain`), :3946
-   (`notifyIdle`): `remAllowed` and `nudgeDrain` block on `quietNow()&&!quietShow()`
-   instead of `quietNow()`; `notifyIdle` also returns false on `SIT.locked`. Tests: in
-   tests/meeting_quiet_fit.mjs a `quiet` break nudge in a meeting shows its text and the
-   chip with no sound; in tests/notify_fit.mjs with `SIT.locked` a row is not shown and
-   `/api/notify/seen` is not posted, and after unlock a new row shows
-   → verify by `python -m pytest tests/test_meeting_quiet_fit.py tests/test_notify_fit.py -q`
-   Deps: 1
-   Traps: as step 1; the existing #215 meeting cases in both fit files must stay green.
+4. app/static/index.html:3660 (nudge arrival), :3837 (`remAllowed`), :3846-3847
+   (`nudgeDrain`), :3946 (`notifyIdle`), :3947-3955 (`notifyIn`): nudge arrival marks
+   `ev.quiet` with `quietNow()||quietSound()`; `remAllowed` and `nudgeDrain` block on
+   `quietNow()&&!quietShow()` instead of `quietNow()`; `notifyIdle` also returns false on
+   `SIT.locked||SIT.dnd`; the same-key update (:3950) and third-of-a-burst coalesce (:3953)
+   paths, which post `/api/notify/seen`, are skipped while `SIT.locked||SIT.dnd`, and
+   `notifyIn` marks `ev.quiet` with `quietNow()||quietSound()`. Tests: in
+   tests/meeting_quiet_fit.mjs a held break nudge in a meeting shows its text and the chip
+   with no sound; in tests/notify_fit.mjs under lock and under DND a new row, a same-key
+   update and a third burst arrival post no `/api/notify/seen` and show nothing, and after
+   unlock a new row shows; in tests/test_inbox.py an unseen key reaches `showKey` after
+   5 s (keep or extend the case at :189)
+   → verify by `python -m pytest tests/test_meeting_quiet_fit.py tests/test_notify_fit.py tests/test_inbox.py -q`
+   Deps: 2 (same file; uses `quietShow()`)
+   Traps: as step 2; the #215 meeting cases in notify_fit.mjs (:283, :313) stay green.
    Skills: none
 
-4. docs/GUIDE.md:275: add one sentence: in a meeting or call, agent summaries, reminders
-   and notifications still appear as text while it lasts; under do-not-disturb, a locked
-   screen or fullscreen they wait and appear afterwards; none of them is spoken
-   → verify by `markdownlint docs/GUIDE.md` (or the repo's pre-commit hook)
-   Deps: 1, 2, 3
+5. tests/test_whatsapp.py and tests/test_phone.py: a `WA_PENDING` message and a
+   `PHONE_MISSED` record survive a 60-minute meeting and a 60-minute DND hold
+   (`wa_show_pending` :9384 returns False while held) and are staged once the hold ends.
+   If either is pruned while held, fix the pruning in app/server.py (record it under
+   Deviations)
+   → verify by `python -m pytest tests/test_whatsapp.py tests/test_phone.py -q`
+   Deps: none
+   Traps: as step 1.
+   Skills: none
+
+6. docs/GUIDE.md:275: add: in a meeting or call, agent summaries, reminders and
+   notifications still appear as text while it lasts; under do-not-disturb, a locked
+   screen or fullscreen they wait and appear afterwards (notifications go to the
+   notification history); WhatsApp messages and missed calls wait until any quiet ends;
+   none of them is spoken
+   → verify by `markdownlint docs/GUIDE.md`
+   Deps: 1, 2, 3, 4, 5
    Traps: none
    Skills: none
 
 ## Post-merge
 
-1. Bump nixi in nixos_config and deploy to p620 and razer (razer via p620). p510 only with
-   the owner's OK for this deploy.
+1. Bump nixi in nixos_config (root input `nixi_2`) and deploy to p620 and razer (razer via
+   p620). p510 only with the owner's OK for this deploy.
 2. Restart Nixi on p620 with the live Hyprland signature from /run/user/1000/hypr.
 3. Owner desk check on p620: a real meeting while a Claude Code session finishes a task;
    the summary shows as text, silently; after the meeting nothing is spoken.
@@ -118,7 +177,7 @@ step 2 is about 20 lines, cheaper than a fresh agent's repository read.
 ## Tests
 
 ```bash
-python -m pytest tests/test_meeting_quiet_fit.py tests/test_notify_fit.py tests/test_nudge.py tests/test_meeting_quiet.py -q
+python -m pytest tests/test_agent_voice.py tests/test_meeting_quiet_fit.py tests/test_agent_voice_fit.py tests/test_nudge.py tests/test_meeting_quiet.py tests/test_notify_fit.py tests/test_inbox.py tests/test_whatsapp.py tests/test_phone.py -q
 python -m pytest -q
 ```
 
