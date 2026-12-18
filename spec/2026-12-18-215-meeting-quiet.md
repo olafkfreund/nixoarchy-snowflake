@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 215
 intent: intent/2026-12-18-215-meeting-quiet.md
 ---
