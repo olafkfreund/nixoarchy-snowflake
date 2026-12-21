@@ -54,8 +54,8 @@ check(await ev("return __native.includes('kbd:release')"), "closing typing relea
 
 // 1. the card: head line, fits the window, no always, terminal button
 await card(); await waitFor("pendingAppr");
-const g = await ev(`const r=apEl.getBoundingClientRect(); return {q:$('#apQ').textContent, l:r.left, t:r.top, r:r.right, b:r.bottom, vw:innerWidth, vh:innerHeight, wx:cardWant[0], wy:cardWant[1], al:apEl.querySelector('[data-ans="always"]').offsetParent===null, term:$('#apTerm').offsetParent!==null}`);
-check(g.q === "Codex · proj wants to run", "head line names the agent and project", g.q);
+const g = await ev(`const r=apEl.getBoundingClientRect(); return {q:$('#apQ').textContent, who:$('#apWho').textContent, l:r.left, t:r.top, r:r.right, b:r.bottom, vw:innerWidth, vh:innerHeight, wx:cardWant[0], wy:cardWant[1], al:apEl.querySelector('[data-ans="always"]').offsetParent===null, term:$('#apTerm').offsetParent!==null}`);
+check(g.q === "Can I run this?" && g.who === "Codex · proj", "the card asks, and names the agent and project under it (#224)", g.q + " / " + g.who);
 check(g.l >= 0 && g.t >= 0 && g.r <= 340 + g.wx + 1 && g.b <= 460 + g.wy + 1, "the card fits the window it asks for", JSON.stringify(g));
 check(g.al && g.term, "no always button, terminal button shown");
 

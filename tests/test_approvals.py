@@ -177,6 +177,43 @@ class ApprovalsTest(unittest.TestCase):
                 self.assertEqual(self.answer_results[-1],
                                  (accepted, ans if accepted else None, accepted))
 
+    def test_reaches_out(self):
+        """#224: the label "This may reach beyond your computer." (a label, never a gate)."""
+        for cmd in ("curl x", "cd a && git -C b push", "X=1 /usr/bin/ssh h", "ls; gh pr list", "sudo -E rsync a b:c",
+                    "git -c a=b push origin", "true\nwget x", "(scp a b:)", "echo $(curl x)", "nohup nc h 1",
+                    "gog gmail send --to a@b", "'unclosed curl"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.s.reaches_out("Bash", {"command": cmd}))
+        for cmd in ("echo 'x; curl'", "ls # curl", "git -C push status", "git pushy", "curly", "ls -la", "echo gh",
+                    "git log --grep push", "", "'unclosed ls"):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(self.s.reaches_out("Bash", {"command": cmd}))
+        self.assertTrue(self.s.reaches_out("WebFetch", {"url": "https://example.org"}))
+        self.assertTrue(self.s.reaches_out("WebSearch", {"query": "x"}))
+        self.assertFalse(self.s.reaches_out("Edit", {"file_path": "/tmp/x"}))
+        self.assertFalse(self.s.reaches_out("Bash", None))
+
+    def test_beyond_on_the_card_and_aloud(self):
+        line = "This may reach beyond your computer."
+        self.ap.ask("Bash", {"command": "curl https://example.org"})
+        self.ap.ask("Bash", {"command": "ls"})
+        self.ap.ask("Edit", {"file_path": str(self.data / "notes" / "a.txt"), "old_string": "a", "new_string": "b"})
+        curl, ls, edit = self.asks()
+        self.assertEqual((curl["beyond"], curl["beyond_text"]), (True, line))
+        self.assertTrue(curl["say"].startswith(line + " "))
+        self.assertEqual((ls["beyond"], ls["beyond_text"]), (False, ""))
+        self.assertFalse(ls["say"].startswith(line))
+        self.assertEqual(edit["project"], "notes")
+        self.assertNotIn("project", curl)
+        self.answer, self.keyed = "no", False
+        self.ap.ask_bridge("Run curl", [{"id": "r", "kind": "reject_once"}], "curl x", timeout=.01, command="curl x")
+        self.ap.ask_bridge("Read a file", [{"id": "r", "kind": "reject_once"}], "curl in the text", timeout=.01)
+        self.ap.ask_bridge("send", [{"id": "r", "kind": "reject_once"}], timeout=.01, confirm="click")
+        bc, bt, bs = self.asks()[3:]
+        self.assertEqual([bc["beyond"], bt["beyond"], bs["beyond"]], [True, False, True])
+        self.assertTrue(bc["q"] == "Run curl" or bc["q"].startswith("Run curl"))
+        self.assertTrue(bc["say"].startswith(line + " "))
+
     def test_plain_command_unchanged(self):
         self.answer = "always"
         self.ap.ask("Bash", {"command": "ls"})

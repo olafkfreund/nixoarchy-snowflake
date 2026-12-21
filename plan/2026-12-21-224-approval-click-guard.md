@@ -173,6 +173,12 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   setting (default `ask`), and Mechanic is the bridge's level, not used on this path.
 - Step 3: the Space press cannot fail on the old page either: Space is push-to-talk and
   never activates a card button. The case stays, as a guard against that changing.
+- Step 2: `nb` and `pl` lines: "Dette kan nå ut over datamaskinen din." and "To może wyjść
+  poza twój komputer."
+- Step 3: the edit case asks for a file in a git repository's hooks: an ordinary edit inside
+  the project gets no card at all (`edit_needs_card`), so it could not show a folder.
+- Step 2: `test_agent_approvals.py` waits for the card event: `start()` returns once the
+  request is pending, and the card is published just after.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -185,6 +191,13 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - O2: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok second click, repeated keys, press spanning two cards, Enter on a focused no
 - O4: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok deny keeps the file, allow removes it
 - O5: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok a spoken yes reaches the server while the card is arming
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py` before the server change → FAILED (test_reaches_out, test_beyond_on_the_card_and_aloud, test_detail_and_publication)
+- 2 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the wording checks, before the page change → FAILED (TypeError: no #apWho)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_lang.py test_lang_words.py` → 4/4 files passed, 3 of 3 runs
+- 2: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, 2 of 2 runs
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_approve_fit.py test_stage_focus_fit.py test_approvals.py test_agent_approvals.py test_lang.py test_lang_words.py test_consent_fit.py` → 7/7 files passed
+- O3: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok who and where on Nixi's own, an edit, another agent's and a bridge card, with and without the beyond line
+- O3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_lang.py` → 3/3 files passed
 
 ## Review triage
 

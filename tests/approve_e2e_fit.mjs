@@ -152,6 +152,29 @@ const t0 = Date.now();
 check((await settle(r, 2000))?.ok === true, "a spoken yes reaches the server", `${Date.now() - t0} ms after the card`);
 await ev("__heard=''; return 1");
 
+// O3: who and where, and the beyond line, for each publisher
+const BEYOND = "This may reach beyond your computer.";
+const card = () => ev("return [$('#apQ').textContent, $('#apWho').textContent, getComputedStyle($('#apWho')).display]");
+const said = async (r, name, q, who) => { await shown(r); const c = await card();
+  check(c[0] === q && c[1] === who && c[2] !== "none", name, JSON.stringify(c));
+  await sleep(GUARD); await click(NO); await settle(r); };
+await said(ask(`curl https://example.org/${++n}`), "Nixi's own command that may reach out", "Can I run this?", `${BEYOND} Nixi`);
+await said(ask(cmd("local")), "Nixi's own local command: no beyond line", "Can I run this?", "Nixi");
+r = { command: null, done: null };
+r.p = fetch(server + "/api/approve", { method: "POST", headers: H, body: JSON.stringify({ tool: "Edit", input: { file_path: `${dir}/repo/.git/hooks/pre-commit`, old_string: "a", new_string: "b" } }) }).then(x => x.json()).then(j => (r.done = j));
+check(await waitFor("pendingAppr&&pendingAppr.tool==='Edit'"), "an edit asks");
+let c = await card();
+check(c[0] === "Can I change this file?" && c[1] === "Nixi · hooks", "an edit that asks (a git hook) names the file's folder", JSON.stringify(c));
+await sleep(GUARD); await click(NO); await settle(r);
+await ev(`onEvent({t:'approve',id:'fake2',agent:'codex',tool:'Bash',project:'proj',detail:'curl x',say:'',confirm:'click',always:false,beyond:true,beyond_text:${JSON.stringify(BEYOND)}}); return 1`);
+await waitFor("pendingAppr&&pendingAppr.id==='fake2'"); c = await card();
+check(c[0] === "Can I run this?" && c[1] === `${BEYOND} Codex · proj`, "another agent's card names it and its project", JSON.stringify(c));
+await ev("approvalGone('fake2'); return 1");
+await ev(`onEvent({t:'approve',id:'fake3',tool:'Run curl',q:'Run curl?',detail:'curl x',say:'',confirm:null,always:false,beyond:true,beyond_text:${JSON.stringify(BEYOND)}}); return 1`);
+await waitFor("pendingAppr&&pendingAppr.id==='fake3'"); c = await card();
+check(c[0] === "Run curl?" && c[1] === `${BEYOND} Nixi`, "a bridge card keeps its question", JSON.stringify(c));
+await ev("approvalGone('fake3'); return 1");
+
 // anything still waiting: no
 for (let i = 0; i < 5 && await ev("return !!pendingAppr"); i++) { const aid = await cardId(); if (aid && !aid.startsWith("fake")) await external(aid, "no"); else await ev("approvalGone(pendingAppr.id); return 1"); await sleep(100); }
 check(exc.size === 0, "no page exceptions", [...exc].join(" ; "));

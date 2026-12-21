@@ -1092,6 +1092,61 @@ def click_only(cmd):
                for t in (raw, clean, _send_defaults(raw)))
 
 
+_BEYOND_CMDS = {"gh", "curl", "wget", "ssh", "scp", "rsync", "nc"}
+_BEYOND_PREFIX = {"sudo", "env", "exec", "command", "nohup", "time"}
+_GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree"}
+
+
+def reaches_out(tool, inp):
+    """#224: may this reach beyond the computer? A label on the card, never a gate: a miss only lacks the line.
+    shortcut: reads each command's first word, so `bash -c "curl x"` or a script that pushes is missed; a fuller shell
+    parser if the label ever gates anything."""
+    if tool in ("WebFetch", "WebSearch"):
+        return True
+    cmd = inp.get("command") if tool == "Bash" and isinstance(inp, dict) else None
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    if click_only(cmd):
+        return True
+    try:
+        lex = shlex.shlex(cmd.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        toks = list(lex)
+    except ValueError:                      # unbalanced quotes: any listed word counts
+        return bool(re.search(r"\b(?:" + "|".join(_BEYOND_CMDS) + r")\b|\bgit\b.*\bpush\b", cmd))
+    segs, cur = [], []
+    for t in toks:
+        if t and set(t) <= set(";&|()<>{}`$"):
+            segs.append(cur)
+            cur = []
+        else:
+            cur.append(t.lstrip("{`"))
+    segs.append(cur)
+    for seg in segs:
+        words = [w for w in seg if w]
+        while words and (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0] in _BEYOND_PREFIX
+                         or (words[0].startswith("-") and len(words) > 1)):
+            words.pop(0)
+        if not words:
+            continue
+        name = words[0].rsplit("/", 1)[-1]
+        if name in _BEYOND_CMDS:
+            return True
+        if name == "git":
+            rest = words[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[2:] if rest[0] in _GIT_VALUE_OPTS else rest[1:]
+            if rest and rest[0] == "push":
+                return True
+    return False
+
+
+def beyond_fields(out):
+    """The card's two fields, and the spoken line's start."""
+    text = lang.t("approve.beyond") if out else ""
+    return {"beyond": bool(out), "beyond_text": text}, (text + " " if text else "")
+
+
 def send_detail(cmd):
     """What sends.log may say about a click-only command: read from fixed places only, never the body or subject."""
     raw, clean = _send_texts(cmd)
@@ -1236,8 +1291,11 @@ class Approvals:
         item["click"] = co
         with self.lock:
             self.pending[aid] = item
-        BUS.pub(t="approve", id=aid, tool=tool, detail=item["detail"], key=key, say=approval_say(tool, inp),
-                always=can_always, confirm="click" if co else None)
+        fields, lead = beyond_fields(reaches_out(tool, inp))
+        if tool in EDIT_TOOLS and edit_path(inp):
+            fields["project"] = edit_path(inp).parent.name          # where: the edited file's folder (#224)
+        BUS.pub(t="approve", id=aid, tool=tool, detail=item["detail"], key=key, say=lead + approval_say(tool, inp),
+                always=can_always, confirm="click" if co else None, **fields)
         ev.wait(timeout)
         with self.lock:
             self.pending.pop(aid, None)
@@ -1256,7 +1314,7 @@ class Approvals:
             return {"ok": False, "why": "the user didn't answer in time, so it wasn't run"}
         return {"ok": False}
 
-    def ask_bridge(self, title, options, detail="", timeout=600, confirm=None, summary=""):
+    def ask_bridge(self, title, options, detail="", timeout=600, confirm=None, summary="", command=None):
         """nixi's permission request on Nixi's card. Never touches self.always. Returns the picked option id ("" = none)."""
         kinds = {o.get("kind"): o.get("id") for o in reversed(options)}      # first option of each kind wins
         rej = kinds.get("reject_once") or next((o.get("id") for o in options if str(o.get("kind")).startswith("reject")), "")
@@ -1267,7 +1325,8 @@ class Approvals:
         with self.lock:
             self.pending[aid] = item
         ask = bridge_question(title, summary)
-        BUS.pub(t="approve", id=aid, tool=title, detail=detail, key=aid, say=ask, q=ask, always=False if confirm == "click" else "allow_always" in kinds, confirm=confirm)
+        fields, lead = beyond_fields(confirm == "click" or reaches_out("Bash", {"command": command}))   # (from the command, never the display text)
+        BUS.pub(t="approve", id=aid, tool=title, detail=detail, key=aid, say=lead + ask, q=ask, always=False if confirm == "click" else "allow_always" in kinds, confirm=confirm, **fields)
         ev.wait(timeout)
         with self.lock:
             self.pending.pop(aid, None)
@@ -1369,9 +1428,10 @@ class AgentApprovals:
                 "cmd": cmd, "audit": tool == "Bash" and click_only(cmd), "click_header": None}
         with self.lock:
             self.pending[item["id"]] = item
+        fields, lead = beyond_fields(reaches_out(tool, {"command": cmd} if tool == "Bash" else inp))   # (never from confirm: every agent card is click-only)
         BUS.pub(t="approve", id=item["id"], agent=frm, tool=tool, project=project, detail=detail,
-                say=f"{_ATTN_NAMES[frm]} wants to run a command", confirm="click", always=False, click=True,
-                target=target)
+                say=f"{lead}{_ATTN_NAMES[frm]} wants to run a command", confirm="click", always=False, click=True,
+                target=target, **fields)
         while item["state"] == "pending":
             remaining = item["deadline"] - time.monotonic()
             if remaining <= 0:
@@ -8344,7 +8404,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None):
                 stop_proc()
             return
         pick = APPROVALS.ask_bridge(str(o.get("title") or "Use a tool"), opts, str(o.get("detail") or ""),
-                                    confirm=o.get("confirm"), summary=o.get("summary"))      # "click": a send, voice cannot answer it (#95)
+                                    confirm=o.get("confirm"), summary=o.get("summary"),
+                                    command=o.get("command") if isinstance(o.get("command"), str) else None)      # "click": a send, voice cannot answer it (#95)
         if (w and w["turn"] == my_turn and o.get("confirm") == "click" and o.get("command") == w["command"]
                 and isinstance(o.get("toolCallId"), str) and o["toolCallId"]):
             with WATCH_LOCK:
