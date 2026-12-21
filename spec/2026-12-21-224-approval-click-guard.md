@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 224
 intent: intent/2026-12-21-224-approval-click-guard.md
 ---
