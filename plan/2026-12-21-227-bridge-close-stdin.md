@@ -140,6 +140,7 @@ Revert the PR.
 - 1: before the fix, the natural failure rate on main: 3 of 40 runs of `test_desktop_agents.py`
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py test_consent.py` → 2/2 files passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 136/137 files passed; test_settings_fit.py failed once (connector toggling, a page test this branch does not touch) and then passed 4 of 4 runs alone
+- 2: the same full-suite command after the codex-diff r1 fixes → 137/137 files passed
 - O2: 40 runs of `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → 0 of 40 failed
 - O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → ok, run=12 (asserts p.stdin.closed for a half-dead, a fatal and an exited child)
 
@@ -149,3 +150,7 @@ Revert the PR.
 - codex-plan r1 F1 [blocker] `with p.stdin` breaks the consent tests' FakeIn double => fixed (app/server.py)
 - codex-plan r1 F2 [blocker] no check for an already-exited child => fixed (tests/test_desktop_agents.py)
 - codex-plan r1 F3 the 0.5 s sleep makes the broken pipe likely, not deterministic => fixed (tests/test_desktop_agents.py)
+- codex-diff r1: 3 findings
+- codex-diff r1 F1 [blocker] no clean full-suite pass recorded (136/137, then isolated reruns) => fixed (plan/2026-12-21-227-bridge-close-stdin.md)
+- codex-diff r1 F2 the EOF case could pass through the 10 s watchdog; the fatal case did not prove its branch ran => fixed (tests/test_desktop_agents.py)
+- codex-diff r1 F3 the exited-child test relied on send() to make the failed write => fixed (tests/test_desktop_agents.py)

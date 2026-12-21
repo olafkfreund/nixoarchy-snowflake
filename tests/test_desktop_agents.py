@@ -1,6 +1,7 @@
 """#214: the companion reads and changes desktop-agent settings through the bridge."""
 
 import json
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -201,15 +202,21 @@ class DesktopAgentsTest(_ServerEnv):
                 self.assertGreaterEqual(code, 400, body)
                 self.assertIsNone(self.state())
                 self.assertTrue(p.stdin.closed, "the retired bridge's stdin is closed (#227)")
+                if enabled == ["omarchy"]:              # retired by close()'s SIGTERM, not the 10 s watchdog's kill
+                    self.assertEqual(p.returncode, -signal.SIGTERM)
+                else:
+                    self.assertIn("fixture fatal", json.dumps(body))
                 self.assertIn("Nixi isn't running", self.change([])[1]["error"])
 
     def test_close_after_the_child_exited_closes_stdin(self):
-        """#227: a send that failed on a dead child leaves its line buffered; close() still closes stdin."""
+        """#227: a write that failed on a dead child leaves its line buffered; close() still closes stdin."""
         s = self.server
         p = self.start()
         p.kill()
         p.wait(5)
-        self.assertIsNot(s.BRIDGE.send({"type": "cancel"}), True)
+        with self.assertRaises(BrokenPipeError):         # the failed write leaves its line buffered
+            p.stdin.write('{"type":"cancel"}\n')
+            p.stdin.flush()
         s.BRIDGE.close()
         self.assertTrue(p.stdin.closed)
         p.stdin.close()                                  # a later close (or GC) has nothing left to flush
