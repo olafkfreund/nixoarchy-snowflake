@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 224
 spec: spec/2026-12-21-224-approval-click-guard.md
 tiers:         # every step is done by the manager, in one session
