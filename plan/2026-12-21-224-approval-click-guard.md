@@ -23,7 +23,7 @@ files:
   - tests/test_approvals.py            # reaches_out() and the event fields
   - tests/test_agent_approvals.py      # the agent card's event fields
   - tests/agent_approve_fit.mjs        # waits out the guard before its clicks; new head line
-  - tests/stage_focus_fit.mjs          # only if its approval clicks land inside the guard
+  - tests/stage_focus_fit.mjs          # waits out the guard before it probes the card
   - graphify-out/**                    # `graphify update .` after code changes (AGENTS.md)
 dependencies: []
 ---
@@ -36,61 +36,87 @@ same place. Decisions carried over from the approved spec:
 - **Guard, in the page only:** for 500 ms after a card is shown, no click or key answers
   it. The buttons are dimmed and then wake up. Voice answers are not held. The server's
   click key and its rules do not change.
-- **Wording:** a line under the question, `#apWho`, says `who · where`. It starts with
-  "This reaches beyond your computer." for a click-only send, `WebFetch`, `WebSearch`,
-  and Bash commands that run `git push`, `gh`, `curl`, `wget`, `ssh`, `scp`, `rsync` or
-  `nc`. It is a label, never a gate: a missed case only lacks the line.
+- **Wording:** a line under the question, `#apWho`, says `who · where`. It starts with one
+  fixed sentence for a click-only send, `WebFetch`, `WebSearch`, and Bash commands that run
+  `git push`, `gh`, `curl`, `wget`, `ssh`, `scp`, `rsync` or `nc`. It is a label, never a
+  gate: a missed case only lacks the line.
 - **Out of scope:** `#plugCons` and `#consentCard`; they are not queued.
 
-Found while reading the code for this plan, all inside the approved outcomes:
+**Change to the approved spec, for the owner to decide with this plan:** the sentence becomes
+"This **may reach** beyond your computer." instead of "This reaches beyond your computer."
+`gh --version` or a local `rsync` match the approved list but stay on the machine, so the
+firm sentence would sometimes be false. Approving this plan approves the new sentence.
 
-- **Held Enter (O2):** the button keeps focus from one card to the next and Enter
-  auto-repeats, so a key held longer than 500 ms would still answer the next card. Repeated
-  keydowns (`e.repeat`) on the card's buttons are therefore always ignored.
-- **"Answer in the terminal" (O1):** `[data-term]` also dismisses a card and shows the
-  next one, so it gets the same guard.
+Found while reading the code, all inside the approved outcomes:
+
+- **Enter on a focused "no" approves (a bug on main today):** the page-wide shortcut
+  (6968) takes Enter for any visible card and answers yes, even when the **no** button has
+  the focus. Confirmed in headless Chromium on fcaf584: focus on no, press Enter, the page
+  sends `yes`.
+- **Page-wide shortcuts (O1, O2):** Enter, Y, N and Escape answer a card from anywhere on
+  the page, past the card's own listeners, and auto-repeat. They get the same guard.
+- **Hidden window (O1):** a card can be waiting while the window is hidden, so the 500 ms
+  start when the window is shown, not when the card is queued.
+- **A press that spans two cards (O2):** a card can time out between press and release. A
+  click counts only for the card that was up when the press began.
+- **"Answer in the terminal" (O1):** it also dismisses a card, so it gets the same guard.
 - **Bridge permission cards (O3):** `Approvals.ask_bridge()` is a third publisher of the
-  `approve` event, not named in the spec; it carries the same two fields.
+  `approve` event and carries the same fields.
 
 ## Done when
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 a click in the first moment after a card appears does not answer it, and the buttons become active | `test_approve_e2e_fit.py`: early click ignored for yes, no and terminal; dimmed, then active | pre-merge |
-| O2 answering one card never answers the next, by double-click, second click or held key | `test_approve_e2e_fit.py`: double-click, and Enter held for 1200 ms | pre-merge |
-| O3 every card says who would act and on what, and says first when it reaches beyond the computer | `test_approve_e2e_fit.py`, `test_approvals.py`, `test_agent_approvals.py`, `test_lang.py` | pre-merge |
+| O1 a click in the first moment after a card appears does not answer it, and the buttons become active | `test_approve_e2e_fit.py`: early yes, no, always and terminal; card shown from a hidden window | pre-merge |
+| O2 answering one card never answers the next, by double-click, second click or held key | `test_approve_e2e_fit.py`: second click on a visible next card, repeated keys, a press spanning two cards, Enter on no | pre-merge |
+| O3 every card says who would act and on what, and says first when it may reach beyond the computer | `test_approve_e2e_fit.py`, `test_approvals.py`, `test_agent_approvals.py`, `test_lang.py` | pre-merge |
 | O4 a real server and page: denied keeps the file, allowed removes it | `test_approve_e2e_fit.py`: deny and allow | pre-merge |
-| O5 voice answers work as today | `test_approve_e2e_fit.py`: "yes" inside 500 ms answers; `test_agent_approve_fit.py` | pre-merge |
+| O5 voice answers work as today | `test_approve_e2e_fit.py`: a recognised "yes" reaches the server while arming; `test_agent_approve_fit.py` | pre-merge |
 
 ## Steps
 
 1. `app/static/index.html`, guard. → verify by `test_approve_e2e_fit.py` guard cases, red first
-   - `nextApproval()` (4978): when it shows a card, set `apArmAt=performance.now()+500`,
-     add class `arming` to `#appr`, and remove it with one timer (cleared on each call).
-     Every call that shows a card shows a new request, so no id comparison is needed.
-   - Click listener (5024): return before both branches (`[data-ans]`, `[data-term]`)
-     while `performance.now()<apArmAt`. A click made by Enter or Space comes through here too.
-   - New `keydown` listener on `#appr`: for Enter or Space on a button, `preventDefault()`
-     when `e.repeat` or while arming.
+   - `armCard()`: while `hiddenNow`, `apArmAt=Infinity`; otherwise `apArmAt=performance.now()+500`.
+     Adds class `arming` to `#appr`; one timer removes it. Called by `nextApproval()` (4978)
+     when it shows a card, and, if a card is up, by `nixiHidden` (6738), `nixiShown` (6739)
+     and the restore path that clears `hiddenNow` (6749).
+   - `apHeld()` is true while `performance.now()<apArmAt`.
+   - `pointerdown` and `keydown` on `#appr` (capture) record `apPress=pendingAppr`. The
+     click listener (5024) returns before both branches (`[data-ans]`, `[data-term]`) when
+     `apHeld()`, or when `apPress` is set and is not the current card; it then clears
+     `apPress`. A click with no press (assistive tools) only has to pass the time check.
+   - Page-wide `keydown` (6957), the `pendingAppr` line (6968): for its four keys,
+     `preventDefault()` and return when `e.repeat` or `apHeld()`. For Enter on a focused
+     button of an ordinary card, return without answering, so the button does what it says.
+     Click-only cards keep refusing Enter and Y as today.
+   - `keydown` on `#appr`: a repeated Enter or Space on a button is prevented.
    - CSS after line 766: `#appr button{transition:opacity .5s}` and
      `#appr.arming button{opacity:.45;pointer-events:none}`.
    Deps: none.
-   Traps: `answer()` is also the voice path, so the check must not go inside it. The time
-   check is the guard; the CSS only shows it.
+   Traps: `answer()` is also the voice path, so no check goes inside it. The time check is
+   the guard; the CSS only shows it.
 2. Wording: `app/server.py`, the three language files, `app/static/index.html`. → verify by
    `test_approvals.py`, `test_agent_approvals.py`, `test_lang.py`, red first
-   - `reaches_out(tool, inp) -> bool` after `click_only()` (1088): true for `WebFetch` and
-     `WebSearch`; for Bash, true when `click_only(cmd)` or when a command word in the line is
-     in the list. A command word is the first word after the start, a newline, or any of
-     `; & | ( ) {`, a backtick or `$(`, skipping `NAME=value` and `sudo`, `env`, `exec`,
-     `command`, `nohup`, `time`; a leading path is dropped (`/usr/bin/curl`). `git push`
-     also matches with options before `push` (`git -C dir push`).
-   - One helper builds the event fields `beyond` and `beyond_text` (`lang.t("approve.beyond")`,
-     empty when not beyond). Used by `Approvals.ask()` (1235), `ask_bridge()` (1270; beyond
-     when `confirm == "click"` or `reaches_out("Bash", {"command": detail})`) and
-     `AgentApprovals.ask()` (1373).
-   - The spoken line `say` of all three starts with the beyond sentence when it applies.
-   - `approve.beyond` in `en.json`, `nb.json`, `pl.json`; en: "This reaches beyond your computer."
+   - `reaches_out(tool, inp) -> bool` after `click_only()` (1088): true for `WebFetch`,
+     `WebSearch` and a `click_only()` command. Any other Bash command is split with `shlex`
+     (`posix=True, punctuation_chars=True`, comments on), as `send_detail()` does, with
+     newlines read as `;`. In each segment, skip `NAME=value` and `sudo`, `env`, `exec`,
+     `command`, `nohup`, `time`, drop a leading path, and compare the first word with the
+     list. For `git`, skip options and the values of `-C`, `-c`, `--git-dir` and
+     `--work-tree`; the next word must be `push`. If `shlex` can't split it, any listed word
+     in the text counts.
+     True: `curl x`, `cd a && git -C b push`, `X=1 /usr/bin/ssh h`, `ls; gh pr list`.
+     False: `echo 'x; curl'`, `ls # curl`, `git -C push status`, `git pushy`, `curly`.
+     Known misses, no line shown: `bash -c "curl x"`, a script that uses the network.
+   - One helper builds `beyond` and `beyond_text` (`lang.t("approve.beyond")`, empty when
+     not beyond) from structured fields, never from display text:
+     `Approvals.ask()` (1235) from `tool, inp`; `AgentApprovals.ask()` (1373) from its
+     normalised `cmd` for Bash, else `tool, inp`, and never from `confirm`, which is
+     "click" on every agent card; `ask_bridge()` (1270) from `confirm == "click"` (a send)
+     or a new `command` argument that its caller (8346) fills from `o.get("command")`.
+   - The spoken line `say` of all three starts with the beyond sentence when it applies. It is
+     added where the event is published; `approval_say()` keeps its exact output.
+   - `approve.beyond` in `en.json`, `nb.json`, `pl.json`; en: "This may reach beyond your computer."
    - Page: `<div id="apWho">` between `.q` and `#apCmd`, filled with `textContent`:
      beyond text, then `agentName(a.agent)` or `Nixi`, then ` · ` and `a.project`, else for an
      edit tool the folder of the file, else nothing. An agent card's head becomes the same
@@ -102,18 +128,30 @@ Found while reading the code for this plan, all inside the approved outcomes:
 3. `tests/approve_e2e_fit.mjs` and `tests/test_approve_e2e_fit.py`, on the harness of
    `tests/test_agent_approve_fit.py`. → verify by running it on the finished page, and its
    guard cases on the old page (must fail)
-   - Deny and allow a real `rm` of a file in the test's temporary folder: the test posts to
-     `/api/approve`, clicks with trusted CDP mouse events, and removes the file only when
-     the server answers `ok: true`.
-   - Double-click 80 ms apart with two requests queued: the first is answered, the second is
-     still pending, then is denied after the guard.
-   - Early click on yes, no and "Answer in the terminal": ignored; the same click after the
-     guard works, so the case can't pass on a dead button.
-   - Enter held for 1200 ms over two queued cards: only the first is answered.
-   - Voice: a stubbed recogniser returns "yes" inside 500 ms and the card is answered.
-   - The beyond line shows for `curl https://example.org` and not for `ls`.
+   - Setup asserts Mechanic trust and that the page shows the request the test sent, by id.
+   - Deny and allow a real `rm` of a file in the test's temporary folder: the file exists
+     first; the test clicks with trusted CDP mouse events, requires an explicit `ok: false`
+     or `ok: true` (a timeout fails the test), and removes the file only on `ok: true`.
+   - Early click on yes, no and always (an ordinary request) and on "Answer in the
+     terminal" (an agent request): zero answer or release posts, and the same click after
+     the guard works, so the case can't pass on a dead button.
+   - Second click: wait until card B is on screen, click inside its guard, and check on the
+     server that A has its answer and B is still pending, by request id.
+   - Repeated keys, sent as explicit `autoRepeat` events both inside and after B's guard,
+     for Enter, Y, N and Escape, with the focus on a button and outside the card: B stays
+     pending. A fresh key press after the guard answers it.
+   - Press on A with the mouse, and separately with Space, let A end by `approve_done`,
+     release after B's guard: B stays pending; a fresh click answers B.
+   - Focus on no, press Enter: the server gets `no`. On fcaf584 it gets `yes`.
+   - Hidden window: `nixiHidden()`, queue a card, wait 700 ms, `nixiShown()`, click at once:
+     ignored; after the guard it works.
+   - Voice: the recogniser is stubbed at the transcript, not at `answer()`; its "yes"
+     reaches the real server while the card is still arming.
+   - Wording: actor, folder or project, question and beyond line are read from the page for
+     one card of each publisher, with and without the beyond line.
    - Existing page tests that click a card (`agent_approve_fit.mjs`, `stage_focus_fit.mjs`)
-     wait until `.arming` is gone. No test shortens or turns off the guard.
+     wait until `.arming` is gone (`stage_focus_fit.mjs` probes with `elementFromPoint`,
+     which `pointer-events:none` changes). No test shortens or turns off the guard.
    Deps: 1, 2. The guard cases are written with step 1, so its red run exists before the fix.
    Traps: `nixi_env.server_env`, headless Chromium with `--disable-gpu`, `click_key` needed
    for a yes on click-only cards. Nothing is ever fetched: `curl` is only shown on a card.
@@ -135,3 +173,13 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 8 findings
+- codex-plan r1 F1 [blocker] the page-wide key handler answers cards past the guard => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F2 [blocker] the timer can run out while the window is hidden => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F3 [blocker] a press can start on one card and end on the next => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F4 [blocker] the double-click and held-key tests pass without a guard => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F5 [blocker] the firm sentence and the command-word rule can be wrong => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F6 [blocker] publishers are classified from the wrong fields => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F7 [blocker] O1, O4 and O5 tests can pass vacuously => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-plan r1 F8 stage_focus_fit.mjs must change; keep approval_say() output => fixed (plan/2026-12-21-224-approval-click-guard.md)
