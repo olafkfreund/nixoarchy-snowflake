@@ -1121,13 +1121,15 @@ def reaches_out(tool, inp):
     segs, cur = [], []
     skip = False
     for t in toks:
-        if t and set(t) <= set("<>&") and set(t) & set("<>"):   # a redirection (>, 2>, >&, &>): the next word is a file
+        punct = bool(t) and set(t) <= set(";&|(){}`$<>")
+        if punct and (set(t) & set(";|(){}`$") or t in ("&", "&&")):   # a separator, <( and >( too: a command follows
+            segs.append(cur)
+            cur = []
+            skip = False
+        elif punct and set(t) & set("<>"):  # a redirection (>, 2>, >&, &>): the next word is a file
             skip = True
             if cur and cur[-1].isdigit():   # (2>file: the 2 belongs to it)
                 cur.pop()
-        elif t and set(t) <= set(";&|(){}`$"):
-            segs.append(cur)
-            cur = []
         elif skip:
             skip = False
         else:

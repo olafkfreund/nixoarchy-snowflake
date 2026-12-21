@@ -200,6 +200,21 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   pressed inside the 500 ms but handled late by a busy page is still held; mouse presses are
   recorded per pointer (two fingers, two cards). The per-pointer record has no automated
   test: the headless harness drives one pointer.
+- Step 1 (owner asked for agy and Fable reviews; agy-diff r1, fable r1): a press is recorded
+  with its time and only on its first keydown (a repeat is the same press), so a held Space
+  can't move to the next card and a Space pressed inside the 500 ms and released after it is
+  held. Only Enter's or Space's own release ends the key record (a Shift release no longer
+  does); records end on window `blur`, and a pointer's record ends just after its release
+  anywhere. A click without a pointer id uses one shared mouse record.
+- Step 3 (same reviews): the Space cases run with Settings open, the one state where Space
+  reaches a card button (push-to-talk takes it otherwise, and an open ask box takes the
+  focus); a first case proves Space answers there. The password prompt case opens the real
+  prompt (`askpass` event) over an armed card. Two pointers are tested with synthetic
+  PointerEvents, the release and its click in one task as a browser sends them. Two-card
+  cases wait for the first card before asking for the second: two requests at once reached
+  the page in either order, which made the test flaky.
+- Step 2 (agy-diff r1): in `reaches_out()` a separator resets a pending redirection, and
+  `<(` / `>(` start a new command.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -235,6 +250,10 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` after codex-diff r5 → 3/3 files passed
 - 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on 4fdcfa8 → 138/138 files passed
 - 3: `nix develop ..#ci -c python3 -B -m unittest test_character_fit`, `test_new_character_fit`, `test_accessories_fit` on 4fdcfa8, each alone → OK (10, 6 and 1 tests); under the runner's 300 s limit, shared with the main suite, all three timed out without a failure
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the agy/Fable checks on 4fdcfa8 → FAILED, 2 checks: a held Space that began on the first card, a Space pressed inside the guard and released after it
+- 1 red: the same test on 5fac12d (one press record for all pointers) → FAILED, among them "pointer A's release does not answer the card pointer B is pressing"
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, 4 of 4 runs, two at a time
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` → 4/4 files passed
 
 ## Review triage
 
@@ -277,3 +296,13 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-diff r5 F2 [blocker] overlapping pointers share one press record => fixed (app/static/index.html)
 - codex-diff r5 F3 the early-yes test did not prove the early click was ignored => fixed (tests/approve_e2e_fit.mjs)
 - codex-diff r5 F4 a path-qualified sudo (/usr/bin/sudo ssh h) hid the command => fixed (app/server.py)
+- agy-diff r1: 5 findings
+- agy-diff r1 F1 [blocker] a held or early Space on a focused card button gets past the guard and the press check; any keyup ended the key record => fixed (app/static/index.html)
+- agy-diff r1 F2 a key record could outlive a press whose release happened outside the card => fixed (app/static/index.html)
+- agy-diff r1 F3 pointer records had no time, no fallback without a pointer id, and stayed after a release outside the card => fixed (app/static/index.html)
+- agy-diff r1 F4 reaches_out() missed a command after a quoted > before && and inside <( ) => fixed (app/server.py)
+- agy-diff r1 F5 the Space case could not exercise the guard; the password case faked the prompt => fixed (tests/approve_e2e_fit.mjs)
+- fable r1: 3 findings
+- fable r1 F1 [blocker] a held Space's repeats move its record to the next card => fixed (app/static/index.html)
+- fable r1 F2 the existing Space case is vacuous while push-to-talk takes Space => fixed (tests/approve_e2e_fit.mjs)
+- fable r1 F3 [blocker] a key pressed inside the 500 ms and released after it answers => fixed (app/static/index.html)

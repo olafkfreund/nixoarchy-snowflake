@@ -41,7 +41,8 @@ const ask = command => { const r = { command, done: null };
   r.p = fetch(server + "/api/approve", { method: "POST", headers: H, body: JSON.stringify({ tool: "Bash", input: { command } }) })
     .then(x => x.json()).then(j => (r.done = j)); return r; };
 const settle = async (r, ms = 3000) => { await Promise.race([r.p, sleep(ms)]); return r.done; };
-const shown = r => waitFor(`pendingAppr&&pendingAppr.detail===${JSON.stringify(r.command)}&&apEl.classList.contains('on')`);
+const shown = r => waitFor(`pendingAppr&&pendingAppr.detail===${JSON.stringify(r.command)}&&apEl.classList.contains('on')`, 10000);   // (a loaded machine: the card can take a few seconds)
+const askTwo = async (x, y) => { const a = ask(x); await shown(a); return [a, ask(y)]; };   // (two at once could reach the page in either order)
 const cardId = () => ev("return pendingAppr&&pendingAppr.id");
 const external = async (aid, ans) => (await (await fetch(server + "/api/approve/answer", { method: "POST", headers: H, body: JSON.stringify({ id: aid, ans }) })).json()).ok;
 const at = sel => ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
@@ -123,11 +124,12 @@ await sleep(GUARD); await click("#appr [data-term]");
 check(JSON.stringify(await ev("return __fake")) === JSON.stringify([["/api/approve/release", null]]), "Answer in the terminal works after the guard");
 
 // O2: a second click on the next card, once it is on screen
-let a = ask(cmd("first")), b = ask(cmd("second"));
+let [a, b] = await askTwo(cmd("first"), cmd("second"));
 await shown(a); await sleep(GUARD); await click(YES);
 check(await shown(b), "the second card follows the first");
 await click(YES);
-check((await settle(a))?.ok === true && await settle(b, 300) === null, "a second click on the next card does not answer it");
+const secondAt = await ev("return [performance.now(), apArmAt, apEl.classList.contains('arming'), (pendingAppr||{}).detail]");
+check((await settle(a))?.ok === true && await settle(b, 300) === null, "a second click on the next card does not answer it", JSON.stringify([a.done, b.done, secondAt]));
 await sleep(GUARD); await click(NO);
 check((await settle(b))?.ok === false, "the next card answers after its guard");
 
@@ -144,7 +146,7 @@ await focus(null); await press("n");
 check((await settle(r))?.ok === false, "a fresh N after the guard answers no");
 
 // O2: a press that began on one card does not answer the next
-a = ask(cmd("pressA")); b = ask(cmd("pressB"));
+[a, b] = await askTwo(cmd("pressA"), cmd("pressB"));
 await shown(a); await sleep(GUARD);
 check(await shown(a), "the first card is on screen before the press");
 let pYes = await at(YES);
@@ -156,7 +158,7 @@ await mouse("mouseReleased", pYes);
 check(await settle(b, 300) === null, "a press that began on the first card does not answer the next");
 await click(NO);
 check((await settle(b))?.ok === false, "a fresh click answers the next card");
-a = ask(cmd("mixA")); b = ask(cmd("mixB"));
+[a, b] = await askTwo(cmd("mixA"), cmd("mixB"));
 check(await shown(a), "(mixed) the first card is on screen");
 await sleep(GUARD); pYes = await at(YES);
 await mouse("mousePressed", pYes);
@@ -167,7 +169,7 @@ await mouse("mouseReleased", pYes);
 check(await settle(b, 300) === null, "a key on the next card does not vouch for a mouse press that began before it");
 await click(NO);
 check((await settle(b))?.ok === false, "(mixed) a fresh click answers the next card");
-a = ask(cmd("spaceA")); b = ask(cmd("spaceB"));
+[a, b] = await askTwo(cmd("spaceA"), cmd("spaceB"));
 check(await shown(a), "(Space) the first card is on screen");
 await sleep(GUARD); await focus(YES);
 await key("keyDown", " ");
@@ -178,6 +180,53 @@ await key("keyUp", " ");
 check(await settle(b, 300) === null, "a Space press that began on the first card does not answer the next");
 await sleep(100); await click(NO);
 check((await settle(b))?.ok === false, "(Space) a fresh click answers the next card");
+
+// O2: two pointers at once keep their own press records (synthetic PointerEvents: CDP drives one mouse)
+// (a release and its click in one task, as a browser sends them)
+const ptr = (sel, types, pid) => ev(`const el=document.querySelector(${JSON.stringify(sel)});
+  for(const t of ${JSON.stringify(types)}) el.dispatchEvent(new PointerEvent(t,{pointerId:${pid},pointerType:'touch',bubbles:true,cancelable:true,detail:t==='click'?1:0})); return 1`);
+[a, b] = await askTwo(cmd("twoA"), cmd("twoB"));
+check(await shown(a), "(two pointers) the first card is on screen");
+await sleep(GUARD);
+await ptr(YES, ["pointerdown"], 11);
+check(await external(await cardId(), "no"), "(two pointers) the first card ends while pointer A is down");
+check(await shown(b), "(two pointers) the next card is on screen");
+await sleep(GUARD); await ev("__sentLog.length=0; return 1");
+await ptr(NO, ["pointerdown"], 12);
+await ptr(YES, ["pointerup", "click"], 11);
+check(await settle(b, 300) === null && (await ev("return __sentLog.length")) === 0, "pointer A's release does not answer the card pointer B is pressing");
+await ptr(NO, ["pointerup", "click"], 12);
+check((await settle(b))?.ok === false, "pointer B, pressed and released on the next card, answers it");
+
+// Space reaches a card button only when push-to-talk steps aside (Settings open; the ask box takes the key itself): then it must follow the same rules
+const spaceOn = async () => { await ev("hideAsk(); settings(true); return 1"); await sleep(600); };
+const spaceOff = () => ev("settings(false); return 1");
+r = ask(cmd("space-works"));
+check(await shown(r), "(Space) the card is on screen");
+await sleep(GUARD); await spaceOn(); await focus(NO); await press(" ");
+check((await settle(r))?.ok === false, "with push-to-talk aside, Space on a focused no answers no (the Space cases below are live)");
+await spaceOff();
+[a, b] = await askTwo(cmd("heldA"), cmd("heldB"));
+check(await shown(a), "(held Space) the first card is on screen");
+await sleep(GUARD); await spaceOn(); await focus(YES);
+await key("keyDown", " ");
+check(await external(await cardId(), "no"), "(held Space) the first card ends while Space is held");
+check(await shown(b), "(held Space) the next card is on screen");
+await sleep(GUARD); await focus(YES);
+for (let i = 0; i < 3; i++) await key("keyDown", " ", true);   // the held key repeats over the next card
+await key("keyDown", "Shift"); await key("keyUp", "Shift");     // another key pressed and released meanwhile
+await key("keyUp", " ");
+check(await settle(b, 300) === null, "a held Space that began on the first card does not answer the next");
+await focus(null); await click(NO); await settle(b); await spaceOff();
+await spaceOn();
+r = ask(cmd("space-early"));
+check(await shown(r), "(early Space) the card is on screen");
+await focus(YES);
+await key("keyDown", " ");
+await sleep(GUARD);
+await key("keyUp", " ");
+check(await settle(r, 300) === null, "a Space pressed inside the guard and released after it does not answer");
+await focus(null); await spaceOff(); await click(NO); await settle(r);
 
 // O1: picture consent on top of a card: its keys don't reach the card, and the card arms when consent closes
 r = ask(cmd("under-consent"));
@@ -210,11 +259,11 @@ check(await settle(r, 300) === null, "a click just after the window is shown doe
 await sleep(GUARD); await click(NO);
 check((await settle(r))?.ok === false, "the card answers after the guard");
 
-for (const [name, hide, show] of [["the password prompt", "document.body.classList.add('pw'); if(pendingAppr) armCard();", "pwClose();"],
+for (const [name, hide, show] of [["the password prompt", "onEvent({t:'askpass',id:'pw224'});", "pwClose();"],
     ["a background tab", "Object.defineProperty(document,'hidden',{configurable:true,get:()=>true}); document.dispatchEvent(new Event('visibilitychange'));",
      "delete document.hidden; document.dispatchEvent(new Event('visibilitychange'));"]]) {
   r = ask(cmd("unseen"));
-  await shown(r); await ev(hide + " return 1"); await sleep(700); await ev(show + " return 1");
+  await shown(r); await sleep(GUARD); await ev(hide + " return 1"); await sleep(700); await ev(show + " return 1");   // (armed first: covering it must hold it again)
   await ev("hideAsk(); document.activeElement.blur(); return 1"); await press("y"); await click(YES);
   check(await settle(r, 300) === null, `a card behind ${name} is held when it shows`);
   await sleep(GUARD); await click(NO);
