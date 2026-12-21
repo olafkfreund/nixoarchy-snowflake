@@ -1,0 +1,129 @@
+---
+status: draft
+issue: 227
+author: olafkfreund
+tiers:
+  1: "standard — a fake-bridge case that forces the timing; test-only, one file"
+  2: "standard — child-process cleanup in Bridge.close(); no locking change, checked by step 1's test turning green"
+reviewers:
+  - codex (plan)    # agent-team default plan reviewer
+  - codex (diff)    # agent-team diff reviewer: the manager (Claude) implements every step
+files:
+  - plan/2026-12-21-227-bridge-close-stdin.md
+  - tests/test_desktop_agents.py
+  - app/server.py
+  - graphify-out/**                  # `graphify update .` after code changes (AGENTS.md rule 3)
+dependencies: []
+---
+
+# Plan: Bridge.close() closes the child's stdin
+
+## Why
+
+`tests/test_desktop_agents.py::test_eof_and_fatal_release_lock_and_clear_state` fails
+about 3 in 40 runs (measured on main, 2026-12-21) with a chained `BrokenPipeError` and no
+stack frames. Codex and Fable found the same cause independently and both reproduced it
+by forcing the timing:
+
+1. In the `["omarchy"]` case the fake child exits. `bridge_desktop_agents()`
+   (`app/server.py:11715`) reads EOF and calls `BRIDGE.close()` (`:11735`).
+2. If the child has closed its pipes but is not yet reaped, `close()` sees
+   `p.poll() is None` (`:8024`) and writes `{"type":"close"}` (`:8027-8028`). The
+   `BrokenPipeError` is caught, but the line stays in the text-mode stdin buffer.
+3. The test's cleanup `p.stdin.close()` (`tests/test_desktop_agents.py:94-95`) flushes it
+   again and raises twice (text layer, then buffer). unittest calls that builtin directly,
+   so there are no Python frames.
+
+The server itself is not harmed: the request returns 502 and releases `ST.lock`. But
+`Bridge.close()` never closes the child's stdin, so a retired bridge keeps an open pipe
+with a stale write that its finalizer flushes later (`Exception ignored while finalizing
+file` on Python 3.14, reproduced by Codex).
+
+## Proposed outcome
+
+- **O1.** `Bridge.close()` always leaves the retired child's stdin closed, whether the
+  child was alive, half-dead (pipes closed, not reaped) or already exited.
+- **O2.** `test_desktop_agents.py` passes every time, including when the child closes its
+  pipes before it exits.
+
+## Design
+
+`Bridge.close()` (`app/server.py:8018-8038`), inside the existing write lock:
+
+```python
+            if not p:
+                return
+            try:
+                with p.stdin:                         # closed in every case: a failed write can't stay buffered
+                    if p.poll() is None:
+                        p.stdin.write('{"type":"close"}\n')
+            except (OSError, ValueError):
+                pass
+            if p.poll() is not None:
+                return
+```
+
+`with p.stdin` closes the file on exit; its close flushes the line, and if the pipe is
+broken that flush raises once more but still marks the file closed. The existing handler
+catches it. A child that has already exited now also gets its stdin closed (today it
+returns early and leaves it open). The `p.wait(2)` / `SIGTERM` part after the lock is
+unchanged.
+
+Rejected:
+- Closing stdin only after a failed write (Fable's sketch): fixes the test, but still
+  leaves stdin open when the child has already exited.
+- Making the test's cleanup tolerant (`contextlib.suppress`): hides a real leftover in
+  the server.
+
+Risk: a caller that writes to `BRIDGE.proc.stdin` after `close()`. None does: `close()`
+sets `self.proc = None` first, and `send()` checks `obj.proc is not self.proc`.
+
+## Done when
+
+| Outcome | Proven by | When |
+|---|---|---|
+| O1 the retired child's stdin is closed in every case | `tests/test_desktop_agents.py` asserts `p.stdin.closed` after the EOF and fatal requests | pre-merge |
+| O2 the file passes with the forced timing | `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` red before step 2, then green; 40 runs in a row green | pre-merge |
+
+## Steps
+
+1. `tests/test_desktop_agents.py`: in `FAKE_BRIDGE`, the `["omarchy"]` branch closes its
+   pipes, waits, then exits (`os.close(0); os.close(1); time.sleep(0.5); os._exit(0)`;
+   `import os` at the top of the fake), so `close()` always meets a child that is
+   unreachable but not yet reaped. In `test_eof_and_fatal_release_lock_and_clear_state`,
+   keep the `p` that `self.start()` returns and assert `p.stdin.closed` after each
+   request.
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py`
+   failing (the frameless BrokenPipe, and `p.stdin.closed` false) before step 2.
+   Deps: none
+   Traps: the fake runs as a separate script; keep `flush=True` prints; `os._exit` so no
+   exit-time flush hits the closed fd 1.
+   Skills: none
+2. `app/server.py:8018-8038` (`Bridge.close()`): the change in Design.
+   → verify by the same command passing, then 40 runs in a row passing.
+   Deps: 1
+   Traps: keep the write inside `self.lock` (a prompt is written whole or never); run
+   `graphify update .` after the change.
+   Skills: none
+
+## Post-merge
+
+None: the change ships with the next bump of Nixi.
+
+## Tests
+
+- `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → passes,
+  and 40 runs in a row pass.
+- The full suite (`run_tests.py` excluding the three slow character files) → all files pass.
+
+## Rollback
+
+Revert the PR.
+
+## Deviations
+
+None yet.
+
+## Evidence
+
+## Review triage
