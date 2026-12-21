@@ -13,11 +13,13 @@ PAGE = Path(__file__).resolve().parent.parent / "app" / "static" / "index.html"
 START = "/* panels (settings, history, memory, actions) */"
 END = "/* look: preview + parts + picker */"
 
+FS = r"var\(--fs(-s|-h)?\)"
 TONES = re.compile(r"^var\(--(text|dim|faint)\)$")
 # the ordinary panel rules whose text colour must be a tone (O2)
 TONED = {".pn .hd b", ".pn .x", ".tabs button", "#tabs button", ".row .t", ".row .h", ".item .meta",
          ".item .y", ".item .a", ".note span", ".opt small", ".tg small", ".qa button small", ".empty",
          ".keys", ".seg button", ".voices button"}
+INHERITS = {".pn .hd b", ".row .t"}                  # body text: they take the panel's --text
 STATE = re.compile(r":hover|\.on\b|\.pri\b|:disabled|:last-child|:focus(-visible)?")
 # panel controls sharing one transition (O3)
 MOVING = [".btn", ".chips button", ".opt", ".qa button", ".seg button", ".tabs button", "#tabs button",
@@ -60,7 +62,11 @@ class PanelTokensTest(unittest.TestCase):
                 v = d.get(k)
                 if v is None or v == "inherit":
                     continue
-                if re.search(r"(?<![\w-])\d*\.?\d+px", v) or (k == "font-size" and not v.startswith("var(--fs")):
+                if k == "font-size":
+                    ok = re.fullmatch(FS, v)
+                else:                                   # the shorthand's size is a token, and no other length is
+                    ok = re.search(FS, v) and not re.search(r"(?<![\w-])\d*\.?\d+(px|r?em|pt|%)", v)
+                if not ok:
                     bad.append(f"{parts[0]} {k}:{v}")
         self.assertEqual(bad, [], "font sizes must be var(--fs-s|--fs|--fs-h)")
 
@@ -75,6 +81,12 @@ class PanelTokensTest(unittest.TestCase):
         self.assertEqual(bad, [], "radii must be var(--rad-s|--rad|--rad-l|--rad-xl), 0, 50% or 999px")
 
     def test_text_tones(self):                      # O2
+        for s in TONED:                                 # each named rule is still there and sets a tone, or inherits one
+            cs = [d["color"] for d in find(self.rs, s) if "color" in d]
+            if s in INHERITS:
+                self.assertTrue(find(self.rs, s) and not cs, f"{s} inherits the panel's text colour")
+            else:
+                self.assertTrue(cs, f"{s} sets no colour")
         bad = []
         for parts, d in self.rs:
             v = d.get("color")
@@ -90,7 +102,8 @@ class PanelTokensTest(unittest.TestCase):
 
     def test_tokens_defined(self):
         root = PAGE.read_text().split(":root{", 1)[1].split("}", 1)[0]
-        for t in ("--faint", "--fs-s", "--fs:", "--fs-h", "--rad-s", "--rad:", "--rad-l", "--rad-xl", "--dur", "--bad"):
+        for t in ("--faint:#6e6e6e", "--fs-s:11px", "--fs:12.5px", "--fs-h:14px", "--rad-s:6px", "--rad:10px",
+                  "--rad-l:14px", "--rad-xl:18px", "--dur:.2s", "--bad:#ff9b9b"):
             self.assertIn(t, root)
 
     def test_controls_share_one_transition(self):   # O3
@@ -98,7 +111,8 @@ class PanelTokensTest(unittest.TestCase):
             ts = [d["transition"] for d in find(self.rs, s) if "transition" in d]
             self.assertTrue(ts, f"{s} has no transition")
             for t in ts:
-                self.assertIn("var(--dur)", t, f"{s} transition:{t}")
+                for part in t.split(","):               # every transition is <property> var(--dur) var(--ease)
+                    self.assertRegex(part.strip(), r"^[a-z-]+ var\(--dur\) var\(--ease\)$", f"{s} transition:{t}")
 
     def test_bordered_controls_hover_edge(self):    # O3
         for s in BORDERED:

@@ -43,24 +43,35 @@ check((await trail()).includes("✕broken step"), "a failed step is crossed", JS
 await tool("s5", "fifth", "ok"); await settle("fifth");
 check(JSON.stringify(await trail()) === JSON.stringify(["✓second step", "✕broken step", "✓after broken"]), "only the last three stay", JSON.stringify(await trail()));
 
-// (c) a step whose result never came is not in the trail
-await tool("s6", "no result"); await sleep(200);
-await tool("s7", "after no result", "ok"); await settle("after no result");
-check(!(await trail()).some(x => x.includes("no result") && !x.includes("after")), "a step without its result is left out", JSON.stringify(await trail()));
+// (c) a step whose result never came is not in the trail ("fifth" finishes when it opens)
+check(await tool("s6", "no result") && await settle("no result"), "the step without a result opens");
+check(await tool("s7", "after no result", "ok") && await settle("after no result"), "the next step opens");
+check(JSON.stringify(await trail()) === JSON.stringify(["✕broken step", "✓after broken", "✓fifth"]), "a step without its result is left out", JSON.stringify(await trail()));
 
-// (f) a card takes focus mid-turn and goes: the trail is still there
-const before = JSON.stringify(await trail());
-await ev("document.body.dataset.focus='answer'; CP.sync(); return 1"); await sleep(300);
-await ev("delete document.body.dataset.focus; CP.sync(); return 1"); await sleep(300);
-check(JSON.stringify(await trail()) === before && before !== "[]", "a card taking focus mid-turn keeps the trail", before);
+// (f) a card takes focus mid-turn: the sheet steps aside and comes back, and the next step keeps the trail
+await ev("document.body.dataset.focus='answer'; CP.sync(); return 1");
+check(await waitFor("!document.querySelector('#code').classList.contains('on')"), "a focused card takes the sheet's place");
+await ev("delete document.body.dataset.focus; CP.sync(); return 1");
+check(await waitFor("document.querySelector('#code').classList.contains('on')"), "the sheet comes back after the card");
+check(await tool("s8", "after the card", "ok") && await settle("after the card"), "a step after the card opens");
+check(JSON.stringify(await trail()) === JSON.stringify(["✓after broken", "✓fifth", "✓after no result"]), "the trail survives the card", JSON.stringify(await trail()));
 
 // (e) the turn ends; the next turn's first step starts with an empty trail
 await ev("busy=false; CP.done(); return 1");
 check(await waitFor("!document.querySelector('#code').classList.contains('on')"), "the sheet goes when the turn ends");
 await ev("busy=true; return 1");
-await tool("n1", "next turn", "ok"); await settle("next turn");
+check(await tool("n1", "next turn", "ok") && await settle("next turn"), "the next turn's step opens");
 check(JSON.stringify(await trail()) === "[]", "a new turn starts with an empty trail", JSON.stringify(await trail()));
 await ev("busy=false; CP.done(); return 1");
+
+// (e2) a quick next turn while the last step of the previous one is still animating: none of it carries over
+await ev("busy=true; return 1");
+check(await tool("q1", "quick one", "ok") && await settle("quick one"), "the quick turn's step opens");
+await ev("busy=false; CP.done(); busy=true; return 1");    // no wait: q1's view is still in its closing delay
+check(await tool("q2", "right after", "ok") && await settle("right after"), "the next turn's step opens at once");
+check(JSON.stringify(await trail()) === "[]", "the previous turn's step stays out of the quick next turn", JSON.stringify(await trail()));
+await ev("busy=false; CP.done(); return 1");
+await waitFor("!document.querySelector('#code').classList.contains('on')");
 
 // a title is text, never markup
 await ev("busy=true; return 1");

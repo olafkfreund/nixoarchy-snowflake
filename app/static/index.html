@@ -701,7 +701,7 @@ body.gooing #menu:not(.on) .mb{transform:translate(0,0) scale(.1);transition:tra
 .chips.eyes label.sw input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .chips.eyes .rnd{padding:4px 10px}
 .opts{display:flex;flex-direction:column;gap:8px}
-.opt{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:9px 11px;border-radius:var(--rad-l);border:1px solid var(--line);background:var(--panel2);cursor:pointer;transition:all var(--dur) var(--ease)}
+.opt{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 12px;border-radius:var(--rad-l);border:1px solid var(--line);background:var(--panel2);cursor:pointer;transition:all var(--dur) var(--ease)}
 .opt:hover{border-color:var(--edge2)}
 .opt.on{border-color:var(--hot);background:var(--deep);box-shadow:0 0 12px var(--accA)}
 .opt .ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--line);font-size:var(--fs)}
@@ -7062,7 +7062,7 @@ const CP=(()=>{
     while(out.children.length>ROWS) out.firstChild.remove(); return d; }
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   let q=[], running=false, answering=false; const RES={};
-  let trail=[], curTitle='';   // his last 3 finished steps this turn, as [title, ok] (#223)
+  let trail=[], curTitle='', turn=0;   // his last 3 finished steps this turn, as [title, ok] (#223); turn counts CP.done()s
   function drawTrail(){ trEl.replaceChildren(...trail.map(([t,ok])=>{ const d=document.createElement('div'), m=document.createElement('i');
     m.className=ok?'ok':'bad'; m.textContent=ok?'✓':'✕'; d.append(m,t); return d; })); }
   const hurry=()=>q.length>0||!busy;              // more waiting (or he's done)? skip the typing
@@ -7118,7 +7118,7 @@ const CP=(()=>{
 
   async function run(){ running=true;
     while(q.length){ const ev=q.shift(); try{ await (VIEWS[ev.name]||VIEWS.other)(ev); }catch(e){ console.log('[nixi] terminal',e); }
-      const r=RES[ev.id]; if(r&&curTitle){ trail.push([curTitle,!r.is_error]); if(trail.length>3) trail.shift(); } }   // only a step with its own result is finished
+      const r=RES[ev.id]; if(r&&curTitle&&ev._turn===turn){ trail.push([curTitle,!r.is_error]); if(trail.length>3) trail.shift(); } }   // only a step with its own result, from this turn, is finished
     running=false; sync(); }
   // ---- other agents are working (Claude Code, Codex, agy): one entry per agent+project, kept until that agent's
   // "finished"/"needs you"/turn end (per session when the hook names one) or 15 minutes without a `working`. They show as code in his eyes; the sheet is only for his own runs.
@@ -7134,10 +7134,10 @@ const CP=(()=>{
   return {
     agent, agentEnd,
     working:()=>ags.size>0||ownRun(), sync, n:()=>ags.size,
-    tool(ev){ if(info.code_panel===false||info.bridge) return; answering=false; q.push(ev); if(!running) run(); },
+    tool(ev){ if(info.code_panel===false||info.bridge) return; answering=false; ev._turn=turn; q.push(ev); if(!running) run(); },
     result(ev){ RES[ev.id]={text:ev.text||'',is_error:!!ev.is_error}; },
     answer(){ answering=true; sync(); },   // (every streamed delta: sync() leaves an unchanged sheet alone)
-    done(){ answering=false; sync(); },
+    done(){ answering=false; turn++; trail=[]; drawTrail(); sync(); },   // (a step still animating belongs to the turn that ended: it stays out of the next one's trail)
     hide, refit,
   };
 })();
