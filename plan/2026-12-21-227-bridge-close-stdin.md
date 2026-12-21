@@ -122,8 +122,30 @@ Revert the PR.
 
 ## Deviations
 
-None yet.
+- Step 2 (codex-plan r1 F1): `Bridge.close()` closes stdin with an explicit
+  `try`/`finally: p.stdin.close()` instead of `with p.stdin:`. The consent tests' `FakeIn`
+  double (`tests/test_consent.py:585`) has `close()` but no context-manager methods, so
+  `with` raised `TypeError` there (the suite failed `test_consent.py`). Behaviour is the
+  same: the close line goes only to a live child, and stdin is closed in every case.
+- Step 1 (codex-plan r1 F3): the fake's EOF branch closes its pipes and then sleeps until
+  `Bridge.close()` sends SIGTERM, instead of exiting after 0.5 s, so `close()` always meets
+  a live child with a broken pipe (deterministic, not likely).
+- Step 1 (codex-plan r1 F2, and agy's second case): a new test,
+  `test_close_after_the_child_exited_closes_stdin`, covers a child that has already exited
+  after a failed `send()` left a line buffered.
 
 ## Evidence
 
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` on b304006 (old Bridge.close) with the new tests, 3 runs → each: ERROR test_eof_and_fatal… (frameless BrokenPipe) and test_close_after_the_child_exited…; FAIL p.stdin.closed for ['omarchy'], ['omarchy','ai-mirror'] and the exited child
+- 1: before the fix, the natural failure rate on main: 3 of 40 runs of `test_desktop_agents.py`
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py test_consent.py` → 2/2 files passed
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 136/137 files passed; test_settings_fit.py failed once (connector toggling, a page test this branch does not touch) and then passed 4 of 4 runs alone
+- O2: 40 runs of `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → 0 of 40 failed
+- O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents.py` → ok, run=12 (asserts p.stdin.closed for a half-dead, a fatal and an exited child)
+
 ## Review triage
+
+- codex-plan r1: 3 findings
+- codex-plan r1 F1 [blocker] `with p.stdin` breaks the consent tests' FakeIn double => fixed (app/server.py)
+- codex-plan r1 F2 [blocker] no check for an already-exited child => fixed (tests/test_desktop_agents.py)
+- codex-plan r1 F3 the 0.5 s sleep makes the broken pipe likely, not deterministic => fixed (tests/test_desktop_agents.py)

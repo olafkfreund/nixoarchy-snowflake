@@ -11,6 +11,7 @@ from test_speakable import _ServerEnv  # imports server under a temp HOME and ni
 
 FAKE_BRIDGE = """
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,7 +37,7 @@ for line in sys.stdin:
         if enabled == ["ai-mirror"]:
             emit(type="ack", of="desktopAgents", ok=False, message="fixture refused")
         elif enabled == ["omarchy"]:
-            break
+            os.close(0); os.close(1); time.sleep(30)   # pipes gone, still alive until Bridge.close() sends SIGTERM (#227)
         elif enabled == ["omarchy", "ai-mirror"]:
             emit(type="fatal", message="fixture fatal")
         elif enabled == ["ai-mirror", "omarchy"]:
@@ -195,11 +196,23 @@ class DesktopAgentsTest(_ServerEnv):
     def test_eof_and_fatal_release_lock_and_clear_state(self):
         for enabled in (["omarchy"], ["omarchy", "ai-mirror"]):
             with self.subTest(enabled=enabled):
-                self.start()
+                p = self.start()
                 code, body = self.change(enabled)
                 self.assertGreaterEqual(code, 400, body)
                 self.assertIsNone(self.state())
+                self.assertTrue(p.stdin.closed, "the retired bridge's stdin is closed (#227)")
                 self.assertIn("Nixi isn't running", self.change([])[1]["error"])
+
+    def test_close_after_the_child_exited_closes_stdin(self):
+        """#227: a send that failed on a dead child leaves its line buffered; close() still closes stdin."""
+        s = self.server
+        p = self.start()
+        p.kill()
+        p.wait(5)
+        self.assertIsNot(s.BRIDGE.send({"type": "cancel"}), True)
+        s.BRIDGE.close()
+        self.assertTrue(p.stdin.closed)
+        p.stdin.close()                                  # a later close (or GC) has nothing left to flush
 
     def test_timeout_is_armed_before_send_and_releases_lock(self):
         s = self.server
