@@ -73,11 +73,14 @@ check(!existsSync(victim), "allow: the file is gone");
 
 // O1: early clicks on yes, no and always do nothing; the same click after the guard works
 r = ask(cmd("early"));
-await shown(r);
+await shown(r); await ev("__sentLog.length=0; return 1");
 for (const b of [YES, NO, ALWAYS]) await click(b);
-check(await settle(r, 300) === null, "early clicks on yes, no and always: the card is still waiting");
-await sleep(GUARD); await click(NO);
-check((await settle(r))?.ok === false, "the same card answers a click after the guard");
+check(await settle(r, 300) === null && (await ev("return __sentLog.length")) === 0, "early clicks on yes, no and always: nothing sent, the card is still waiting");
+await sleep(GUARD); await click(ALWAYS);
+check((await settle(r))?.ok === true, "the same card answers a click on always after the guard");
+r = ask(cmd("early-yes"));
+await shown(r); await click(YES); await sleep(GUARD); await click(YES);
+check((await settle(r))?.ok === true, "an early yes, then yes after the guard: answered once, yes");
 
 // O1: fresh (not repeated) keys and a click with no press (assistive tools) are held too, then work
 const freshKey = async (k, want, focusSel) => { const q = ask(cmd(`fresh-${k}`)); await shown(q); await ev("hideAsk(); return 1"); await focus(focusSel);
@@ -86,9 +89,9 @@ const freshKey = async (k, want, focusSel) => { const q = ask(cmd(`fresh-${k}`))
 await freshKey("y", true, null); await freshKey("n", false, null); await freshKey("Escape", false, null); await freshKey("Enter", true, null);
 await freshKey("Enter", false, NO);
 // the count starts after the card is drawn: a page busy for 400 ms right after the card arrives still holds it 500 ms after
+await ev(`window.__busy=null; const q=queueApproval; queueApproval=ev=>{ q(ev); const t=performance.now(); while(performance.now()-t<400); __busy=ev.detail; queueApproval=q; }; return 1`);
 r = ask(cmd("busy"));
-await ev(`const q=queueApproval; queueApproval=ev=>{ q(ev); const t=performance.now(); while(performance.now()-t<400); queueApproval=q; }; return 1`);
-check(await shown(r), "(busy) the card is on screen");
+check(await shown(r) && await ev("return __busy") === r.command, "(busy) the card is on screen, and its first draw was slow");
 await ev("hideAsk(); document.activeElement.blur(); return 1"); await sleep(150); await press("y");
 check(await settle(r, 250) === null, "a key soon after a slow first draw is still held");
 await sleep(GUARD); await click(NO); await settle(r);

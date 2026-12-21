@@ -191,8 +191,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   continuation joins the word. Quoted punctuation (`echo ';' curl`) still shows the line
   needlessly; it is a label, so that errs on the side of saying it.
 - Step 1 (codex-diff r3): the 500 ms count from the frame after the filled-in card is drawn
-  (two animation frames), not from when it was queued; with no frames at all it starts after
-  1 s. Until then the card is held.
+  (two animation frames), not from when it was queued. Until then the card is held; with no
+  frames nothing is drawn, so it waits (r4 removed a 1 s fallback that could start the count
+  before a draw).
 - Step 2 (codex-diff r3): an agent's edit card with no usable project folder names the
   edited file's folder, like Nixi's own.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
@@ -223,6 +224,8 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r3 check on 527ceaa → FAILED: a key soon after a slow first draw
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` → 4/4 files passed
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` after codex-diff r4 → all passed; the slow-draw check still fails on 527ceaa
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py` after codex-diff r4 → 2/2 files passed
 
 ## Review triage
 
@@ -254,3 +257,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-diff r3 F2 the wording check could read a dismissed card => fixed (tests/approve_e2e_fit.mjs)
 - codex-diff r3 F3 an agent edit with no project folder loses its folder label => fixed (app/server.py)
 - codex-diff r3 F4 a numbered redirection (2>/dev/null curl x) hides the command => fixed (app/server.py)
+- codex-diff r4: 5 findings
+- codex-diff r4 F1 [blocker] the slow-draw test could install its stub after the card arrived => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r4 F2 the 1 s fallback could start the count with no frame drawn => fixed (app/static/index.html)
+- codex-diff r4 F3 the early-click test checked the server, not that nothing was sent; always untested after the guard => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r4 F4 an agent edit folder with spaces lost its label => fixed (app/server.py)
+- codex-diff r4 F5 sudo -u root curl and 2>&1 curl hid the command => fixed (app/server.py)

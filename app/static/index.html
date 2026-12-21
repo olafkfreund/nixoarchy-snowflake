@@ -4976,7 +4976,7 @@ function armCard(){ clearTimeout(apArmT); apArmAt=Infinity; apEl.classList.add('
   // the 500 ms count from the frame after the filled-in card is drawn, not from when it was queued
   const gen=++apArmGen, start=()=>{ if(gen!==apArmGen||apArmAt!==Infinity||apUnseen()) return;
     apArmAt=performance.now()+500; apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); };
-  requestAnimationFrame(()=>requestAnimationFrame(start)); setTimeout(start,1000); }   // (no frames at all: start anyway after 1 s)
+  requestAnimationFrame(()=>requestAnimationFrame(start)); }   // (no frames: nothing is drawn, so it waits)
 const apHeld=()=>apUnseen()||performance.now()<apArmAt;
 document.addEventListener('visibilitychange',()=>{ if(pendingAppr) armCard(); });
 function queueApproval(ev){ apprQ.push(ev); if(!pendingAppr) nextApproval(); }

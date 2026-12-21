@@ -1094,6 +1094,7 @@ def click_only(cmd):
 
 _BEYOND_CMDS = {"gh", "curl", "wget", "ssh", "scp", "rsync", "nc"}
 _BEYOND_PREFIX = {"sudo", "env", "exec", "command", "nohup", "time"}
+_SUDO_VALUE_OPTS = {"-u", "-g", "-h", "-p", "-C", "-r", "-t", "-U", "-D"}
 _GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree"}
 
 
@@ -1120,7 +1121,7 @@ def reaches_out(tool, inp):
     segs, cur = [], []
     skip = False
     for t in toks:
-        if t and set(t) <= set("<>"):       # a redirection: the next word is a file, not a command
+        if t and set(t) <= set("<>&") and set(t) & set("<>"):   # a redirection (>, 2>, >&, &>): the next word is a file
             skip = True
             if cur and cur[-1].isdigit():   # (2>file: the 2 belongs to it)
                 cur.pop()
@@ -1136,7 +1137,7 @@ def reaches_out(tool, inp):
         words = [w for w in seg if w]
         while words and (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0] in _BEYOND_PREFIX
                          or (words[0].startswith("-") and len(words) > 1)):
-            words.pop(0)
+            words = words[2:] if words[0] in _SUDO_VALUE_OPTS else words[1:]
         if not words:
             continue
         name = words[0].rsplit("/", 1)[-1]
@@ -1433,7 +1434,7 @@ class AgentApprovals:
             project = ""
         if not project and tool in EDIT_TOOLS and edit_path(inp):      # where: else the edited file's folder (#224)
             project = edit_path(inp).parent.name
-            if not re.fullmatch(r"[\w.@+-]{1,40}", project):
+            if not re.fullmatch(r"[^\x00-\x1f\x7f]{1,60}", project):
                 project = ""
         target = attention_target(req.get("target"))
         _ATTN_TARGET[frm] = target
