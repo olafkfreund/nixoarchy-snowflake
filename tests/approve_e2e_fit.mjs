@@ -79,8 +79,20 @@ check(await settle(r, 300) === null && (await ev("return __sentLog.length")) ===
 await sleep(GUARD); await click(ALWAYS);
 check((await settle(r))?.ok === true, "the same card answers a click on always after the guard");
 r = ask(cmd("early-yes"));
-await shown(r); await click(YES); await sleep(GUARD); await click(YES);
-check((await settle(r))?.ok === true, "an early yes, then yes after the guard: answered once, yes");
+await shown(r); await click(YES);
+const pendingAfterEarly = await settle(r, 250) === null;
+await sleep(GUARD); await click(YES);
+check(pendingAfterEarly && (await settle(r))?.ok === true, "an early yes waits; yes after the guard answers it");
+// a key handled late (the page busy past the deadline) counts from when it was pressed
+r = ask(cmd("late-key"));
+check(await shown(r), "(late) the card is on screen");
+await ev("hideAsk(); document.activeElement.blur(); return 1");
+check(await waitFor("apArmAt!==Infinity"), "(late) the guard has a deadline");
+await ev(`const y=new KeyboardEvent('keydown',{key:'y',bubbles:true}); Object.defineProperty(y,'timeStamp',{value:performance.now()}); window.__lateY=y;
+  window.__lateGap=null; await new Promise(r=>setTimeout(r,Math.max(0,apArmAt-performance.now())+150)); __lateGap=performance.now()-apArmAt; dispatchEvent(__lateY); return 1`);
+const gap = await ev("return __lateGap");
+check(gap > 0 && await settle(r, 250) === null, "a key pressed inside the guard but handled after it does not answer", `handled ${Math.round(gap)} ms after the deadline`);
+await click(NO); await settle(r);
 
 // O1: fresh (not repeated) keys and a click with no press (assistive tools) are held too, then work
 const freshKey = async (k, want, focusSel) => { const q = ask(cmd(`fresh-${k}`)); await shown(q); await ev("hideAsk(); return 1"); await focus(focusSel);

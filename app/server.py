@@ -1135,7 +1135,7 @@ def reaches_out(tool, inp):
     segs.append(cur)
     for seg in segs:
         words = [w for w in seg if w]
-        while words and (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0] in _BEYOND_PREFIX
+        while words and (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0].rsplit("/", 1)[-1] in _BEYOND_PREFIX
                          or (words[0].startswith("-") and len(words) > 1)):
             words = words[2:] if words[0] in _SUDO_VALUE_OPTS else words[1:]
         if not words:

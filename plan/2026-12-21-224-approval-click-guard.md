@@ -196,6 +196,10 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   before a draw).
 - Step 2 (codex-diff r3): an agent's edit card with no usable project folder names the
   edited file's folder, like Nixi's own.
+- Step 1 (codex-diff r5): the guard compares the input's own time (`e.timeStamp`), so a key
+  pressed inside the 500 ms but handled late by a busy page is still held; mouse presses are
+  recorded per pointer (two fingers, two cards). The per-pointer record has no automated
+  test: the headless harness drives one pointer.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -226,6 +230,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` → 4/4 files passed
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` after codex-diff r4 → all passed; the slow-draw check still fails on 527ceaa
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py` after codex-diff r4 → 2/2 files passed
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r5 check on 5fac12d → FAILED: a key pressed inside the guard, handled 153 ms after it
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` after codex-diff r5 → all passed
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` after codex-diff r5 → 3/3 files passed
 
 ## Review triage
 
@@ -263,3 +270,8 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-diff r4 F3 the early-click test checked the server, not that nothing was sent; always untested after the guard => fixed (tests/approve_e2e_fit.mjs)
 - codex-diff r4 F4 an agent edit folder with spaces lost its label => fixed (app/server.py)
 - codex-diff r4 F5 sudo -u root curl and 2>&1 curl hid the command => fixed (app/server.py)
+- codex-diff r5: 4 findings
+- codex-diff r5 F1 [blocker] a key pressed inside the guard but handled late by a busy page is accepted => fixed (app/static/index.html)
+- codex-diff r5 F2 [blocker] overlapping pointers share one press record => fixed (app/static/index.html)
+- codex-diff r5 F3 the early-yes test did not prove the early click was ignored => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r5 F4 a path-qualified sudo (/usr/bin/sudo ssh h) hid the command => fixed (app/server.py)

@@ -4969,7 +4969,7 @@ const apprQ=[]; const apEl=$('#appr');
 // #224: for 500 ms after a card is on screen no click or key answers it, so one meant for the card before can't.
 // A card waiting in a hidden window arms when the window is shown. Voice answers go round this (answer() is not held).
 // Out of sight (hidden window, background tab, the password prompt or picture consent on top) it waits; it arms when it can be seen.
-let apArmAt=0, apArmT=0, apArmGen=0, apPointer=null, apKey=null;
+let apArmAt=0, apArmT=0, apArmGen=0, apKey=null; const apPointers=new Map();
 const apUnseen=()=>hiddenNow||document.hidden||document.body.classList.contains('pw')||document.body.classList.contains('consent');
 function armCard(){ clearTimeout(apArmT); apArmAt=Infinity; apEl.classList.add('arming');
   if(apUnseen()) return;
@@ -4977,7 +4977,7 @@ function armCard(){ clearTimeout(apArmT); apArmAt=Infinity; apEl.classList.add('
   const gen=++apArmGen, start=()=>{ if(gen!==apArmGen||apArmAt!==Infinity||apUnseen()) return;
     apArmAt=performance.now()+500; apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); };
   requestAnimationFrame(()=>requestAnimationFrame(start)); }   // (no frames: nothing is drawn, so it waits)
-const apHeld=()=>apUnseen()||performance.now()<apArmAt;
+const apHeld=(at=performance.now())=>apUnseen()||Math.min(at,performance.now())<apArmAt;   // at: when the input happened (a busy page handles it later)
 document.addEventListener('visibilitychange',()=>{ if(pendingAppr) armCard(); });
 function queueApproval(ev){ apprQ.push(ev); if(!pendingAppr) nextApproval(); }
 function fitCard(){   // the card grows with the command (wider up to 640px, then taller), and the window grows to hold it
@@ -5040,13 +5040,14 @@ async function answer(ans,trusted){ const a=pendingAppr; if(!a||a.sent) return;
 function approvalGone(id){ if(pendingAppr&&pendingAppr.id===id){ if(rec&&rec.mode==='approve') stopRec(true); pendingAppr=null; nextApproval(); }
   else { const i=apprQ.findIndex(x=>x.id===id); if(i>=0) apprQ.splice(i,1); } }
 // the card a press began on: a mouse press and an activating key are kept apart, so one can't vouch for the other
-apEl.addEventListener('pointerdown',()=>{ apPointer=pendingAppr; },true);
+apEl.addEventListener('pointerdown',e=>{ apPointers.set(e.pointerId,pendingAppr); },true);   // per pointer: two fingers, two cards
+addEventListener('pointercancel',e=>apPointers.delete(e.pointerId),true);
 apEl.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.code==='Space') apKey=pendingAppr; },true);
 apEl.addEventListener('keyup',()=>setTimeout(()=>{ apKey=null; }),true);   // a key that made no click leaves no record (its click, if any, comes first)
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
 apEl.addEventListener('click',e=>{ let p=null;
-  if(e.detail>0){ p=apPointer; apPointer=null; } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
-  if(apHeld()||(p&&p!==pendingAppr)) return;   // too soon, or the press began on a card that has gone (#224)
+  if(e.detail>0){ p=apPointers.get(e.pointerId)||null; apPointers.delete(e.pointerId); } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
+  if(apHeld(e.timeStamp)||(p&&p!==pendingAppr)) return;   // too soon, or the press began on a card that has gone (#224)
   const b=e.target.closest('[data-ans]'); if(b) answer(b.dataset.ans,e.isTrusted);
   if(e.target.closest('[data-term]')&&pendingAppr&&pendingAppr.agent){ const a=pendingAppr; a.sent=true; post('/api/approve/release',{id:a.id}).catch(()=>{}); pendingAppr=null; nextApproval(); tick('okay — answer it in the terminal'); } });
 function agentResult(ev){ const n=agentName(ev.agent), st=ev.state;
@@ -6992,7 +6993,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(mailCard&&mailCard.el.isConnected&&(e.key==='Enter'||k==='y')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){ e.preventDefault(); return; }   // (the mail reply card is up: Enter and y never reach the ask box or an approval)
   if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
   if(pendingAppr && !askOn && !typing && (e.key==='Enter'||e.key==='Escape'||k==='y'||k==='n')){
-    if(e.repeat||apHeld()){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
+    if(e.repeat||apHeld(e.timeStamp)){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
     if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&pendingAppr.confirm!=='click') return; }   // Enter on a focused button does what it says
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
