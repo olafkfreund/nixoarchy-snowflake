@@ -124,30 +124,52 @@ check((await settle(r))?.ok === false, "a fresh N after the guard answers no");
 // O2: a press that began on one card does not answer the next
 a = ask(cmd("pressA")); b = ask(cmd("pressB"));
 await shown(a); await sleep(GUARD);
-const pYes = await at(YES);
+check(await shown(a), "the first card is on screen before the press");
+let pYes = await at(YES);
 await mouse("mousePressed", pYes);
 check(await external(await cardId(), "no"), "the first card ends while the button is held");
-await shown(b); await sleep(GUARD);
+check(await shown(b), "the next card is on screen before the release");
+await sleep(GUARD);
 await mouse("mouseReleased", pYes);
 check(await settle(b, 300) === null, "a press that began on the first card does not answer the next");
 await click(NO);
 check((await settle(b))?.ok === false, "a fresh click answers the next card");
 a = ask(cmd("mixA")); b = ask(cmd("mixB"));
-await shown(a); await sleep(GUARD);
+check(await shown(a), "(mixed) the first card is on screen");
+await sleep(GUARD); pYes = await at(YES);
 await mouse("mousePressed", pYes);
-await external(await cardId(), "no");
-await shown(b); await sleep(GUARD); await focus(YES); await press("Shift");   // a key that answers nothing, on the next card
+check(await external(await cardId(), "no"), "(mixed) the first card ends while the button is held");
+check(await shown(b), "(mixed) the next card is on screen");
+await sleep(GUARD); await focus(YES); await press("Shift");   // a key that answers nothing, on the next card
 await mouse("mouseReleased", pYes);
 check(await settle(b, 300) === null, "a key on the next card does not vouch for a mouse press that began before it");
-await click(NO); await settle(b);
+await click(NO);
+check((await settle(b))?.ok === false, "(mixed) a fresh click answers the next card");
 a = ask(cmd("spaceA")); b = ask(cmd("spaceB"));
-await shown(a); await sleep(GUARD); await focus(YES);
+check(await shown(a), "(Space) the first card is on screen");
+await sleep(GUARD); await focus(YES);
 await key("keyDown", " ");
-await external(await cardId(), "no");
-await shown(b); await sleep(GUARD);
+check(await external(await cardId(), "no"), "(Space) the first card ends while the key is held");
+check(await shown(b), "(Space) the next card is on screen");
+await sleep(GUARD);
 await key("keyUp", " ");
 check(await settle(b, 300) === null, "a Space press that began on the first card does not answer the next");
-await sleep(100); await click(NO); await settle(b);
+await sleep(100); await click(NO);
+check((await settle(b))?.ok === false, "(Space) a fresh click answers the next card");
+
+// O1: picture consent on top of a card: its keys don't reach the card, and the card arms when consent closes
+r = ask(cmd("under-consent"));
+check(await shown(r), "(consent) the card is on screen");
+await sleep(GUARD); await ev("hideAsk(); document.activeElement.blur(); onEvent({t:'consent',nonce:'n224',receivers:['someone']}); return 1");
+check(await waitFor("document.body.classList.contains('consent')"), "the consent dialog covers the card");
+await sleep(700); await press("y");
+check(await settle(r, 250) === null, "Y under the consent dialog does not answer the card");
+await press("Escape");
+check(await waitFor("!document.body.classList.contains('consent')"), "Escape closes the consent dialog");
+await press("y"); await click(YES);
+check(await settle(r, 300) === null, "a card that was under the consent dialog is held when it shows");
+await sleep(GUARD); await click(NO);
+check((await settle(r))?.ok === false, "the card that was under the consent dialog answers after its guard");
 
 // O2: Enter on a focused "no" says no
 r = ask(cmd("enter-no"));

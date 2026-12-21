@@ -1099,7 +1099,8 @@ _GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree"}
 
 def reaches_out(tool, inp):
     """#224: may this reach beyond the computer? A label on the card, never a gate: a miss only lacks the line.
-    shortcut: reads each command's first word, so `bash -c "curl x"` or a script that pushes is missed; a fuller shell
+    shortcut: reads each command's first word, so `bash -c "curl x"` or a script that pushes is missed, and quoted
+    punctuation (`echo ';' curl`) shows the line needlessly; a fuller shell
     parser if the label ever gates anything."""
     if tool in ("WebFetch", "WebSearch"):
         return True
@@ -1110,17 +1111,22 @@ def reaches_out(tool, inp):
         return True
     toks = []
     try:
-        for line in cmd.replace("\\\n", " ").split("\n"):     # line by line: a comment ends with its line
+        for line in cmd.replace("\\\n", "").split("\n"):     # line by line: a comment ends with its line
             lex = shlex.shlex(line, posix=True, punctuation_chars=True)
             lex.whitespace_split = True
             toks += list(lex) + [";"]
     except ValueError:                      # unbalanced quotes (or a quoted newline): any listed word counts
         return bool(re.search(r"\b(?:" + "|".join(_BEYOND_CMDS) + r")\b|\bgit\b.*\bpush\b", cmd))
     segs, cur = [], []
+    skip = False
     for t in toks:
-        if t and set(t) <= set(";&|()<>{}`$"):
+        if t and set(t) <= set("<>"):       # a redirection: the next word is a file, not a command
+            skip = True
+        elif t and set(t) <= set(";&|(){}`$"):
             segs.append(cur)
             cur = []
+        elif skip:
+            skip = False
         else:
             cur.append(t.lstrip("{`"))
     segs.append(cur)

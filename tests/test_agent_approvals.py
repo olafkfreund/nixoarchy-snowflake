@@ -225,10 +225,19 @@ class AgentApprovalsTest(unittest.TestCase):
         self.assertTrue(all(x["decision"] in {"allow", "deny", "timeout"} for x in self.log()))
         self.assertNotIn("secret", json.dumps(self.log()))
 
+    def card_for(self, item):
+        """The card published for this request (start() returns once it is pending; the card follows)."""
+        for _ in range(200):
+            cards = [e for e in self.events if e["t"] == "approve" and e["id"] == item["id"]]
+            if cards:
+                return cards[0]
+            time.sleep(.01)
+        self.fail("no card for " + item["id"])
+
     def test_detail_and_publication(self):
         cmd = "echo first\necho second"
         t, out, _, item = self.start(self.req(cmd))
-        card = next(e for e in self.events if e["t"] == "approve")
+        card = self.card_for(item)
         self.assertEqual(card["detail"], cmd)
         self.assertEqual((card["click"], card["confirm"], card["always"], card["project"]), (True, "click", False, "project"))
         self.assertEqual(card["say"], "Codex wants to run a command")
@@ -238,24 +247,18 @@ class AgentApprovalsTest(unittest.TestCase):
         self.assertEqual(out, [{"decision": "deny"}])
         self.assertEqual([e["state"] for e in self.events if e["t"] == "agent_result"], ["denied"])
         self.assertEqual(self.log(), [])
-        before = len([e for e in self.events if e["t"] == "approve"])
         t, _, _, item = self.start(self.req("curl https://example.org"))
-        for _ in range(100):                     # (start() returns once the request is pending; the card follows)
-            cards = [e for e in self.events if e["t"] == "approve"]
-            if len(cards) > before:
-                break
-            time.sleep(.01)
-        card = cards[-1]
+        card = self.card_for(item)
         self.assertEqual((card["beyond"], card["beyond_text"]), (True, "This may reach beyond your computer."))
         self.assertEqual(card["say"], "This may reach beyond your computer. Codex wants to run a command")
         self.ap.release(item["id"]); t.join(2)
         t, _, _, item = self.start(self.req(tool_name="Read", tool_input={"path": "a", "description": "hidden", "nested": {"description": "also hidden"}}))
-        card = [e for e in self.events if e["t"] == "approve"][-1]
+        card = self.card_for(item)
         self.assertIn('"path":', card["detail"])
         self.assertNotIn("description", json.dumps(card))
         self.ap.release(item["id"]); t.join(2)
         t, _, _, item = self.start(self.req(tool_input={"command": ["echo", "two words"], "description": "hidden"}))
-        self.assertEqual([e for e in self.events if e["t"] == "approve"][-1]["detail"], "echo 'two words'")
+        self.assertEqual(self.card_for(item)["detail"], "echo 'two words'")
         self.ap.release(item["id"]); t.join(2)
 
     def test_target_is_validated_for_focus(self):

@@ -4968,9 +4968,9 @@ pwIn.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Escape'){ 
 const apprQ=[]; const apEl=$('#appr');
 // #224: for 500 ms after a card is on screen no click or key answers it, so one meant for the card before can't.
 // A card waiting in a hidden window arms when the window is shown. Voice answers go round this (answer() is not held).
-// Out of sight (hidden window, background tab, the password prompt on top) it waits; it arms when it can be seen.
+// Out of sight (hidden window, background tab, the password prompt or picture consent on top) it waits; it arms when it can be seen.
 let apArmAt=0, apArmT=0, apPointer=null, apKey=null;
-const apUnseen=()=>hiddenNow||document.hidden||document.body.classList.contains('pw');
+const apUnseen=()=>hiddenNow||document.hidden||document.body.classList.contains('pw')||document.body.classList.contains('consent');
 function armCard(){ clearTimeout(apArmT); const unseen=apUnseen(); apArmAt=unseen?Infinity:performance.now()+500; apEl.classList.add('arming');
   if(!unseen) apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); }
 const apHeld=()=>apUnseen()||performance.now()<apArmAt;
@@ -5038,6 +5038,7 @@ function approvalGone(id){ if(pendingAppr&&pendingAppr.id===id){ if(rec&&rec.mod
 // the card a press began on: a mouse press and an activating key are kept apart, so one can't vouch for the other
 apEl.addEventListener('pointerdown',()=>{ apPointer=pendingAppr; },true);
 apEl.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.code==='Space') apKey=pendingAppr; },true);
+apEl.addEventListener('keyup',()=>setTimeout(()=>{ apKey=null; }),true);   // a key that made no click leaves no record (its click, if any, comes first)
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
 apEl.addEventListener('click',e=>{ let p=null;
   if(e.detail>0){ p=apPointer; apPointer=null; } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
@@ -5117,7 +5118,7 @@ function fitConsentCard(){
 }
 function consentCloseDom(prevFocus){
   consentEl.classList.remove('on'); consentEl.setAttribute('aria-hidden','true'); consentEl.inert=true;
-  document.body.classList.remove('consent');
+  document.body.classList.remove('consent'); if(pendingAppr) armCard();
   consentWant=[0,0]; sizeWindow(); sendRegion(true);
   if(prevFocus&&prevFocus.isConnected&&typeof prevFocus.focus==='function') prevFocus.focus();
 }
@@ -5149,7 +5150,7 @@ function consentShow(raw){
   $('#consentHint').textContent="Click Yes or No on screen — voice can't confirm";
   for(const b of consentEl.querySelectorAll('button')) b.disabled=false;
   consentEl.inert=false; consentEl.setAttribute('aria-hidden','false'); consentEl.classList.add('on');
-  document.body.classList.add('consent');
+  document.body.classList.add('consent'); if(pendingAppr) armCard();
   fitConsentCard();
   const noBtn=consentEl.querySelector('[data-consent="no"]'); if(noBtn) noBtn.focus({preventScroll:true});
   c.timer=setTimeout(()=>{ if(pendingConsent===c) consentLapse(c); },CONSENT_TTL_MS);

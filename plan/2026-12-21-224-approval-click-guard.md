@@ -185,6 +185,11 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   card can't vouch for a mouse press that began on the card before.
 - Step 2 (codex-diff r1): `reaches_out()` reads a command line by line, so a comment ends
   with its line; a quoted newline falls back to the word search.
+- Step 1 (codex-diff r2): picture consent on top of a card holds it too, and the card arms
+  when consent closes. An activating key that made no click leaves no record.
+- Step 2 (codex-diff r2): a redirection target is a file, not a command; a line
+  continuation joins the word. Quoted punctuation (`echo ';' curl`) still shows the line
+  needlessly; it is a label, so that errs on the side of saying it.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -207,6 +212,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r1 checks on 4960ffa → FAILED, 5 checks: a key vouching for an earlier press, a card behind the password prompt, a card in a background tab
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, with fresh Y, N, Escape and Enter, clicks with no press on no and always, and a spoken yes sent while the card is held
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py` → 2/2 files passed (with `ls # note` then `curl x`)
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r2 checks on 4dada74 → FAILED, 3 checks: Y under the consent dialog, a card shown when consent closes
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, the cross-card cases now assert each card is on screen and the fresh answer
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_consent_fit.py test_consent.py` → 4/4 files passed, 3 of 3 runs
 
 ## Review triage
 
@@ -227,3 +235,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-diff r1 F5 [blocker] the voice test proves only an eventual answer, not one sent while held => fixed (tests/approve_e2e_fit.mjs)
 - codex-diff r1 F6 a key that activates nothing leaves a stale press that drops the next assistive click => fixed (app/static/index.html)
 - codex-diff r1 F7 a shell comment hides the warning for the next line's command => fixed (app/server.py)
+- codex-diff r2: 5 findings
+- codex-diff r2 F1 [blocker] picture consent can cover a card while its guard runs, and Y or N reach the card => fixed (app/static/index.html)
+- codex-diff r2 F2 [blocker] the cross-card tests could pass with the next card still queued => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r2 F3 a stale key record can drop the first assistive click => fixed (app/static/index.html)
+- codex-diff r2 F4 reaches_out() treats a redirection target as a command and splits a line continuation => fixed (app/server.py)
+- codex-diff r2 F5 the publication test still reads the event list before the card is published => fixed (tests/test_agent_approvals.py)

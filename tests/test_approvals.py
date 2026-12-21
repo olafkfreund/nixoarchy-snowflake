@@ -181,11 +181,11 @@ class ApprovalsTest(unittest.TestCase):
         """#224: the label "This may reach beyond your computer." (a label, never a gate)."""
         for cmd in ("curl x", "cd a && git -C b push", "X=1 /usr/bin/ssh h", "ls; gh pr list", "sudo -E rsync a b:c",
                     "git -c a=b push origin", "true\nwget x", "(scp a b:)", "echo $(curl x)", "nohup nc h 1",
-                    "gog gmail send --to a@b", "'unclosed curl", "ls # note\ncurl x"):
+                    "gog gmail send --to a@b", "'unclosed curl", "ls # note\ncurl x", "cu\\\nrl x", "cat < in > out; ssh h"):
             with self.subTest(cmd=cmd):
                 self.assertTrue(self.s.reaches_out("Bash", {"command": cmd}))
         for cmd in ("echo 'x; curl'", "ls # curl", "git -C push status", "git pushy", "curly", "ls -la", "echo gh",
-                    "git log --grep push", "", "'unclosed ls"):
+                    "git log --grep push", "", "'unclosed ls", "echo x > curl", "ls 2> ssh"):
             with self.subTest(cmd=cmd):
                 self.assertFalse(self.s.reaches_out("Bash", {"command": cmd}))
         self.assertTrue(self.s.reaches_out("WebFetch", {"url": "https://example.org"}))
