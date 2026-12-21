@@ -254,6 +254,7 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 1 red: the same test on 5fac12d (one press record for all pointers) → FAILED, among them "pointer A's release does not answer the card pointer B is pressing"
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, 4 of 4 runs, two at a time
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` → 4/4 files passed
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on 39e9abb → 138/138 files passed
 
 ## Review triage
 
