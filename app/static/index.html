@@ -946,6 +946,8 @@ body.hover #nixiB,body.pnl #nixiB,body.appr #nixiB{display:none!important}
 #code .tb b{flex:1;min-width:0;color:#c9d1d9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #code .tb span{color:var(--dim)} #code .tb span.ok{color:var(--tgreen,var(--hot))} #code .tb span.bad{color:var(--tred,#ff6b6b)}
 #code.root{border-color:#7a1414} #code.root .tb b::before{content:"root · ";color:#ff5a5a}
+#code .trail{padding:6px 12px 0;font-size:var(--fs-s);color:var(--dim)} #code .trail:empty{display:none}   /* his last finished steps (#223) */
+#code .trail div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #code .trail i{margin-right:6px} #code .trail i.bad{color:var(--tred,#ff8b8b)}
 #code .lines{padding:6px 12px 10px;min-height:42px;overflow:hidden}
 /* root mode: a red sticker on the side of the paper you see — so it reads the right way round even though the page is
    turned toward him */
@@ -1068,7 +1070,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
   </svg>
 </div>
 
-<div id="code"><div class="tb"><div class="dots"><i></i><i></i><i></i></div><b></b><span></span></div><div class="lines"></div><i class="rootb" title="Root mode: Claude can run anything, incl. sudo">ROOT</i></div>
+<div id="code"><div class="tb"><div class="dots"><i></i><i></i><i></i></div><b></b><span></span></div><div class="trail"></div><div class="lines"></div><i class="rootb" title="Root mode: Claude can run anything, incl. sudo">ROOT</i></div>
 <div id="chip"></div>
 <button id="phoneDone" type="button" hidden></button>
 <button id="musChip" type="button" aria-label="Music controls" hidden>♪</button>
@@ -7006,7 +7008,7 @@ addEventListener('blur',()=>{ spaceHeld=false; if(rec&&rec.mode==='ptt') stopRec
    happening — the code going into a file, the command and its output, the file being read, search hits, the to-do list.
    His eyes keep an eye on it. */
 const CP=(()=>{
-  const el=$('#code'), out=el.querySelector('.lines'), titleEl=el.querySelector('.tb b'), stEl=el.querySelector('.tb span');
+  const el=$('#code'), out=el.querySelector('.lines'), titleEl=el.querySelector('.tb b'), stEl=el.querySelector('.tb span'), trEl=el.querySelector('.trail');
   let W=380, H=120; const ROWS=24, MAXH=442, SHEET_K=NATIVE?14/15:.7;           // (drawn at 14/15 of card text in native, 70% in browser: sits beside him)                       // size, visible lines
   let on=false, last=0, wide=false, offT=null, pos=null;
   const sp={x:0,y:0,vx:0,vy:0};                // held in a "hand": follows where he looks, with a little lag and tilt
@@ -7060,6 +7062,9 @@ const CP=(()=>{
     while(out.children.length>ROWS) out.firstChild.remove(); return d; }
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   let q=[], running=false, answering=false; const RES={};
+  let trail=[], curTitle='';   // his last 3 finished steps this turn, as [title, ok] (#223)
+  function drawTrail(){ trEl.replaceChildren(...trail.map(([t,ok])=>{ const d=document.createElement('div'), m=document.createElement('i');
+    m.className=ok?'ok':'bad'; m.textContent=ok?'✓':'✕'; d.append(m,t); return d; })); }
   const hurry=()=>q.length>0||!busy;              // more waiting (or he's done)? skip the typing
   async function type(pre,text,cls='',cps=60){
     const d=line('',cls);
@@ -7067,7 +7072,7 @@ const CP=(()=>{
     for(let i=1;i<=text.length;i++){ d.innerHTML=pre+hl(text.slice(0,i))+'<i class="cur"></i>'; await wait(1000/cps); if(hurry()) break; }
     d.innerHTML=pre+hl(text);
   }
-  function open(title,root){ titleEl.textContent=title; stEl.textContent='…'; stEl.className=''; el.classList.toggle('root',!!root); el.classList.toggle('rootmode',!!info.root); out.innerHTML=''; const f=document.body.dataset.focus; if(f==='answer'||f==='event') yielded=true; else show(); }   // (a card already holds the stage: wait for it, like sync())
+  function open(title,root){ curTitle=title; drawTrail(); titleEl.textContent=title; stEl.textContent='…'; stEl.className=''; el.classList.toggle('root',!!root); el.classList.toggle('rootmode',!!info.root); out.innerHTML=''; const f=document.body.dataset.focus; if(f==='answer'||f==='event') yielded=true; else show(); }   // (a card already holds the stage: wait for it, like sync())
   function done(ok){ stEl.textContent=ok?'✓':'✕'; stEl.className=ok?'ok':'bad'; }
   async function result(id){ for(let i=0;i<1200&&!RES[id]&&busy;i++){ if(q.length&&i>20) break; await wait(50); } return RES[id]; }
   const rows=(t,n)=>String(t||'').replace(/\r/g,'').split('\n').filter(x=>x.trim()).slice(0,n);
@@ -7112,7 +7117,8 @@ const CP=(()=>{
   VIEWS.MultiEdit=VIEWS.Edit; VIEWS.NotebookEdit=VIEWS.Edit; VIEWS.Glob=VIEWS.Grep; VIEWS.LS=VIEWS.Grep; VIEWS.WebFetch=VIEWS.WebSearch;
 
   async function run(){ running=true;
-    while(q.length){ const ev=q.shift(); try{ await (VIEWS[ev.name]||VIEWS.other)(ev); }catch(e){ console.log('[nixi] terminal',e); } }
+    while(q.length){ const ev=q.shift(); try{ await (VIEWS[ev.name]||VIEWS.other)(ev); }catch(e){ console.log('[nixi] terminal',e); }
+      const r=RES[ev.id]; if(r&&curTitle){ trail.push([curTitle,!r.is_error]); if(trail.length>3) trail.shift(); } }   // only a step with its own result is finished
     running=false; sync(); }
   // ---- other agents are working (Claude Code, Codex, agy): one entry per agent+project, kept until that agent's
   // "finished"/"needs you"/turn end (per session when the hook names one) or 15 minutes without a `working`. They show as code in his eyes; the sheet is only for his own runs.
@@ -7120,7 +7126,8 @@ const CP=(()=>{
   let yielded=false;   // his own run's sheet stepped aside for something that needs your answer
   function sync(){ const f=document.body.dataset.focus;
     if(ownRun()||busy&&!answering){ if(f==='answer'||f==='event'){ if(on){ hide(); yielded=true; } } else if(yielded){ yielded=false; show(); } return; }   // (his own turn owns the sheet until he answers: no flicker between two tools)
-    yielded=false; if(on||el.classList.contains('on')) hide(); }
+    yielded=false; if(!busy&&trail.length){ trail=[]; drawTrail(); }   // the turn is over: the next one starts a fresh trail (a card taking focus mid-turn keeps it)
+    if(on||el.classList.contains('on')) hide(); }
   function agent(ev){ ags.set(ev.from+'|'+(ev.project||'')+'|'+(ev.sid||''),{from:ev.from,project:ev.project||'',sid:ev.sid||'',last:Date.now()}); sync(); }
   function agentEnd(from,project,sid){ for(const [k,a] of ags) if(a.from===from&&(sid?a.sid===sid:!project||a.project===project)) ags.delete(k); sync(); }   // (that session, else that project, else all of that agent's)
   setInterval(()=>{ for(const [k,a] of ags) if(Date.now()-a.last>15*60000) ags.delete(k); },15000);
