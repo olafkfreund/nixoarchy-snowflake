@@ -233,6 +233,8 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r5 check on 5fac12d → FAILED: a key pressed inside the guard, handled 153 ms after it
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` after codex-diff r5 → all passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` after codex-diff r5 → 3/3 files passed
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` on 4fdcfa8 → 138/138 files passed
+- 3: `nix develop ..#ci -c python3 -B -m unittest test_character_fit`, `test_new_character_fit`, `test_accessories_fit` on 4fdcfa8, each alone → OK (10, 6 and 1 tests); under the runner's 300 s limit, shared with the main suite, all three timed out without a failure
 
 ## Review triage
 
