@@ -31,7 +31,8 @@ await ev(`setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{i
   const t0=tick; tick=(x,b)=>{ __ticks.push([x,!!b]); return t0(x,b); };
   return 1`);
 const card = (extra = "") => ev(`onEvent(Object.assign({t:'approve',id:'a1',agent:'codex',tool:'Bash',project:'proj',detail:${JSON.stringify("uname -r\n" + "x".repeat(160))},say:'Codex wants to run a command',confirm:'click',always:false},${extra||"{}"})); return 1`);
-const click = async sel => { const r = await ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
+const click = async sel => { if (sel.startsWith("#appr")) await waitFor("!apEl.classList.contains('arming')");   // (#224: the card ignores clicks for 500 ms)
+  const r = await ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: r[0], y: r[1], button: "left", clickCount: 1 }); };
 const calls = () => ev("return __calls.splice(0)");
 

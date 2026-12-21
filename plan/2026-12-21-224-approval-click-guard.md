@@ -168,9 +168,23 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 
 ## Deviations
 
-None yet.
+- Step 3: the setup proves the card was asked by waiting for the request's own command on
+  the page, not by asserting "Mechanic trust": `/api/approve` follows Nixi's own `trust`
+  setting (default `ask`), and Mechanic is the bridge's level, not used on this path.
+- Step 3: the Space press cannot fail on the old page either: Space is push-to-talk and
+  never activates a card button. The case stays, as a guard against that changing.
+- Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
+  6761) also arms a waiting card, like `nixiShown`.
 
 ## Evidence
+
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` on the page before step 1 (086b95d) → FAILED, 13 checks, among them "Enter on a focused no answers no {"ok":true}"
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → OK, all 25 checks passed
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_approve_fit.py test_stage_focus_fit.py` → 2/2 files passed
+- O1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok early clicks on yes, no, always and Answer in the terminal; ok card shown from a hidden window
+- O2: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok second click, repeated keys, press spanning two cards, Enter on a focused no
+- O4: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok deny keeps the file, allow removes it
+- O5: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok a spoken yes reaches the server while the card is arming
 
 ## Review triage
 

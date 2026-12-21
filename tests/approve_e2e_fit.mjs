@@ -1,0 +1,160 @@
+// Approval cards against a real server (#224): denying a deletion keeps the file, allowing it removes it, and a click
+// or key meant for one card never answers another (the 500 ms guard, repeated keys, a press that spans two cards,
+// Enter on a focused "no", a card shown from a hidden window). Voice answers are not held.
+//   node tests/approve_e2e_fit.mjs <cdp-port> <page-url> <temp-dir>
+// The test plays the agent's hook: it posts /api/approve and waits for the server's answer. Needs a headless
+// Chromium started with --disable-gpu (#138). Exit 0 = pass.
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+const [port, url, dir] = process.argv.slice(2);
+const server = new URL(url).origin, token = new URL(url).hash.replace(/^#t=/, "");
+const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pend = new Map();
+ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } });
+const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+const exc = new Set(); ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.method === "Runtime.exceptionThrown") exc.add(m.params.exceptionDetails.exception?.description?.split("\n").slice(0, 2).join(" | ")); });
+const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? "  " + extra : ""}`); if (!ok) fails.push(name); };
+const waitFor = async (js, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(`return !!(${js})`)) return true; await sleep(30); } return false; };
+const GUARD = 650;   // a little over the page's 500 ms
+
+await send("Page.enable"); await send("Runtime.enable");
+await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 900, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url }); await sleep(4500);
+// the recogniser is stubbed at its transcript: '' hears nothing; the voice case sets 'yes'
+await ev(`setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}); if(window.setIdle) setIdle('full');
+  muted=true; window.__heard=''; window.__fake=[]; startRec=async mode=>mode==='approve'?__heard:'';
+  const of=window.fetch;
+  window.fetch=(u,o)=>{ const p=String(u).split('?')[0], b=o&&o.body?JSON.parse(o.body):{};   // only the made-up agent cards are answered here
+    if(['/api/approve/answer','/api/approve/release'].includes(p)&&String(b.id).startsWith('fake')){ __fake.push([p,b.ans||null]); return Promise.resolve(new Response('{"ok":true}',{status:200})); }
+    return of(u,o); };
+  return 1`);
+
+// ---- the agent's side: one request, and whether the server has answered it
+const H = { "Content-Type": "application/json", "X-Nixi-Token": token };
+const ask = command => { const r = { command, done: null };
+  r.p = fetch(server + "/api/approve", { method: "POST", headers: H, body: JSON.stringify({ tool: "Bash", input: { command } }) })
+    .then(x => x.json()).then(j => (r.done = j)); return r; };
+const settle = async (r, ms = 3000) => { await Promise.race([r.p, sleep(ms)]); return r.done; };
+const shown = r => waitFor(`pendingAppr&&pendingAppr.detail===${JSON.stringify(r.command)}`);
+const cardId = () => ev("return pendingAppr&&pendingAppr.id");
+const external = async (aid, ans) => (await (await fetch(server + "/api/approve/answer", { method: "POST", headers: H, body: JSON.stringify({ id: aid, ans }) })).json()).ok;
+const at = sel => ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
+const mouse = (type, [x, y]) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+const click = async sel => { const p = await at(sel); await mouse("mousePressed", p); await mouse("mouseReleased", p); };
+const KEYS = { Enter: ["Enter", 13, "\r"], y: ["KeyY", 89, "y"], n: ["KeyN", 78, "n"], Escape: ["Escape", 27, ""], " ": ["Space", 32, " "] };
+const key = (type, k, autoRepeat = false) => { const [code, vk, text] = KEYS[k];
+  return send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, autoRepeat, ...(type === "keyDown" && text ? { text } : {}) }); };
+const press = async (k, autoRepeat = false) => { await key("keyDown", k, autoRepeat); await key("keyUp", k); };
+const YES = '#appr [data-ans="yes"]', NO = '#appr [data-ans="no"]', ALWAYS = '#appr [data-ans="always"]';
+const focus = sel => ev(sel ? `document.querySelector(${JSON.stringify(sel)}).focus(); return 1` : "document.activeElement.blur(); document.body.focus(); return 1");
+let n = 0; const cmd = what => `echo ${what}-${++n}`;   // every command differs: an "always" must not carry over
+
+// O4: the real thing, against a file
+const victim = `${dir}/victim`;
+writeFileSync(victim, "x");
+let r = ask(`rm ${victim}`);
+check(await shown(r), "the page shows the request the test sent");
+await sleep(GUARD); await click(NO);
+let ans = await settle(r);
+check(ans && ans.ok === false && !ans.why, "deny: the server answers no", JSON.stringify(ans));
+check(existsSync(victim), "deny: the file is still there");
+r = ask(`rm ${victim}`);
+await shown(r); await sleep(GUARD); await click(YES);
+ans = await settle(r);
+check(ans && ans.ok === true, "allow: the server answers yes", JSON.stringify(ans));
+if (ans && ans.ok === true) rmSync(victim);   // as the agent would: it runs the command only on yes
+check(!existsSync(victim), "allow: the file is gone");
+
+// O1: early clicks on yes, no and always do nothing; the same click after the guard works
+r = ask(cmd("early"));
+await shown(r);
+for (const b of [YES, NO, ALWAYS]) await click(b);
+check(await settle(r, 300) === null, "early clicks on yes, no and always: the card is still waiting");
+await sleep(GUARD); await click(NO);
+check((await settle(r))?.ok === false, "the same card answers a click after the guard");
+
+// O1: "Answer in the terminal" (an agent card; the made-up id is answered by the page's stub, not the server)
+await ev(`__fake.length=0; onEvent({t:'approve',id:'fake1',agent:'codex',tool:'Bash',project:'proj',detail:'uname -r',say:'',confirm:'click',always:false}); return 1`);
+await waitFor("pendingAppr&&pendingAppr.id==='fake1'");
+await click("#appr [data-term]");
+check(await ev("return __fake.length") === 0 && await ev("return pendingAppr&&pendingAppr.id") === "fake1", "early click on Answer in the terminal: nothing sent");
+await sleep(GUARD); await click("#appr [data-term]");
+check(JSON.stringify(await ev("return __fake")) === JSON.stringify([["/api/approve/release", null]]), "Answer in the terminal works after the guard");
+
+// O2: a second click on the next card, once it is on screen
+let a = ask(cmd("first")), b = ask(cmd("second"));
+await shown(a); await sleep(GUARD); await click(YES);
+check(await shown(b), "the second card follows the first");
+await click(YES);
+check((await settle(a))?.ok === true && await settle(b, 300) === null, "a second click on the next card does not answer it");
+await sleep(GUARD); await click(NO);
+check((await settle(b))?.ok === false, "the next card answers after its guard");
+
+// O2: repeated keys never answer, inside or after the guard, with focus on a button or not
+r = ask(cmd("repeat"));
+await ev("hideAsk(); return 1");
+await shown(r);
+for (const when of ["inside", "after"]) {
+  if (when === "after") await sleep(GUARD);
+  for (const f of [YES, null]) { await focus(f); for (const k of ["Enter", "y", "n", "Escape"]) await press(k, true); }
+  check(await settle(r, 200) === null, `repeated Enter, Y, N and Escape ${when} the guard: the card is still waiting`);
+}
+await focus(null); await press("n");
+check((await settle(r))?.ok === false, "a fresh N after the guard answers no");
+
+// O2: a press that began on one card does not answer the next
+a = ask(cmd("pressA")); b = ask(cmd("pressB"));
+await shown(a); await sleep(GUARD);
+const pYes = await at(YES);
+await mouse("mousePressed", pYes);
+check(await external(await cardId(), "no"), "the first card ends while the button is held");
+await shown(b); await sleep(GUARD);
+await mouse("mouseReleased", pYes);
+check(await settle(b, 300) === null, "a press that began on the first card does not answer the next");
+await click(NO);
+check((await settle(b))?.ok === false, "a fresh click answers the next card");
+a = ask(cmd("spaceA")); b = ask(cmd("spaceB"));
+await shown(a); await sleep(GUARD); await focus(YES);
+await key("keyDown", " ");
+await external(await cardId(), "no");
+await shown(b); await sleep(GUARD);
+await key("keyUp", " ");
+check(await settle(b, 300) === null, "a Space press that began on the first card does not answer the next");
+await sleep(100); await click(NO); await settle(b);
+
+// O2: Enter on a focused "no" says no
+r = ask(cmd("enter-no"));
+await shown(r); await sleep(GUARD); await ev("hideAsk(); return 1");   // (an open ask box turns the card's shortcuts off)
+check(!await ev("return ask.classList.contains('on')"), "the ask box is closed");
+await focus(NO); await press("Enter");
+check((await settle(r))?.ok === false, "Enter on a focused no answers no", JSON.stringify(r.done));
+
+// O1: a card waiting in a hidden window arms when the window is shown
+await ev("nixiHidden(); return 1");
+r = ask(cmd("hidden"));
+await shown(r); await sleep(700);
+await ev("nixiShown(false); return 1");
+await click(YES);
+check(await settle(r, 300) === null, "a click just after the window is shown does nothing");
+await sleep(GUARD); await click(NO);
+check((await settle(r))?.ok === false, "the card answers after the guard");
+
+// O5: a spoken "yes" is not held
+await ev("__heard='yes'; return 1");
+r = ask(cmd("voice"));
+await shown(r);
+const t0 = Date.now();
+check((await settle(r, 2000))?.ok === true, "a spoken yes reaches the server", `${Date.now() - t0} ms after the card`);
+await ev("__heard=''; return 1");
+
+// anything still waiting: no
+for (let i = 0; i < 5 && await ev("return !!pendingAppr"); i++) { const aid = await cardId(); if (aid && !aid.startsWith("fake")) await external(aid, "no"); else await ev("approvalGone(pendingAppr.id); return 1"); await sleep(100); }
+check(exc.size === 0, "no page exceptions", [...exc].join(" ; "));
+console.log(fails.length ? `${fails.length} failed: ${fails.join("; ")}` : "all passed");
+await send("Target.closeTarget", { targetId: t.id }).catch(() => {});
+process.exit(fails.length ? 1 : 0);

@@ -764,6 +764,7 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 #appr .bar,#plugCons .bar{justify-content:flex-end}
 #appr .yes,#plugCons .yes{background:#2f7d4f;border-color:#55c285;color:#fff}
 #appr .hint,#plugCons .hint{flex:1;color:var(--dim);font-size:11px}
+#appr button{transition:opacity .5s} #appr.arming button{opacity:.45;pointer-events:none}   /* (#224) the buttons wake up; the time check in apHeld() is the guard */
 #consentCard{position:absolute;left:14px;width:312px;top:256px;padding:11px 12px 12px;border-radius:16px;background:#0c0c0cf7;
   border:1px solid #6b4a10;box-shadow:0 6px 20px #000a,0 0 18px #ffb02a22;z-index:22;box-sizing:border-box;
   opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
@@ -4964,6 +4965,12 @@ pwIn.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Escape'){ 
 
 /* ================= approvals ("ask me first") ================= */
 const apprQ=[]; const apEl=$('#appr');
+// #224: for 500 ms after a card is on screen no click or key answers it, so one meant for the card before can't.
+// A card waiting in a hidden window arms when the window is shown. Voice answers go round this (answer() is not held).
+let apArmAt=0, apArmT=0, apPress=null;
+function armCard(){ clearTimeout(apArmT); apArmAt=hiddenNow?Infinity:performance.now()+500; apEl.classList.add('arming');
+  if(!hiddenNow) apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); }
+const apHeld=()=>performance.now()<apArmAt;
 function queueApproval(ev){ apprQ.push(ev); if(!pendingAppr) nextApproval(); }
 function fitCard(){   // the card grows with the command (wider up to 640px, then taller), and the window grows to hold it
   const longest=Math.max(0,...String(pendingAppr.detail||'').split('\n').map(x=>x.length)), w=Math.min(640,Math.max(312,Math.ceil(longest*6.9)+50));
@@ -4982,6 +4989,7 @@ function nextApproval(){
   document.body.classList.toggle('appr',!!pendingAppr); apEl.classList.toggle('on',!!pendingAppr);
   if(!pendingAppr){ cardWant=[0,0]; sizeWindow(); return; }
   const a=pendingAppr;
+  armCard();
   if(hiddenNow) native('show');
   const what=a.tool==='Bash'?'Can I run this?':a.tool==='WebFetch'?'Can I open this page?':a.tool==='WebSearch'?'Can I search the web?':
     /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(a.tool)?'Can I change this file?':`Can I use ${a.tool}?`;
@@ -5021,7 +5029,11 @@ async function answer(ans,trusted){ const a=pendingAppr; if(!a||a.sent) return;
   poke(ans==='no'?'sad':'joy',ans==='no'?1100:800); }
 function approvalGone(id){ if(pendingAppr&&pendingAppr.id===id){ if(rec&&rec.mode==='approve') stopRec(true); pendingAppr=null; nextApproval(); }
   else { const i=apprQ.findIndex(x=>x.id===id); if(i>=0) apprQ.splice(i,1); } }
-apEl.addEventListener('click',e=>{ const b=e.target.closest('[data-ans]'); if(b) answer(b.dataset.ans,e.isTrusted);
+for(const t of ['pointerdown','keydown']) apEl.addEventListener(t,()=>{ apPress=pendingAppr; },true);   // the card a press began on
+apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
+apEl.addEventListener('click',e=>{ const p=apPress; apPress=null;
+  if(apHeld()||(p&&p!==pendingAppr)) return;   // too soon, or the press began on a card that has gone (#224)
+  const b=e.target.closest('[data-ans]'); if(b) answer(b.dataset.ans,e.isTrusted);
   if(e.target.closest('[data-term]')&&pendingAppr&&pendingAppr.agent){ const a=pendingAppr; a.sent=true; post('/api/approve/release',{id:a.id}).catch(()=>{}); pendingAppr=null; nextApproval(); tick('okay — answer it in the terminal'); } });
 function agentResult(ev){ const n=agentName(ev.agent), st=ev.state;
   if(st==='ran'){ tick(ev.ok===false?`${n} ran it ✗`+(Number.isInteger(ev.exit)?` (exit ${ev.exit})`:''):`${n} ran it`+(ev.ok?' ✓':''),ev.ok===false); if(ev.ok) poke('joy',1100); }
@@ -6735,8 +6747,8 @@ function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted
 // hidden (Esc, hide, closing him) = fully off: he stops talking and the server closes the mic — no "hey Nixi" until
 // he's shown again (Start menu, your hotkey, or `nixi-companion`)
 let showCycle=0;
-window.nixiHidden=()=>{ showCycle++; hiddenNow=true; rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
-window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
+window.nixiHidden=()=>{ showCycle++; hiddenNow=true; if(pendingAppr) armCard(); rxCheck(); endListening(); menu(false); hideAsk(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
+window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; if(pendingAppr) armCard(); rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
   post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(cycle!==showCycle||pendingAppr||busy) return;
   if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!picker&&!pendingAppr&&!pwReq) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
 async function comeBack(){ if(!info.hover) return; await toggleHover(false); await sleep(700); }
@@ -6746,7 +6758,7 @@ window.nixiCmd=async c=>{
     if(busy||playing){ interrupt(); }
     return;
   }
-  hiddenNow=false; restore(15000,true);
+  if(hiddenNow&&pendingAppr){ hiddenNow=false; armCard(); } hiddenNow=false; restore(15000,true);
   if(c.startsWith('action:')){
     const a=DESKTOP_ACTIONS.find(action=>action.id===c.slice(7));
     if(!a) return;
@@ -6965,6 +6977,9 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   const askOn=ask.classList.contains('on'), k=e.key.toLowerCase(), typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&document.activeElement!==input;
   if(mailCard&&mailCard.el.isConnected&&(e.key==='Enter'||k==='y')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){ e.preventDefault(); return; }   // (the mail reply card is up: Enter and y never reach the ask box or an approval)
   if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
+  if(pendingAppr && !askOn && !typing && (e.key==='Enter'||e.key==='Escape'||k==='y'||k==='n')){
+    if(e.repeat||apHeld()){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
+    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&pendingAppr.confirm!=='click') return; }   // Enter on a focused button does what it says
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
     if(menuOn) return menu(false);
