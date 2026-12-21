@@ -4969,10 +4969,14 @@ const apprQ=[]; const apEl=$('#appr');
 // #224: for 500 ms after a card is on screen no click or key answers it, so one meant for the card before can't.
 // A card waiting in a hidden window arms when the window is shown. Voice answers go round this (answer() is not held).
 // Out of sight (hidden window, background tab, the password prompt or picture consent on top) it waits; it arms when it can be seen.
-let apArmAt=0, apArmT=0, apPointer=null, apKey=null;
+let apArmAt=0, apArmT=0, apArmGen=0, apPointer=null, apKey=null;
 const apUnseen=()=>hiddenNow||document.hidden||document.body.classList.contains('pw')||document.body.classList.contains('consent');
-function armCard(){ clearTimeout(apArmT); const unseen=apUnseen(); apArmAt=unseen?Infinity:performance.now()+500; apEl.classList.add('arming');
-  if(!unseen) apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); }
+function armCard(){ clearTimeout(apArmT); apArmAt=Infinity; apEl.classList.add('arming');
+  if(apUnseen()) return;
+  // the 500 ms count from the frame after the filled-in card is drawn, not from when it was queued
+  const gen=++apArmGen, start=()=>{ if(gen!==apArmGen||apArmAt!==Infinity||apUnseen()) return;
+    apArmAt=performance.now()+500; apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); };
+  requestAnimationFrame(()=>requestAnimationFrame(start)); setTimeout(start,1000); }   // (no frames at all: start anyway after 1 s)
 const apHeld=()=>apUnseen()||performance.now()<apArmAt;
 document.addEventListener('visibilitychange',()=>{ if(pendingAppr) armCard(); });
 function queueApproval(ev){ apprQ.push(ev); if(!pendingAppr) nextApproval(); }

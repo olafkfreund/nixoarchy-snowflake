@@ -41,7 +41,7 @@ const ask = command => { const r = { command, done: null };
   r.p = fetch(server + "/api/approve", { method: "POST", headers: H, body: JSON.stringify({ tool: "Bash", input: { command } }) })
     .then(x => x.json()).then(j => (r.done = j)); return r; };
 const settle = async (r, ms = 3000) => { await Promise.race([r.p, sleep(ms)]); return r.done; };
-const shown = r => waitFor(`pendingAppr&&pendingAppr.detail===${JSON.stringify(r.command)}`);
+const shown = r => waitFor(`pendingAppr&&pendingAppr.detail===${JSON.stringify(r.command)}&&apEl.classList.contains('on')`);
 const cardId = () => ev("return pendingAppr&&pendingAppr.id");
 const external = async (aid, ans) => (await (await fetch(server + "/api/approve/answer", { method: "POST", headers: H, body: JSON.stringify({ id: aid, ans }) })).json()).ok;
 const at = sel => ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
@@ -85,6 +85,13 @@ const freshKey = async (k, want, focusSel) => { const q = ask(cmd(`fresh-${k}`))
   check(early === null && (await settle(q))?.ok === want, `a fresh ${k === " " ? "Space" : k} is held, then answers`, JSON.stringify([early, q.done])); };
 await freshKey("y", true, null); await freshKey("n", false, null); await freshKey("Escape", false, null); await freshKey("Enter", true, null);
 await freshKey("Enter", false, NO);
+// the count starts after the card is drawn: a page busy for 400 ms right after the card arrives still holds it 500 ms after
+r = ask(cmd("busy"));
+await ev(`const q=queueApproval; queueApproval=ev=>{ q(ev); const t=performance.now(); while(performance.now()-t<400); queueApproval=q; }; return 1`);
+check(await shown(r), "(busy) the card is on screen");
+await ev("hideAsk(); document.activeElement.blur(); return 1"); await sleep(150); await press("y");
+check(await settle(r, 250) === null, "a key soon after a slow first draw is still held");
+await sleep(GUARD); await click(NO); await settle(r);
 for (const [sel, want] of [[NO, false], [ALWAYS, true]]) {
   const q = ask(cmd("noclick")); await shown(q);
   await ev(`document.querySelector(${JSON.stringify(sel)}).click(); return 1`); const early = await settle(q, 250);
@@ -211,8 +218,8 @@ await ev("__heard=''; return 1");
 // O3: who and where, and the beyond line, for each publisher
 const BEYOND = "This may reach beyond your computer.";
 const card = () => ev("return [$('#apQ').textContent, $('#apWho').textContent, getComputedStyle($('#apWho')).display]");
-const said = async (r, name, q, who) => { await shown(r); const c = await card();
-  check(c[0] === q && c[1] === who && c[2] !== "none", name, JSON.stringify(c));
+const said = async (r, name, q, who) => { const up = await shown(r); const c = await card();
+  check(up && c[0] === q && c[1] === who && c[2] !== "none", name, JSON.stringify(c));
   await sleep(GUARD); await click(NO); await settle(r); };
 await said(ask(`curl https://example.org/${++n}`), "Nixi's own command that may reach out", "Can I run this?", `${BEYOND} Nixi`);
 await said(ask(cmd("local")), "Nixi's own local command: no beyond line", "Can I run this?", "Nixi");

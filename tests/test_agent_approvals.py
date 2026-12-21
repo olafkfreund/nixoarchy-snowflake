@@ -260,6 +260,9 @@ class AgentApprovalsTest(unittest.TestCase):
         t, _, _, item = self.start(self.req(tool_input={"command": ["echo", "two words"], "description": "hidden"}))
         self.assertEqual(self.card_for(item)["detail"], "echo 'two words'")
         self.ap.release(item["id"]); t.join(2)
+        t, _, _, item = self.start(self.req(cwd="", tool_name="Edit", tool_input={"file_path": "/tmp/x/notes/a.txt", "old_string": "a", "new_string": "b"}))
+        self.assertEqual(self.card_for(item)["project"], "notes")    # no project folder: the edited file's (#224)
+        self.ap.release(item["id"]); t.join(2)
 
     def test_target_is_validated_for_focus(self):
         target = {"herdr": {"pane": "pane-1", "session": "session-1"}, "pids": [7, -1, "8"]}

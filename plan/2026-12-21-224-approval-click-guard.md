@@ -190,6 +190,11 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - Step 2 (codex-diff r2): a redirection target is a file, not a command; a line
   continuation joins the word. Quoted punctuation (`echo ';' curl`) still shows the line
   needlessly; it is a label, so that errs on the side of saying it.
+- Step 1 (codex-diff r3): the 500 ms count from the frame after the filled-in card is drawn
+  (two animation frames), not from when it was queued; with no frames at all it starts after
+  1 s. Until then the card is held.
+- Step 2 (codex-diff r3): an agent's edit card with no usable project folder names the
+  edited file's folder, like Nixi's own.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -215,6 +220,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r2 checks on 4dada74 → FAILED, 3 checks: Y under the consent dialog, a card shown when consent closes
 - 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, the cross-card cases now assert each card is on screen and the fresh answer
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_consent_fit.py test_consent.py` → 4/4 files passed, 3 of 3 runs
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r3 check on 527ceaa → FAILED: a key soon after a slow first draw
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_agent_approve_fit.py test_stage_focus_fit.py` → 4/4 files passed
 
 ## Review triage
 
@@ -241,3 +249,8 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-diff r2 F3 a stale key record can drop the first assistive click => fixed (app/static/index.html)
 - codex-diff r2 F4 reaches_out() treats a redirection target as a command and splits a line continuation => fixed (app/server.py)
 - codex-diff r2 F5 the publication test still reads the event list before the card is published => fixed (tests/test_agent_approvals.py)
+- codex-diff r3: 4 findings
+- codex-diff r3 F1 [blocker] the 500 ms start before the card is filled in and drawn => fixed (app/static/index.html)
+- codex-diff r3 F2 the wording check could read a dismissed card => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r3 F3 an agent edit with no project folder loses its folder label => fixed (app/server.py)
+- codex-diff r3 F4 a numbered redirection (2>/dev/null curl x) hides the command => fixed (app/server.py)

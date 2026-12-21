@@ -1122,6 +1122,8 @@ def reaches_out(tool, inp):
     for t in toks:
         if t and set(t) <= set("<>"):       # a redirection: the next word is a file, not a command
             skip = True
+            if cur and cur[-1].isdigit():   # (2>file: the 2 belongs to it)
+                cur.pop()
         elif t and set(t) <= set(";&|(){}`$"):
             segs.append(cur)
             cur = []
@@ -1429,6 +1431,10 @@ class AgentApprovals:
         project = os.path.basename(cwd.rstrip("/"))
         if not re.fullmatch(r"[\w.@+-]{1,40}", project):
             project = ""
+        if not project and tool in EDIT_TOOLS and edit_path(inp):      # where: else the edited file's folder (#224)
+            project = edit_path(inp).parent.name
+            if not re.fullmatch(r"[\w.@+-]{1,40}", project):
+                project = ""
         target = attention_target(req.get("target"))
         _ATTN_TARGET[frm] = target
         item = {"id": secrets.token_hex(8), "from": frm, "state": "pending", "deadline": time.monotonic() + AGENT_APPROVE_WAIT,
