@@ -1108,11 +1108,13 @@ def reaches_out(tool, inp):
         return False
     if click_only(cmd):
         return True
+    toks = []
     try:
-        lex = shlex.shlex(cmd.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars=True)
-        lex.whitespace_split = True
-        toks = list(lex)
-    except ValueError:                      # unbalanced quotes: any listed word counts
+        for line in cmd.replace("\\\n", " ").split("\n"):     # line by line: a comment ends with its line
+            lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            toks += list(lex) + [";"]
+    except ValueError:                      # unbalanced quotes (or a quoted newline): any listed word counts
         return bool(re.search(r"\b(?:" + "|".join(_BEYOND_CMDS) + r")\b|\bgit\b.*\bpush\b", cmd))
     segs, cur = [], []
     for t in toks:

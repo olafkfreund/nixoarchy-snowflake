@@ -179,6 +179,12 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
   the project gets no card at all (`edit_needs_card`), so it could not show a folder.
 - Step 2: `test_agent_approvals.py` waits for the card event: `start()` returns once the
   request is pending, and the card is published just after.
+- Step 1 (codex-diff r1): a card is also out of sight in a background tab and behind the
+  password prompt; it waits there and arms when it can be seen (`visibilitychange`,
+  `pwClose`). A mouse press and an activating key are recorded apart, so a key on the next
+  card can't vouch for a mouse press that began on the card before.
+- Step 2 (codex-diff r1): `reaches_out()` reads a command line by line, so a comment ends
+  with its line; a quoted newline falls back to the word search.
 - Step 1: the command path that shows a hidden window (`hiddenNow=false; restore(15000,true)`,
   6761) also arms a waiting card, like `nixiShown`.
 
@@ -198,6 +204,9 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_approve_fit.py test_stage_focus_fit.py test_approvals.py test_agent_approvals.py test_lang.py test_lang_words.py test_consent_fit.py` → 7/7 files passed
 - O3: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → ok who and where on Nixi's own, an edit, another agent's and a bridge card, with and without the beyond line
 - O3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py test_lang.py` → 3/3 files passed
+- 1 red: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` with the r1 checks on 4960ffa → FAILED, 5 checks: a key vouching for an earlier press, a card behind the password prompt, a card in a background tab
+- 1: `nix develop .#ci -c python3 -B tests/test_approve_e2e_fit.py` → all passed, with fresh Y, N, Escape and Enter, clicks with no press on no and always, and a spoken yes sent while the card is held
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_approvals.py test_agent_approvals.py` → 2/2 files passed (with `ls # note` then `curl x`)
 
 ## Review triage
 
@@ -210,3 +219,11 @@ Revert the PR. No stored data, config or API contract changes; the event only ga
 - codex-plan r1 F6 [blocker] publishers are classified from the wrong fields => fixed (plan/2026-12-21-224-approval-click-guard.md)
 - codex-plan r1 F7 [blocker] O1, O4 and O5 tests can pass vacuously => fixed (plan/2026-12-21-224-approval-click-guard.md)
 - codex-plan r1 F8 stage_focus_fit.mjs must change; keep approval_say() output => fixed (plan/2026-12-21-224-approval-click-guard.md)
+- codex-diff r1: 7 findings
+- codex-diff r1 F1 [blocker] a card behind the password prompt is answerable as soon as it shows => fixed (app/static/index.html)
+- codex-diff r1 F2 [blocker] a card in a background tab keeps its timer running => fixed (app/static/index.html)
+- codex-diff r1 F3 [blocker] a keydown on the next card replaces the press record of a held mouse press => fixed (app/static/index.html)
+- codex-diff r1 F4 [blocker] early-input tests could pass with a broken time guard (fresh keys, clicks with no press, always) => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r1 F5 [blocker] the voice test proves only an eventual answer, not one sent while held => fixed (tests/approve_e2e_fit.mjs)
+- codex-diff r1 F6 a key that activates nothing leaves a stale press that drops the next assistive click => fixed (app/static/index.html)
+- codex-diff r1 F7 a shell comment hides the warning for the next line's command => fixed (app/server.py)

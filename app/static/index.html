@@ -4954,11 +4954,11 @@ function askPass(ev){
   pwReq=ev; if(hiddenNow) native('show'); if(info.hover) comeBack();
   $('#pwQ').textContent=ev.retry?'That didn\'t work — try again':'He needs root for this';
   $('#pwHint').textContent='typed straight to sudo — never saved';
-  pwIn.value=''; pwEl.classList.add('on'); document.body.classList.add('pw'); if(ev.retry){ pwEl.classList.remove('bad'); pwEl.offsetWidth; pwEl.classList.add('bad'); }
+  pwIn.value=''; pwEl.classList.add('on'); document.body.classList.add('pw'); if(pendingAppr) armCard(); if(ev.retry){ pwEl.classList.remove('bad'); pwEl.offsetWidth; pwEl.classList.add('bad'); }
   native('kbd:grab'); setTimeout(()=>{ if(pwReq===ev&&!hiddenNow) pwIn.focus(); },60); poke(ev.retry?'sad':'pleading',1600); sfx('remind');
 }
 function pwAnswer(pw){ const r=pwReq; if(!r) return; post('/api/askpass/answer',{id:r.id,pw}); pwClose(); poke(pw==null?'sad':'joy',900); }
-function pwClose(){ pwReq=null; pwIn.value=''; pwEl.classList.remove('on','bad'); document.body.classList.remove('pw'); native('kbd:release'); pwIn.blur(); }
+function pwClose(){ pwReq=null; pwIn.value=''; pwEl.classList.remove('on','bad'); document.body.classList.remove('pw'); native('kbd:release'); pwIn.blur(); if(pendingAppr) armCard(); }
 function pwGone(id){ if(pwReq&&pwReq.id===id) pwClose(); }
 pwEl.addEventListener('submit',e=>{ e.preventDefault(); if(pwIn.value) pwAnswer(pwIn.value); });
 pwEl.addEventListener('click',e=>{ if(e.target.closest('[data-pw="no"]')) pwAnswer(null); });
@@ -4968,10 +4968,13 @@ pwIn.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Escape'){ 
 const apprQ=[]; const apEl=$('#appr');
 // #224: for 500 ms after a card is on screen no click or key answers it, so one meant for the card before can't.
 // A card waiting in a hidden window arms when the window is shown. Voice answers go round this (answer() is not held).
-let apArmAt=0, apArmT=0, apPress=null;
-function armCard(){ clearTimeout(apArmT); apArmAt=hiddenNow?Infinity:performance.now()+500; apEl.classList.add('arming');
-  if(!hiddenNow) apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); }
-const apHeld=()=>performance.now()<apArmAt;
+// Out of sight (hidden window, background tab, the password prompt on top) it waits; it arms when it can be seen.
+let apArmAt=0, apArmT=0, apPointer=null, apKey=null;
+const apUnseen=()=>hiddenNow||document.hidden||document.body.classList.contains('pw');
+function armCard(){ clearTimeout(apArmT); const unseen=apUnseen(); apArmAt=unseen?Infinity:performance.now()+500; apEl.classList.add('arming');
+  if(!unseen) apArmT=setTimeout(()=>apEl.classList.remove('arming'),500); }
+const apHeld=()=>apUnseen()||performance.now()<apArmAt;
+document.addEventListener('visibilitychange',()=>{ if(pendingAppr) armCard(); });
 function queueApproval(ev){ apprQ.push(ev); if(!pendingAppr) nextApproval(); }
 function fitCard(){   // the card grows with the command (wider up to 640px, then taller), and the window grows to hold it
   const longest=Math.max(0,...String(pendingAppr.detail||'').split('\n').map(x=>x.length)), w=Math.min(640,Math.max(312,Math.ceil(longest*6.9)+50));
@@ -5032,9 +5035,12 @@ async function answer(ans,trusted){ const a=pendingAppr; if(!a||a.sent) return;
   poke(ans==='no'?'sad':'joy',ans==='no'?1100:800); }
 function approvalGone(id){ if(pendingAppr&&pendingAppr.id===id){ if(rec&&rec.mode==='approve') stopRec(true); pendingAppr=null; nextApproval(); }
   else { const i=apprQ.findIndex(x=>x.id===id); if(i>=0) apprQ.splice(i,1); } }
-for(const t of ['pointerdown','keydown']) apEl.addEventListener(t,()=>{ apPress=pendingAppr; },true);   // the card a press began on
+// the card a press began on: a mouse press and an activating key are kept apart, so one can't vouch for the other
+apEl.addEventListener('pointerdown',()=>{ apPointer=pendingAppr; },true);
+apEl.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.code==='Space') apKey=pendingAppr; },true);
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
-apEl.addEventListener('click',e=>{ const p=apPress; apPress=null;
+apEl.addEventListener('click',e=>{ let p=null;
+  if(e.detail>0){ p=apPointer; apPointer=null; } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
   if(apHeld()||(p&&p!==pendingAppr)) return;   // too soon, or the press began on a card that has gone (#224)
   const b=e.target.closest('[data-ans]'); if(b) answer(b.dataset.ans,e.isTrusted);
   if(e.target.closest('[data-term]')&&pendingAppr&&pendingAppr.agent){ const a=pendingAppr; a.sent=true; post('/api/approve/release',{id:a.id}).catch(()=>{}); pendingAppr=null; nextApproval(); tick('okay — answer it in the terminal'); } });

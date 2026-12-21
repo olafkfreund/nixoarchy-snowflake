@@ -27,9 +27,10 @@ await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 900, scre
 await send("Page.navigate", { url }); await sleep(4500);
 // the recogniser is stubbed at its transcript: '' hears nothing; the voice case sets 'yes'
 await ev(`setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}); if(window.setIdle) setIdle('full');
-  muted=true; window.__heard=''; window.__fake=[]; startRec=async mode=>mode==='approve'?__heard:'';
+  muted=true; window.__heard=''; window.__fake=[]; window.__sentLog=[]; startRec=async mode=>mode==='approve'?__heard:'';
   const of=window.fetch;
   window.fetch=(u,o)=>{ const p=String(u).split('?')[0], b=o&&o.body?JSON.parse(o.body):{};   // only the made-up agent cards are answered here
+    if(p==='/api/approve/answer') __sentLog.push([b.id,b.ans,apHeld()]);
     if(['/api/approve/answer','/api/approve/release'].includes(p)&&String(b.id).startsWith('fake')){ __fake.push([p,b.ans||null]); return Promise.resolve(new Response('{"ok":true}',{status:200})); }
     return of(u,o); };
   return 1`);
@@ -46,7 +47,7 @@ const external = async (aid, ans) => (await (await fetch(server + "/api/approve/
 const at = sel => ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
 const mouse = (type, [x, y]) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 const click = async sel => { const p = await at(sel); await mouse("mousePressed", p); await mouse("mouseReleased", p); };
-const KEYS = { Enter: ["Enter", 13, "\r"], y: ["KeyY", 89, "y"], n: ["KeyN", 78, "n"], Escape: ["Escape", 27, ""], " ": ["Space", 32, " "] };
+const KEYS = { Enter: ["Enter", 13, "\r"], y: ["KeyY", 89, "y"], n: ["KeyN", 78, "n"], Escape: ["Escape", 27, ""], " ": ["Space", 32, " "], Shift: ["ShiftLeft", 16, ""] };
 const key = (type, k, autoRepeat = false) => { const [code, vk, text] = KEYS[k];
   return send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, autoRepeat, ...(type === "keyDown" && text ? { text } : {}) }); };
 const press = async (k, autoRepeat = false) => { await key("keyDown", k, autoRepeat); await key("keyUp", k); };
@@ -77,6 +78,19 @@ for (const b of [YES, NO, ALWAYS]) await click(b);
 check(await settle(r, 300) === null, "early clicks on yes, no and always: the card is still waiting");
 await sleep(GUARD); await click(NO);
 check((await settle(r))?.ok === false, "the same card answers a click after the guard");
+
+// O1: fresh (not repeated) keys and a click with no press (assistive tools) are held too, then work
+const freshKey = async (k, want, focusSel) => { const q = ask(cmd(`fresh-${k}`)); await shown(q); await ev("hideAsk(); return 1"); await focus(focusSel);
+  await press(k); const early = await settle(q, 250); await sleep(GUARD); await focus(focusSel); await press(k);
+  check(early === null && (await settle(q))?.ok === want, `a fresh ${k === " " ? "Space" : k} is held, then answers`, JSON.stringify([early, q.done])); };
+await freshKey("y", true, null); await freshKey("n", false, null); await freshKey("Escape", false, null); await freshKey("Enter", true, null);
+await freshKey("Enter", false, NO);
+for (const [sel, want] of [[NO, false], [ALWAYS, true]]) {
+  const q = ask(cmd("noclick")); await shown(q);
+  await ev(`document.querySelector(${JSON.stringify(sel)}).click(); return 1`); const early = await settle(q, 250);
+  await sleep(GUARD); await ev(`document.querySelector(${JSON.stringify(sel)}).click(); return 1`);
+  check(early === null && (await settle(q))?.ok === want, `a click with no press on ${sel.includes("always") ? "always" : "no"} is held, then answers`, JSON.stringify([early, q.done]));
+}
 
 // O1: "Answer in the terminal" (an agent card; the made-up id is answered by the page's stub, not the server)
 await ev(`__fake.length=0; onEvent({t:'approve',id:'fake1',agent:'codex',tool:'Bash',project:'proj',detail:'uname -r',say:'',confirm:'click',always:false}); return 1`);
@@ -118,6 +132,14 @@ await mouse("mouseReleased", pYes);
 check(await settle(b, 300) === null, "a press that began on the first card does not answer the next");
 await click(NO);
 check((await settle(b))?.ok === false, "a fresh click answers the next card");
+a = ask(cmd("mixA")); b = ask(cmd("mixB"));
+await shown(a); await sleep(GUARD);
+await mouse("mousePressed", pYes);
+await external(await cardId(), "no");
+await shown(b); await sleep(GUARD); await focus(YES); await press("Shift");   // a key that answers nothing, on the next card
+await mouse("mouseReleased", pYes);
+check(await settle(b, 300) === null, "a key on the next card does not vouch for a mouse press that began before it");
+await click(NO); await settle(b);
 a = ask(cmd("spaceA")); b = ask(cmd("spaceB"));
 await shown(a); await sleep(GUARD); await focus(YES);
 await key("keyDown", " ");
@@ -144,12 +166,24 @@ check(await settle(r, 300) === null, "a click just after the window is shown doe
 await sleep(GUARD); await click(NO);
 check((await settle(r))?.ok === false, "the card answers after the guard");
 
+for (const [name, hide, show] of [["the password prompt", "document.body.classList.add('pw'); if(pendingAppr) armCard();", "pwClose();"],
+    ["a background tab", "Object.defineProperty(document,'hidden',{configurable:true,get:()=>true}); document.dispatchEvent(new Event('visibilitychange'));",
+     "delete document.hidden; document.dispatchEvent(new Event('visibilitychange'));"]]) {
+  r = ask(cmd("unseen"));
+  await shown(r); await ev(hide + " return 1"); await sleep(700); await ev(show + " return 1");
+  await ev("hideAsk(); document.activeElement.blur(); return 1"); await press("y"); await click(YES);
+  check(await settle(r, 300) === null, `a card behind ${name} is held when it shows`);
+  await sleep(GUARD); await click(NO);
+  check((await settle(r))?.ok === false, `the card behind ${name} answers after its guard`);
+}
+
 // O5: a spoken "yes" is not held
-await ev("__heard='yes'; return 1");
+await ev("__heard='yes'; __sentLog.length=0; return 1");
 r = ask(cmd("voice"));
-await shown(r);
-const t0 = Date.now();
-check((await settle(r, 2000))?.ok === true, "a spoken yes reaches the server", `${Date.now() - t0} ms after the card`);
+check(await shown(r) || r.done !== null, "the voice card is shown");
+const sent = await ev("return __sentLog");
+check((await settle(r, 2000))?.ok === true && sent.length === 1 && sent[0][1] === "yes" && sent[0][2] === true,
+  "a spoken yes is sent while the card is still held, and the server takes it", JSON.stringify(sent));
 await ev("__heard=''; return 1");
 
 // O3: who and where, and the beyond line, for each publisher
