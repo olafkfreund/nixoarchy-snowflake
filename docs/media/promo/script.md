@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 0–7 | faces cycle through all twelve | **Meet Nixi.** A desktop companion for NixOS. | Hi. I'm Nixi. |
 | 7–16 | hey nixi: listening ring, answer card | **Talk to him.** "Hey Nixi" or a key, local speech-to-text. | Ask me anything. I'll answer out loud, or quietly. |
-| 16–26 | agents: ticked code trail, approval card | **Watches your agents.** Claude Code, Codex, agy: progress, approvals, one click. | Your agents finished. One needs your OK. |
+| 16–26 | agents: ticked code trail, approval card | **Watches your agents.** Alerts from Claude Code, Codex and agy. Approve Claude Code and Codex in one click. | Your agents finished. One needs your OK. |
 | 26–38 | your day: notification, mail, WhatsApp, handset ringing | **Your day, in one place.** Notifications, mail, WhatsApp, calls. | Clara says she's on her way. |
 | 38–46 | quiet: tie on, held summary appears as text | **Knows when to be quiet.** Meetings, calls, do-not-disturb, a locked screen. | (none) |
 | 46–55 | look: "look at this window", a refusal, the SCR tag | **Looks only when you ask.** And refuses when something private is on screen. | (none) |
