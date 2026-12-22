@@ -10,13 +10,26 @@ const url = url0.replace("/#", "/?native=1#");
 const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
 const ws = new WebSocket(t.webSocketDebuggerUrl);
 await new Promise(r => ws.addEventListener("open", r, { once: true }));
-let id = 0; const pend = new Map(); let onFrame = null;
+let id = 0; const pend = new Map(); let onFrame = null, vtDone = null;
 ws.addEventListener("message", e => { const m = JSON.parse(e.data);
   if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+  else if (m.method === "Emulation.virtualTimeBudgetExpired") { if (vtDone) { const f = vtDone; vtDone = null; f(); } }
   else if (m.method === "Page.screencastFrame") { send("Page.screencastFrameAck", { sessionId: m.params.sessionId }); if (onFrame) onFrame(m.params); } });
 const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
+const realSleep = ms => new Promise(r => setTimeout(r, ms));
+// Frame mode (SHOWCASE_FRAMES=1): the page runs on virtual time, paused between frames, so every frame is a
+// full 2x screenshot with a see-through background and the clip is exactly as long as the scene says.
+const FRAMES = process.env.SHOWCASE_FRAMES === "1", FPS = 30, STEP = 1000 / FPS;
+let vt = false, frameDir = null, frameN = 0;
+const advance = ms => new Promise(r => { vtDone = r; send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: ms }); });
+async function tick() {   // one frame of page time; captured while a scene records
+  await advance(STEP);
+  if (frameDir) { const r = await send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: W, height: H, scale: 1 } });
+    writeFileSync(`${frameDir}/${String(frameN++).padStart(5, "0")}.png`, Buffer.from(r.result.data, "base64")); } }
+const sleep = async ms => { if (!vt) return realSleep(ms); for (let n = Math.round(ms / STEP); n > 0; n--) await tick(); };
+const ev = async js => { const p = send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
+  let r; if (vt) { let done = false; p.then(() => { done = true; }); await realSleep(30); while (!done) await tick(); }   // page timers run only on page time
+  r = await p;
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 // the wording app/privacy.py refuse() returns, for a made-up password manager in the area
 const REFUSAL = "a password manager is visible in that area, so nothing was captured. Capture a specific region that excludes it, or ask the user to close it. This matches on window class and title, so it misses things and it misfires.";
@@ -29,6 +42,16 @@ const shot = async (name, h) => { const r = await send("Page.captureScreenshot",
 
 // record(name, ms, during): screencast frames with their timestamps, then one mp4 at a steady 30 fps
 async function record(name, ms, during) {
+  if (FRAMES) {
+    if (!vt) { await send("Emulation.setVirtualTimePolicy", { policy: "pause" }); vt = true; }
+    frameDir = `${scenes}/${name}-frames`; rmSync(frameDir, { recursive: true, force: true }); mkdirSync(frameDir, { recursive: true }); frameN = 0;
+    const want = Math.round(ms / STEP); if (during) await during(); while (frameN < want) await tick();
+    const dir = frameDir, n = frameN; frameDir = null;
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(FPS), "-i", `${dir}/%05d.png`, "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p",
+      "-b:v", "0", "-crf", "18", "-row-mt", "1", "-auto-alt-ref", "0", `${scenes}/${name}.webm`]);
+    rmSync(dir, { recursive: true, force: true });
+    console.log("wrote", `${name}.webm (${n} frames, ${(n / FPS).toFixed(1)} s)`); return;
+  }
   const dir = `${scenes}/${name}-frames`; rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   const got = [];
   onFrame = p => { const f = `${dir}/${String(got.length).padStart(5, "0")}.png`; writeFileSync(f, Buffer.from(p.data, "base64")); got.push([f, p.metadata.timestamp]); };
@@ -45,8 +68,9 @@ async function record(name, ms, during) {
 }
 
 await send("Page.enable"); await view(340);
+if (FRAMES) await send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
 await send("Page.navigate", { url }); await sleep(4500);
-await ev("setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}); return 1");
+await ev("setInterval(()=>{ nextFidAt=1e15; lastActive=1e15; },50); await post('/api/settings',{idle_mode:'off'}); return 1");   // awake: no sleepy face mid-scene
 await ev("clearTimeout(chipT); chip.className=''; return 1");   // the "no voice engine" chip: a throwaway home has none
 // made-up answers for everything that would reach a server, agent or phone
 await ev(`window.__said=[]; const say0=say; say=(m,...a)=>{ __said.push(String(m)); return say0(m,...a); }; sfx=()=>{};
@@ -66,11 +90,26 @@ for (const c of ["moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "e
 }
 
 await view(); await sleep(800);   // the new size reaches the page before the first scene records
+const HERO = FRAMES ? "skull" : "snowflake";   // revision 2: the skull is the hero of every scene but the montage
+const asHero = () => ev(`setCharacter('${HERO}'); info.reactions=true; info.proactive=true; return 1`);
+const rx = async id => { const ok = await ev(`info.proactive=true; info.reactions=true; RX_AT={}; if(RX) rxEnd(); return rxPlay('${id}')`);   // a reaction, past its 10-minute rule
+  if (!ok) { console.error(`reaction ${id} refused:`, await ev("return JSON.stringify({base:rxBase(),hidden:document.hidden,hiddenNow,fs:SIT.fullscreen,locked:SIT.locked,cls:document.body.className})")); process.exit(1); } };
+await asHero();
+if (FRAMES) {
+  // cold open: the skull, jaw chattering (his load reaction), then a look at the viewer
+  await record("coldopen", 6000, async () => {
+    await sleep(600); await rx("load");
+    await need("return document.querySelector('.c-skull.r-load')!==null", "skull load reaction"); await sleep(2600);
+    await ev("poke('curious',1600); return 1"); await sleep(1600); await ev("poke('happy',1400); return 1");
+  });
+}
 const layout = () => ev("window.nixiLayout(0,0); return 1");
 // 1. faces: all twelve, then a few moods and skins
 await record("faces", 9000, async () => {
-  for (const c of ALL) { await ev(`setCharacter(${JSON.stringify(c)}); return 1`); await need(`return BODY===CHARACTERS[${JSON.stringify(c)}] && document.querySelector("#body>path.ball").getAttribute("d")===CHARACTERS[${JSON.stringify(c)}].ball`, c); await sleep(450); }
-  await ev("setCharacter('snowflake'); return 1");
+  for (const c of FRAMES ? [...ALL.filter(x => x !== "skull"), "skull"] : ALL) { await ev(`setCharacter(${JSON.stringify(c)}); return 1`); await need(`return BODY===CHARACTERS[${JSON.stringify(c)}] && document.querySelector("#body>path.ball").getAttribute("d")===CHARACTERS[${JSON.stringify(c)}].ball`, c); await sleep(450); }
+  if (FRAMES) for (const r of ["memory", "error", "soon"]) {   // the skull's own jaw reactions, close up in the edit
+    await rx(r); await need(`return document.querySelector('.c-skull.r-${r}')!==null`, `skull ${r}`); await sleep(1100); await ev("rxEnd(); return 1"); }
+  await asHero();
   for (const [m, ms] of [["happy", 700], ["wink", 700], ["love", 700], ["curious", 700]]) { await ev(`poke('${m}',${ms}); return 1`); await sleep(ms); }
   for (const s of ["halo", "crown", "sprout"]) { await ev(`applyLook({...LOOK, skin:'${s}'}); return 1`); await sleep(400); }
   await ev("applyLook({...LOOK, skin:'none'}); return 1");
@@ -169,4 +208,28 @@ await record("stop", 7000, async () => {
   await need("const m=document.getElementById('mirMk'); return m && +getComputedStyle(m).opacity>.5", "ai-mirror mark"); await sleep(3500);
   await ev("mirSet({owner:'off',watching:false}); return 1");
 });
+if (FRAMES) {
+  const theme = async name => { writeFileSync(process.env.SHOWCASE_THEME_FILE, name);   // the real theme hook, as omarchy calls it
+    const r = await fetch(`http://127.0.0.1:${process.env.SHOWCASE_PORT}/api/theme`, { method: "POST", body: "{}",
+      headers: { "Content-Type": "application/json", "X-Nixi-Token": process.env.SHOWCASE_TOOL_TOKEN } });
+    if (!r.ok) { console.error(`theme hook: HTTP ${r.status}`); process.exit(1); } };
+  const accent = () => "return getComputedStyle(document.documentElement).getPropertyValue('--tacc').trim().toLowerCase()";
+  // in control: Settings -> Look -> Character to the skull, then the desktop theme changes and he recolours with it
+  await ev("setCharacter('snowflake'); return 1");
+  await record("incontrol", 10000, async () => {
+    await ev("settings(true,'look'); return 1"); await need("return setEl.classList.contains('on') && !!document.querySelector('#characterGrid [data-character=\"skull\"]')", "character grid"); await sleep(1200);
+    await ev("document.querySelector('#characterGrid [data-character=\"skull\"]').click(); return 1");
+    await need("return BODY===CHARACTERS.skull", "skull picked"); await sleep(1500);
+    await ev("settings(false); return 1"); await sleep(1200);
+    const before = await ev(accent()); await theme("dusk");
+    await need(`const a=(${accent().replace("return ", "")}); return a==='#e0a458' && a!==${JSON.stringify(before)}`, "theme recolour to dusk"); await sleep(3000);
+  });
+  await theme("nord-v2"); await sleep(600);
+  // full control: ai-mirror's amber mark while an agent asks, the red mark while it drives
+  await record("fullcontrol", 10000, async () => {
+    await ev("mirSet({owner:'pending',watching:false}); return 1"); await need("return document.body.classList.contains('mir-pending')", "amber mark"); await sleep(3000);
+    await ev("mirSet({owner:'agent',watching:false}); return 1"); await need("return document.body.classList.contains('mir-agent')", "red mark"); await sleep(5500);
+  });
+  await ev("mirSet({owner:'off',watching:false}); return 1");
+}
 process.exit(0);

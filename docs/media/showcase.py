@@ -23,6 +23,7 @@ from capture import LIVE, REPO, free_port, nixi_env, start_browser, wait  # noqa
 import os  # noqa: E402
 
 SCENES = ["faces", "heynixi", "agents", "day", "quiet", "look", "plugins", "stop"]
+FRAME_SCENES = ["coldopen", *SCENES, "incontrol", "fullcontrol"]   # revision 2/3: 2x, see-through, frame by frame
 
 
 def scenes(out):
@@ -47,6 +48,17 @@ def scenes(out):
             {p: {"enabled": True, "sha256": None} for p in ("party-hat-plus", "night-shift")}))
         (home / ".config/nixi-companion/config.json").write_text(json.dumps({"port": port, "update_check": False,
             "wake_word": False, "listen_on_show": False, "barge_in": False, "follow_up": 0, "stt_prewarm": False, "tts": "off"}))
+        frames = os.environ.get("SHOWCASE_FRAMES") == "1"
+        if frames:   # two made-up Omarchy themes the server's real theme hook can read (Nord values from the owner's theme)
+            (home / "bin").mkdir()
+            for name, pal in (("nord-v2", owner_palette()), ("dusk", DUSK)):
+                d = home / ".config/omarchy/themes" / name
+                d.mkdir(parents=True)
+                (d / "colors.toml").write_text("".join(f'{k} = "{v}"\n' for k, v in pal.items()) + 'mode = "dark"\n')
+            (home / "theme-name").write_text("nord-v2")
+            (home / "bin/omarchy").write_text(f"#!/bin/sh\n[ \"$1 $2\" = 'theme current' ] && cat {home}/theme-name\n")
+            (home / "bin/omarchy").chmod(0o755)
+            env["PATH"] = f"{home}/bin:{env['PATH']}"
         env = nixi_env.server_env(env, home)
         procs.append(start_browser(browser, cdp, home / "chromium", env=env))
         procs.append(subprocess.Popen([sys.executable, str(REPO / "app/server.py")], env=env,
@@ -58,9 +70,12 @@ def scenes(out):
             if rt.exists():
                 break
             time.sleep(0.25)
-        url = f"http://127.0.0.1:{port}/#t={json.loads(rt.read_text())['token']}"
+        rtj = json.loads(rt.read_text())
+        url = f"http://127.0.0.1:{port}/#t={rtj['token']}"
+        node_env = {**env, "SHOWCASE_FRAMES": "1" if frames else "", "SHOWCASE_PORT": str(port),
+                    "SHOWCASE_TOOL_TOKEN": rtj["tool_token"], "SHOWCASE_THEME_FILE": str(home / "theme-name")}
         subprocess.run(["node", str(Path(__file__).with_name("showcase.mjs")), str(cdp), url,
-                        str(Path(__file__).parent), str(out)], check=True)
+                        str(Path(__file__).parent), str(out)], check=True, env=node_env)
     finally:
         for p in procs:
             p.terminate()
@@ -70,7 +85,8 @@ def scenes(out):
             except subprocess.TimeoutExpired:
                 p.kill()
         shutil.rmtree(home, ignore_errors=True)
-    missing = [s for s in SCENES if not (out / f"{s}.mp4").exists()]
+    frames = os.environ.get("SHOWCASE_FRAMES") == "1"
+    missing = [s for s in (FRAME_SCENES if frames else SCENES) if not (out / f"{s}.{'webm' if frames else 'mp4'}").exists()]
     if missing:
         sys.exit(f"scenes missing: {missing}")
     print("scenes in", out)
