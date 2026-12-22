@@ -18,6 +18,8 @@ Say “Hey Nixi” and the agent does the work, under nixi's rules.</p>
 Nixi is a small snowflake with a face that floats on your desktop. You talk or type, and he hands your words to the [nixi](https://github.com/olafkfreund/nixi-nixarchy) bridge, which runs the agent.
 Nixi's trust levels decide what the agent may do, not the companion. In **Guide** (the default) the agent explains and changes nothing. In **Mechanic** it may edit, and asks you first.
 
+A tour of everything Nixi does: [docs/SHOWCASE.md](docs/SHOWCASE.md)
+
 ## See him
 
 <p align="center"><img src="docs/media/idle.gif" width="240" alt="Nixi the snowflake floating and blinking"></p>
