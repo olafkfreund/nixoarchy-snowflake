@@ -37,6 +37,12 @@ await ev(`
   window.screenLive=()=>({on:liveOn(), tag:document.querySelector('#liveTag').getAttribute('display'), cap:__cap.length});
   return 1;`);
 
+export { ev, eq };
+export function finish() {
+  ws.close();
+  if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
+}
+if (process.argv[1].endsWith("/camera_fit.mjs")) {
 // 1. with the camera on, these words send one camera attachment and take no screenshot
 for (const said of ["look at me", "Hey Nixi, how do I look?", "what am I wearing", "what am I holding?", "read this", "look at this",
                     "look at me please", "what am I holding Nixi?"]) {
@@ -134,7 +140,6 @@ for (const said of ["look at my screen", "read this file please", "what's the we
 }
 
 const liveUnavailable = "I can't watch your screen in Nixi mode. Describe what's on screen and I can help.";
-const screenUnavailable = "I didn't get a picture of your screen. Describe what you want me to look at.";
 const screenOff = { on: false, tag: "none", cap: 0 };
 
 for (const trust of ["guide", "mechanic"]) {
@@ -144,8 +149,8 @@ for (const trust of ["guide", "mechanic"]) {
   const watch = await ev(`await send("watch my screen"); return {said:__said, posts:__posts, live:screenLive()};`);
   eq(watch, { said: [liveUnavailable], posts: [], live: screenOff }, `Nixi ${trust}: watch request stays local with live off`);
   const look = await ev(`__said.length=0; __posts.length=0; await send("look at my screen");
-    return {said:__said, posts:__posts};`);
-  eq(look, { said: [screenUnavailable], posts: ["/api/quick"] }, `Nixi ${trust}: one-time look asks quick commands first, then replies without capture or agent`);
+    return __ask[0]?.attach;`);
+  eq(look, [{kind:"look", area:"window"}], `Nixi ${trust}: one-time look sends the window marker`);
 }
 {
   const watch = await ev(`reset(); info.bridge=true; setLive(true); await send("watch my screen"); return screenLive();`);
@@ -185,6 +190,5 @@ for (const said of ["lock my screen", "dim the screen"]) {
   eq(stop, screenOff, "non-bridged stop ends live view and later turns take no captures");
 }
 
-ws.close();
-if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
-console.log("camera fit: ok");
+finish();
+}
