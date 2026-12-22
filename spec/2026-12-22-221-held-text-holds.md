@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 221
 intent: intent/2026-12-22-221-held-text-holds.md
 ---
