@@ -10,6 +10,7 @@
     "approve.change": "Can I change {name}?",
     "approve.change_file": "Can I change this file?",
     "approve.use": "Can I use {tool}?",
+    "approve.beyond": "This may reach beyond your computer.",
     "path.home": "your home folder",
     "path.root": "the main folder",
     "path.home_dir": "your {name} folder",
