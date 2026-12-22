@@ -1782,5 +1782,13 @@ class PhonePresenceTests(unittest.TestCase):
         self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": True}], locked=True), [])
 
 
+    def test_phone_off_resets_the_baseline(self):
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]), [])
+        self.srv.CFG["phone_on"] = False
+        self.srv.phone_presence_check([{"id": "p1", "name": "Pixel", "online": False}])
+        self.srv.CFG["phone_on"] = True
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": True}]), [])   # a new baseline, not a stale change
+
+
 if __name__ == "__main__":
     unittest.main()

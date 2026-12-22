@@ -1089,6 +1089,12 @@ def _wa_command(text, raw):
 
 _PHONE_RE = re.compile(r"(?<![\w.-])(?:omarchy\s+phone|omarchy-phone(?:-[a-z]+)?|adb)(?![\w.-])")   # upstream ships one omarchy-phone-<verb> per verb
 _PHONE_META = re.compile(r"[$`{}*?\[;|&<>\n]")
+# A bare `omarchy` beside the word "phone" or any shell expansion may still build a phone command ("omarchy $(echo phone) press",
+# an interpreter's ['omarchy','phone',...] list): fail closed (#242 review). shortcut: a name split across strings ('omar'+'chy')
+# is not caught; a deny-list can't be complete, so the docs say external and obfuscated forms are not gated.
+_PHONE_OMARCHY = re.compile(r"(?<![\w.])omarchy(?![\w.])")
+_PHONE_WORD = re.compile(r"\bphone\b")
+_PHONE_EXPAND = re.compile(r"[$`{}*?\[\\]")
 _PHONE_READ = {"status", "apps", "controls", "read", "screenshot", "key", "scroll", "open"}
 
 
@@ -1126,7 +1132,7 @@ def _phone_fields(raw):
 
 
 def _is_phone_act(text, raw):
-    if not _PHONE_RE.search(text):
+    if not (_PHONE_RE.search(text) or (_PHONE_OMARCHY.search(raw) and (_PHONE_WORD.search(raw) or _PHONE_EXPAND.search(raw)))):
         return False
     if _PHONE_META.search(raw):
         return True
@@ -1244,11 +1250,11 @@ def send_detail(cmd):
     if any(_wa_command(t, raw) for t in (raw, clean, _send_defaults(raw))):
         return {"kind": "whatsapp"}
     if not any(_is_gog_send(t) for t in (raw, clean)):
-        if any(_PHONE_RE.search(t) for t in (raw, clean, _send_defaults(raw))):
+        m = _HERDR_WRITE_RE.search(clean)
+        if not m and any(_is_phone_act(t, raw) for t in (raw, clean, _send_defaults(raw))):   # a herdr write that mentions adb stays a herdr write
             args, device = ([], "") if _PHONE_META.search(raw) else _phone_fields(raw)
             verb = args[0] if args and args[0] in _PHONE_READ | {"press", "type", "tap", "swipe"} else "unknown"
             return {"kind": "phone", "verb": verb, "device": device}
-        m = _HERDR_WRITE_RE.search(clean)
         return {"kind": "herdr", "pane": m.group(1) if m else ""}
     # stdin, another command or an expansion: no recipient from it
     heredoc = "<<" in raw or "\n" in raw.replace("\\\n", "") or bool(re.search(r"[$`]|[<>]\(", raw))
@@ -10788,6 +10794,7 @@ def phone_presence_check(devs):
     """Publish a quiet presence event when a paired device goes online or offline."""
     global PHONE_ONLINE
     if not CFG.get("phone_on"):
+        PHONE_ONLINE = None              # a fresh baseline when Phone comes back: no burst of stale changes
         return
     now_online = {d["id"] for d in devs if d.get("online")}
     if PHONE_ONLINE is None:

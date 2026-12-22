@@ -46,6 +46,22 @@ class PhoneClickTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertFalse(self.s.click_only(cmd))
 
+    def test_built_phone_words_fail_closed(self):
+        """An expansion or an interpreter can build the phone command: any bare omarchy with "phone" or an expansion asks (#242 review)."""
+        for cmd in ("omarchy $(echo phone) press Send", "omarchy `echo phone` press Send", "p=phone; omarchy $p press Send",
+                    "omarchy ph*ne press Send", "omarchy ph?ne press Send",
+                    "python3 -c \"import subprocess; subprocess.run(['omarchy','phone','press','Send'])\"",
+                    "omarchy phone open -x", "omarchy phone open --text", "omarchy phone scroll down --text",
+                    "omarchy phone --device -x status", "omarchy phone open '-x'"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.s.click_only(cmd))
+        for cmd in ("omarchy theme set nord", "omarchy-theme-set nord", "ls ~/phone-backups"):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(self.s.click_only(cmd))
+
+    def test_herdr_write_mentioning_adb_audits_as_herdr(self):
+        self.assertEqual(self.s.send_detail('herdr pane write 3 "adb devices"')["kind"], "herdr")
+
     def test_read_only(self):
         for program in ("omarchy phone", "omarchy-phone"):
             for args in ("status", "apps", "apps --find Maps", "controls", "controls --find Send",

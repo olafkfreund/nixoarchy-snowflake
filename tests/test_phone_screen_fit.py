@@ -45,6 +45,11 @@ class PhoneScreenFit(unittest.TestCase):
                    XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state"))
         for d in (".config/nixi-companion", "data", "state"):
             (home / d).mkdir(parents=True, exist_ok=True)
+        (home / "bin").mkdir()                               # stubs first on PATH: the real omarchy phone and adb never run
+        for name in ("omarchy", "omarchy-phone-status", "adb"):
+            (home / "bin" / name).write_text("#!/bin/sh\nexit 1\n")
+            (home / "bin" / name).chmod(0o755)
+        env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
         port, cdp = _free_port(), _free_port()
         (home / ".config/nixi-companion/config.json").write_text(json.dumps({"port": port}))
         procs = []
