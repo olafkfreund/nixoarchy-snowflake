@@ -10768,6 +10768,30 @@ def phone_on_call(key, rec):
 
 
 PHONE_APPROVALS = set()               # (device, kind, since) of the approvals whose caption is up
+PHONE_ONLINE = None                   # online paired device ids from the last snapshot; None before the first
+
+
+def phone_presence_check(devs):
+    """Publish a quiet presence event when a paired device goes online or offline."""
+    global PHONE_ONLINE
+    if not CFG.get("phone_on"):
+        return
+    now_online = {d["id"] for d in devs if d.get("online")}
+    if PHONE_ONLINE is None:
+        PHONE_ONLINE = now_online
+        return
+    went_on = sorted(now_online - PHONE_ONLINE)
+    went_off = sorted(PHONE_ONLINE - now_online)
+    PHONE_ONLINE = now_online
+    if not (CFG.get("proactive") and not Wake.asleep and Desk.locked() is False and not quiet() and not Ambient.dnd):
+        return
+    by_id = {d["id"]: d for d in devs}
+    for did in went_on:
+        if did in by_id:
+            BUS.pub(t="phone_presence", name=by_id[did]["name"], online=True)
+    for did in went_off:
+        if did in by_id:
+            BUS.pub(t="phone_presence", name=by_id[did]["name"], online=False)
 
 
 def phone_on_approval(key, rec):
@@ -10794,7 +10818,9 @@ def phone_approvals_sync():
 def phone_state():
     """Fluxd sent a new snapshot (the Phone worker calls this)."""
     if CFG.get("phone_on"):
-        phone_battery_check(Phone.devices())
+        devs = Phone.devices()
+        phone_battery_check(devs)
+        phone_presence_check(devs)
     global PHONE_WHEN_DONE
     if Phone.connected:
         paired = {d["id"] for d in Phone.devices()}

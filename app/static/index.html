@@ -3645,6 +3645,7 @@ function onEvent(ev){
   if(ev.t==='mirror'){ mirSet(ev); return; }
   if(ev.t==='call'){ HS.set(ev); return; }
   if(ev.t==='phone'){ info.phone_status=ev.status; info.phone_devices=ev.devices||[]; renderPhone(); workChip(); return; }
+  if(ev.t==='phone_presence'){ tick(pageLine(ev.online?'phone.presence_on':'phone.presence_off',ev.online?'{name} is online':'{name} went away').replace('{name}',ev.name||'')); return; }
   if(ev.t==='theme'){ info.theme=ev.theme; lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); return; }
   if(ev.t==='beat'){ beat=Math.max(beat,+ev.v||0); beatAt=performance.now(); return; }   // the music's kick (look_beat)
   if(ev.t==='saw'&&ev.kind==='look'){ if(busy&&ev.request_id===turnTiming?.id){ screenTag(true); wake(); } return; }

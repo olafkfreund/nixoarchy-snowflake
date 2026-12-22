@@ -194,6 +194,8 @@
     "phone.summary": "{name} ma {pct} procent, {where}.",
     "phone.summary_charging": "{name} ma {pct} procent i się ładuje, {where}.",
     "phone.offline_word": "offline",
+    "phone.presence_on": "{name} jest online",
+    "phone.presence_off": "{name} jest offline",
     "phone.call_named": "{caller} dzwoni na {name}",
     "phone.call": "Połączenie na {name}",
     "phone.approve": "Zatwierdź na {name} ({kind})",

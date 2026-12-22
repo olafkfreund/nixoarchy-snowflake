@@ -133,6 +133,8 @@
     "phone.summary": "{name} er på {pct} prosent, {where}.",
     "phone.summary_charging": "{name} er på {pct} prosent og lader, {where}.",
     "phone.offline_word": "frakoblet",
+    "phone.presence_on": "{name} er på nett",
+    "phone.presence_off": "{name} gikk av nett",
     "phone.call_named": "{caller} ringer på {name}",
     "phone.call": "Et anrop på {name}",
     "phone.approve": "Godkjenn på {name} ({kind})",
