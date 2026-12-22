@@ -107,6 +107,18 @@
     "phone.nothing": "Det er ingenting å sende.",
     "phone.too_long": "Det er for langt til å sendes.",
     "phone.failed": "Det klarte jeg ikke.",
+    "phone.opened": "Åpnet {app} på telefonen din.",
+    "phone.done": "Ferdig.",
+    "phone.screen_title": "Telefonskjerm",
+    "phone.missing": "Omarchy Phone er ikke installert på denne maskinen ennå. Oppdater Omarchy.",
+    "phone.no_phone": "Ingen telefon er tilkoblet. Koble den til, eller kjør omarchy setup phone.",
+    "phone.several": "Flere telefoner er tilkoblet. Velg én på telefonen.",
+    "phone.refused_link": "Jeg kan åpne apper, men ikke lenker på telefonen.",
+    "phone.is_locked": "Telefonen din er låst.",
+    "phone.is_unlocked": "Telefonen din er ulåst.",
+    "phone.front": "{app} er åpen på telefonen din.",
+    "phone.cant_tell": "Det kunne jeg ikke se.",
+    "phone.screen_off": "Styring av telefonskjermen er slått av.",
     "phone.min": "{n} min",
     "phone.hour": "{n} t",
     "phone.day": "{n} dager",
@@ -350,6 +362,31 @@
       "telefonstatus",
       "telefonbatteri",
       "er telefonen min ladet"
+    ],
+    "phone_open": [
+      "åpne {app} på telefonen",
+      "åpne {app} på nettbrettet"
+    ],
+    "phone_screen": [
+      "hva står på telefonskjermen"
+    ],
+    "phone_home": [
+      "gå til startskjermen på telefonen"
+    ],
+    "phone_back": [
+      "gå tilbake på telefonen"
+    ],
+    "phone_scroll_down": [
+      "rull ned på telefonen"
+    ],
+    "phone_scroll_up": [
+      "rull opp på telefonen"
+    ],
+    "phone_locked": [
+      "er telefonen låst"
+    ],
+    "phone_front": [
+      "hva er åpent på telefonen"
     ],
     "phone_read": [
       "les meldingene mine",

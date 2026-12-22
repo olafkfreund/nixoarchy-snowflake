@@ -13232,8 +13232,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self._body() or b"{}")
                 stage_request.set(request_id(body))
                 said = body.get("text", "")
+                r = None
                 if whatsapp.mentions(said, lang.active):
-                    return self._json({"handled": True, **wa_quick((quick.handle(said) or {}).get("whatsapp"))})
+                    r = quick.handle(said) or {}
+                    if not r.get("phone", {}).get("do", "").startswith("screen_"):
+                        return self._json({"handled": True, **wa_quick(r.get("whatsapp"))})
                 fp = stages.fast_path(said, None) if BRIDGED and stages_on() else None      # "go back" is a stage's before it is the music's
                 if fp and ((fp[0] == "close" and STAGES.current()) or (fp[0] in ("back", "show") and (STAGES.current() or STAGES.has_prev()))):
                     return self._json({"handled": False})
@@ -13241,7 +13244,7 @@ class Handler(BaseHTTPRequestHandler):
                 mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES else recall.answer(said)   # answered from his quick memory: no Claude call, no usage
                 if mem:
                     return self._json({"handled": True, "say": mem, "mood": "happy", "state": state_info()})
-                r = quick.handle(said)
+                r = r or quick.handle(said)
                 if r and r.get("mirror") == "off":
                     # (ask ai-mirror itself, not the cache: the cache can lag a grant by a few seconds; nothing held → no revoke)
                     if not shutil.which("ai-mirror") or Mirror.live_owner() == "off":
