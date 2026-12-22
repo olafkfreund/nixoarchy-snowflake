@@ -1086,7 +1086,7 @@ def _wa_command(text, raw):
     return bool(_WA_RE.search(text) or (_WA_EXPAND_RE.search(raw) and _WA_HINT_RE.search(text)))
 
 
-_PHONE_RE = re.compile(r"(?<![\w.-])(?:omarchy\s+phone|omarchy-phone|adb)(?![\w.-])")
+_PHONE_RE = re.compile(r"(?<![\w.-])(?:omarchy\s+phone|omarchy-phone(?:-[a-z]+)?|adb)(?![\w.-])")   # upstream ships one omarchy-phone-<verb> per verb
 _PHONE_META = re.compile(r"[$`{}*?\[;|&<>\n]")
 _PHONE_READ = {"status", "apps", "controls", "read", "screenshot", "key", "scroll", "open"}
 
@@ -1102,6 +1102,8 @@ def _phone_args(raw):
     name = os.path.basename(words[0])
     if name == "omarchy-phone":
         return words[1:]
+    if name.startswith("omarchy-phone-"):
+        return [name[len("omarchy-phone-"):], *words[1:]]
     if name == "omarchy" and words[1:2] == ["phone"]:
         return words[2:]
     return []

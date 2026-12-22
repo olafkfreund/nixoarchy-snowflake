@@ -35,6 +35,17 @@ class PhoneClickTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertTrue(self.s.click_only(cmd))
 
+    def test_per_verb_commands(self):
+        """Upstream Omarchy ships one omarchy-phone-<verb> command per verb: called directly, the same rule holds."""
+        for cmd in ("omarchy-phone-press Send", "omarchy-phone-type hello", "/x/bin/omarchy-phone-tap 1 2",
+                    "omarchy-phone-open tel:1", "omarchy-phone-key enter", "omarchy-phone-swipe 1 2 3 4"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.s.click_only(cmd))
+        for cmd in ("omarchy-phone-status", "omarchy-phone-read", "omarchy-phone-key back", "omarchy-phone-open Maps",
+                    "omarchy-phone-scroll down"):
+            with self.subTest(cmd=cmd):
+                self.assertFalse(self.s.click_only(cmd))
+
     def test_read_only(self):
         for program in ("omarchy phone", "omarchy-phone"):
             for args in ("status", "apps", "apps --find Maps", "controls", "controls --find Send",
