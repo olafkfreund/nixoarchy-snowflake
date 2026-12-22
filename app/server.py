@@ -8098,13 +8098,21 @@ class Bridge:
             p, self.proc, self.images = self.proc, None, None
             self.desktop_agents = None
             self.steering = False
-            if not p or p.poll() is not None:
+            if not p:
                 return
             try:
-                p.stdin.write('{"type":"close"}\n')
-                p.stdin.flush()
+                if p.poll() is None:
+                    p.stdin.write('{"type":"close"}\n')
+                    p.stdin.flush()
             except (OSError, ValueError):
                 pass
+            finally:
+                try:
+                    p.stdin.close()                      # in every case: a failed write must not stay buffered for a later flush (#227)
+                except (OSError, ValueError):
+                    pass
+            if p.poll() is not None:
+                return
         try:
             p.wait(2)
         except subprocess.TimeoutExpired:
