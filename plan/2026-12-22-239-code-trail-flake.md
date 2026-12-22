@@ -71,7 +71,8 @@ Revert the commit.
 
 ## Deviations
 
-None yet.
+- Step 1 holds the focus with `evHold(8000)`, not 4000: as long as `waitFor`'s 8 s limit, so a
+  stalled poll cannot land after the hold ends (Opus diff review r1 F1).
 
 ## Evidence
 
@@ -80,3 +81,7 @@ None yet.
 - O1: `tests/code_trail_fit.mjs` check (f) uses `evHold(4000)` / `evUntil=0` → 50/50 under load
 
 ## Review triage
+
+- claude-diff r1: 2 findings
+- claude-diff r1 F1 the 4 s hold is shorter than waitFor's 8 s, so a long stall can still race => fixed (evHold(8000), Deviations)
+- claude-diff r1 F2 the check now drives event focus while its wording says a card => fixed (the comment says CP.sync treats event focus as a card's; answer focus stays covered by tests/stage_focus_fit.mjs)
