@@ -18,7 +18,7 @@ dependencies: []
 `test_code_trail_fit` failed once in CI on "a focused card takes the sheet's place" (PR #237, run
 51030157799) and passed on rerun. Check (f) in `tests/code_trail_fit.mjs:51` sets
 `document.body.dataset.focus='answer'` by hand and calls `CP.sync()`. But the page's frame loop
-calls `focusSync()` (`app/static/index.html:3003`), which recomputes the focus from
+calls `focusSync()` (`app/static/index.html:3005`), which recomputes the focus from
 `stageFocus()` (`index.html:2366`) on every frame and calls `CP.sync()` again when it differs.
 With no real card open, the next frame puts the focus back to `work` and the sheet shows again.
 The check passes only when its 60 ms poll lands before that frame, which is usually true on an idle
@@ -34,7 +34,7 @@ only posts the stage region and does not touch the focus.
 
 In check (f), hold an event focus with the page's own `evHold(4000)` (`index.html:2365`):
 `stageFocus()` then returns `event` until it ends, and `CP.sync()` hides the sheet for `event`
-as for `answer` (`index.html:7135-7138`). To bring the sheet back, end the hold with
+as for `answer` (`index.html:7198`). To bring the sheet back, end the hold with
 `evUntil=0`. The checks and their wording stay as they are. The page does not change.
 
 Rejected: stubbing `focusSync` or `stageVisSync` (tests a page that does not exist); a longer
