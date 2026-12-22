@@ -1086,10 +1086,84 @@ def _wa_command(text, raw):
     return bool(_WA_RE.search(text) or (_WA_EXPAND_RE.search(raw) and _WA_HINT_RE.search(text)))
 
 
+_PHONE_RE = re.compile(r"(?<![\w.-])(?:omarchy\s+phone|omarchy-phone|adb)(?![\w.-])")
+_PHONE_META = re.compile(r"[$`{}*?\[;|&<>\n]")
+_PHONE_READ = {"status", "apps", "controls", "read", "screenshot", "key", "scroll", "open"}
+
+
+def _phone_args(raw):
+    """Only a standalone phone invocation has unambiguous argument positions."""
+    try:
+        words = shlex.split(raw)
+    except ValueError:
+        return []
+    if not words:
+        return []
+    name = os.path.basename(words[0])
+    if name == "omarchy-phone":
+        return words[1:]
+    if name == "omarchy" and words[1:2] == ["phone"]:
+        return words[2:]
+    return []
+
+
+def _phone_fields(raw):
+    args, device = [], ""
+    words = iter(_phone_args(raw))
+    for word in words:
+        if word == "--device":
+            device = next(words, "")
+            if not re.fullmatch(r"[\w.:+-]+", device) or device.startswith("-"):
+                return [], ""
+        elif word == "--text":
+            args.extend([word, next(words, "")])  # its value is never an audit field
+        elif word not in ("--json", "--no-changes"):
+            args.append(word)
+    return args, device
+
+
+def _is_phone_act(text, raw):
+    if not _PHONE_RE.search(text):
+        return False
+    if _PHONE_META.search(raw):
+        return True
+    args, _ = _phone_fields(raw)
+    if not args:
+        return True
+    verb, *rest = args
+    if verb in ("status", "read"):
+        return bool(rest)
+    if verb == "key":
+        return len(rest) != 1 or rest[0] not in ("back", "home", "recents")
+    if verb == "open":
+        return len(rest) != 1 or not rest[0] or rest[0].startswith("-") or ":" in rest[0]
+    if verb == "scroll":
+        return (len(rest) not in (1, 2) or rest[0] not in ("up", "down", "left", "right")
+                or (len(rest) == 2 and (not rest[1] or rest[1].startswith("-"))))
+    if verb not in ("apps", "controls", "screenshot"):
+        return True
+    seen = set()
+    values = iter(rest)
+    for flag in values:
+        if flag in seen:
+            return True
+        seen.add(flag)
+        if (verb == "controls" and flag == "--boxes") or (verb == "screenshot" and flag == "--jpeg"):
+            continue
+        value = next(values, "")
+        if verb == "screenshot" and flag == "--scale" and re.fullmatch(r"[0-9]+", value):
+            continue
+        if (verb in ("apps", "controls") and (flag == "--find" or (verb == "controls" and flag == "--role"))
+                and value and not value.startswith("-")):
+            continue
+        return True
+    return False
+
+
 def click_only(cmd):
     raw, clean = _send_texts(cmd)
     # any shell expansion or pattern ($…, `…`, {a,b}, s{e..e}nd, *, ?, [..]) in a gog command can assemble a send word
-    return any("herdr" in t.lower() or _wa_command(t, raw) or _is_gog_send(t) or _is_flux(t, raw) or (_GOG_RE.search(t) and re.search(r"[$`{}*?\[]", raw))
+    return any("herdr" in t.lower() or _wa_command(t, raw) or _is_gog_send(t) or _is_flux(t, raw) or _is_phone_act(t, raw) or (_GOG_RE.search(t) and re.search(r"[$`{}*?\[]", raw))
                for t in (raw, clean, _send_defaults(raw)))
 
 
@@ -1167,6 +1241,10 @@ def send_detail(cmd):
     if any(_wa_command(t, raw) for t in (raw, clean, _send_defaults(raw))):
         return {"kind": "whatsapp"}
     if not any(_is_gog_send(t) for t in (raw, clean)):
+        if any(_PHONE_RE.search(t) for t in (raw, clean, _send_defaults(raw))):
+            args, device = ([], "") if _PHONE_META.search(raw) else _phone_fields(raw)
+            verb = args[0] if args and args[0] in _PHONE_READ | {"press", "type", "tap", "swipe"} else "unknown"
+            return {"kind": "phone", "verb": verb, "device": device}
         m = _HERDR_WRITE_RE.search(clean)
         return {"kind": "herdr", "pane": m.group(1) if m else ""}
     # stdin, another command or an expansion: no recipient from it
@@ -1330,6 +1408,8 @@ class Approvals:
 
     def ask_bridge(self, title, options, detail="", timeout=600, confirm=None, summary="", command=None):
         """nixi's permission request on Nixi's card. Never touches self.always. Returns the picked option id ("" = none)."""
+        if isinstance(command, str) and click_only(command):
+            confirm = "click"
         kinds = {o.get("kind"): o.get("id") for o in reversed(options)}      # first option of each kind wins
         rej = kinds.get("reject_once") or next((o.get("id") for o in options if str(o.get("kind")).startswith("reject")), "")
         ev = threading.Event()

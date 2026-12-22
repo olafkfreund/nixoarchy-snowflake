@@ -1,0 +1,68 @@
+"""Phone command approval and audit, without running a command."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import nixi_env
+
+
+class PhoneClickTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        home = folder.name
+        env = nixi_env.server_env(dict(HOME=home, XDG_CONFIG_HOME=home,
+                                       XDG_DATA_HOME=home, XDG_STATE_HOME=home), home)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+        with mock.patch.dict(os.environ, env):
+            import server
+        cls.s = server
+
+    def test_actions(self):
+        for program in ("omarchy phone", "omarchy-phone"):
+            for args in ("press Send", "type hello", "tap 1 2", "swipe 1 2 3 4", "key enter",
+                         "open tel:1", "open https://x", "unknown", "$V", "status; rm x",
+                         "status\ntrue", "read > out", "status | cat", "open *", "apps --find",
+                         "controls --bad", "screenshot --scale zero"):
+                with self.subTest(program=program, args=args):
+                    self.assertTrue(self.s.click_only(program + " " + args))
+        for cmd in ("adb shell input tap 1 1", "sudo -u me /bin/adb devices",
+                    "env A=B /bin/omarchy phone press Send", "omar${U:-chy} phone tap"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.s.click_only(cmd))
+
+    def test_read_only(self):
+        for program in ("omarchy phone", "omarchy-phone"):
+            for args in ("status", "apps", "apps --find Maps", "controls", "controls --find Send",
+                         "controls --role button --boxes", "read", "screenshot",
+                         "screenshot --scale 2 --jpeg", "key back", "key home", "key recents",
+                         "scroll up", "scroll down list", "scroll left", "scroll right",
+                         "open Spotify", "--json key --device emulator-5554 home --no-changes"):
+                with self.subTest(program=program, args=args):
+                    self.assertFalse(self.s.click_only(program + " " + args))
+
+    def test_audit(self):
+        for flags, serial in (("", ""), ("--device abc ", "abc")):
+            self.assertEqual(self.s.send_detail("omarchy phone " + flags + "press Send --text SENTINEL"),
+                             {"kind": "phone", "verb": "press", "device": serial})
+
+        self.assertEqual(self.s.send_detail('omarchy-phone type --text "--device" SENTINEL'),
+                         {"kind": "phone", "verb": "type", "device": ""})
+        self.assertEqual(self.s.send_detail("omarchy-phone read; echo --device SENTINEL"),
+                         {"kind": "phone", "verb": "unknown", "device": ""})
+
+    def test_bridge_timeout(self):
+        options = [{"kind": k, "id": k} for k in ("allow_once", "allow_always", "reject_once")]
+        with mock.patch.object(self.s.BUS, "pub") as pub:
+            answer = self.s.Approvals().ask_bridge("Phone", options, command="omarchy phone press Send",
+                                                   confirm=None, timeout=0.01)
+        card, = [call.kwargs for call in pub.call_args_list if call.kwargs["t"] == "approve"]
+        self.assertEqual((card["confirm"], card["always"], answer), ("click", False, "reject_once"))
+
+
+if __name__ == "__main__":
+    unittest.main()
