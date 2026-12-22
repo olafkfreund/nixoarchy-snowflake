@@ -110,9 +110,16 @@ Revert the PR.
 
 ## Deviations
 
-None yet.
+- Step 1: the panel's error line uses the theme's `var(--tred,#e06c75)` (the terminal stage's red), not a new colour.
 
 ## Evidence
+
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py test_memory_bridge.py` with the new tests on origin/main → 0/2 files passed, 13 failing checks (bridged MEM_SHOW, panel, add-box 400/409 cases; state memory_count 1 != 0)
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py test_memory_bridge.py` → 2/2 files passed, twice
+- O1: tests/remember_fit.mjs
+- O2: tests/remember_fit.mjs
+- O3: tests/remember_fit.mjs
+- O4: tests/test_memory_bridge.py
 
 ## Review triage
 - codex-plan r1: 4 findings

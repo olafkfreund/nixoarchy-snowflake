@@ -20,17 +20,17 @@ const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT
 const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
 
 await ev(`
-  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true};
+  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true}; window.__memStatus=200;
   sfx=n=>{}; enqueue=()=>{}; say=m=>{ __said.push(String(m)); }; poke=(m,ms)=>{ __pokes.push([m,ms]); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
     if(/\\/api\\/quick/.test(s)) return new Response('{}');
-    if(/\\/api\\/memory/.test(s)){ __mem.push(body); return new Response(JSON.stringify(__memReply)); }
+    if(/\\/api\\/memory/.test(s)){ __mem.push(body); return new Response(JSON.stringify(__memReply), {status:__memStatus}); }
     if(/\\/api\\/ask/.test(s)){ __ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep flags under test
     const j=await r.json(); return new Response(JSON.stringify({...j,bridge:info.bridge,memory_count:info.memory_count})); };
-  window.reset=(bridge,reply,count)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false;
-    info.bridge=bridge; __memReply=reply; if(count!==undefined) info.memory_count=count; };
+  window.reset=(bridge,reply,count,status=200)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false;
+    info.bridge=bridge; __memReply=reply; __memStatus=status; if(count!==undefined) info.memory_count=count; };
   return 1;`);
 
 // 1. bridged: "Remember that I use Thunderbird" saves via /api/memory and confirms
@@ -78,6 +78,62 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
     return {said:__said, pokes:__pokes, count:info.memory_count};`);
   eq(r, { said: ["I already had that one!"], pokes: [["wink", 1300]], count: 1 },
      'not bridged: duplicate says "I already had that one!" with poke(\'wink\', 1300)');
+}
+
+// 7. bridged: "what do you remember?" explains learned facts, opens panel with add box, makes no list request
+{
+  const r = await ev(`reset(true, {added:true}, 3); await send("what do you remember?"); await new Promise(r=>setTimeout(r,50));
+    return {
+      said: __said,
+      lists: __mem.filter(b=>b.op==='list').length,
+      count: info.memory_count,
+      open: panelKind === 'memory',
+      hasBox: !!(document.querySelector('#memNew') && document.querySelector('#memAdd')),
+      body: document.querySelector('#pBody')?.textContent || ""
+    };`);
+  eq(r.said, ["In Nixi mode what I remember lives in Nixi's learned facts. Say “remember that …” to add one."],
+     'bridged: "what do you remember?" explains learned facts');
+  eq(r.lists, 0, 'bridged: "what do you remember?" makes no list request');
+  eq(r.count, 3, 'bridged: "what do you remember?" keeps memory_count untouched');
+  check(r.open && r.hasBox && r.body.includes("In Nixi mode what I remember lives in Nixi's learned facts."),
+        'bridged: memory panel shows explanation and add box', r);
+}
+
+// 8. bridged: add box shows 400 and 409 errors and 200 confirmation without list requests
+{
+  for (const [status, reply, text, wantMsg, wantPoke] of [
+    [400, {added:false, error:"What should I remember?"}, "that", "What should I remember?", "sad"],
+    [409, {added:false, error:"still working on the last one"}, "I use Thunderbird", "still working on the last one", "sad"],
+    [200, {added:true}, "I use Thunderbird", "Saved.", "wink"]
+  ]) {
+    const r = await ev(`__mem.length=0; __pokes.length=0; __memReply=${JSON.stringify(reply)}; __memStatus=${status};
+      document.querySelector('#memNew').value=${JSON.stringify(text)};
+      document.querySelector('#memAdd').click();
+      await new Promise(r=>setTimeout(r,50));
+      return {
+        lists: __mem.filter(b=>b.op==='list').length,
+        pokes: __pokes.map(p=>p[0]),
+        body: document.querySelector('#pBody')?.textContent || ""
+      };`);
+    eq(r.lists, 0, `bridged add (${status}): makes no list request`);
+    eq(r.pokes, [wantPoke], `bridged add (${status}): pokes ${wantPoke}`);
+    check(r.body.includes(wantMsg), `bridged add (${status}): shows "${wantMsg}"`, r.body);
+  }
+}
+
+// 9. not bridged (O4): "what do you remember?" counts local notes, panel lists them, add box refreshes list
+{
+  const r = await ev(`reset(false, {items:[{id:"1", text:"I use Vim"}]}, 1); await send("what do you remember?");
+    await new Promise(r=>setTimeout(r,50));
+    const first = { said: [...__said], lists: __mem.filter(b=>b.op==='list').length, body: document.querySelector('#pBody')?.textContent || "" };
+    __mem.length=0; __memReply={added:{id:"2", text:"I use Nix"}, items:[{id:"1", text:"I use Vim"}, {id:"2", text:"I use Nix"}]};
+    document.querySelector('#memNew').value="I use Nix";
+    document.querySelector('#memAdd').click();
+    await new Promise(r=>setTimeout(r,50));
+    return { first, listsAfter: __mem.filter(b=>b.op==='list').length, bodyAfter: document.querySelector('#pBody')?.textContent || "" };`);
+  eq(r.first.said, ["I have 1 note — here they are."], 'not bridged: "what do you remember?" says count');
+  check(r.first.lists >= 1 && r.first.body.includes("I use Vim"), 'not bridged: panel lists seeded note', r.first);
+  check(r.listsAfter >= 1 && r.bodyAfter.includes("I use Nix"), 'not bridged: add-box save refreshes list', r);
 }
 
 ws.close();

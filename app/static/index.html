@@ -5283,7 +5283,7 @@ async function send(text,opts={}){
   }
   if(LIVE_OFF.test(text)){ const was=liveOn(); setLive(false); capShow(); setYou(text); replyLocal(was?pageLine('page.live_off','Okay, I stopped looking.'):pageLine('page.live_wasnt',"I wasn't looking.")); poke('wink',1000); return; }
   if(CTX_TIDY.test(text)){ capShow(); setYou(text); replyLocal(pageLine('page.tidy','Okay, tidying up.')); tidyNow(); return; }
-  if(MEM_SHOW.test(text)){ capShow(); setYou(text); const n=info.memory_count||0; replyLocal(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
+  if(MEM_SHOW.test(text)){ capShow(); setYou(text); if(info.bridge){ replyLocal("In Nixi mode what I remember lives in Nixi's learned facts. Say “remember that …” to add one."); openPanel('memory'); return; } const n=info.memory_count||0; replyLocal(n?`I have ${n} note${n>1?'s':''} — here they are.`:"Nothing yet! Say “remember …” and I'll keep it."); openPanel('memory'); return; }
   }
   let asked=text;                            // what goes to the agent (a session summary asks with the session's text)
   const free=!opts.stage&&!opts.action;
@@ -5445,12 +5445,18 @@ async function openPanel(kind){
       +(items.length?'<div class="h" style="color:#8d8d8d;font-size:11.5px;margin-top:9px">Changes apply to your next chat.</div>':'');
   } else if(kind==='memory'){
     $('#pTitle').textContent='Memory';
-    const items=(await (await post('/api/memory',{op:'list'})).json()).items||[];
-    info.memory_count=items.length;
-    body.innerHTML=`<div class="h" style="color:#8d8d8d;font-size:11.5px;margin:2px 0 9px">He knows these in every chat. Say “remember …” / “forget …”, or edit here.</div>
-      <div class="bar" style="margin-bottom:9px"><input type="text" id="memNew" placeholder="e.g. my main project is in ~/code/app" style="flex:1"><button class="btn pri sm" id="memAdd">add</button></div>`
-      +(items.length?items.slice().reverse().map(n=>`<div class="note"><span>${esc(n.text)}</span><button data-del="${n.id}" title="forget">✕</button></div>`).join('')
-        :'<div class="empty">No notes yet.</div>');
+    if(info.bridge){
+      body.innerHTML=`<div class="h" style="color:#8d8d8d;font-size:11.5px;margin:2px 0 9px">In Nixi mode what I remember lives in Nixi's learned facts. Say “remember that …” to add one.</div>
+        <div class="bar" style="margin-bottom:9px"><input type="text" id="memNew" placeholder="e.g. my main project is in ~/code/app" style="flex:1"><button class="btn pri sm" id="memAdd">add</button></div>
+        <div id="memStatus" class="h" style="color:#8d8d8d;font-size:11.5px;min-height:16px"></div>`;
+    } else {
+      const items=(await (await post('/api/memory',{op:'list'})).json()).items||[];
+      info.memory_count=items.length;
+      body.innerHTML=`<div class="h" style="color:#8d8d8d;font-size:11.5px;margin:2px 0 9px">He knows these in every chat. Say “remember …” / “forget …”, or edit here.</div>
+        <div class="bar" style="margin-bottom:9px"><input type="text" id="memNew" placeholder="e.g. my main project is in ~/code/app" style="flex:1"><button class="btn pri sm" id="memAdd">add</button></div>`
+        +(items.length?items.slice().reverse().map(n=>`<div class="note"><span>${esc(n.text)}</span><button data-del="${n.id}" title="forget">✕</button></div>`).join('')
+          :'<div class="empty">No notes yet.</div>');
+    }
   } else if(kind==='actions'){
     $('#pTitle').textContent='Quick actions';
     const qa=info.quick_actions||[];
@@ -5493,7 +5499,17 @@ panelEl.addEventListener('click',async e=>{
   } else if(panelKind==='memory'){
     const del=e.target.closest('[data-del]');
     if(del){ await post('/api/memory',{op:'del',id:del.dataset.del}); return openPanel('memory'); }
-    if(e.target.closest('#memAdd')){ const v=$('#memNew').value.trim(); if(v){ await post('/api/memory',{op:'add',text:v}); poke('wink',1100); openPanel('memory'); } }
+    if(e.target.closest('#memAdd')){
+      const v=$('#memNew').value.trim();
+      if(v){
+        const r=await post('/api/memory',{op:'add',text:v});
+        if(info.bridge){
+          const j=await r.json().catch(()=>({})), st=$('#memStatus');
+          if(j.error){ if(st){ st.style.color='var(--tred,#e06c75)'; st.textContent=j.error; } poke('sad',1100); }
+          else if(j.added){ if(st){ st.style.color='#8d8d8d'; st.textContent='Saved.'; } $('#memNew').value=''; poke('wink',1100); }
+        } else { poke('wink',1100); openPanel('memory'); }
+      }
+    }
   } else if(panelKind==='actions'){
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }
     const b=e.target.closest('[data-qa]'); if(!b) return; const a=(info.quick_actions||[])[+b.dataset.qa]; closePanels();
