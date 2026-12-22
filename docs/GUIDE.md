@@ -8,7 +8,7 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 ---
 
 > **Nixi mode.** This build talks to the agent only through nixi's bridge. Features that would bypass nixi's rules are
-> off: trust/root modes, model picker, updates, history, projects, screenshots and live view. They are left out
+> off: trust/root modes, model picker, updates, history, projects, whole-screen screenshots and live view. They are left out
 > of this guide. In Nixi mode "remember that …" and the Memory panel's add box save to Nixi's learned facts; listing
 > and forgetting are not available there yet. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
@@ -153,7 +153,9 @@ the desk. None of this uses the camera.
 Before a picture leaves your machine for the first time, Nixi shows a card, **Who will receive this picture**. It
 lists each company that would get it. Nothing is captured until you click **Yes**.
 
-**What it covers:** a webcam picture, and in a build without nixi's bridge also a screenshot, a picture from your
+In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area.
+
+**What it covers:** a one-shot screen look, a webcam picture, and in a build without nixi's bridge also a screenshot, a picture from your
 clipboard, and text from your clipboard that you attach to a question. Plain questions you type or say are not asked
 about.
 
