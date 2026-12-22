@@ -180,9 +180,19 @@ def visible(clients, monitors):
     return rows, names
 
 
-def visible_layers(rect, layers, monitors):
+# The shell's own chrome (checked on the nixarchy desk with `hyprctl layers -j`) and Nixi.
+# shortcut: namespaces are self-declared and the bar's xdg popups (tray menus) are not layers,
+# so a client naming itself omarchy-bar, or an open tray menu, is not caught; upgrade by
+# matching the shell's pid if that matters.
+SHELL_LAYERS = {'omarchy-bar', 'omarchy-dock', 'omarchy-ai-mirror-frame', 'accent-hold',
+                'waybar', 'nixi-companion', 'nixi-ghost'}
+
+
+def visible_layers(rect, layers, monitors, toasts_clear=False):
+    """Top and overlay layers over rect. The shell's notification surface is always mapped,
+    so it counts as clear only when the shell says no toast or history is showing."""
     namespaces = set()
-    if not isinstance(layers, dict) or set(layers) != {m['name'] for m in monitors}:
+    if not isinstance(layers, dict) or not set(layers) >= {m['name'] for m in monitors}:
         raise ValueError('unknown layers')
     for output in layers.values():
         levels = output['levels']
@@ -198,7 +208,7 @@ def visible_layers(rect, layers, monitors):
                         or min(box[2:]) <= 0):
                     raise ValueError('unknown layer')
                 if level in ('2', '3') and overlaps(rect, box):
-                    if ns not in ('waybar', 'nixi-companion', 'nixi-ghost'):
+                    if ns not in SHELL_LAYERS and not (ns == 'omarchy-notifications' and toasts_clear):
                         raise RuntimeError('a notification or overlay')
                     namespaces.add(ns)
     return namespaces

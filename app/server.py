@@ -1891,7 +1891,12 @@ def capture_screen(area):
         if reason:
             raise RuntimeError(reason)
         addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
-        return addresses, privacy.visible_layers(rect, query("layers"), monitors)
+        try:
+            shell = json.loads(Inbox.call("probe") or "null")
+            clear = shell["toasts"] == 0 and shell["expanded"] is False
+        except (ValueError, TypeError, KeyError):
+            clear = False                                     # (no answer: a toast may be showing)
+        return addresses, privacy.visible_layers(rect, query("layers"), monitors, clear)
 
     try:
         if area == "window":
@@ -1918,10 +1923,12 @@ def capture_screen(area):
         try:
             x, y, w, h = rect
             _run(["grim", "-g", f"{x},{y} {w}x{h}", str(png)]).check_returncode()
-            if _shrink(png, strict=True) != jpg or not 0 < jpg.stat().st_size <= CAM_MAX_BYTES:
-                raise RuntimeError("unusable picture")
+            # shortcut: a window or toast that comes and goes between the two checks is missed;
+            # checking right after grim keeps that gap to milliseconds
             if check(rect) != before:
                 raise RuntimeError("screen contents changed")
+            if _shrink(png, strict=True) != jpg or not 0 < jpg.stat().st_size <= CAM_MAX_BYTES:
+                raise RuntimeError("unusable picture")
             return jpg.read_bytes()
         finally:
             png.unlink(missing_ok=True)

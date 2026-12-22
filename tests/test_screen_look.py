@@ -148,6 +148,21 @@ class ScreenLook(camera._CamBase):
         self.levels["2"].extend([dict(self.popup, namespace="waybar"), dict(self.popup, x=0)])
         self.look(success=True, grabs=1)
 
+    def test_shell_chrome(self):
+        # namespaces as `hyprctl layers -j` reports them on the nixarchy desk (#197)
+        self.levels["2"].extend(dict(self.popup, namespace=n, x=-900, y=0, w=400, h=400)
+                                for n in ("omarchy-bar", "omarchy-dock", "omarchy-ai-mirror-frame"))
+        self.layers["HDMI-A-1"] = {"levels": {str(i): [] for i in range(4)}}   # (an output monitors -j leaves out)
+        self.look(success=True, grabs=1)
+
+    def test_notification_surface(self):
+        self.levels["3"].append(dict(self.popup, namespace="omarchy-notifications", x=-900, y=0, w=579, h=1440))
+        for probe, ok in [('{"toasts":1,"expanded":false}', False), ('{"toasts":0,"expanded":true}', False),
+                          (None, False), ("garbled", False), ('{"toasts":0,"expanded":false}', True)]:   # (success last: the prompt log is shared)
+            with self.subTest(probe=probe), mock.patch.object(self.server.Inbox, "call", lambda m, *a, p=probe: p if m == "probe" else None):
+                self.captures.clear(); self.pub.reset_mock()
+                self.look(success=ok, grabs=int(ok))
+
     def test_unknown_layers(self):
         for levels in (None, {"2": []}, {**self.levels, "3": [{}]}):
             with self.subTest(levels=levels):
@@ -161,7 +176,9 @@ class ScreenLook(camera._CamBase):
 
     def test_layer_changed(self):
         self.after = lambda: self.levels["2"].append(dict(self.popup, namespace="waybar"))
-        self.look(grabs=1)
+        with mock.patch.object(self.server, "_shrink") as shrink:
+            self.look(grabs=1)
+        shrink.assert_not_called()                                # (checked right after grim, before the slow conversion)
 
     def test_meeting(self):
         soon = datetime.datetime.now().astimezone() + datetime.timedelta(seconds=30)

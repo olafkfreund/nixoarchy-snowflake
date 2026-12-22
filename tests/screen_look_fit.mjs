@@ -13,6 +13,9 @@ for (const [phrase, follow, area] of [
 const local = await ev(`reset(); info.bridge=true; await send("can you see my screen");
   return [__said, __ask.length, __cap.length];`);
 eq(local, [["I didn't get a picture of your screen. Describe what you want me to look at."],0,0], "screen question stays local");
+const plain = await ev(`const out=[]; for (const t of ["why does my screen flicker after suspend?", "can you see that the build failed?", "change the screen resolution"]) {
+    reset(); info.bridge=true; await send(t); out.push([__said.length, __ask.length, __cap.length]); } return out;`);
+eq(plain, [[0,1,0],[0,1,0],[0,1,0]], "other screen sentences still reach the agent");
 const quick = await ev(`reset(); info.bridge=true;
   window.__qa=info.quick_actions=[{label:'Screen',prompt:'describe',attach:'screen'}]; openPanel('actions');
   document.querySelector('[data-qa="0"]').click();

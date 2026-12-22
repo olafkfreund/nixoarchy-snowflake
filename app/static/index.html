@@ -4900,6 +4900,7 @@ async function shoot(kind,quiet){
 $('#clipB').addEventListener('click',()=>shoot('window').then(()=>input.focus()));
 $('#clipB').addEventListener('contextmenu',e=>{ e.preventDefault(); e.stopPropagation(); shoot('clipboard').then(()=>input.focus()); });
 const LOOK_RE=/^(?:hey\s+nixi[,\s]+)?(?:look at (?:this|my|the) (?:window|screen)|look at this (region)|what['’]s on my screen)[.!?]?$/i;
+const PEEK_RE=/^(?:hey\s+nixi[,\s]+)?(?:can|could|do) you see (?:my|the) screen\??$|^(?:hey\s+nixi[,\s]+)?(?:what am i looking at|take a screenshot|screenshot)[.!?]?$/i;   // asks for a look without saying which (#197)
 const SCREEN_RE=/\b(my|the|this|on( the)?) screen\b|\bscreenshot\b|\bwhat am i looking at\b|\blook at (this|that|it)\b|\bsee (this|that)\b/i;
 const WHOLE_RE=/\b(whole|entire|full) screen\b|\ball (my )?(screens|monitors)\b/i;   // otherwise just the window you're using
 // live view: he sees your screen only while you've told him to — a fresh picture rides along with each thing you say
@@ -5302,7 +5303,7 @@ async function send(text,opts={}){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
-  if(info.bridge && free && !atts.length && !cam && !look && !LOOK_RE.test(text) && SCREEN_RE.test(text)){
+  if(info.bridge && free && !opts.follow && !steerRid && !atts.length && !cam && !look && PEEK_RE.test(text.trim())){
     capShow(); setYou(text); replyLocal(pageLine('page.screen_nixi_off',"I didn't get a picture of your screen. Describe what you want me to look at.")); poke('wink',1200); return; }
   if(steerRid) return steerNow(text,steerRid);   // never a new ask (#196)
   if(busy){ tick("one sec — I'm still on the last thing"); return; }
