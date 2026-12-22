@@ -8,8 +8,9 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 ---
 
 > **Nixi mode.** This build talks to the agent only through nixi's bridge. Features that would bypass nixi's rules are
-> off: trust/root modes, model picker, updates, history, memory, projects, screenshots and live view. They are left out
-> of this guide. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
+> off: trust/root modes, model picker, updates, history, projects, screenshots and live view. They are left out
+> of this guide. In Nixi mode "remember that …" and the Memory panel's add box save to Nixi's learned facts; listing
+> and forgetting are not available there yet. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
 > Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
