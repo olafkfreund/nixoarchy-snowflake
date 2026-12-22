@@ -550,6 +550,12 @@ await ev(`
     notifyAt = 0; notifyDrain(performance.now()); const n2 = himEl.textContent;
     out.ntf.dnd = { n1, n2, sound: sound() };
 
+    // a replay during a hold never replaces a newer, unseen summary from the same agent
+    fresh(); sit({ dnd: true });
+    agentPush({ from: 'codex', name: 'Codex', turn: 't-new', text: 'Newer unseen', kind: 'short', at: performance.now(), quiet: true });
+    agentPush({ from: 'codex', name: 'Codex', turn: 't-old', text: 'Older replayed', kind: 'short', at: performance.now() + 1, quiet: true, retryAt: 0, replay: true }, true);
+    out.replayKeep = agentQ.map(x => x.text); sit();
+
     fresh(); sit({ fullscreen: true });
     onEvent({ t: 'notify', key: 'in-fs', category: 'chat', app: 'Fixture', summary: 'In FS note' });
     await wait(200); const fsDuring = himEl.textContent;
@@ -631,6 +637,7 @@ await ev(`
     "#221 overlapping holds: silent until last clears, newest appears once silently", r.overlap);
   check(r.meetLock.during === '' && r.meetLock.q === 1 && r.meetLock.after.includes('Meet plus lock') && r.meetLock.shows === 1 && r.meetLock.sound === 0,
     "#221 meeting + lock: waits while locked, shows silently when unlocked while meeting continues", r.meetLock);
+  check(r.replayKeep.includes('Newer unseen') && r.replayKeep.includes('Older replayed'), "#221 a replay during a hold keeps the newer unseen summary", r.replayKeep);
   check(r.ntf.dnd.n1.includes('Pre DND note') && r.ntf.dnd.n2.includes('In DND note') && r.ntf.dnd.sound === 0,
     "#221 DND notifications: pre- and during-DND rows drain silently after release", r.ntf.dnd);
   check(r.ntf.fullscreen.during === '' && r.ntf.fullscreen.after.includes('In FS note') && r.ntf.fullscreen.sound === 0,

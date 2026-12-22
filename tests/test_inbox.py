@@ -198,20 +198,20 @@ class InboxTest(_ServerEnv):
         S.Inbox.seen("nnew")
         self.assertFalse(S.Inbox.unseen)
 
-    def test_locked_unseen_row_falls_back_to_shell(self):
+    def test_unseen_row_falls_back_to_shell_after_5s(self):   # preservation: the page never saw it (#221 relies on this)
         S = self.server
         batch = [json.dumps([self.row(key="lk1")]), "[]"]
         calls = self.shell(lambda m, a: (batch.pop(0) if batch else "[]") if m == "delegateRich" else "ok")
         t0 = time.monotonic()
         with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", False), \
-                mock.patch.object(S.Desk, "fullscreen", False), mock.patch.object(S.Desk, "locked", True), \
+                mock.patch.object(S.Desk, "fullscreen", False), \
                 mock.patch.object(S.BUS, "pub") as pub, mock.patch.object(S.time, "monotonic", return_value=t0):
             S.Inbox.tick()
             self.assertIn("lk1", S.Inbox.unseen)
             self.assertTrue(any(c.kwargs.get("t") == "notify" and c.kwargs.get("key") == "lk1" for c in pub.call_args_list))
             self.assertNotIn(("showKey", ["lk1"]), calls)
         with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", False), \
-                mock.patch.object(S.Desk, "fullscreen", False), mock.patch.object(S.Desk, "locked", True), \
+                mock.patch.object(S.Desk, "fullscreen", False), \
                 mock.patch.object(S.BUS, "pub"), mock.patch.object(S.time, "monotonic", return_value=t0 + 6):
             S.Inbox.tick()
         self.assertIn(("showKey", ["lk1"]), calls)

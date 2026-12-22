@@ -143,7 +143,15 @@ Revert the PR; no data or config migrates.
 
 ## Deviations
 
-None yet.
+- Step 4 (claude-diff r1): a replay during a hold is marked `replay` and never replaces,
+  or is replaced by, the per-agent held summary, so replaying an older summary cannot drop
+  a newer unseen one.
+- Step 5 (claude-diff r1): notification rows keep showing, silently, during do-not-disturb,
+  as before #221: `tests/notify_fit.mjs` ("respect quiet and leave notification rows
+  reachable") pins that on purpose. Holding them during DND is left out; lock and
+  fullscreen still hold them. The guide says so.
+- Step 5: the `tests/test_inbox.py` case is a preservation check of the 5 s shell
+  handback, renamed, without its misleading lock patch.
 
 ## Evidence
 
@@ -167,6 +175,8 @@ None yet.
 - O4: tests/notify_fit.mjs
 - O5: tests/test_whatsapp.py
 - O5: tests/test_phone.py
+- 4 red: `nix develop .#ci -c python3 -B tests/test_meeting_quiet_fit.py` with the claude-diff r1 replay case on ee4d172 → failed: "a replay during a hold keeps the newer unseen summary" → ["Older replayed"]
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` after the claude-diff r1 fixes → 3/3 files passed, twice
 
 ## Review triage
 - codex-plan r1: 6 findings
@@ -176,3 +186,8 @@ None yet.
 - codex-plan r1 F4 [blocker] the mail pop-out shows outside notifyRow and reveals 60 ms later => fixed (plan/2026-12-22-221-held-text-holds.md step 5)
 - codex-plan r1 F5 [blocker] a row shown before lock was already seen; check no further post => fixed (plan/2026-12-22-221-held-text-holds.md step 5, O4)
 - codex-plan r1 F6 [blocker] no card after unlock does not prove the sender was erased => fixed (plan/2026-12-22-221-held-text-holds.md step 3)
+- claude-diff r1: 4 findings
+- claude-diff r1 F1 notification rows still show during DND, against the spec's hold => rejected: showing rows silently during DND is pinned by tests/notify_fit.mjs ("leave notification rows reachable") from before #221; the guide now says rows show during DND without sound
+- claude-diff r1 F2 a replay during a hold can drop a newer unseen summary => fixed (app/static/index.html)
+- claude-diff r1 F3 the test_inbox lock case passes on origin/main and patches locked with a bool => fixed (tests/test_inbox.py)
+- claude-diff r1 F4 Ambient.locked is sampled every 2 s, so a row can show in the first 2 s after locking => deferred: #234

@@ -3564,7 +3564,7 @@ function agentIn(ev){
 }
 // held (a meeting or call, #216): text only, no expiry, the newest per agent, outside the cap of 3 that spoken ones keep
 function agentPush(e,front){
-  if(e.quiet){ const i=agentQ.findIndex(x=>x.quiet&&x.from===e.from);
+  if(e.quiet&&!e.replay){ const i=agentQ.findIndex(x=>x.quiet&&!x.replay&&x.from===e.from);   // (a replay never replaces an unseen newer one)
     if(i>=0){ if(agentQ[i].at>e.at) return; agentQ.splice(i,1); } }   // (held: only each agent's newest stays)
   if(front) agentQ.unshift(e); else agentQ.push(e);
   for(let n=agentQ.filter(x=>!x.quiet).length;n>3;n--)       // (as before: a new one drops the oldest, a replay the last)
@@ -6460,7 +6460,7 @@ setEl.addEventListener('click',e=>{
   const bse=g('stt-early'); if(bse) return setSetting({stt_early:bse.dataset.sttEarly});
   const beprev=g('eprev'); if(beprev) return previewEleven(beprev.dataset.eprev,beprev);
   const bepick=g('epick'); if(bepick) return setSetting({eleven_voice:bepick.dataset.epick},'#elevenErr');
-  const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it) agentPush({...it,at:performance.now(),quiet:heldNow(),retryAt:0},true); return; }
+  const barep=g('areplay'); if(barep){ const it=agentLog.find(x=>x.turn===barep.dataset.areplay)||agentLog[+barep.dataset.areplay]; if(it) agentPush({...it,at:performance.now(),quiet:heldNow(),retryAt:0,replay:true},true); return; }
   if(g('amore')){ const l=agentLog[agentLog.length-1]; return l?post('/api/agent-say/more',{turn:l.turn}):null; }
   const bm=g('m'), bv=g('v'), bp=g('ps'), bi=g('idle'), bs=g('stt'), bt=g('trust'), bo=g('open'), bc=g('character'), bk=g('skin'), bsw=g('sw'), bpd=g('pdel');
   const part=e.target.closest('#lookPrev [data-part], #partChips [data-part]');
