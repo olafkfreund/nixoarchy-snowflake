@@ -109,6 +109,7 @@
     "phone.failed": "I couldn't do that.",
     "phone.opened": "Opened {app} on your phone.",
     "phone.done": "Done.",
+    "phone.screen_ready": "Here's your phone screen.",
     "phone.screen_title": "Phone screen",
     "phone.missing": "Omarchy Phone isn't installed on this machine yet: update Omarchy.",
     "phone.no_phone": "No phone connected: plug it in or run omarchy setup phone.",

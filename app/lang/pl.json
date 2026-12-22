@@ -170,6 +170,7 @@
     "phone.failed": "Nie udało się.",
     "phone.opened": "Udało się otworzyć {app} na twoim telefonie.",
     "phone.done": "Gotowe.",
+    "phone.screen_ready": "Oto ekran twojego telefonu.",
     "phone.screen_title": "Ekran telefonu",
     "phone.missing": "Na tym komputerze nie ma jeszcze Omarchy Phone. Zaktualizuj Omarchy.",
     "phone.no_phone": "Nie wykryto telefonu. Podłącz go lub uruchom omarchy setup phone.",

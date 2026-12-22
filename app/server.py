@@ -283,6 +283,7 @@ DEFAULTS = {
     # desktop awareness (#133): all off but the per-category sound and the spoken categories
     "proactive": False, "reactions": False, "news_watch": False, "notifications_takeover": False, "notify_details": False, "notify_speak": ["meeting"], "agent_voice_mute": [],
     "phone_on": False,                                               # the phone through Flux (#231): off
+    "phone_screen_on": False,                                        # the phone's screen through omarchy phone (#242): off
     "whatsapp_on": False,
     "mail_on": False, "mail_accounts": [], "mail_model": "",       # hear and answer mail (#210): off, no address, no summaries
     "notify_sound": True, "notify_app_overrides": {}, "look_meeting": False, "look_music": False,
@@ -328,7 +329,7 @@ SHARED_RULES = {
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
         "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "camera", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
-        "phone_on", "whatsapp_on", "mail_on", "notify_sound", "look_meeting", "look_music", "look_beat",
+        "phone_on", "phone_screen_on", "whatsapp_on", "mail_on", "notify_sound", "look_meeting", "look_music", "look_beat",
         "notify_speak_subject", "look_fullscreen", "react_load", "react_break", "react_welcome",
         "look_coding", "look_night", "look_weather", "look_party", "react_quips", "notify_done",
         "popup_done", "code_panel", "hover", "click_through")},
@@ -2011,6 +2012,16 @@ def _cams_reset():
 def privacy_block():
     """Why the camera must not look right now, or None. Fresh and fail-closed: never Ambient's flags, which the
     reaction settings switch off."""
+    why = privacy_env_block()
+    if why:
+        return why
+    if phone_on_screen():
+        return "phone messages are on screen"
+    return None
+
+
+def privacy_env_block():
+    """privacy_block() without the phone-card clause: the room and the screen, for a phone screen read's speech (#242)."""
     locked = Desk.locked()
     if locked is None:
         return "I can't tell if the screen is locked"
@@ -2026,8 +2037,6 @@ def privacy_block():
         return "you're in a meeting"
     if Ambient.phone_call:
         return "you're on a call"
-    if phone_on_screen():
-        return "phone messages are on screen"
     return None
 
 
@@ -9917,13 +9926,15 @@ def wa_pair_tick():
 
 def phone_play_ok(queued):
     gen, board = queued
+    if isinstance(board, dict) and board.get("kind") == "phone_screen":
+        return phone_screen_play_ok(board)
     return (CFG.get("phone_on") and gen == PHONE_GEN and STAGES.current() is board and
             Desk.locked() is False and not Ambient.meeting and not Ambient.phone_call)
 
 
 def phone_on_screen():
     cur = STAGES.current()
-    return bool(cur and cur.get("kind") in ("phone_sms", "phone_draft", "phone_missed", "phone_threads", "phone_thread", "phone_notes", "phone_note_draft", "phone_call_gateway", "phone_call_pick", "phone_call_confirm", "wa_pair", "wa_chats", "wa_thread", "wa_draft", "wa_file", "wa_summary", "wa_new")) or Call.visible()
+    return bool(cur and cur.get("kind") in ("phone_screen", "phone_sms", "phone_draft", "phone_missed", "phone_threads", "phone_thread", "phone_notes", "phone_note_draft", "phone_call_gateway", "phone_call_pick", "phone_call_confirm", "wa_pair", "wa_chats", "wa_thread", "wa_draft", "wa_file", "wa_summary", "wa_new")) or Call.visible()
 
 
 PHONE_CALL_KINDS = ("phone_call_gateway", "phone_call_pick", "phone_call_confirm")
@@ -11486,9 +11497,116 @@ def phone_reply_quick(name, text, sms=False):
     return {"say": lang.t("phone.draft_ready"), "mood": "curious"}
 
 
+def phone_screen_installed():
+    """omarchy phone is on this machine (Omarchy edge today; upstream ships one omarchy-phone-<verb> per verb). Never cached."""
+    return bool(shutil.which("omarchy-phone-status"))
+
+
+def phone_screen(verb, *args, as_json=False):
+    """Run `omarchy phone <verb>` -> (kind, stdout). kind: ok | failed | not_found | missing | timeout. stderr is never
+    read: the tool's reasons can quote the screen."""
+    argv = ["omarchy", "phone", verb, *args]
+    if verb not in ("read", "status"):
+        argv.append("--no-changes")                      # (its change report can carry new screen text)
+    if as_json:
+        argv.append("--json")
+    try:
+        r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True, timeout=20)
+    except FileNotFoundError:
+        return "missing", ""
+    except subprocess.TimeoutExpired:
+        return "timeout", ""
+    except OSError:
+        return "failed", ""
+    return {0: "ok", 3: "not_found"}.get(r.returncode, "failed"), r.stdout or ""
+
+
+def phone_screen_status():
+    """-> (state, status dict or None). state: missing | off | no_phone | several | ready."""
+    if not phone_screen_installed():
+        return "missing", None
+    if CFG.get("phone_screen_on") is not True:
+        return "off", None
+    kind, out = phone_screen("status", as_json=True)
+    if kind == "missing":
+        return "missing", None
+    if kind == "not_found":
+        return "several", None
+    try:
+        st = json.loads(out) if kind == "ok" else None
+    except ValueError:
+        st = None
+    return ("ready", st) if isinstance(st, dict) else ("no_phone", None)
+
+
+def phone_screen_play_ok(board):
+    """A phone screen read may still be spoken: the switch, the card, the room (not privacy_block(): the card itself
+    is a phone card), and no do-not-disturb."""
+    return (CFG.get("phone_screen_on") is True and STAGES.current() is board and privacy_env_block() is None
+            and not Ambient.dnd)
+
+
+def phone_screen_quick(r):
+    """A phone screen phrase (#242): look and move only. Never press, type, tap or swipe; never a link."""
+    global PHONE_SID
+    do = r.get("do")
+    app = str(r.get("app") or "").strip()
+    if do == "screen_open" and (not app or ":" in app or app.startswith("-") or len(app) > 80):
+        return {"say": lang.t("phone.refused_link")}
+    if do not in ("screen_open", "screen_read", "screen_key", "screen_scroll", "screen_locked", "screen_front"):
+        return None
+    state, st = phone_screen_status()
+    if state != "ready":
+        return {"say": lang.t({"missing": "phone.missing", "off": "phone.screen_off", "several": "phone.several"}.get(
+            state, "phone.no_phone"))}
+    if do == "screen_locked":
+        locked = st.get("locked")
+        return {"say": lang.t("phone.cant_tell" if not isinstance(locked, bool) else
+                              "phone.is_locked" if locked else "phone.is_unlocked")}
+    if do == "screen_front":
+        front = st.get("app") if isinstance(st.get("app"), dict) else {}
+        title = mail_clean(str(front.get("title") or ""), 60)
+        if not title or privacy_env_block():                 # (a window title can be private: not into a room)
+            return {"say": lang.t("phone.cant_tell")}
+        return {"say": lang.t("phone.front", app=title)}
+    if do == "screen_open":
+        kind, _ = phone_screen("open", app)
+        return {"say": lang.t("phone.opened", app=app) if kind == "ok" else lang.t("phone.failed")}
+    if do == "screen_key":
+        key = r.get("key")
+        kind = phone_screen("key", key)[0] if key in ("home", "back") else "failed"
+        return {"say": lang.t("phone.done" if kind == "ok" else "phone.failed")}
+    if do == "screen_scroll":
+        way = r.get("direction")
+        kind = phone_screen("scroll", way)[0] if way in ("up", "down") else "failed"
+        return {"say": lang.t("phone.done" if kind == "ok" else "phone.failed")}
+    kind, out = phone_screen("read")                         # screen_read: a private card, local speech
+    text = out.strip()[:4000]
+    if kind != "ok":
+        return {"say": lang.t("phone.failed")}
+    page = STAGES.put({"v": 1, "kind": "phone_screen", "title": lang.t("phone.screen_title"), "text": text,
+                       "from_phone": True})
+    BUS.pub(t="stage", **stage_event(page))
+    if text and Speaker.available() and phone_play_ok((PHONE_GEN, page)):
+        with Speaker.cv:
+            PHONE_SID += 1
+            sid = PHONE_SID
+            Speaker.phone_sids[sid] = (PHONE_GEN, page)
+        try:
+            Speaker.say(text, sid, local=True)
+        except Exception as exc:
+            with Speaker.cv:
+                Speaker.phone_sids.pop(sid, None)
+            print(f"[nixi] phone speech failed: {type(exc).__name__}", file=sys.stderr)
+    return {"say": lang.t("phone.screen_ready")}
+
+
 def phone_quick(r):
     """quick.handle matched a phone phrase {do: ring|clip|shot|status, name} -> the reply, or None if it isn't for the phone."""
     do, name = r.get("do"), r.get("name")
+    if str(do).startswith("screen_"):
+        return phone_screen_quick(r)
     gen = PHONE_GEN
     if do == "call":
         if not CFG.get("phone_on"):
@@ -12539,6 +12657,7 @@ def state_info():
         "projects": quick.projects(),
         **{k: bool(CFG.get(k, k == "notify_sound")) for k in NOTIFY_FLAGS}, "notify_speak": CFG.get("notify_speak", ["meeting"]),
         "phone_on": CFG.get("phone_on") is True, "phone_status": phone_status(),
+        "phone_screen": "missing" if not phone_screen_installed() else "on" if CFG.get("phone_screen_on") is True else "off",
         "whatsapp_available": bool(WA_CONFIG), "whatsapp_on": bool(WA_CONFIG and CFG.get("whatsapp_on")),
         "phone_devices": phone_devices(),
         "meetingai_on": CFG.get("meetingai_on") is True, "camera": CFG.get("camera") is True,
@@ -13312,6 +13431,8 @@ class Handler(BaseHTTPRequestHandler):
                 b = b if isinstance(b, dict) else {}
                 what = "ring" if p.endswith("ring") else b.get("what")
                 return self._json(phone_pick_act(b.get("id"), what) if what in ("ring", "clip", "shot") else {"ok": False, "say": lang.t("phone.failed")})
+            if p == "/api/phone/screen":                       # Settings → Phone opened: one status probe (#242)
+                return self._json({"state": phone_screen_status()[0]})
             if p == "/api/phone/pick":
                 b = json.loads(self._body() or b"{}")
                 r, code = phone_pick_note(b.get("token") if isinstance(b, dict) else None)

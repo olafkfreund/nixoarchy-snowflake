@@ -109,6 +109,7 @@
     "phone.failed": "Det klarte jeg ikke.",
     "phone.opened": "Åpnet {app} på telefonen din.",
     "phone.done": "Ferdig.",
+    "phone.screen_ready": "Her er telefonskjermen din.",
     "phone.screen_title": "Telefonskjerm",
     "phone.missing": "Omarchy Phone er ikke installert på denne maskinen ennå. Oppdater Omarchy.",
     "phone.no_phone": "Ingen telefon er tilkoblet. Koble den til, eller kjør omarchy setup phone.",
