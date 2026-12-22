@@ -30,6 +30,7 @@ files:
   - tests/test_phone.py
   - tests/test_inbox.py
   - tests/test_situation.py
+  - tests/test_call.py
   - tests/meeting_quiet_fit.mjs
   - tests/test_meeting_quiet_fit.py   # only if new cases need a longer timeout
   - tests/notify_fit.mjs
@@ -150,6 +151,10 @@ Revert the PR; no data or config migrates.
   as before #221: `tests/notify_fit.mjs` ("respect quiet and leave notification rows
   reachable") pins that on purpose. Holding them during DND is left out; lock and
   fullscreen still hold them. The guide says so.
+- Step 3: `tests/test_call.py` (added to `files:`) checked that the call's `gone` event was
+  the last one published on a lock with proactive off; it now also publishes the situation
+  (step 3), so the test checks the event was published, and its comment no longer says
+  `sense()` reads no lock state with proactive off.
 - Step 5: the `tests/test_inbox.py` case is a preservation check of the 5 s shell
   handback, renamed, without its misleading lock patch.
 
@@ -177,6 +182,7 @@ Revert the PR; no data or config migrates.
 - O5: tests/test_phone.py
 - 4 red: `nix develop .#ci -c python3 -B tests/test_meeting_quiet_fit.py` with the claude-diff r1 replay case on ee4d172 → failed: "a replay during a hold keeps the newer unseen summary" → ["Older replayed"]
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` after the claude-diff r1 fixes → 3/3 files passed, twice
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_call.py test_situation.py` → 2/2 files passed, twice
 
 ## Review triage
 - codex-plan r1: 6 findings
