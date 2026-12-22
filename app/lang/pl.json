@@ -71,6 +71,7 @@
     "approve.change": "Czy mogę zmienić {name}?",
     "approve.change_file": "Czy mogę zmienić ten plik?",
     "approve.use": "Czy mogę użyć {tool}?",
+    "approve.beyond": "To może wyjść poza twój komputer.",
     "path.home": "Home",
     "path.root": "root",
     "path.home_dir": "{name}",

@@ -10,6 +10,7 @@
     "approve.change": "Kan jeg endre {name}?",
     "approve.change_file": "Kan jeg endre denne filen?",
     "approve.use": "Kan jeg bruke {tool}?",
+    "approve.beyond": "Dette kan nå ut over datamaskinen din.",
     "path.home": "hjemmemappen din",
     "path.root": "hovedmappen",
     "path.home_dir": "{name}-mappen din",

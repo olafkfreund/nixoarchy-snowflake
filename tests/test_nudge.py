@@ -207,6 +207,38 @@ class NudgeTest(_ServerEnv):
         self.assertEqual(self.ipc.call_count, 4)
         self.ipc.assert_has_calls([mock.call("isDnd")] * 4)
 
+    def test_display_hold_between_ticks_keeps_pending_nudge_silent(self):
+        S = self.server
+        S.Nudge.offer("ram", "tight", True, 100)
+        self.ipc.side_effect = ["on", "off"]
+        S.Ambient.sense(mono=110)
+        self.assertTrue(S.Ambient.dnd)
+        S.Ambient.sense(mono=120)
+        self.assertFalse(S.Ambient.dnd)
+        self.tick(701)
+        self.assertEqual([(e["text"], e["speak"], e.get("held"), e["wait"]) for e in self.sent()],
+                         [("tight", False, True, None)])
+
+    def test_display_hold_keeps_newest_and_expires_workout(self):
+        N, A = self.server.Nudge, self.server.Ambient
+        N.offer("cpu", "warm before fullscreen", True, 100)
+        A.fullscreen = True
+        N.offer("ram", "old", True, 101)
+        N.offer("ram", "new", True, 102)
+        N.offer("workout", "stretch", False, 102, until=110)
+        with self.subTest(check="offer"):
+            self.assertEqual(N.pending["ram"][:3], ("new", False, None))
+        self.tick(703)
+        self.assertEqual(self.sent(), [])
+        self.assertNotIn("workout", N.pending)
+        with self.subTest(check="stale sweep"):
+            self.assertEqual(set(N.pending), {"cpu", "ram"})
+        A.fullscreen = False
+        self.tick(704)
+        self.tick(1004)
+        self.assertEqual([(e["text"], e["speak"], e.get("held"), e["wait"]) for e in self.sent()],
+                         [("warm before fullscreen", False, True, None), ("new", False, True, None)])
+
     def test_quiet_cues_hold_until_next_breakpoint(self):
         N, A = self.server.Nudge, self.server.Ambient
         for cue in ("dnd", "fullscreen", "locked"):        # (a meeting or call no longer holds: it shows text, #216)
@@ -260,21 +292,21 @@ class NudgeTest(_ServerEnv):
         S, A = self.server, self.server.Ambient
         with mock.patch.object(S.Wake, "asleep", False), mock.patch.dict(S.CFG, {"agent_voice_mute": []}):
             A.meeting = A.dnd = A.locked = A.fullscreen = True
-            for cue, reason in (("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):   # these refuse first (#216)
-                self.assertEqual(S.agent_say_ready("claude"), {"speak": False, "reason": reason})
-                setattr(A, cue, False)
+            for reason in ("dnd", "locked", "fullscreen"):
+                self.assertEqual(S.agent_say_ready("claude"), {"speak": True, "held": reason})
+                setattr(A, reason, False)
             self.assertEqual(S.agent_say_ready("claude"), {"speak": True, "held": "meeting"})
             A.meeting = False
             self.assertEqual(S.agent_say_ready("claude"), {"speak": True})
 
     def test_agent_say_asks_the_desk_with_proactive_off(self):
         S = self.server
-        S.CFG["proactive"] = False                           # Ambient.locked/fullscreen stay False: the desk is asked
+        S.CFG["proactive"] = False
         with mock.patch.object(S.Wake, "asleep", False), mock.patch.dict(S.CFG, {"agent_voice_mute": []}):
             for locked, w, want in ((True, {}, "locked"), (False, {"fullscreen": 2}, "fullscreen"), (None, None, None)):
                 with mock.patch.object(S.Desk, "locked", return_value=locked), mock.patch.object(S.Desk, "ask", return_value=w):
                     r = S.agent_say_ready("claude")
-                self.assertEqual(r, {"speak": True} if want is None else {"speak": False, "reason": want})
+                self.assertEqual(r, {"speak": True} if want is None else {"speak": True, "held": want})
 
     def test_approval_route_is_unaffected_by_dnd(self):
         S = self.server

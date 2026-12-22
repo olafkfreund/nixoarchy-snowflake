@@ -225,25 +225,46 @@ class AgentApprovalsTest(unittest.TestCase):
         self.assertTrue(all(x["decision"] in {"allow", "deny", "timeout"} for x in self.log()))
         self.assertNotIn("secret", json.dumps(self.log()))
 
+    def card_for(self, item):
+        """The card published for this request (start() returns once it is pending; the card follows)."""
+        for _ in range(200):
+            cards = [e for e in self.events if e["t"] == "approve" and e["id"] == item["id"]]
+            if cards:
+                return cards[0]
+            time.sleep(.01)
+        self.fail("no card for " + item["id"])
+
     def test_detail_and_publication(self):
         cmd = "echo first\necho second"
         t, out, _, item = self.start(self.req(cmd))
-        card = next(e for e in self.events if e["t"] == "approve")
+        card = self.card_for(item)
         self.assertEqual(card["detail"], cmd)
         self.assertEqual((card["click"], card["confirm"], card["always"], card["project"]), (True, "click", False, "project"))
         self.assertEqual(card["say"], "Codex wants to run a command")
+        self.assertEqual((card["beyond"], card["beyond_text"]), (False, ""))   # every agent card is click-only, not every one leaves the machine (#224)
         self.assertNotIn("description", json.dumps(card))
         self.ap.answer(item["id"], "no", False); t.join(2)
         self.assertEqual(out, [{"decision": "deny"}])
         self.assertEqual([e["state"] for e in self.events if e["t"] == "agent_result"], ["denied"])
         self.assertEqual(self.log(), [])
+        t, _, _, item = self.start(self.req("curl https://example.org"))
+        card = self.card_for(item)
+        self.assertEqual((card["beyond"], card["beyond_text"]), (True, "This may reach beyond your computer."))
+        self.assertEqual(card["say"], "This may reach beyond your computer. Codex wants to run a command")
+        self.ap.release(item["id"]); t.join(2)
         t, _, _, item = self.start(self.req(tool_name="Read", tool_input={"path": "a", "description": "hidden", "nested": {"description": "also hidden"}}))
-        card = [e for e in self.events if e["t"] == "approve"][-1]
+        card = self.card_for(item)
         self.assertIn('"path":', card["detail"])
         self.assertNotIn("description", json.dumps(card))
         self.ap.release(item["id"]); t.join(2)
         t, _, _, item = self.start(self.req(tool_input={"command": ["echo", "two words"], "description": "hidden"}))
-        self.assertEqual([e for e in self.events if e["t"] == "approve"][-1]["detail"], "echo 'two words'")
+        self.assertEqual(self.card_for(item)["detail"], "echo 'two words'")
+        self.ap.release(item["id"]); t.join(2)
+        t, _, _, item = self.start(self.req(cwd="", tool_name="Edit", tool_input={"file_path": "/tmp/x/notes/a.txt", "old_string": "a", "new_string": "b"}))
+        self.assertEqual(self.card_for(item)["project"], "notes")    # no project folder: the edited file's (#224)
+        self.ap.release(item["id"]); t.join(2)
+        t, _, _, item = self.start(self.req(cwd="", tool_name="Edit", tool_input={"file_path": "/tmp/Meeting Notes/a.txt", "old_string": "a", "new_string": "b"}))
+        self.assertEqual(self.card_for(item)["project"], "Meeting Notes")
         self.ap.release(item["id"]); t.join(2)
 
     def test_target_is_validated_for_focus(self):

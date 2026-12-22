@@ -174,7 +174,7 @@ const protectedTargets=await ev(`applyLook({...LOOK,character:'skull',skin:'halo
   await frame(); await new Promise(r=>setTimeout(r,850));
   const waiting=[hittable(chip),hittable($('#amX rect')),getComputedStyle(wxEl).display==='none'];
   onEvent({t:'approve',id:'protected-fit',agent:'codex',tool:'Bash',detail:'true',confirm:'click',always:false});
-  await frame(); await new Promise(r=>setTimeout(r,400));
+  await frame(); await new Promise(r=>setTimeout(r,400)); while(apEl.classList.contains('arming')) await new Promise(r=>setTimeout(r,50));   // (#224: buttons wake up 500 ms after the card)
   const approval=[document.body.dataset.focus==='answer',...Array.from(apEl.querySelectorAll('[data-ans]:not([hidden])'),hittable)];
   approvalGone('protected-fit'); return {waiting,approval};`);
 check(protectedTargets.waiting.every(Boolean)&&protectedTargets.approval.length>=3&&protectedTargets.approval.every(Boolean),

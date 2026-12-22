@@ -465,6 +465,193 @@ await ev(`
   check(!r.pw.during.includes("Held disk") && r.pw.queued && r.pw.after.includes("Held disk"), "#216 password prompt: held nudge waits, then shows", r.pw);
 }
 
+// 9. #221: DND, lock and fullscreen hold text silently without quiet:true, survive an hour, and show once released
+{
+  const r = await ev(`
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    const B = document.body.classList;
+    const sit = (o) => onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null, dnd: false, locked: false, fullscreen: false, ...o });
+    const fresh = () => { shush(); agentQ.length = 0; agentCur = null; nudgeQ.clear(); notifyQ.length = 0; if (notifyRow) notifyClear();
+      notifyRow = null; notifyAt = 0; himEl.textContent = ''; remClose(); window.__skew = 0;
+      B.remove('pnl', 'bar', 'appr', 'peek', 'hover', 'calm', 'pw'); hiddenNow = false; busy = false; info.hover = false; muted = false;
+      info.notify_sound = true; info.notify_speak = ['chat']; lastSpokeAt = -1e9;
+      window.__textGo = true; window.__textNo = []; window.__holdText = false; window.__holdSpeech = false; window.__serverMeeting = false;
+      restore(60000, false); resetCounters(); };
+    const say = (from, text) => onEvent({ t: 'agent_say', from, name: from, turn: 'fit221-' + text, text, kind: 'short' });
+    const nudge = (o) => onEvent({ t: 'nudge', speak: true, wait: 600, ...o });
+    const sound = () => window.__speechChecks + window.__sayFetches + window.__ttsFetches + window.__oscStarts + window.__bufStarts + window.__audioPlays;
+    const out = { during: {}, pre: {}, replay: {}, ntf: {}, nudgeDuring: {}, nudgePre: {}, controls: {} };
+
+    for (const hold of ['dnd', 'locked', 'fullscreen']) {
+      fresh(); sit({ [hold]: true });
+      say('codex', hold + ' old'); say('codex', hold + ' new');
+      await wait(600);
+      const during = himEl.textContent, q1 = agentQ.length;
+      window.__skew += 3600000;
+      await wait(350);
+      const duringLate = himEl.textContent, q2 = agentQ.length;
+      sit();
+      await wait(900);
+      const after = himEl.textContent, shows = window.__heldShows;
+      await wait(500);
+      out.during[hold] = { during, q1, duringLate, q2, after, shows, shows2: window.__heldShows, sound: sound() };
+
+      fresh(); sit(); busy = true;
+      say('claude', hold + ' pre1'); say('claude', hold + ' pre2');
+      sit({ [hold]: true });
+      const queue = agentQ.map(x => x.text + ':' + x.quiet);
+      busy = false;
+      await wait(600);
+      const preDuring = himEl.textContent;
+      window.__skew += 3600000;
+      sit();
+      await wait(900);
+      out.pre[hold] = { queue, during: preDuring, after: himEl.textContent, shows: window.__heldShows, sound: sound() };
+
+      fresh(); sit({ [hold]: true });
+      const turn = 'fit221-rep-' + hold;
+      agentLog.push({ from: 'agy', name: 'agy', turn, text: 'Replay ' + hold, kind: 'short', at: performance.now(), quiet: false });
+      const btn = document.createElement('button'); btn.dataset.areplay = turn; setEl.appendChild(btn); btn.click(); btn.remove();
+      await wait(600);
+      const repDuring = himEl.textContent, repQ = agentQ.map(x => x.text + ':' + x.quiet);
+      sit();
+      await wait(900);
+      out.replay[hold] = { during: repDuring, queue: repQ, after: himEl.textContent, shows: window.__heldShows, sound: sound() };
+    }
+
+    // overlapping display holds: DND -> DND+locked -> locked -> fullscreen -> clear
+    fresh(); sit({ dnd: true });
+    say('claude', 'Overlap old'); say('claude', 'Overlap new');
+    sit({ dnd: true, locked: true }); await wait(400); const s1 = himEl.textContent;
+    sit({ locked: true }); await wait(600); const s2 = himEl.textContent;
+    sit({ fullscreen: true }); await wait(600); const s3 = himEl.textContent;
+    window.__skew += 3600000;
+    sit(); await wait(900);
+    const sAfter = himEl.textContent, sShows = window.__heldShows;
+    await wait(500);
+    out.overlap = { during: [s1, s2, s3], after: sAfter, shows: sShows, shows2: window.__heldShows, sound: sound() };
+
+    // overlapping meeting + locked: waits while locked, then shows silently while meeting continues (#216 preserved)
+    fresh(); sit({ meeting: true, quiet: 'meeting', locked: true });
+    say('codex', 'Meet plus lock');
+    await wait(600);
+    const mlDuring = himEl.textContent, mlQ = agentQ.length;
+    sit({ meeting: true, quiet: 'meeting' });
+    await wait(900);
+    out.meetLock = { during: mlDuring, q: mlQ, after: himEl.textContent, shows: window.__heldShows, sound: sound() };
+
+    // notifications arriving before and during DND/fullscreen drain silently after release
+    fresh(); sit(); busy = true;
+    onEvent({ t: 'notify', key: 'pre-dnd', category: 'chat', app: 'Fixture', summary: 'Pre DND note' });
+    sit({ dnd: true });
+    onEvent({ t: 'notify', key: 'in-dnd', category: 'chat', app: 'Fixture', summary: 'In DND note' });
+    sit(); busy = false;
+    notifyAt = 0; notifyDrain(performance.now()); const n1 = himEl.textContent;
+    notifyAt = 0; notifyDrain(performance.now()); const n2 = himEl.textContent;
+    out.ntf.dnd = { n1, n2, sound: sound() };
+
+    // a replay during a hold never replaces a newer, unseen summary from the same agent
+    fresh(); sit({ dnd: true });
+    agentPush({ from: 'codex', name: 'Codex', turn: 't-new', text: 'Newer unseen', kind: 'short', at: performance.now(), quiet: true });
+    agentPush({ from: 'codex', name: 'Codex', turn: 't-old', text: 'Older replayed', kind: 'short', at: performance.now() + 1, quiet: true, retryAt: 0, replay: true }, true);
+    out.replayKeep = agentQ.map(x => x.text); sit();
+
+    fresh(); sit({ fullscreen: true });
+    onEvent({ t: 'notify', key: 'in-fs', category: 'chat', app: 'Fixture', summary: 'In FS note' });
+    await wait(200); const fsDuring = himEl.textContent;
+    sit(); notifyAt = 0; notifyDrain(performance.now());
+    out.ntf.fullscreen = { during: fsDuring, after: himEl.textContent, sound: sound() };
+
+    // nudges (keep:true, no held:true) arriving during and before each display hold survive an hour and show silently
+    for (const hold of ['dnd', 'locked', 'fullscreen']) {
+      fresh(); sit({ [hold]: true });
+      nudge({ kind: 'break', id: 41, text: hold + ' keep', keep: true });
+      const ndDuring = himEl.textContent, ndQ = nudgeQ.has('break');
+      window.__skew += 3600000;
+      nudgeDrain(performance.now());
+      const ndLate = himEl.textContent, ndQLate = nudgeQ.has('break');
+      sit(); notifyAt = 0; nudgeDrain(performance.now());
+      out.nudgeDuring[hold] = { during: ndDuring, q: ndQ, late: ndLate, qLate: ndQLate, after: himEl.textContent, chip: !remEl.hidden, sound: sound() + window.__karaCalls.length };
+
+      fresh(); sit(); notifyAt = performance.now() + 1e9;
+      nudge({ kind: 'water', id: 42, text: hold + ' prekeep', keep: true });
+      sit({ [hold]: true });
+      window.__skew += 3600000;
+      sit(); notifyAt = 0; nudgeDrain(performance.now());
+      out.nudgePre[hold] = { after: himEl.textContent, chip: !remEl.hidden, sound: sound() + window.__karaCalls.length };
+    }
+
+    // controls: a finite-wait nudge (no keep) still expires; an expired workout never shows
+    fresh(); sit({ dnd: true });
+    nudge({ kind: 'cpu', text: 'Finite during', wait: 60 });
+    window.__skew += 61000; sit(); notifyAt = 0; nudgeDrain(performance.now());
+    out.controls.finiteDuring = { shown: himEl.textContent, q: nudgeQ.size, sound: sound() + window.__karaCalls.length };
+
+    fresh(); sit(); notifyAt = performance.now() + 1e9;
+    nudge({ kind: 'cpu', text: 'Finite pre', wait: 60 });
+    sit({ locked: true });
+    window.__skew += 61000; sit(); notifyAt = 0; nudgeDrain(performance.now());
+    out.controls.finitePre = { shown: himEl.textContent, q: nudgeQ.size, sound: sound() + window.__karaCalls.length };
+
+    fresh(); sit({ dnd: true });
+    nudge({ kind: 'workout', id: 43, text: 'Workout during', wait: 60 });
+    window.__skew += 61000; sit(); notifyAt = 0; nudgeDrain(performance.now());
+    out.controls.workoutDuring = { shown: himEl.textContent, chip: !remEl.hidden, q: nudgeQ.size, sound: sound() + window.__karaCalls.length };
+
+    fresh(); sit(); notifyAt = performance.now() + 1e9;
+    nudge({ kind: 'workout', id: 44, text: 'Workout pre', wait: 60 });
+    sit({ fullscreen: true });
+    window.__skew += 61000; sit(); notifyAt = 0; nudgeDrain(performance.now());
+    out.controls.workoutPre = { shown: himEl.textContent, chip: !remEl.hidden, q: nudgeQ.size, sound: sound() + window.__karaCalls.length };
+
+    fresh(); sit();
+    return out;
+  `);
+
+  for (const hold of ['dnd', 'locked', 'fullscreen']) {
+    const d = r.during[hold];
+    check(d.during === '' && d.q1 === 1 && d.duringLate === '' && d.q2 === 1, `#221 ${hold} during: unmarked summaries wait silently past an hour, newest per agent`, d);
+    check(d.after.includes(hold + ' new') && !d.after.includes(hold + ' old') && d.shows === 1 && d.shows2 === 1 && d.sound === 0,
+      `#221 ${hold} release: newest summary shows once silently, replaced one never`, d);
+
+    const p = r.pre[hold];
+    eq(p.queue, [hold + ' pre2:true'], `#221 ${hold} edge: pre-hold summaries convert to quiet, newest per agent`);
+    check(p.during === '' && p.after.includes(hold + ' pre2') && !p.after.includes(hold + ' pre1') && p.shows === 1 && p.sound === 0,
+      `#221 ${hold} pre-hold: waits through hold, then shows once silently`, p);
+
+    const rep = r.replay[hold];
+    eq(rep.queue, ['Replay ' + hold + ':true'], `#221 ${hold} replay: marked silent on click`);
+    check(rep.during === '' && rep.after.includes('Replay ' + hold) && rep.shows === 1 && rep.sound === 0,
+      `#221 ${hold} replay: waits through hold, then shows once silently`, rep);
+
+    const nd = r.nudgeDuring[hold];
+    check(nd.during === '' && nd.q && nd.late === '' && nd.qLate && nd.after.includes(hold + ' keep') && nd.chip && nd.sound === 0,
+      `#221 ${hold} nudge during: keep nudge survives an hour and shows silently with chip`, nd);
+
+    const np = r.nudgePre[hold];
+    check(np.after.includes(hold + ' prekeep') && np.chip && np.sound === 0,
+      `#221 ${hold} nudge pre-hold: keep nudge survives an hour and shows silently with chip`, np);
+  }
+  check(r.overlap.during.every(x => x === '') && r.overlap.after.includes('Overlap new') && !r.overlap.after.includes('Overlap old')
+    && r.overlap.shows === 1 && r.overlap.shows2 === 1 && r.overlap.sound === 0,
+    "#221 overlapping holds: silent until last clears, newest appears once silently", r.overlap);
+  check(r.meetLock.during === '' && r.meetLock.q === 1 && r.meetLock.after.includes('Meet plus lock') && r.meetLock.shows === 1 && r.meetLock.sound === 0,
+    "#221 meeting + lock: waits while locked, shows silently when unlocked while meeting continues", r.meetLock);
+  check(r.replayKeep.includes('Newer unseen') && r.replayKeep.includes('Older replayed'), "#221 a replay during a hold keeps the newer unseen summary", r.replayKeep);
+  check(r.ntf.dnd.n1.includes('Pre DND note') && r.ntf.dnd.n2.includes('In DND note') && r.ntf.dnd.sound === 0,
+    "#221 DND notifications: pre- and during-DND rows drain silently after release", r.ntf.dnd);
+  check(r.ntf.fullscreen.during === '' && r.ntf.fullscreen.after.includes('In FS note') && r.ntf.fullscreen.sound === 0,
+    "#221 fullscreen notification: waits while fullscreen, drains silently after release", r.ntf.fullscreen);
+  check(r.controls.finiteDuring.shown === '' && r.controls.finiteDuring.q === 0 && r.controls.finiteDuring.sound === 0,
+    "#221 control: finite-wait nudge during hold still expires", r.controls.finiteDuring);
+  check(r.controls.finitePre.shown === '' && r.controls.finitePre.q === 0 && r.controls.finitePre.sound === 0,
+    "#221 control: finite-wait nudge queued before hold still expires", r.controls.finitePre);
+  check(r.controls.workoutDuring.shown === '' && !r.controls.workoutDuring.chip && r.controls.workoutDuring.q === 0 && r.controls.workoutDuring.sound === 0,
+    "#221 control: expired workout nudge during hold never shows", r.controls.workoutDuring);
+  check(r.controls.workoutPre.shown === '' && !r.controls.workoutPre.chip && r.controls.workoutPre.q === 0 && r.controls.workoutPre.sound === 0,
+    "#221 control: expired workout nudge queued before hold never shows", r.controls.workoutPre);
+}
+
 ws.close();
 console.log(fails.length ? `FAIL ${fails.length} (${fails.join("; ")})` : "PASS");
 process.exit(fails.length ? 1 : 0);

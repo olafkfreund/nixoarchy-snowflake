@@ -8,8 +8,9 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 ---
 
 > **Nixi mode.** This build talks to the agent only through nixi's bridge. Features that would bypass nixi's rules are
-> off: trust/root modes, model picker, updates, history, memory, projects, whole-screen screenshots and live view. They are left out
-> of this guide. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
+> off: trust/root modes, model picker, updates, history, projects, whole-screen screenshots and live view. They are left out
+> of this guide. In Nixi mode "remember that …" and the Memory panel's add box save to Nixi's learned facts; listing
+> and forgetting are not available there yet. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
 > Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
@@ -275,6 +276,14 @@ still answers when you ask him something, and “hey Nixi” is paused.
 ### Quiet in meetings and calls
 
 He goes quiet on his own whenever any of four signals is active: Meeting Mode is on, a MeetingAI recording is running (even if paused), a calendar meeting is in progress (when calendar awareness is on), or a phone or HFP call is active. Only sound stops — his replies, notifications, reminders and the summaries your coding agents send all still show as text while the meeting or call lasts, one at a time, and none of them is spoken, then or afterwards. Under do-not-disturb, a locked screen or a fullscreen app they wait, as before. The chip shows `Quiet: meeting`, `Quiet: recording`, or `Quiet: call`. The wake word ("Hey Nixi") pauses while you are in a meeting or call, though push-to-talk still works. For a meeting nothing detects automatically, turn Meeting Mode on by hand and it stays on until you turn it off. No **Desktop companion** opt-in is needed for any of this.
+
+**Do not disturb, a locked screen and fullscreen.** These hold things back too. A summary
+an agent finishes or a reminder waits while any of them is on and shows as text, quietly,
+once the last one ends; nothing held is spoken or chimes later, and held reminders don't
+expire while they wait. Notification rows still show during do-not-disturb, without
+sound, and wait until fullscreen ends. On a locked screen nothing shows at all.
+WhatsApp and missed-call cards wait until fullscreen ends; locking the screen clears
+pending WhatsApp cards.
 
 ## Your phone
 
