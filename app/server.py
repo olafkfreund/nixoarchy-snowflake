@@ -2129,7 +2129,7 @@ _AGENT_TURN = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,63}")
 
 
 def agent_say_ready(frm):
-    """{speak: True}, {speak: True, held} (meeting or call: write it, show it as text only, never speak it),
+    """{speak: True}, {speak: True, held} (write it for silent display),
     or {speak: False, reason} when the summary needn't even be written."""
     if frm not in AGENT_NAMES:
         return {"speak": False, "reason": "bad-agent"}
@@ -2137,22 +2137,26 @@ def agent_say_ready(frm):
         return {"speak": False, "reason": "muted-agent"}
     if Wake.asleep:
         return {"speak": False, "reason": "hidden"}
+    reason = held_reason()
+    return {"speak": True, "held": reason} if reason else {"speak": True}
+
+
+def held_reason():
     if Ambient.dnd:
-        return {"speak": False, "reason": "dnd"}
+        return "dnd"
     if CFG.get("proactive"):
         locked, full = Ambient.locked, Ambient.fullscreen
-    else:                                                     # Ambient reads the desk only with proactive on: ask Hyprland once
-        w = Desk.ask("j/activewindow")
-        locked, full = Desk.locked(), isinstance(w, dict) and Desk.is_full(w)
+    else:
+        locked, full = Desk.locked(), Desk.fullscreen_now()
     if locked:
-        return {"speak": False, "reason": "locked"}
+        return "locked"
     if full:
-        return {"speak": False, "reason": "fullscreen"}
-    if Ambient.meeting:                                       # (after DND, lock and fullscreen: those still refuse, #216)
-        return {"speak": True, "held": "meeting"}
+        return "fullscreen"
+    if Ambient.meeting:
+        return "meeting"
     if Ambient.phone_call:
-        return {"speak": True, "held": "call"}
-    return {"speak": True}
+        return "call"
+    return None
 
 
 def agent_say_accept(b):
@@ -2173,6 +2177,7 @@ def agent_say_accept(b):
     ev = {"from": b["from"], "name": name, "turn": b["turn"], "text": text, "kind": b["kind"]}
     if r.get("held"):
         ev["quiet"] = True                                    # text only on the page: never spoken, then or later
+        ev["hold"] = r["held"]
     BUS.pub(t="agent_say", **ev)
     return {"accepted": True}
 
@@ -2935,7 +2940,7 @@ class Ambient:
             cls.cpu_hot = cls.cpu_hot and load >= .7 * cores
         cls.ram_low = False if frac is None else frac < .10 or (cls.ram_low and frac <= .25)
         IdleWatch.ensure(t)
-        res = Desk.locked() if on or CFG.get("whatsapp_on") or IdleWatch.alive() else False
+        res = Desk.locked()
         locked = cls.locked if res is None else res                  # (no answer: no change)
         if locked and not cls.lock_since:
             cls.lock_since = t
@@ -2946,8 +2951,8 @@ class Ambient:
         cls.presence_tick(t, locked)
         if locked and lock_changed and CFG.get("whatsapp_on"):
             wa_clear()
-        if CFG.get("phone_on"):                          # (the phone's own lock edge: tracked even with proactive off)
-            plocked = locked if on else bool(Desk.locked())
+        if CFG.get("phone_on"):
+            plocked = locked if on else bool(res)
             if plocked and not cls.phone_locked:
                 phone_call_lock()
             cls.phone_locked = plocked
@@ -2955,7 +2960,7 @@ class Ambient:
                 (not Call.visible() and (Phone.call_active or Hfp.any_call()) and Desk.locked() is False):
             Call.sync()                                      # (clears on lock and brings it back on unlock, proactive or not)
         cls.machine(t, proc)
-        cls.fullscreen = on and Desk.fullscreen
+        cls.fullscreen = Desk.fullscreen_now()
         cls.coding = bool(on and CFG.get("look_coding") and Desk.coding_since and t - Desk.coding_since >= 60)
         gate = on and CFG.get("look_weather") and CFG.get("ambient_weather")
         if gate:
@@ -3034,8 +3039,12 @@ class Ambient:
                 cls.followed = (cur[0], hash(cur[3])) if cur else None
         cls.finish_digest(digest_key)
         cls.music, cls.video = music, video
-        if cls.situation() != before:
-            BUS.pub(t="situation", **cls.situation())
+        after = cls.situation()
+        if any(after[k] and not before[k] for k in ("dnd", "locked", "fullscreen")):
+            with Nudge.lock:
+                Nudge.hold_for_quiet()
+        if after != before:
+            BUS.pub(t="situation", **after)
         Beat.sync()
 
     @classmethod
@@ -3425,24 +3434,25 @@ class Nudge:
     was_hot = was_low = False
     quipped = {}                                              # last value each look quip fired for
     coding_offered = 0.0                                      # the coding_since a coding quip was offered for
-    default_ttl = set()                                       # kinds waiting on the default 600 s deadline: a meeting lifts it (#216)
-    held = set()                                              # kinds held by a meeting or call: text only on the page, even after it
+    default_ttl = set()                                       # kinds whose default deadline a hold can lift
+    held = set()                                              # kinds that stay silent after the hold ends
 
     @classmethod
     def offer(cls, kind, text, spoken, t=None, until="default", peer=None):
         t = time.monotonic() if t is None else t
         deadline = (None if kind in ("break", "water") else t + 600) if until == "default" else until
         with cls.lock:
+            held = bool(held_reason())
             cls.pending.pop(kind, None)                       # newest wins
             (cls.default_ttl.add if until == "default" else cls.default_ttl.discard)(kind)
-            (cls.held.add if quiet() else cls.held.discard)(kind)
-            if quiet() and until == "default":
-                deadline = None                               # held by a meeting or call: no expiry while it lasts (#216)
-            cls.pending[kind] = (text, spoken and not quiet(), deadline, peer)
+            (cls.held.add if held else cls.held.discard)(kind)
+            if held and until == "default":
+                deadline = None
+            cls.pending[kind] = (text, spoken and not held, deadline, peer)
 
     @classmethod
     def hold_for_quiet(cls):
-        """A meeting or call: nothing pending speaks, and nothing on the default deadline expires. Call with cls.lock held."""
+        """Keep pending nudges silent and lift default deadlines. Call with cls.lock held."""
         for kind, v in list(cls.pending.items()):
             cls.pending[kind] = (v[0], False, None if kind in cls.default_ttl else v[2]) + tuple(v[3:])
             cls.held.add(kind)
@@ -3631,8 +3641,8 @@ class Nudge:
             cls.pending.pop("host", None)
         if "news" in cls.pending and not Ambient.news_ok():            # switched off, or the plugin gone, while it waited
             cls.pending.pop("news", None)
-        if quiet():
-            cls.hold_for_quiet()                                       # (before the stale sweep: a tick can beat quiet_edge)
+        if held_reason():
+            cls.hold_for_quiet()                                       # a tick can beat the hold edge
         for k in [k for k, v in cls.pending.items() if v[2] is not None and t > v[2]]:
             del cls.pending[k]                                      # gone stale while it waited
             if k == "workout":
@@ -3654,14 +3664,15 @@ class Nudge:
         cls.last_visual = cls.last_kind[kind] = t
         if kind == "break" and kind in cls.skip_cool:
             cls.active_since = t
-        speak = bool(spoken) and not Ambient.meeting and not Ambient.phone_call and (cls.last_speech is None or t - cls.last_speech >= 600)
+        held = bool(held_reason()) or kind in cls.held
+        speak = bool(spoken) and not held and (cls.last_speech is None or t - cls.last_speech >= 600)
         if speak:
             cls.last_speech = t
         event = dict(t="nudge", kind=kind, text=text, speak=speak, wait=None if deadline is None else max(0, deadline - t))
         if kind in cls.default_ttl:
-            event["keep"] = True                                       # (the page lifts its wait when a meeting starts)
-        if quiet() or kind in cls.held:
-            event["held"] = True                                       # text only, even if the page hasn't seen the meeting, or it ended
+            event["keep"] = True                                       # the page may lift the default wait
+        if held:
+            event["held"] = True
         cls.held.discard(kind)
         if kind in ("break", "water", "workout"):
             event["id"] = cls.next_id
@@ -4587,7 +4598,7 @@ class Icons:
 
 class Desk:
     """What Hyprland says about the desktop (#133b): fullscreen, the last workspace switch, when anything last happened, and
-    whether the session is locked. Window titles and classes are dropped in the parser. Read only for those who opted in."""
+    whether the session is locked. Only proactive mode subscribes to desktop events."""
     fullscreen = False
     last_switch = last_event = 0.0                            # monotonic
     coding_since = 0.0                                        # a coder window has had focus since then (0: none); the class is never kept
@@ -4627,6 +4638,13 @@ class Desk:
             return bool(int(w.get("fullscreen") or 0) & 2)
         except (TypeError, ValueError):
             return False
+
+    @classmethod
+    def fullscreen_now(cls):
+        if CFG.get("proactive"):
+            return cls.fullscreen
+        w = cls.ask("j/activewindow")
+        return isinstance(w, dict) and cls.is_full(w)
 
     @classmethod
     def on_event(cls, line):
@@ -9494,7 +9512,8 @@ def wa_poll_once(seq):
 def wa_show_pending():
     cur = STAGES.current()
     drafting = cur and cur.get("kind") in ("phone_draft", "phone_missed", "phone_note_draft", "wa_thread", "wa_draft", "wa_file", "wa_summary", "wa_new")
-    if drafting or Desk.locked() is not False or Ambient.meeting or phone_meeting_now() or Ambient.dnd or Ambient.phone_call or Phone.call_active or Hfp.any_call() or Call.visible():
+    if (drafting or Desk.locked() is not False or Ambient.meeting or phone_meeting_now() or Ambient.dnd
+            or Ambient.phone_call or Phone.call_active or Hfp.any_call() or Call.visible() or Desk.fullscreen_now()):
         return False
     trust = stage_trust()
     with WA_LOCK:
@@ -10022,7 +10041,8 @@ def phone_tick():
                    if key not in PHONE_SHOWN and item.get("not_before", 0) <= time.monotonic()]
     cur = STAGES.current()
     drafting = bool(cur and cur.get("kind") in ("phone_draft", "phone_missed", "phone_note_draft", "wa_draft", "wa_file"))   # (a draft or a missed-call card on screen waits)
-    if waiting and not drafting and Desk.locked() is False and not (Ambient.meeting or Ambient.dnd or Ambient.phone_call):   # (never over a draft being written)
+    if (waiting and not drafting and Desk.locked() is False
+            and not (Ambient.meeting or Ambient.dnd or Ambient.phone_call or Desk.fullscreen_now())):
         key, item = waiting[0]
         if BRIDGED and stages_on():
             page = STAGES.put({"v": 1, "kind": "phone_missed", "title": lang.t("phone.missed", name=item["name"]),
@@ -13282,9 +13302,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/agent-say/check":          # full token only: this agent still may speak, and `agent-say held` exits 0; anything else is stop
                 b = json.loads(self._body() or b"{}")
                 r = agent_say_ready(b.get("from")) if isinstance(b, dict) else {"speak": False}
-                if isinstance(b, dict) and b.get("text") is True:   # held text only: today's refusals, never speech (#216)
-                    return self._json({"go": bool(r["speak"])})
-                if r.get("held"):                                # (a meeting or call never speaks: the page shows it as text)
+                held = r.get("held")
+                if isinstance(b, dict) and b.get("text") is True:
+                    return self._json({"go": bool(r["speak"]) and held in (None, "meeting", "call")})
+                if held:
                     return self._json({"go": False, "held": True})
                 return self._json({"go": bool(r["speak"]) and agent_say_run(["held"], 3)})
             if p == "/api/agent-say/more":           # full token only

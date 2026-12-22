@@ -214,11 +214,6 @@ class AgentEndpointsTest(_ServerEnv):
             self.assertEqual(s.agent_say_ready("claude"), {"speak": True, "held": "meeting"})     # written, shown as text (#216)
         with mock.patch.object(s.Ambient, "phone_call", True):
             self.assertEqual(s.agent_say_ready("claude"), {"speak": True, "held": "call"})
-        for cue, reason in (("dnd", "dnd"), ("locked", "locked"), ("fullscreen", "fullscreen")):   # still refused, meeting or not
-            for meeting in (False, True):
-                with mock.patch.dict(s.CFG, {"proactive": True}), mock.patch.object(s.Ambient, cue, True), \
-                        mock.patch.object(s.Ambient, "meeting", meeting):
-                    self.assertEqual(s.agent_say_ready("claude"), {"speak": False, "reason": reason}, (cue, meeting))
         with mock.patch.object(s.Ambient, "meeting", True), mock.patch.object(s.Wake, "asleep", True):
             self.assertEqual(s.agent_say_ready("claude")["reason"], "hidden")
         self.assertFalse(s.agent_say_ready("x")["speak"])
@@ -246,9 +241,33 @@ class AgentEndpointsTest(_ServerEnv):
             with mock.patch.object(s.Ambient, cue, True):
                 self.assertEqual(self.post("/api/agent-say", self.body())[0], {"accepted": True}, cue)
             self.assertIs(self.events[-1]["quiet"], True, cue)
-        with mock.patch.dict(s.CFG, {"proactive": True}), mock.patch.object(s.Ambient, "meeting", True), \
-                mock.patch.object(s.Ambient, "dnd", True):
-            self.assertEqual(self.post("/api/agent-say", self.body())[0]["reason"], "dnd")
+
+    def test_display_holds(self):
+        s = self.server
+        for dnd, locked, fullscreen, meeting, proactive, reason in (
+                (True, True, True, False, True, "dnd"),
+                (False, True, True, True, True, "locked"),
+                (False, False, True, False, True, "fullscreen"),
+                (False, False, True, True, False, "fullscreen")):
+            with mock.patch.dict(s.CFG, {"proactive": proactive}), mock.patch.multiple(
+                    s.Ambient, dnd=dnd, locked=locked, fullscreen=fullscreen and proactive, meeting=meeting), \
+                    mock.patch.object(s.Desk, "locked", return_value=locked), \
+                    mock.patch.object(s.Desk, "ask", return_value={"fullscreen": 2 if fullscreen else 0}), \
+                    mock.patch.object(s, "agent_say_run") as run:
+                with self.subTest(reason=reason, proactive=proactive, check="ready"):
+                    self.assertEqual(self.post("/api/agent-say/ready", {"from": "claude"})[0],
+                                     {"speak": True, "held": reason})
+                with self.subTest(reason=reason, proactive=proactive, check="accept"):
+                    self.assertEqual(self.post("/api/agent-say", self.body())[0], {"accepted": True})
+                    self.assertIs(self.events[-1]["quiet"], True)
+                    self.assertEqual(self.events[-1]["hold"], reason)
+                with self.subTest(reason=reason, proactive=proactive, check="speech"):
+                    self.assertEqual(self.post("/api/agent-say/check", {"from": "claude"})[0],
+                                     {"go": False, "held": True})
+                with self.subTest(reason=reason, proactive=proactive, check="text"):
+                    self.assertEqual(self.post("/api/agent-say/check", {"from": "claude", "text": True})[0],
+                                     {"go": False})
+                run.assert_not_called()
 
     def test_bad_input_and_secret(self):
         for kw in ({"from": "bob"}, {"kind": "long"}, {"turn": "../x"}, {"turn": 5}, {"name": 5},
