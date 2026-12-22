@@ -19,7 +19,7 @@ BROWSER = shutil.which("chromium") or shutil.which("chromium-browser")
 @unittest.skipUnless(shutil.which("node") and BROWSER, "needs node and chromium")
 class ActionSearch(unittest.TestCase):
     def test_local_search_and_dispatch(self):
-        with tempfile.TemporaryDirectory(prefix="nixi-action-search-") as root:
+        with tempfile.TemporaryDirectory(prefix="nixi-action-search-", ignore_cleanup_errors=True) as root:   # Chromium helpers can outlive it (#230)
             home = Path(root)
             config = home / ".config/nixi-companion"
             config.mkdir(parents=True)
