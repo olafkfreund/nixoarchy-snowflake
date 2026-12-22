@@ -159,6 +159,7 @@ None yet.
 - 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_notify_fit.py test_inbox.py` → passed
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py test_situation.py test_whatsapp.py test_phone.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` with all new tests on 7208780 → 1/8 files passed (test_inbox.py is preservation only)
 - 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py test_situation.py test_whatsapp.py test_phone.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` with both halves merged → 8/8 files passed, twice
+- 6: docs/GUIDE.md
 - O1: tests/test_agent_voice.py
 - O1: tests/meeting_quiet_fit.mjs
 - O2: tests/meeting_quiet_fit.mjs
