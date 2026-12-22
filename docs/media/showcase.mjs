@@ -30,7 +30,7 @@ async function record(name, ms, during) {
   const dir = `${scenes}/${name}-frames`; rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   const got = [];
   onFrame = p => { const f = `${dir}/${String(got.length).padStart(5, "0")}.png`; writeFileSync(f, Buffer.from(p.data, "base64")); got.push([f, p.metadata.timestamp]); };
-  await send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+  await send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: W * 2, maxHeight: H * 2 });   // the 2x pixels, not the 1x default
   const t0 = Date.now(); if (during) await during(); const left = ms - (Date.now() - t0); if (left > 0) await sleep(left);
   await send("Page.stopScreencast"); onFrame = null;
   if (got.length < 2) { console.error(`${name}: no frames`); process.exit(1); }
@@ -63,7 +63,7 @@ for (const c of ["moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "e
   await need(`return BODY===CHARACTERS[${JSON.stringify(c)}] && document.querySelector("#body>path.ball").getAttribute("d")===CHARACTERS[${JSON.stringify(c)}].ball`, `character ${c}`); await sleep(2500); await shot(`char-${c}`, 320);
 }
 
-await view();
+await view(); await sleep(800);   // the new size reaches the page before the first scene records
 const layout = () => ev("window.nixiLayout(0,0); return 1");
 // 1. faces: all twelve, then a few moods and skins
 await record("faces", 9000, async () => {
