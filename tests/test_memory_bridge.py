@@ -125,6 +125,14 @@ class MemoryBridgeTest(_ServerEnv):
         self.bridge.send.assert_not_called()
         self.assert_lock_free()
 
+    def test_state_memory_count(self):
+        s = self.server
+        s.MEM_PATH.write_text(json.dumps([{"id": "1", "text": self.fact}]))
+        with mock.patch.object(s.quick, "projects", return_value={}):
+            self.assertEqual(s.state_info()["memory_count"], 0)
+            with mock.patch.object(s, "BRIDGED", False):
+                self.assertEqual(s.state_info()["memory_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

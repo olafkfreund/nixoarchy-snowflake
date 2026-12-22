@@ -31,7 +31,8 @@ await ev(`setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{i
   const t0=tick; tick=(x,b)=>{ __ticks.push([x,!!b]); return t0(x,b); };
   return 1`);
 const card = (extra = "") => ev(`onEvent(Object.assign({t:'approve',id:'a1',agent:'codex',tool:'Bash',project:'proj',detail:${JSON.stringify("uname -r\n" + "x".repeat(160))},say:'Codex wants to run a command',confirm:'click',always:false},${extra||"{}"})); return 1`);
-const click = async sel => { const r = await ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
+const click = async sel => { if (sel.startsWith("#appr")) await waitFor("!apEl.classList.contains('arming')");   // (#224: the card ignores clicks for 500 ms)
+  const r = await ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2]`);
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: r[0], y: r[1], button: "left", clickCount: 1 }); };
 const calls = () => ev("return __calls.splice(0)");
 
@@ -53,8 +54,8 @@ check(await ev("return __native.includes('kbd:release')"), "closing typing relea
 
 // 1. the card: head line, fits the window, no always, terminal button
 await card(); await waitFor("pendingAppr");
-const g = await ev(`const r=apEl.getBoundingClientRect(); return {q:$('#apQ').textContent, l:r.left, t:r.top, r:r.right, b:r.bottom, vw:innerWidth, vh:innerHeight, wx:cardWant[0], wy:cardWant[1], al:apEl.querySelector('[data-ans="always"]').offsetParent===null, term:$('#apTerm').offsetParent!==null}`);
-check(g.q === "Codex · proj wants to run", "head line names the agent and project", g.q);
+const g = await ev(`const r=apEl.getBoundingClientRect(); return {q:$('#apQ').textContent, who:$('#apWho').textContent, l:r.left, t:r.top, r:r.right, b:r.bottom, vw:innerWidth, vh:innerHeight, wx:cardWant[0], wy:cardWant[1], al:apEl.querySelector('[data-ans="always"]').offsetParent===null, term:$('#apTerm').offsetParent!==null}`);
+check(g.q === "Can I run this?" && g.who === "Codex · proj", "the card asks, and names the agent and project under it (#224)", g.q + " / " + g.who);
 check(g.l >= 0 && g.t >= 0 && g.r <= 340 + g.wx + 1 && g.b <= 460 + g.wy + 1, "the card fits the window it asks for", JSON.stringify(g));
 check(g.al && g.term, "no always button, terminal button shown");
 
