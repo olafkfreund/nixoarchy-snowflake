@@ -29,6 +29,7 @@ files:
   - tests/test_whatsapp.py
   - tests/test_phone.py
   - tests/test_inbox.py
+  - tests/test_situation.py
   - tests/meeting_quiet_fit.mjs
   - tests/test_meeting_quiet_fit.py   # only if new cases need a longer timeout
   - tests/notify_fit.mjs
@@ -58,7 +59,7 @@ Approved decisions (intent and spec 2026-12-22, owner pre-approval 2026-12-21):
 | O1 a summary finished during DND, lock or fullscreen shows as text once the last hold ends; newest per agent | `tests/test_agent_voice.py`, `tests/meeting_quiet_fit.mjs` | pre-merge |
 | O2 nothing queued during any hold is spoken, voiced or chimes, during or after | `tests/meeting_quiet_fit.mjs` sound counts | pre-merge |
 | O3 a default-lifetime nudge survives the hold; replacement and workout window still apply | `tests/test_nudge.py`, `tests/meeting_quiet_fit.mjs` fake clock | pre-merge |
-| O4 on a locked screen no delegated row is shown or marked seen; a showing one is removed | `tests/notify_fit.mjs`, `tests/test_inbox.py` | pre-merge |
+| O4 on a locked screen no delegated row or mail pop-out is shown or marked seen; one already showing is removed with no further seen post | `tests/notify_fit.mjs`, `tests/test_inbox.py` | pre-merge |
 | O5 WhatsApp and missed-call cards wait through fullscreen, show once after; lock still discards WhatsApp | `tests/test_whatsapp.py`, `tests/test_phone.py` | pre-merge |
 
 ## Steps
@@ -77,15 +78,25 @@ Approved decisions (intent and spec 2026-12-22, owner pre-approval 2026-12-21):
    Skills: none
 2. `app/server.py` nudges: where holding uses `quiet()` (offer ~3361, stale sweep ~3559,
    publication ~3586) use `held_reason()`; a held default nudge keeps no deadline; same-kind
-   replacement and workout windows unchanged. → verify by `run_tests.py test_nudge.py`
-   (hold entry and release between ticks, past 600 s, replacement, workout expiry), red first.
+   replacement and workout windows unchanged. Also run the existing edge conversion
+   (`app/server.py` 10459-10466, today reached only from meeting/call changes at 10632-10639)
+   on display-hold entry, from the situation change at ~2959-2961, so a nudge pending when a
+   hold starts and ends between two `Nudge._tick` calls is still converted. → verify by
+   `run_tests.py test_nudge.py` (hold entry and release with no tick between, past 600 s,
+   replacement, workout expiry), red first.
    Deps: 1. Traps: as step 1. Skills: none
 3. `app/server.py` `wa_show_pending` (9408) and missed-call staging (~9939): return before
    taking from the queue while fullscreen (live lookup when proactive is off, as in step 1);
    lock still calls `wa_clear()` (~2871). Publish lock and fullscreen changes to the page with
-   proactive off (sampling ~2861 is proactive-only) so steps 4-5 see them. → verify by
-   `run_tests.py test_whatsapp.py test_phone.py` (pending through fullscreen, one card after,
-   none after fullscreen → lock → unlock), red first.
+   proactive off (lock sampling ~2861, fullscreen assignment ~2881 forced false with proactive
+   off, publication ~2960-2961) so steps 4-5 see them. → verify by `run_tests.py
+   test_situation.py test_whatsapp.py test_phone.py`: drive `Ambient.sense()` with proactive
+   off and assert the published `situation` lock and fullscreen fields on entry and release,
+   including lock with WhatsApp off (reconcile the proactive-off fullscreen assertion at
+   `tests/test_situation.py` 238-249); WhatsApp: seed a pending sender during fullscreen, drive
+   the real lock edge (not `wa_clear()` from the test) and assert `WA_PENDING` is empty while
+   still locked, then no WhatsApp card after unlock; missed calls: pending through
+   fullscreen, exactly one card after. Red first.
    Deps: 1. Traps: as step 1; do not weaken `wa_clear()`. Skills: none
 4. `app/static/index.html`: add `heldNow()` (= `quietSound()` || `SIT.dnd` || `SIT.locked`
    || `SIT.fullscreen`) next to `quietShow()` (3911); use it to mark arrivals silent at the
@@ -93,16 +104,24 @@ Approved decisions (intent and spec 2026-12-22, owner pre-approval 2026-12-21):
    situation handler (~3926-3932) update every `SIT` field before comparing old and new, so
    conversion sees lock and fullscreen; held default nudges get `until=Infinity` only for
    `keep`; silent held items show as text at the existing pace once `!dnd && !locked &&
-   !fullscreen`. → verify by `run_tests.py test_meeting_quiet_fit.py` (new cases: each hold,
-   overlapping holds, replay, a fake hour; zero speech, TTS and sound starts through release),
-   red first.
+   !fullscreen`. → verify by `run_tests.py test_meeting_quiet_fit.py`, red first: arrivals
+   **without** `quiet:true` (the page must mark them) before and during each display hold and
+   overlapping holds; no caption while any display hold is on; after the last clears and a
+   fake hour, the newest same-agent summary appears exactly once and the replaced one never;
+   replay; zero speech, TTS and sound starts through release. Controls: a finite-wait nudge
+   still expires and an expired workout never shows. (The harness intercepts `/check` at
+   `tests/meeting_quiet_fit.mjs` 61-75, so this runs without the server steps.)
    Deps: none (page cases fake the situation events). Traps: page tests use headless Chromium
    with `--disable-gpu` via `tests/_browser.py`; never a desktop browser.
    Skills: none
 5. `app/static/index.html` `notifyIn` (3991) and `notifyDrain` (4001): while `SIT.locked`
    do nothing before any row change or `seen` post; on lock, remove a showing delegated row
-   unseen. → verify by `run_tests.py test_notify_fit.py test_inbox.py` (ordinary, same-key,
-   burst, already-queued rows across a lock edge: no row, zero `/seen`), red first.
+   and the mail pop-out, and cancel a pending pop-out reveal (`mailPop`, 4022-4042, reveals
+   60 ms after `notifyRow=null`). → verify by `run_tests.py test_notify_fit.py test_inbox.py`,
+   red first: rows that arrive while locked (ordinary, same-key, burst, already queued) show
+   nothing and post zero `/seen`, and the shell fallback gets them; a row or envelope showing
+   before lock disappears on lock with no **further** `/seen` post (it was already seen); a
+   pending reveal at the lock edge never shows.
    Deps: 4. Traps: as step 4. Skills: none
 6. `docs/GUIDE.md`: one paragraph where #216 describes quiet in meetings: DND, lock and
    fullscreen hold text too and it shows quietly afterwards. → verify by reading.
@@ -129,3 +148,10 @@ None yet.
 ## Evidence
 
 ## Review triage
+- codex-plan r1: 6 findings
+- codex-plan r1 F1 [blocker] a nudge pending across a hold that starts and ends between ticks keeps its deadline => fixed (plan/2026-12-22-221-held-text-holds.md step 2)
+- codex-plan r1 F2 [blocker] card tests pass without the page receiving lock or fullscreen; test the published situation => fixed (plan/2026-12-22-221-held-text-holds.md step 3, tests/test_situation.py)
+- codex-plan r1 F3 [blocker] zero sound counts also pass when a summary is dropped; require visible delivery and unmarked arrivals => fixed (plan/2026-12-22-221-held-text-holds.md step 4)
+- codex-plan r1 F4 [blocker] the mail pop-out shows outside notifyRow and reveals 60 ms later => fixed (plan/2026-12-22-221-held-text-holds.md step 5)
+- codex-plan r1 F5 [blocker] a row shown before lock was already seen; check no further post => fixed (plan/2026-12-22-221-held-text-holds.md step 5, O4)
+- codex-plan r1 F6 [blocker] no card after unlock does not prove the sender was erased => fixed (plan/2026-12-22-221-held-text-holds.md step 3)
