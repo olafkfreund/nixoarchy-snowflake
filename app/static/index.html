@@ -5500,15 +5500,15 @@ panelEl.addEventListener('click',async e=>{
     const del=e.target.closest('[data-del]');
     if(del){ await post('/api/memory',{op:'del',id:del.dataset.del}); return openPanel('memory'); }
     if(e.target.closest('#memAdd')){
-      const v=$('#memNew').value.trim();
-      if(v){
-        const r=await post('/api/memory',{op:'add',text:v});
-        if(info.bridge){
-          const j=await r.json().catch(()=>({})), st=$('#memStatus');
-          if(j.error){ if(st){ st.style.color='var(--tred,#e06c75)'; st.textContent=j.error; } poke('sad',1100); }
-          else if(j.added){ if(st){ st.style.color='#8d8d8d'; st.textContent='Saved.'; } $('#memNew').value=''; poke('wink',1100); }
-        } else { poke('wink',1100); openPanel('memory'); }
-      }
+      const inp=$('#memNew'), btn=$('#memAdd'), st=$('#memStatus'), v=inp.value.trim();
+      if(!v||btn.disabled) return;
+      if(info.bridge){
+        btn.disabled=true; st.textContent='';   // one save at a time: a second would race the first through the bridge
+        let j=null; try{ j=await (await post('/api/memory',{op:'add',text:v})).json(); }catch(e){}
+        btn.disabled=false;
+        if(j&&j.added){ st.style.color='#8d8d8d'; st.textContent='Saved.'; if(inp.value.trim()===v) inp.value=''; poke('wink',1100); }
+        else { st.style.color='var(--tred,#e06c75)'; st.textContent=(j&&j.error)||"Couldn't confirm that was saved — try again."; poke('sad',1100); }
+      } else { await post('/api/memory',{op:'add',text:v}); poke('wink',1100); openPanel('memory'); }
     }
   } else if(panelKind==='actions'){
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }

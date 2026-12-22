@@ -20,12 +20,12 @@ const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT
 const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
 
 await ev(`
-  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true}; window.__memStatus=200;
+  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true}; window.__memStatus=200; window.__memDelay=0; window.__memThrow=false; window.__memRaw=null;
   sfx=n=>{}; enqueue=()=>{}; say=m=>{ __said.push(String(m)); }; poke=(m,ms)=>{ __pokes.push([m,ms]); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
     if(/\\/api\\/quick/.test(s)) return new Response('{}');
-    if(/\\/api\\/memory/.test(s)){ __mem.push(body); return new Response(JSON.stringify(__memReply), {status:__memStatus}); }
+    if(/\\/api\\/memory/.test(s)){ __mem.push(body); if(__memDelay) await new Promise(r=>setTimeout(r,__memDelay)); if(__memThrow) throw new TypeError('network'); return new Response(__memRaw??JSON.stringify(__memReply), {status:__memStatus}); }
     if(/\\/api\\/ask/.test(s)){ __ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep flags under test
     const j=await r.json(); return new Response(JSON.stringify({...j,bridge:info.bridge,memory_count:info.memory_count})); };
@@ -112,10 +112,12 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
       await new Promise(r=>setTimeout(r,50));
       return {
         lists: __mem.filter(b=>b.op==='list').length,
+        adds: __mem.filter(b=>b.op==='add').map(b=>b.text),
         pokes: __pokes.map(p=>p[0]),
         body: document.querySelector('#pBody')?.textContent || ""
       };`);
     eq(r.lists, 0, `bridged add (${status}): makes no list request`);
+    eq(r.adds, [text], `bridged add (${status}): sends exactly one add with the note`);
     eq(r.pokes, [wantPoke], `bridged add (${status}): pokes ${wantPoke}`);
     check(r.body.includes(wantMsg), `bridged add (${status}): shows "${wantMsg}"`, r.body);
   }
@@ -130,10 +132,33 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
     document.querySelector('#memNew').value="I use Nix";
     document.querySelector('#memAdd').click();
     await new Promise(r=>setTimeout(r,50));
-    return { first, listsAfter: __mem.filter(b=>b.op==='list').length, bodyAfter: document.querySelector('#pBody')?.textContent || "" };`);
+    return { first, adds: __mem.filter(b=>b.op==='add').map(b=>b.text), listsAfter: __mem.filter(b=>b.op==='list').length, bodyAfter: document.querySelector('#pBody')?.textContent || "" };`);
   eq(r.first.said, ["I have 1 note — here they are."], 'not bridged: "what do you remember?" says count');
   check(r.first.lists >= 1 && r.first.body.includes("I use Vim"), 'not bridged: panel lists seeded note', r.first);
   check(r.listsAfter >= 1 && r.bodyAfter.includes("I use Nix"), 'not bridged: add-box save refreshes list', r);
+  eq(r.adds, ["I use Nix"], 'not bridged: the add box sends exactly one add with the note');
+}
+
+// 10. bridged: a save that fails or can't be read says so and keeps the draft; one save at a time; a late reply keeps a newer draft
+{
+  const run = (setup, text, between="") => ev(`reset(true, {added:true}, 3); await send("what do you remember?"); await new Promise(r=>setTimeout(r,50));
+    __mem.length=0; __pokes.length=0; __memThrow=false; __memRaw=null; __memDelay=0; ${setup}
+    document.querySelector('#memNew').value=${JSON.stringify(text)};
+    document.querySelector('#memAdd').click(); ${between}
+    await new Promise(r=>setTimeout(r,(__memDelay||0)+80));
+    return { adds: __mem.filter(b=>b.op==='add').length, pokes: __pokes.map(p=>p[0]),
+      draft: document.querySelector('#memNew')?.value, status: document.querySelector('#memStatus')?.textContent || "" };`);
+  for (const [name, setup] of [["a network failure", "__memThrow=true;"], ["an unreadable reply", "__memRaw='<html>oops';"]]) {
+    const r = await run(setup + " document.querySelector('#memStatus').textContent='Saved.';", "I use Thunderbird");
+    check(!r.status.includes("Saved.") && /confirm/i.test(r.status), `bridged add, ${name}: says it couldn't confirm the save`, r);
+    eq(r.draft, "I use Thunderbird", `bridged add, ${name}: keeps the draft`);
+    eq(r.pokes, ["sad"], `bridged add, ${name}: pokes sad`);
+  }
+  let r = await run("__memDelay=150;", "I use Thunderbird", "document.querySelector('#memAdd').click();");
+  eq(r.adds, 1, "bridged add: a second click while saving sends nothing");
+  r = await run("__memDelay=150;", "I use Thunderbird", "document.querySelector('#memNew').value='and Firefox';");
+  eq(r.draft, "and Firefox", "bridged add: a late success keeps a newer draft");
+  check(r.status.includes("Saved."), "bridged add: the late success still confirms", r);
 }
 
 ws.close();

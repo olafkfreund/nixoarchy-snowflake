@@ -110,6 +110,11 @@ Revert the PR.
 
 ## Deviations
 
+- Step 1 (codex-diff r1): the bridged add box allows one save at a time, says when a save
+  can't be confirmed (network failure, unreadable reply) and keeps the draft, and a late
+  success clears the box only if it still holds the saved text. The tests assert the add
+  request's text, and one existing case called `reset()` with count and status swapped
+  (an invalid status 3); fixed.
 - Step 1: the panel's error line uses the theme's `var(--tred,#e06c75)` (the terminal stage's red), not a new colour.
 
 ## Evidence
@@ -120,6 +125,8 @@ Revert the PR.
 - O2: tests/remember_fit.mjs
 - O3: tests/remember_fit.mjs
 - O4: tests/test_memory_bridge.py
+- 1 red: `nix develop .#ci -c python3 -B tests/test_remember_fit.py` with the codex-diff r1 cases on ee3688a → failed: a network failure or unreadable reply did not say so, a second click sent 2 saves, a late success cleared a newer draft
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py test_memory_bridge.py` after the codex-diff r1 fixes → 2/2 files passed, 3 of 3 runs
 
 ## Review triage
 - codex-plan r1: 4 findings
@@ -127,3 +134,8 @@ Revert the PR.
 - codex-plan r1 F2 [blocker] no standalone case exercises the changed panel paths => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
 - codex-plan r1 F3 the Settings entry is already hidden in Nixi mode; test the MEM_SHOW path, not the badge => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
 - codex-plan r1 F4 docs/GUIDE.md says memory is off in Nixi mode => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
+- codex-diff r1: 4 findings
+- codex-diff r1 F1 [blocker] a network failure or unreadable reply could leave "Saved." showing => fixed (app/static/index.html)
+- codex-diff r1 F2 [blocker] a double click sends two saves => fixed (app/static/index.html)
+- codex-diff r1 F3 [blocker] a late success clears a newer draft => fixed (app/static/index.html)
+- codex-diff r1 F4 the tests don't check the add request's text => fixed (tests/remember_fit.mjs)
