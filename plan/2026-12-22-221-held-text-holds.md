@@ -147,6 +147,26 @@ None yet.
 
 ## Evidence
 
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py` with the new tests on 7208780 → failed (test_display_holds: ready, accept and speech checks for DND, meeting plus lock and fullscreen, proactive on and off)
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py` → passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_nudge.py` on 7208780 → failed (a display hold between ticks keeps the pending nudge silent; newest kept, workout expires)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_nudge.py` → passed
+- 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_situation.py test_whatsapp.py test_phone.py` on 7208780 → failed (display holds published with proactive off; WhatsApp and missed calls wait for fullscreen; lock discards WhatsApp queued during fullscreen)
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_situation.py test_whatsapp.py test_phone.py` → passed
+- 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` on 7208780 → failed (#221 display-hold cases)
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_meeting_quiet_fit.py` → passed
+- 5 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_notify_fit.py` on 7208780 → failed (9 lock cases: rows, same-key, burst, queued, showing row, card and mail pop-out, pending reveal)
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_notify_fit.py test_inbox.py` → passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py test_situation.py test_whatsapp.py test_phone.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` with all new tests on 7208780 → 1/8 files passed (test_inbox.py is preservation only)
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_voice.py test_nudge.py test_situation.py test_whatsapp.py test_phone.py test_meeting_quiet_fit.py test_notify_fit.py test_inbox.py` with both halves merged → 8/8 files passed, twice
+- O1: tests/test_agent_voice.py
+- O1: tests/meeting_quiet_fit.mjs
+- O2: tests/meeting_quiet_fit.mjs
+- O3: tests/test_nudge.py
+- O4: tests/notify_fit.mjs
+- O5: tests/test_whatsapp.py
+- O5: tests/test_phone.py
+
 ## Review triage
 - codex-plan r1: 6 findings
 - codex-plan r1 F1 [blocker] a nudge pending across a hold that starts and ends between ticks keeps its deadline => fixed (plan/2026-12-22-221-held-text-holds.md step 2)

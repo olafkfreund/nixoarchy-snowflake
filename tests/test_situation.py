@@ -244,10 +244,20 @@ class SituationTest(_ServerEnv):
             self.assertFalse(S.Inbox.want())
             S.Ambient.sense()
             self.assertTrue(S.Ambient.fullscreen)
-            S.CFG["proactive"] = False
-            S.Ambient.sense()
-            self.assertFalse(S.Ambient.fullscreen)
 
+    def test_display_holds_publish_with_proactive_off(self):
+        S = self.server
+        S.CFG.update(proactive=False, whatsapp_on=False)
+        with mock.patch.object(S.BUS, "pub") as pub, mock.patch.object(S.Desk, "ask") as ask:
+            for t, locked, fullscreen in ((1000, True, False), (1001, False, False),
+                                          (1002, False, True), (1003, False, False)):
+                with self.subTest(locked=locked, fullscreen=fullscreen, t=t):
+                    pub.reset_mock()
+                    self.lock.return_value = locked
+                    ask.return_value = {"fullscreen": 2 if fullscreen else 0}
+                    S.Ambient.sense(mono=t)
+                    events = [c.kwargs for c in pub.call_args_list if c.kwargs.get("t") == "situation"]
+                    self.assertEqual([(e["locked"], e["fullscreen"]) for e in events], [(locked, fullscreen)])
 
     def test_track_counts_changes_of_the_followed_player_only(self):
         S = self.server

@@ -366,6 +366,129 @@ check(rem.expired&&JSON.stringify(rem.thirty)==='{"id":23,"act":"snooze","minute
     {sound:[],prop:null,row:'override'},{sound:[],prop:null,row:'override'},{sound:['chat'],prop:'chat',row:'override'}],
     "per-app overrides follow local/shared/default precedence, respect quiet and leave notification rows reachable"); }
 
+// 11. #221: while locked, delegated rows neither show nor post /seen; lock clears showing row, mail pop-out and pending reveal
+{
+  const r = await ev(`
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    const settle = () => wait(15);   // post() awaits the token microtask before hitting fetch
+    const sit = (o) => onEvent({ t: 'situation', meeting: false, phone_call: false, quiet: null, dnd: false, locked: false, fullscreen: false, ...o });
+    const seenKeys = () => window.__posts.filter(p => p.u.includes('/seen')).map(p => p.b.key);
+    const mailCls = () => ['on', 'open', 'up'].filter(c => $('#mailPop').classList.contains(c));
+    const out = {};
+
+    // ordinary, mail and card rows arriving while locked: nothing shown, zero /seen
+    reset(); sit({ locked: true });
+    notifyIn(N('lk-ord', 'chat', { app: 'slack', summary: 'Ann', body: 'secret' }));
+    notifyIn(N('lk-mail', 'mail', { app: 'thunderbird', source: 'thunderbird', summary: 'Private mail' }));
+    notifyIn(C('lk-card'));
+    await wait(200);
+    out.lockedArrivals = { row: notifyRow, q: notifyQ.length, txt: himEl.textContent, card: !!document.querySelector('#him .ncard'),
+      mail: mailCls(), seen: seenKeys(), sfx: [...window.__sfx], say: [...window.__say] };
+
+    // same-key update while locked (with a connected row): no row mutation, zero /seen
+    reset(); sit();
+    notifyIn(N('lk-same', 'chat', { app: 'slack', summary: 'Before' }));
+    await settle(); window.__posts.length = 0; SIT.locked = true;
+    notifyIn(N('lk-same', 'chat', { app: 'slack', summary: 'Mutated' }));
+    await settle();
+    out.lockedSameKey = { txt: notifyRow && notifyRow.span.textContent, seen: seenKeys() };
+
+    // burst 3rd message while locked (with a connected row): no row rewrite, zero /seen
+    reset(); sit(); const sl = { app: 'slack', source: 'slack' };
+    notifyIn(N('lk-b1', 'chat', { ...sl, summary: 'A' }));
+    notifyIn(N('lk-b2', 'chat', { ...sl, summary: 'B' }));
+    await settle(); window.__posts.length = 0; SIT.locked = true;
+    notifyIn(N('lk-b3', 'chat', { ...sl, summary: 'C' }));
+    await settle();
+    out.lockedBurst = { key: notifyRow && notifyRow.key, txt: notifyRow && notifyRow.span.textContent, seen: seenKeys() };
+
+    // burst 3 messages all arriving while locked: nothing shown, zero /seen
+    reset(); sit({ locked: true });
+    notifyIn(N('lk-ba', 'chat', { ...sl, summary: 'A' }));
+    notifyIn(N('lk-bb', 'chat', { ...sl, summary: 'B' }));
+    notifyIn(N('lk-bc', 'chat', { ...sl, summary: 'C' }));
+    await settle();
+    out.lockedBurstAll = { row: notifyRow, q: notifyQ.length, txt: himEl.textContent, seen: seenKeys() };
+
+    // already-queued row does not drain or post /seen while locked
+    reset(); sit();
+    notifyIn(N('lk-q0', 'chat', { ...sl, summary: 'First' }));
+    notifyIn(N('lk-q1', 'chat', { ...sl, summary: 'Queued' }));
+    await settle(); window.__posts.length = 0;
+    sit({ locked: true });
+    notifyAt = 0; notifyDrain(performance.now());
+    await wait(150);
+    out.lockedQueued = { row: notifyRow, txt: himEl.textContent, seen: seenKeys() };
+
+    // a showing text row disappears on lock with no further /seen post
+    reset(); sit();
+    notifyIn(N('lk-show', 'chat', { ...sl, summary: 'Visible row' }));
+    await settle();
+    const rowBefore = { key: notifyRow && notifyRow.key, txt: himEl.textContent, seen: seenKeys().length };
+    sit({ locked: true });
+    await settle();
+    out.clearRow = { before: rowBefore, row: notifyRow, txt: himEl.textContent, off: cap.classList.contains('off'),
+      ntf: cap.classList.contains('ntf'), furtherSeen: seenKeys().length - rowBefore.seen };
+
+    // a showing rich card disappears on lock with no further /seen post
+    reset(); sit();
+    notifyIn(C('lk-showc'));
+    await settle();
+    const cardBefore = { card: !!document.querySelector('#him .ncard'), seen: seenKeys().length };
+    sit({ locked: true });
+    await settle();
+    out.clearCard = { before: cardBefore, row: notifyRow, card: !!document.querySelector('#him .ncard'),
+      txt: himEl.textContent, furtherSeen: seenKeys().length - cardBefore.seen };
+
+    // a showing mail pop-out disappears on lock with no further /seen post
+    reset(); sit();
+    notifyIn(N('lk-env', 'mail', { app: 'thunderbird', source: 'thunderbird', summary: 'Secret subject' }));
+    await wait(850);
+    const envBefore = { cls: mailCls(), seen: seenKeys().length };
+    sit({ locked: true });
+    const envNow = mailCls();
+    await wait(500);
+    out.clearMail = { before: envBefore, now: envNow, later: mailCls(), furtherSeen: seenKeys().length - envBefore.seen };
+
+    // a pending mail pop-out reveal (within the 60 ms window) at the lock edge never shows
+    reset(); sit();
+    notifyIn(N('lk-pend', 'mail', { app: 'thunderbird', source: 'thunderbird', summary: 'Almost shown' }));
+    await settle();
+    const pendPending = mailCls().length === 0 && mailT.length > 0;
+    const pendSeen0 = seenKeys().length;
+    sit({ locked: true });
+    let everOn = false;
+    for (let i = 0; i < 45; i++) {
+      await wait(20);
+      if (mailCls().length) everOn = true;
+    }
+    out.cancelMail = { pending: pendPending, everOn, later: mailCls(), furtherSeen: seenKeys().length - pendSeen0 };
+
+    reset(); sit();
+    return out;
+  `);
+
+  eq(r.lockedArrivals, { row: null, q: 0, txt: '', card: false, mail: [], seen: [], sfx: [], say: [] },
+    "#221 locked arrivals (ordinary, mail, card): nothing shown, zero /seen");
+  check(r.lockedSameKey.txt.includes('Before') && !r.lockedSameKey.txt.includes('Mutated') && r.lockedSameKey.seen.length === 0,
+    "#221 locked same-key update: no row change and zero /seen", r.lockedSameKey);
+  check(r.lockedBurst.key === 'lk-b1' && !r.lockedBurst.txt.includes('3 new') && r.lockedBurst.seen.length === 0,
+    "#221 locked burst over showing row: no row rewrite and zero /seen", r.lockedBurst);
+  eq(r.lockedBurstAll, { row: null, q: 0, txt: '', seen: [] }, "#221 locked burst arrivals: nothing shown, zero /seen");
+  eq(r.lockedQueued, { row: null, txt: '', seen: [] }, "#221 locked already-queued row: does not drain, zero /seen");
+  check(r.clearRow.before.key === 'lk-show' && r.clearRow.before.txt.includes('Visible row') && r.clearRow.before.seen === 1
+    && r.clearRow.row === null && r.clearRow.txt === '' && r.clearRow.off && !r.clearRow.ntf && r.clearRow.furtherSeen === 0,
+    "#221 showing text row disappears on lock with no further /seen post", r.clearRow);
+  check(r.clearCard.before.card && r.clearCard.before.seen === 1 && r.clearCard.row === null && !r.clearCard.card
+    && r.clearCard.txt === '' && r.clearCard.furtherSeen === 0,
+    "#221 showing card disappears on lock with no further /seen post", r.clearCard);
+  check(r.clearMail.before.cls.includes('on') && r.clearMail.now.length === 0 && r.clearMail.later.length === 0
+    && r.clearMail.furtherSeen === 0,
+    "#221 showing mail pop-out disappears on lock with no further /seen post", r.clearMail);
+  eq(r.cancelMail, { pending: true, everOn: false, later: [], furtherSeen: 0 },
+    "#221 pending mail pop-out reveal cancelled at lock edge never shows");
+}
+
 if (fails.length) { console.log(`${fails.length} check(s) failed`); process.exit(1); }
 console.log(`notify fit: ${checks} checks, 0 failed`);
 process.exit(0);

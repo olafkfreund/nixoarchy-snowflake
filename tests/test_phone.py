@@ -895,6 +895,32 @@ class Calls(_Phone4):
             s.phone_tick()
         self.assertEqual(s.STAGES.current()["kind"], "phone_missed")
 
+    def test_missed_call_waits_for_fullscreen_to_end(self):
+        s = self.server
+        s.PHONE_MISSED.clear()
+        s.PHONE_SHOWN.clear()
+        self.addCleanup(s.PHONE_SHOWN.clear)
+        self.addCleanup(s.PHONE_MISSED.clear)
+        s.STAGES.clear()
+        self.addCleanup(s.STAGES.clear)
+        self.phone._devices = [dev("pixel", "Pixel", can=("sms",))]
+        rec = self.phone._devices[0]["missedCall"] = {"caller": "Anna", "number": "123", "at": 3}
+        key = ("missed", "pixel", 3)
+        with mock.patch.dict(s.CFG, {"proactive": False}), mock.patch.object(s, "BRIDGED", True), \
+                mock.patch.object(s, "stages_on", return_value=True), mock.patch.object(s.Desk, "ask") as ask:
+            ask.return_value = {"fullscreen": 2}
+            s.phone_on_missed(key, rec)
+            self.assertIn(key, s.PHONE_MISSED)
+            self.assertIsNone(s.STAGES.current())
+            ask.return_value = {"fullscreen": 0}
+            s.phone_tick()
+            self.assertEqual(s.STAGES.current()["kind"], "phone_missed")
+            self.assertNotIn(key, s.PHONE_MISSED)
+            s.STAGES.clear()
+            s.phone_tick()
+        cards = [c for c in s.BUS.pub.call_args_list if c.kwargs.get("kind") == "phone_missed"]
+        self.assertEqual(len(cards), 1)
+
 
 class CallRecords(_FluxCase, _PhoneEnv):
     """The real client with the server's callbacks: what is announced, over a socket."""

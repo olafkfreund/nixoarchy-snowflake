@@ -450,6 +450,45 @@ class WhatsAppServer(unittest.TestCase):
         self.s.STAGES.close()
         self.assertTrue(self.s.wa_show_pending())
 
+    def test_whatsapp_waits_for_fullscreen_to_end(self):
+        s = self.s
+        for proactive in (True, False):
+            with self.subTest(proactive=proactive), mock.patch.dict(s.CFG, {"proactive": proactive}), \
+                    mock.patch.object(s.Desk, "fullscreen", proactive), mock.patch.object(s.Desk, "ask") as ask:
+                s.STAGES.clear()
+                queued = (s.WA_GEN, "1@s.whatsapp.net", "One")
+                s.WA_PENDING.append(queued)
+                ask.return_value = {"fullscreen": 2}
+                self.assertFalse(s.wa_show_pending())
+                self.assertEqual(list(s.WA_PENDING), [queued])
+                self.assertIsNone(s.STAGES.current())
+                s.Desk.fullscreen = False
+                ask.return_value = {"fullscreen": 0}
+                self.assertTrue(s.wa_show_pending())
+                self.assertEqual(s.STAGES.current()["kind"], "wa_new")
+                self.assertFalse(s.WA_PENDING)
+                s.STAGES.clear()
+                self.assertFalse(s.wa_show_pending())
+
+    def test_lock_discards_whatsapp_queued_during_fullscreen(self):
+        s = self.s
+        with mock.patch.dict(s.CFG, {"proactive": False}), mock.patch.object(s.Desk, "ask") as ask:
+            ask.return_value = {"fullscreen": 2}
+            s.Ambient.sense(mono=1000)
+            with self.subTest(check="fullscreen entry"):
+                self.assertTrue(s.Ambient.fullscreen)
+            s.WA_PENDING.append((s.WA_GEN, "1@s.whatsapp.net", "One"))
+            s.Desk.locked.return_value = True
+            s.Ambient.sense(mono=1001)
+            self.assertTrue(s.Ambient.locked)
+            self.assertFalse(s.WA_PENDING)
+            ask.return_value = {"fullscreen": 0}
+            s.Desk.locked.return_value = False
+            s.Ambient.sense(mono=1002)
+            self.assertFalse(s.Ambient.locked)
+            self.assertFalse(s.wa_show_pending())
+            self.assertIsNone(s.STAGES.current())
+
     def test_off_removes_staged_file_and_calls_systemctl(self):
         d = self.draft(file=True)
         self.s.wa_stage(d, io.BytesIO(b"abc"), 3, "a.txt")
