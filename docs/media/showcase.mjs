@@ -44,6 +44,7 @@ const shot = async (name, h) => { const r = await send("Page.captureScreenshot",
 async function record(name, ms, during) {
   if (FRAMES) {
     if (!vt) { await send("Emulation.setVirtualTimePolicy", { policy: "pause" }); vt = true; }
+    if (name !== "faces") { await asHero(); await need("return BODY===CHARACTERS.skull", `the skull before ${name}`); }   // the skull in every scene but the faces montage
     frameDir = `${scenes}/${name}-frames`; rmSync(frameDir, { recursive: true, force: true }); mkdirSync(frameDir, { recursive: true }); frameN = 0;
     const want = Math.round(ms / STEP); if (during) await during(); while (frameN < want) await tick();
     const dir = frameDir, n = frameN; frameDir = null;
@@ -91,7 +92,7 @@ for (const c of ["moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "e
 
 await view(); await sleep(800);   // the new size reaches the page before the first scene records
 const HERO = FRAMES ? "skull" : "snowflake";   // revision 2: the skull is the hero of every scene but the montage
-const asHero = () => ev(`setCharacter('${HERO}'); info.reactions=true; info.proactive=true; return 1`);
+const asHero = () => ev(`${FRAMES ? `await setLook({character:'${HERO}'}); ` : ""}setCharacter('${HERO}'); info.reactions=true; info.proactive=true; return 1`);   // saved too: a page-only choice reverts to the server's on the next refresh
 const rx = async id => { const ok = await ev(`info.proactive=true; info.reactions=true; RX_AT={}; if(RX) rxEnd(); return rxPlay('${id}')`);   // a reaction, past its 10-minute rule
   if (!ok) { console.error(`reaction ${id} refused:`, await ev("return JSON.stringify({base:rxBase(),hidden:document.hidden,hiddenNow,fs:SIT.fullscreen,locked:SIT.locked,cls:document.body.className})")); process.exit(1); } };
 await asHero();
