@@ -15,6 +15,7 @@ files:
   - tests/remember_fit.mjs
   - tests/test_remember_fit.py
   - tests/test_memory_bridge.py
+  - docs/GUIDE.md
   - graphify-out/**
 dependencies: []
 ---
@@ -49,8 +50,10 @@ nixi-nixarchy origin/master, 2026-12-22), so listing and forgetting stay out of 
 
 Page only, plus the count. `info.bridge` already tells the page it is in Nixi mode.
 
-- `app/server.py` `/api/info` (~12264): `memory_count` is 0 when `BRIDGED` (the local
-  file is not Nixi mode's memory), so the count badge (`#memCount`, page ~6176) hides.
+- `app/server.py` `state_info()` (~12264, returned by `GET /api/state` ~12318):
+  `memory_count` is 0 when `BRIDGED`, without reading the local file (it is not Nixi
+  mode's memory). In Nixi mode the Settings Memory entry stays hidden (`.nx`, page 110,
+  1312); voice is the entry point.
 - `app/static/index.html` `MEM_SHOW` (~5286): when `info.bridge`, reply "In Nixi mode
   what I remember lives in Nixi's learned facts. Say “remember that …” to add one." and
   open the panel.
@@ -59,6 +62,8 @@ Page only, plus the count. `info.bridge` already tells the page it is in Nixi mo
 - Add box (~5496): read the JSON reply; on `error` show it in the panel (a status line
   under the box) and `poke('sad')`; on `added` show "Saved." and `poke('wink')`. Bridged
   only; the local path keeps reopening the panel.
+- `docs/GUIDE.md` (10-12): in Nixi mode "remember that …" and the panel's add box save to
+  Nixi's learned facts; listing and forgetting are not available there yet.
 
 Rejected: a bridge list/delete API (needs nixi-nixarchy work first, #248's follow-up);
 hiding the panel in Nixi mode (the add box works and is useful).
@@ -76,10 +81,15 @@ Risk: low; text-only change in one mode, covered by page tests.
 ## Steps
 
 1. `app/server.py` ~12264 and `app/static/index.html` ~5286, ~5446-5450, ~5496 as in
-   Design; extend `tests/remember_fit.mjs` with bridged cases for O1-O3 (count the
-   `/api/memory` requests by op; a 400 and a 409 reply each show their error) and a
-   `tests/test_memory_bridge.py` case that `/api/info` reports `memory_count` 0 when
-   bridged. → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py
+   Design; `docs/GUIDE.md` 10-12. Tests, new bridged cases red first on origin/main:
+   `tests/remember_fit.mjs` drives the real `MEM_SHOW` path with a nonzero sentinel
+   `memory_count` and asserts the explanation, a visible add box and zero `list`
+   requests; the add box gets real 400 and 409 statuses (not the harness's default 200)
+   and a success, asserting the visible error or confirmation text after the click.
+   `tests/test_memory_bridge.py`: seed one valid local note, assert standalone
+   `GET /api/state` reports 1, bridged reports 0. O4 preservation cases (pass before and
+   after): standalone, a seeded list, "what do you remember?" says the count and the
+   panel renders the note; an add-box save refreshes the list. → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py
    test_remember_fit.py test_memory_bridge.py`, new cases red first on origin/main.
    Deps: none. Traps: page tests use headless Chromium with `--disable-gpu` via
    `tests/_browser.py`, never a desktop browser; server tests use `nixi_env`, never the
@@ -105,3 +115,8 @@ None yet.
 ## Evidence
 
 ## Review triage
+- codex-plan r1: 4 findings
+- codex-plan r1 F1 [blocker] the count is in state_info/GET /api/state, and a zero assertion passes on old code without a seeded note => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
+- codex-plan r1 F2 [blocker] no standalone case exercises the changed panel paths => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
+- codex-plan r1 F3 the Settings entry is already hidden in Nixi mode; test the MEM_SHOW path, not the badge => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
+- codex-plan r1 F4 docs/GUIDE.md says memory is off in Nixi mode => fixed (plan/2026-12-22-204-memory-nixi-mode.md)
