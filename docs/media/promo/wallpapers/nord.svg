@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs>
+ <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#191c23"/><stop offset="0.55" stop-color="#222730"/><stop offset="1" stop-color="#2e3440"/></linearGradient>
+ <radialGradient id="glow1" cx="0.3" cy="0.35" r="0.55"><stop offset="0" stop-color="#88c0d0" stop-opacity="0.32"/><stop offset="1" stop-color="#88c0d0" stop-opacity="0"/></radialGradient>
+ <radialGradient id="glow2" cx="0.75" cy="0.25" r="0.5"><stop offset="0" stop-color="#b48ead" stop-opacity="0.22"/><stop offset="1" stop-color="#b48ead" stop-opacity="0"/></radialGradient>
+ <linearGradient id="rib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#88c0d0" stop-opacity="0"/><stop offset="0.5" stop-color="#88c0d0" stop-opacity="0.35"/><stop offset="1" stop-color="#b48ead" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1920" height="1080" fill="url(#sky)"/>
+<rect width="1920" height="1080" fill="url(#glow1)"/>
+<rect width="1920" height="1080" fill="url(#glow2)"/>
+<path d="M-50 420 C 400 250, 800 520, 1200 330 S 1800 260, 1980 360 L 1980 400 C 1700 330, 1500 420, 1200 400 S 500 330, -50 480 Z" fill="url(#rib)"/>
+<path d="M-50 330 C 500 200, 900 420, 1350 260 S 1850 220, 1980 280 L 1980 300 C 1800 260, 1500 330, 1300 310 S 600 260, -50 370 Z" fill="url(#rib)" opacity="0.6"/>
+<path d="M0 860 L 160 760 L 290 820 L 470 690 L 640 800 L 820 720 L 1010 830 L 1190 700 L 1380 790 L 1560 730 L 1740 810 L 1920 740 L 1920 1080 L 0 1080 Z" fill="#262b35"/>
+<path d="M0 940 L 220 860 L 420 920 L 640 850 L 900 930 L 1150 860 L 1400 935 L 1650 870 L 1920 920 L 1920 1080 L 0 1080 Z" fill="#1c2028"/>
+</svg>
