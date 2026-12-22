@@ -1880,14 +1880,18 @@ def capture_screen(area):
         return json.loads(result.stdout)
 
     def check(rect):
+        reason = privacy_block()
+        if reason:
+            raise RuntimeError(reason)
         if mail_on_screen():
             raise RuntimeError("mail is visible")
-        if phone_on_screen():
-            raise RuntimeError("phone content is visible")
-        rows, names = privacy.visible(query("clients"), query("monitors"))
+        monitors = query("monitors")
+        rows, names = privacy.visible(query("clients"), monitors)
         reason = privacy.refuse(rect, rows, names)
         if reason:
             raise RuntimeError(reason)
+        addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
+        return addresses, privacy.visible_layers(rect, query("layers"), monitors)
 
     try:
         if area == "window":
@@ -1903,7 +1907,7 @@ def capture_screen(area):
             rect = None
         if not rect or len(rect) != 4 or any(type(n) is not int for n in rect) or min(rect[2:]) <= 0:
             raise RuntimeError("unknown screen area")
-        check(rect)
+        before = check(rect)
         directory = _cams_dir()
         if directory is None:
             raise RuntimeError("private folder unavailable")
@@ -1916,7 +1920,8 @@ def capture_screen(area):
             _run(["grim", "-g", f"{x},{y} {w}x{h}", str(png)]).check_returncode()
             if _shrink(png, strict=True) != jpg or not 0 < jpg.stat().st_size <= CAM_MAX_BYTES:
                 raise RuntimeError("unusable picture")
-            check(rect)
+            if check(rect) != before:
+                raise RuntimeError("screen contents changed")
             return jpg.read_bytes()
         finally:
             png.unlink(missing_ok=True)

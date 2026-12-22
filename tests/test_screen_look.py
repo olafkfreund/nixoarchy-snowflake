@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import datetime
 import io
 import json
 import subprocess
@@ -21,13 +22,16 @@ class ScreenLook(camera._CamBase):
         s = self.server
         self.captures = []
         self.clients = []
+        self.levels = {str(i): [] for i in range(4)}
+        self.layers = {"DP-1": {"levels": self.levels}}
+        self.popup = dict(namespace="mako", x=-799, y=40, w=20, h=20)
         self.selection = b"-800,30 80x70\n"
         self.cancel = False
         self.grim_status = 0
         self.after = lambda: None
         self.payload = camera.TINY_JPEG
         self.rect = (-800, 30, 80, 70)
-        self.client = dict(mapped=True, pinned=False, workspace={"name": "2"}, at=[-790, 40],
+        self.client = dict(address="0x1", initialClass="", initialTitle="", mapped=True, pinned=False, workspace={"name": "2"}, at=[-790, 40],
                            size=[10, 10], title="SECRET_TITLE", **{"class": "bitwarden"})
         def command(argv, **kw):
             data = b""
@@ -42,8 +46,10 @@ class ScreenLook(camera._CamBase):
                 data = json.dumps({"at": self.rect[:2], "size": self.rect[2:], "class": "editor"} if self.rect else {}).encode()
             elif "clients" in argv:
                 data = json.dumps(self.clients).encode()
+            elif "layers" in argv:
+                data = json.dumps(self.layers).encode()
             elif "monitors" in argv:
-                data = b'[{"activeWorkspace":{"name":"2"},"specialWorkspace":{"name":""}}]'
+                data = b'[{"name":"DP-1","activeWorkspace":{"name":"2"},"specialWorkspace":{"name":""}}]'
             else:
                 raise RuntimeError("unknown command")
             return subprocess.CompletedProcess(argv, 0, data, b"SECRET_STDERR")
@@ -59,7 +65,7 @@ class ScreenLook(camera._CamBase):
         s.ST.stopped = False
         self.bridged("true")
 
-    def look(self, area="window", success=False, grabs=0):
+    def look(self, area="window", success=False, grabs=0, event="error"):
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
             events, response = self.ask(dict(prompt="describe", attach=[dict(kind="look", area=area)]))
@@ -76,7 +82,7 @@ class ScreenLook(camera._CamBase):
             self.assertEqual(self.captures, [["-g", "-800,30 80x70"]])
         else:
             self.assertFalse(prompts)
-            self.assertTrue(response or any(e["t"] == "error" for e in events))
+            self.assertTrue(response or any(e["t"] == event for e in events))
         output = str([events, response, errors.getvalue(), self.server.hist_add.call_args_list, self.pub.call_args_list])
         for secret in ("SECRET_TITLE", "SECRET_STDERR", str(self.server._cams_dir()), base64.b64encode(camera.TINY_JPEG).decode()):
             self.assertNotIn(secret, output)
@@ -127,6 +133,62 @@ class ScreenLook(camera._CamBase):
     def test_capture_failure(self):
         self.grim_status = 1
         self.look(grabs=1)
+
+    def test_popup(self):
+        self.levels["3"].append(self.popup)
+        with self.assertRaisesRegex(RuntimeError, "^a notification or overlay$"):
+            self.server.capture_screen("region")
+        self.assertFalse(self.captures)
+
+    def test_late_popup(self):
+        self.after = lambda: self.levels["2"].append(self.popup)
+        self.look(grabs=1)
+
+    def test_popup_elsewhere_and_bar(self):
+        self.levels["2"].extend([dict(self.popup, namespace="waybar"), dict(self.popup, x=0)])
+        self.look(success=True, grabs=1)
+
+    def test_unknown_layers(self):
+        for levels in (None, {"2": []}, {**self.levels, "3": [{}]}):
+            with self.subTest(levels=levels):
+                self.layers = {} if levels is None else {"DP-1": {"levels": levels}}
+                self.look()
+
+    def test_window_replaced(self):
+        self.clients.append({**self.client, "class": "editor"})
+        self.after = lambda: self.clients[0].update(address="0x2")
+        self.look(grabs=1)
+
+    def test_layer_changed(self):
+        self.after = lambda: self.levels["2"].append(dict(self.popup, namespace="waybar"))
+        self.look(grabs=1)
+
+    def test_meeting(self):
+        soon = datetime.datetime.now().astimezone() + datetime.timedelta(seconds=30)
+        with mock.patch.object(self.server.Ambient, "events", [(soon, "meeting", "1")]):
+            self.look()
+
+    def test_call_during_capture(self):
+        self.after = lambda: setattr(self.server.Ambient, "phone_call", True)
+        self.look(grabs=1)
+
+    def test_stop(self):
+        self.after = self.server.stop_proc
+        self.look(grabs=1, event="stopped")
+
+    def test_invalid_turn(self):
+        look = dict(kind="look", area="window")
+        for bridged, follow, attachments in [(True, True, [look]), (False, False, [look]),
+                                              (True, False, [look, dict(kind="camera")])]:
+            with mock.patch.object(self.server, "BRIDGED", bridged):
+                _, response = self.ask(dict(prompt="describe", follow=follow, attach=attachments))
+                self.assertEqual(response["code"], 400)
+        self.assertFalse(self.captures)
+        self.assertFalse(self.bridge_prompts())
+
+    def test_sensitive_region(self):
+        self.clients.append(self.client)
+        self.look("region")
 
     def test_legacy(self):
         with mock.patch.object(self.server, "BRIDGED", False), mock.patch.object(self.server, "run_claude", return_value="done") as agent:

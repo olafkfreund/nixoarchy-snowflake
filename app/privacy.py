@@ -144,6 +144,7 @@ def maskable(area, windows, focus, cursor):
     return sorted(boxes)
 
 
+# Only visible() and the layer check below are local additions to the vendored body.
 def visible(clients, monitors):
     """Normalise compositor data before allowing a rectangle to be captured."""
     if not isinstance(monitors, list) or not monitors or not isinstance(clients, list):
@@ -171,7 +172,33 @@ def visible(clients, monitors):
         x, y = w['at']
         width, height = w['size']
         if (any(type(v) is not int for v in (x, y, width, height)) or min(width, height) <= 0
-                or not all(isinstance(w[k], str) for k in ('class', 'title'))):
+                or not all(isinstance(w[k], str) for k in ('class', 'title', 'initialClass', 'initialTitle', 'address'))
+                or not w['address']):
             raise ValueError('unknown window')
-        rows.append(dict(at=[x, y], size=[width, height], private=kind(w['class'], w['title'])))
+        private = kind(w['class'], w['title']) or kind(w['initialClass'], w['initialTitle'])
+        rows.append(dict(at=[x, y], size=[width, height], address=w['address'], private=private))
     return rows, names
+
+
+def visible_layers(rect, layers, monitors):
+    namespaces = set()
+    if not isinstance(layers, dict) or set(layers) != {m['name'] for m in monitors}:
+        raise ValueError('unknown layers')
+    for output in layers.values():
+        levels = output['levels']
+        if not isinstance(levels, dict) or set(levels) != {'0', '1', '2', '3'}:
+            raise ValueError('unknown layer levels')
+        for level, surfaces in levels.items():
+            if not isinstance(surfaces, list):
+                raise ValueError('unknown layer level')
+            for layer in surfaces:
+                ns = layer['namespace']
+                box = tuple(layer[k] for k in ('x', 'y', 'w', 'h'))
+                if (not isinstance(ns, str) or not ns or any(type(v) is not int for v in box)
+                        or min(box[2:]) <= 0):
+                    raise ValueError('unknown layer')
+                if level in ('2', '3') and overlaps(rect, box):
+                    if ns not in ('waybar', 'nixi-companion', 'nixi-ghost'):
+                        raise RuntimeError('a notification or overlay')
+                    namespaces.add(ns)
+    return namespaces
