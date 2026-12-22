@@ -75,4 +75,8 @@ None yet.
 
 ## Evidence
 
+- 1: `nix develop .#ci -c python3 -B tests/test_code_trail_fit.py` 50 times with 32 `yes` processes on 64 cores → pass=50 fail=0
+- 1 red: the same loop with origin/main's tests/code_trail_fit.mjs, 30 times under the same load → pass=28 fail=2
+- O1: `tests/code_trail_fit.mjs` check (f) uses `evHold(4000)` / `evUntil=0` → 50/50 under load
+
 ## Review triage

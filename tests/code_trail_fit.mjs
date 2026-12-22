@@ -49,9 +49,9 @@ check(await tool("s7", "after no result", "ok") && await settle("after no result
 check(JSON.stringify(await trail()) === JSON.stringify(["✕broken step", "✓after broken", "✓fifth"]), "a step without its result is left out", JSON.stringify(await trail()));
 
 // (f) a card takes focus mid-turn: the sheet steps aside and comes back, and the next step keeps the trail
-await ev("document.body.dataset.focus='answer'; CP.sync(); return 1");
+await ev("evHold(4000); return 1");   // the page's own event focus: a hand-set dataset.focus is undone on the next frame (#239)
 check(await waitFor("!document.querySelector('#code').classList.contains('on')"), "a focused card takes the sheet's place");
-await ev("delete document.body.dataset.focus; CP.sync(); return 1");
+await ev("evUntil=0; return 1");
 check(await waitFor("document.querySelector('#code').classList.contains('on')"), "the sheet comes back after the card");
 check(await tool("s8", "after the card", "ok") && await settle("after the card"), "a step after the card opens");
 check(JSON.stringify(await trail()) === JSON.stringify(["✓after broken", "✓fifth", "✓after no result"]), "the trail survives the card", JSON.stringify(await trail()));
