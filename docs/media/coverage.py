@@ -90,10 +90,12 @@ def write_inventory(sha):
         for i, l in enumerate(lines[after:], after+1):
             if re.search(pat, l): return i
         return 0
-    SPEECH = [("volume|mute|yourself|your voice|percent|louder|quieter|softer|higher|lower|raise|increase|decrease|bby|\\bup\\b|\\bdown\\b", "Volume, music and brightness"), ("bright|dim", "Volume, music and brightness"), ("pause|play|song|skip|previous|playing", "Volume, music and brightness"),
+    SPEECH = [("screen|monitor|come here|over here", "Screens, apps and projects"), ("open|launch", "Screens, apps and projects"),
+              ("lock", "Screens, apps and projects"), ("project|switch to|go to", "Screens, apps and projects"),
+              ("control|revoke|desktop back|stop the agent", "ai-mirror"),
+              ("volume|mute|yourself|your voice|percent|louder|quieter|softer|higher|lower|raise|increase|decrease|\\bby\\b|\\bup\\b|\\bdown\\b", "Volume, music and brightness"),
+              (r"by\\s", "Volume, music and brightness"), ("bright|dim", "Volume, music and brightness"), ("pause|play|song|skip|previous|playing", "Volume, music and brightness"),
               ("timer|remind|left|minute", "Timers, reminders and time"), ("time is|date|what day", "Timers, reminders and time"),
-              ("screen|monitor|come here|over here", "Screens, apps and projects"), ("lock", "Screens, apps and projects"), ("open|launch|start|run", "Screens, apps and projects"),
-              ("project|switch to|go to", "Screens, apps and projects"), ("control|revoke|desktop back|stop the agent", "ai-mirror"),
               ("next|agenda|calendar", "Your day"), ("mail|email|inbox", "Your day"), ("session", "Agents and sessions"), ("nixi|continue|carry on|keep going|hey", "Agents and sessions"),
               ("phone|text|sms|call|dial|ring|when|once|after|soon", "Phone and calls"), ("whatsapp", "WhatsApp")]
     def head_for_quick(p):

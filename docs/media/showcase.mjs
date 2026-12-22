@@ -18,6 +18,8 @@ const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.se
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ev = async js => { const r = await send("Runtime.evaluate", { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true });
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
+// the wording app/privacy.py refuse() returns, for a made-up password manager in the area
+const REFUSAL = "a password manager is visible in that area, so nothing was captured. Capture a specific region that excludes it, or ask the user to close it. This matches on window class and title, so it misses things and it misfires.";
 const W = 720, H = 460;   // every scene: the companion plus room for a card, at 2x
 const view = (w = W, h = H) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: false });
 const need = async (js, what) => { for (let i = 0; i < 20; i++) { if (await ev(js)) return; await sleep(150); }
@@ -117,22 +119,29 @@ await record("day", 12000, async () => {
 await ev(`onEvent(${JSON.stringify({ ...call, phase: "gone" })}); return 1`); await sleep(500);
 // 5. quiet: a meeting puts the tie on; after it, a held summary shows as text
 await record("quiet", 8000, async () => {
-  await ev("onEvent({t:'situation',meeting:true,phone_call:false,quiet:'meeting'}); return 1");
-  await need("return SIT.meeting===true", "meeting quiet"); await sleep(3500);
-  await ev("onEvent({t:'situation',meeting:false,quiet:null}); return 1"); await sleep(300);
+  await ev("info.look_meeting=true; onEvent({t:'situation',meeting:true,phone_call:false,quiet:'meeting'}); return 1");
+  await sleep(3500);   // a look goes on after 3 s of signal
+  await need("return SIT.meeting===true && sitOn.meeting===true && +SIT_P.tie.getAttribute('opacity')>.9", "meeting tie"); await sleep(800);
+  // an agent finishes during the meeting: no sound, the summary shows as text
   await ev("onEvent({t:'attention',kind:'done',name:'Claude',from:'claude',text:'Finished: the date parser fix is pushed.'}); return 1");
+  await need("return document.body.innerText.includes('date parser')", "held summary as text"); await sleep(3500);
+  await ev("onEvent({t:'situation',meeting:false,quiet:null}); info.look_meeting=false; sitOn.meeting=false; return 1");   // the tie comes off for the next scene
 });
 // 6. look: the consent card, a refusal, the SCR tag
 await record("look", 12000, async () => {
   // the camera: a consent card first (who would see the picture), then he looks up
   await ev("onEvent({t:'consent',nonce:'show1',receivers:['Claude'],new:['Claude']}); return 1");
-  await need("return document.getElementById('consentCard').classList.contains('on') && document.getElementById('consentList').textContent.includes('Claude')", "consent card"); await sleep(2500);
+  await need("return document.getElementById('consentCard').classList.contains('on') && document.getElementById('consentList').textContent.includes('Claude')", "consent card"); await sleep(2000);
   await ev("consentCloseDom(); pendingConsent=null; onEvent({t:'saw'}); return 1");
-  await need("return true", "look-up"); await sleep(1800);
-  await ev("info.bridge=true; await send('can you see my screen'); return 1");
-  await need("return __said.some(s=>s.includes('picture of your screen'))", "screen refusal"); await sleep(2500);
+  await need("return transient==='looking' && transientUntil>performance.now()", "look-up"); await sleep(1800);
+  // outside Nixi mode a window look goes to /api/capture; the privacy check refuses (made-up: a password manager)
+  await ev(`info.bridge=false; const f2=window.fetch;
+    window.fetch=async(u,o)=>String(u).includes('/api/capture') ? new Response(JSON.stringify({error:${JSON.stringify(REFUSAL)}}),{status:400}) : f2(u,o);
+    __answer="I couldn't see it: the look was refused because a password manager was in the way. Close it, or pick a region without it.";
+    send('look at this window'); return 1`);
+  await need("return chip.classList.contains('bad') && chip.textContent.includes('password manager')", "privacy refusal"); await sleep(3000);
   // asked to look at a window: the page tags the request SCR while the look is in flight
-  await ev(`window.__scr=false; const f1=window.fetch;
+  await ev(`info.bridge=true; window.__scr=false; const f1=window.fetch;
     window.fetch=async(u,o)=>{ if(String(u).includes('/api/ask')){ const request_id=JSON.parse(o.body).request_id;
         onEvent({t:'saw',kind:'look',request_id}); __scr=[...document.querySelectorAll('g[display="inline"] text')].some(el=>el.textContent==='SCR');
         await new Promise(r=>setTimeout(r,2200)); }

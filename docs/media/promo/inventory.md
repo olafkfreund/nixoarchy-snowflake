@@ -95,7 +95,7 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `quick:4f01a00a` | quick.py:527 | Volume, music and brightness | `(next¦skip)( (song¦track¦one¦this))?¦play the next (song¦track¦one)¦sk…` |
 | `quick:8a79027b` | quick.py:529 | Volume, music and brightness | `(previous¦last¦go back)( (song¦track¦one))?¦play the (previous¦last) (…` |
 | `quick:c1a72ef4` | quick.py:531 | Volume, music and brightness | `what('s¦ is) (this song¦playing¦the song)` |
-| `quick:c44fee1d` | quick.py:535 | Volume, music and brightness | `\bbright(ness¦er)?\b¦\bdimmer\b¦\bdim (the )?screen\b` |
+| `quick:c44fee1d` | quick.py:535 | Screens, apps and projects | `\bbright(ness¦er)?\b¦\bdimmer\b¦\bdim (the )?screen\b` |
 | `quick:86752a28` | quick.py:539 | Volume, music and brightness | `\b(up¦brighter¦raise¦increase¦more)\b` |
 | `quick:88f53bbd` | quick.py:541 | Volume, music and brightness | `\b(down¦dimmer¦dim¦lower¦decrease¦less)\b` |
 | `quick:e6cb8ff0` | quick.py:545 | Timers, reminders and time | `\b(cancel¦stop¦clear)\b.*\btimers?\b¦\b(cancel¦clear)\b.*\breminders?\…` |
@@ -104,10 +104,10 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `quick:5e6f80a3` | quick.py:549 | Timers, reminders and time | `if re.search(r"\b(timer¦remind me¦alarm)\b", t) or re.match(r"^" + NUM…` |
 | `quick:55b0af22` | quick.py:559 | Timers, reminders and time | `(what'?s the ¦what is the )?time( is it)?( now)?¦what time is it( now)…` |
 | `quick:c0262097` | quick.py:561 | Timers, reminders and time | `(what'?s¦what is) (the )?(date¦day)( today)?( is it)?¦what day is (it¦…` |
-| `quick:3d8f3b8f` | quick.py:565 | Volume, music and brightness | `come (here¦over here)¦(move¦go¦jump) (to )?(my ¦the )?(focused¦current…` |
-| `quick:d0ff1e23` | quick.py:567 | Volume, music and brightness | `(?:move¦go¦jump¦switch)(?: over)?(?: to)?(?: the¦ my)? (other¦next¦pre…` |
+| `quick:3d8f3b8f` | quick.py:565 | Screens, apps and projects | `come (here¦over here)¦(move¦go¦jump) (to )?(my ¦the )?(focused¦current…` |
+| `quick:d0ff1e23` | quick.py:567 | Screens, apps and projects | `(?:move¦go¦jump¦switch)(?: over)?(?: to)?(?: the¦ my)? (other¦next¦pre…` |
 | `quick:a5c86090` | quick.py:575 | Screens, apps and projects | `lock (my ¦the )?(screen¦computer¦pc¦laptop¦desktop¦session)( now)?` |
-| `quick:cd0134ca` | quick.py:579 | Volume, music and brightness | `(?:open¦launch¦start¦run)\s+(?:up\s+)?(?:the\s+)?([a-z0-9 .+-]{2,30}?)…` |
+| `quick:cd0134ca` | quick.py:579 | Screens, apps and projects | `(?:open¦launch¦start¦run)\s+(?:up\s+)?(?:the\s+)?([a-z0-9 .+-]{2,30}?)…` |
 | `quick:ce2796c9` | quick.py:580 | Screens, apps and projects | `\b(file¦folder¦project¦repo¦this¦that¦it¦my)\b` |
 | `page:FACE_TAG` | index.html:3779 | Moods and face tags | FACE_TAG |
 | `page:LOOK_RE` | index.html:4918 | Camera and screen look | LOOK_RE |

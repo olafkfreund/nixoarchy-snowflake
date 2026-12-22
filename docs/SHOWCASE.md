@@ -4,11 +4,11 @@ Nixi is a small snowflake that sits on your desktop. You talk to him or type to 
 
 This page walks through what he can do: his faces, the features, the example plugins, how speech works and everything you can say, the ai-mirror desktop control, the keys, and the settings. It is written from the code on `main`. The [Nixi guide](GUIDE.md) has the full setup and troubleshooting, and the [README](../README.md) has the first steps.
 
-**Nixi mode.** Most of this page applies to every build. Where a feature is limited in Nixi mode (the build that talks to the agent only through nixi's bridge), the text says so. The main limits there are: no live view of your screen, no whole-screen pictures, no model picker, no trust modes, and no listing or forgetting of memory by voice.
+**Nixi mode.** Most of this page applies to every build. Where a feature is limited in Nixi mode (the build that talks to the agent only through nixi's bridge), the text says so. The main limits there are: no live view of your screen, no whole-screen pictures, no model picker, none of the companion's own trust or root modes (nixi's Guide and Mechanic apply instead), no switching project folders, and no listing or forgetting of memory by voice.
 
 ## Faces
 
-Nixi is a snowflake by default. You can pick any of twelve characters in Settings → Look → Character (`look.character`). Each has its own picture below. Not every skin or prop fits every character: the Robot, for example, fits none, halo, bow and plugin props.
+Nixi is a snowflake by default. You can pick any of twelve characters in Settings → Look → Character (`look.character`). Each has its own picture below. Not every skin or prop fits every character: the Robot, for example, fits halo, bow, scarf, tie, headphones, shades, glasses and plugin props, but not the crown or the sprout.
 
 ### Characters
 
@@ -153,7 +153,7 @@ Most features have a setting, and the defaults are in the [settings](#settings) 
 - **Hover mode.** He becomes your mouse cursor until you call him. Turn it on from the menu, Settings → Look, `nixi-companion hover`, or `/hover` in the type box.
 - **Idle.** `idle_mode` decides what he does when nothing is going on: stay (`off`), shrink into the nearest edge and peek (`shrink`), or doze.
 - **Step aside and click-through.** `step_aside` slides him out of the way while his card is open. `click_through` lets clicks on the transparent space reach the window behind.
-- **Following focus.** `follow_focus` moves him to whichever monitor has the focused window. You can also say "come here" or "move to the other screen" (see [Volume, music and brightness](#volume-music-and-brightness)).
+- **Following focus.** `follow_focus` moves him to whichever monitor has the focused window. You can also say "come here" or "move to the other screen" (see [Screens, apps and projects](#screens-apps-and-projects)).
 - **Parking.** Drag him anywhere; he remembers the spot.
 
 ### Answers and captions
@@ -261,11 +261,11 @@ After you stop talking, he waits before he sends what you said.
 
 - **Meetings and calls.** He goes quiet on his own when any of four things is on: Meeting Mode, a MeetingAI recording (even paused), a calendar meeting in progress (with calendar awareness on), or a phone or hands-free call. Only sound stops. His replies, notifications, reminders and agent summaries still appear as text.
 - **Do not disturb, a locked screen and fullscreen.** These hold things back. A summary or reminder waits while one of them is on, shows as text, and is not spoken later. Notification rows still show during do-not-disturb, without sound. On a locked screen nothing shows at all.
-- **The camera.** He does not take a picture during a meeting or call, or while phone messages are on screen.
+- **The camera and the screen look.** Neither takes a picture while the screen is locked, during a meeting or call, or while phone messages are on screen. The screen look also refuses while his mail board or a reply draft is up.
 
 ### Things you can say
 
-The examples are English, and each one is a phrase the code recognises. Words in quotes are what you say. Anything not listed here goes to the agent.
+The examples are English, and each one is a phrase the code recognises. Words in quotes are what you say. Most phrases here are handled by Nixi himself; a few (marked) only add a reaction and still go to the agent. Anything not listed here goes to the agent.
 
 #### Volume, music and brightness
 
@@ -273,7 +273,6 @@ The examples are English, and each one is a phrase the code recognises. Words in
 - A volume word about you does not change the volume: "make your voice louder" goes to the agent.
 - **Music** (through the player controls): "pause", "pause for a second", "play", "resume", "next song", "skip this song", "previous song", "go back" and "what's this song?"
 - **Brightness:** "brightness up", "brighter", "dimmer", "dim the screen", "brightness down" and "set brightness to 50".
-- **Opening apps and moving between screens:** the inventory sorts these commands under this heading, so they are here too. "open firefox" or "launch the terminal" opens an installed app. "come here" and "move to my focused screen" bring him to the screen you are on. "move to the other screen" and "go to the left screen" move him to another monitor. Opening an app does not work when the sentence names a file, folder, project, repo, "this", "that", "it" or "my".
 
 #### Timers, reminders and time
 
@@ -285,8 +284,9 @@ The examples are English, and each one is a phrase the code recognises. Words in
 
 #### Screens, apps and projects
 
+- **Opening apps and moving between screens:** "open firefox" or "launch the terminal" opens an installed app. "come here" and "move to my focused screen" bring him to the screen you are on. "move to the other screen" and "go to the left screen" move him to another monitor. Opening an app does not work when the sentence names a file, folder, project, repo, "this", "that", "it" or "my".
 - **Locking:** "lock my screen" and "lock the computer now".
-- **Switching project:** "switch to the nixi project", "go to my repo", "work on the docs" and "cd to the api folder". He finds the saved project and switches to it.
+- **Switching project:** "switch to the nixi project", "go to my repo", "work on the docs" and "cd to the api folder". He finds the saved project and switches to it. **Nixi mode:** refused ("Folders are nixi's job here"); nixi picks where its agent works.
 - **Showing a session:** "show me the api session" opens that session.
 - **Remembering a project:** "remember my nixi project is in ~/code/nixi". He saves where the project lives.
 
@@ -294,7 +294,7 @@ The examples are English, and each one is a phrase the code recognises. Words in
 
 - **Sending to a session:** "tell the api session: run the tests". Your text is typed into that session as you said it, with its case and punctuation. It can be up to 500 characters.
 - **Checking a session:** "how is the api session doing?" and "status of the api session". Without the word "session", "status of the api" only answers if it matches a session.
-- **Handing over to Nixi's card:** "open nixi and ask him what changed", or "continue this in nixi" to move the current conversation to Nixi's card.
+- **Handing over to Nixi's card:** "open nixi and ask him what changed", or "continue this in nixi" to move the current conversation to Nixi's card. **Nixi mode only:** elsewhere these sentences go to the agent as ordinary text.
 
 #### Phone and calls
 
@@ -352,7 +352,7 @@ Before any screen look, the [privacy check](#ai-mirror) refuses an area where a 
 
 #### Little things
 
-- **Praise:** "thanks", "thank you", "good job", "well done", "nice work", "love you", "you're the best", "good boy" and "cutie". He answers with a small reaction on his face: a shy look if the words include "cute" or "love", and a loving look otherwise. Nothing is spoken.
+- **Praise:** "thanks", "thank you", "good job", "well done", "nice work", "love you", "you're the best", "good boy" and "cutie". He reacts with his face: a shy look if the words include "cute" or "love", and a loving look otherwise. The words still go to the agent, which answers as usual.
 
 ## Plugins
 
@@ -394,7 +394,7 @@ What it gives Nixi:
 - **The kill switch.** Super+Shift+Esc takes control back from any window, and it also cancels his turn.
 - **Nixi's own control.** In Nixi mode, nixi attaches its own ai-mirror desktop control at Mechanic trust. It is never offered or denied as a connector.
 
-**The screen-look privacy check.** `app/privacy.py` is a copy of ai-mirror's window privacy check, vendored from ai-mirror commit `704616b` under the MIT licence. Before a screen look takes a picture, it checks the windows over the area. It refuses when a password manager, a credential prompt, a private browsing window, a password or one-time-code window, or a banking page is visible there, and when a pop-up, notification or other overlay covers the area. It checks again just after the picture, and throws the picture away if the windows changed. The refusal names the kind of window and never its title. The check is a heuristic: it matches on window class and title, so it misses things and it misfires. Nothing here makes a screen safe to photograph.
+**The screen-look privacy check.** `app/privacy.py` vendors ai-mirror's window privacy check from ai-mirror commit `704616b` under the MIT licence; the visible-window filter and the overlay (layer) check are Nixi's own additions. Before a screen look takes a picture, it checks the windows over the area. It refuses when a password manager, a credential prompt, a private browsing window, a password or one-time-code window, or a banking page is visible there, and when a pop-up, notification or other overlay covers the area. It checks again just after the picture, and throws the picture away if the windows changed. The refusal names the kind of window and never its title. The check is a heuristic: it matches on window class and title, so it misses things and it misfires. Nothing here makes a screen safe to photograph.
 
 ## Keys
 

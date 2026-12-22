@@ -31,7 +31,9 @@ def scenes(out):
     procs = []
     try:
         cdp, port = free_port(), free_port()
-        env = {k: v for k, v in os.environ.items() if k not in LIVE}
+        # an allowlist: tokens, agent sockets and the owner's session never reach the server or the browser
+        env = {k: v for k, v in os.environ.items() if k not in LIVE and (k in ("PATH", "LANG", "TZ", "LOCALE_ARCHIVE",
+               "SSL_CERT_FILE", "XDG_DATA_DIRS", "FONTCONFIG_FILE") or k.startswith(("LC_", "NIX_", "PYTHON")))}
         env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_DATA_HOME": str(home / "data"),
                     "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache")})
         for d in (".config/nixi-companion", "data", "state", "cache"):
@@ -124,14 +126,15 @@ def desktop(out, secs=24):
            "XDG_DATA_HOME": str(home / "data"), "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache"),
            "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
     try:
+        owner_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "") or "none"   # compared, never used
         subprocess.run(["dbus-run-session", "--", sys.executable, "-I", __file__, "_inside", str(out), str(secs), nixi,
-                        str(home / "sway.conf")], env=env, check=True, executable=tools["dbus"] + "/bin/dbus-run-session")
+                        str(home / "sway.conf"), owner_bus], env=env, check=True, executable=tools["dbus"] + "/bin/dbus-run-session")
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("desktop recording in", out / "desktop.mp4")
 
 
-def _inside(out, secs, nixi, conf):
+def _inside(out, secs, nixi, conf, owner_bus):
     """Runs under the private bus: start sway, prove isolation, start Nixi, record."""
     owner = [pwd.getpwuid(os.getuid()).pw_dir, f"/run/user/{os.getuid()}"]   # no owner path may reach the desktop
     env = dict(os.environ)
@@ -150,16 +153,16 @@ def _inside(out, secs, nixi, conf):
         bad = [k for k, v in env.items() if any(o in v for o in owner) and k != "PATH"]
         if bad or "DISPLAY" in env or "HYPRLAND_INSTANCE_SIGNATURE" in env:
             sys.exit(f"owner session leaks into the desktop: {bad}")
-        if not Path(env["SWAYSOCK"]).is_relative_to(run):
-            sys.exit("not the new sway socket")
+        if any(o in env["WAYLAND_DISPLAY"] + env["SWAYSOCK"] for o in owner):
+            sys.exit("not the new compositor")
         # the bus is the fresh socket dbus-run-session made: only processes given this address can reach it,
         # so none of the owner's services are on it (services it starts are new processes of its own)
         addr = env.get("DBUS_SESSION_BUS_ADDRESS", "")
-        if not addr.startswith("unix:path=/tmp/dbus-") or any(o in addr for o in owner):
+        if not addr.startswith("unix:path=/tmp/dbus-") or addr == owner_bus or any(o in addr for o in owner):
             sys.exit("not the private bus")
         seen = subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                               "org.freedesktop.DBus", "GetId"], env=env, capture_output=True, text=True).stdout.split()[-1]
-        if not seen.strip('"'):
+                               "org.freedesktop.DBus", "GetId"], env=env, capture_output=True, text=True).stdout.split()
+        if not seen:
             sys.exit("busctl does not reach the private bus")
         print("isolation ok:", env["WAYLAND_DISPLAY"], env["DBUS_SESSION_BUS_ADDRESS"].split(",")[0])
         procs.append(subprocess.Popen([nixi + "/bin/nixi-companion", "show"], env={**env, "GDK_BACKEND": "wayland"},
