@@ -186,6 +186,22 @@ class InboxTest(_ServerEnv):
         with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", True):
             self.assertFalse(S.Inbox.want())
 
+    def test_want_false_while_locked(self):
+        S = self.server
+        with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", False), \
+                mock.patch.object(S.Desk, "fullscreen", False), mock.patch.object(S.Desk, "locked", return_value=True):
+            self.assertFalse(S.Inbox.want())
+
+    def test_tick_delegates_when_lock_state_is_unknown(self):
+        S = self.server
+        calls = self.shell(lambda m, a: json.dumps([self.row()]) if m == "delegateRich" else "ok")
+        with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", False), \
+                mock.patch.object(S.Desk, "fullscreen", False), mock.patch.object(S.Desk, "locked", return_value=None), \
+                mock.patch.object(S.BUS, "pub") as pub:
+            S.Inbox.tick()
+        self.assertIn(("delegateRich", ["5000"]), calls)
+        self.assertEqual([c.kwargs.get("key") for c in pub.call_args_list if c.kwargs.get("t") == "notify"], ["nabc12"])
+
     def test_a_row_unseen_for_5s_is_shown_by_the_shell(self):
         S = self.server
         calls = self.shell(lambda m, a: "[]")
@@ -408,6 +424,34 @@ class InboxTest(_ServerEnv):
 
     def rich_row(self, **kw):
         return self.row(**{"actions": [{"id": "more", "text": "Tell me more"}, {"id": "no", "text": "No"}], **kw})
+
+    def test_tick_hands_back_rows_when_lock_lands_during_delegate_rich(self):
+        S = self.server
+        S.CFG["notify_details"] = True
+        batch = [self.row(key="plain", body="Your code is 482910"), self.rich_row(key="card", image="/p.png"),
+                 self.row(key="../x"), self.row(key=42), "str"]
+
+        def reply(method, args):
+            if method == "delegateRich":
+                locked.return_value = True
+                return json.dumps(batch)
+            return "ok"
+
+        calls = self.shell(reply)
+        with mock.patch.object(S.BUS, "subs", [object()]), mock.patch.object(S.Wake, "asleep", False), \
+                mock.patch.object(S.Desk, "fullscreen", False), mock.patch.object(S.Desk, "locked", return_value=False) as locked, \
+                mock.patch.object(S.BUS, "pub") as pub, mock.patch.object(S.CodePause, "seen") as seen, \
+                mock.patch.object(S.NImage, "add", return_value="abcd") as image:
+            S.Inbox.tick()
+        self.assertIn(("delegateRich", ["5000"]), calls)
+        self.assertFalse(any(c.kwargs.get("t") == "notify" for c in pub.call_args_list), "published while locked")
+        self.assertEqual([args for method, args in calls if method == "showKey"], [["plain"], ["card"]])
+        self.assertFalse(S.Inbox.unseen)
+        self.assertFalse(S.Inbox.origin)
+        self.assertFalse(S.Inbox.acts)
+        seen.assert_not_called()
+        image.assert_not_called()
+        self.assertEqual(locked.call_count, 2)
 
     def rows(self, *rows, details=True, image=None):
         S = self.server
