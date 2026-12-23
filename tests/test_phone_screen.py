@@ -291,3 +291,33 @@ esac
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneScreenSettingTest(_ServerEnv):
+    """Settings → Phone's screen switch is saved by the settings POST (found in the #246 review)."""
+
+    def post(self, body):
+        s = self.server
+        handler = s.Handler.__new__(s.Handler)
+        handler.path = "/api/settings"
+        handler.headers = {"Host": "localhost", "X-Nixi-Token": s.TOKEN}
+        got = {}
+        with mock.patch.object(handler, "_body", return_value=json.dumps(body).encode()), \
+             mock.patch.object(handler, "_json", side_effect=lambda obj, code=200: got.update(obj=obj, code=code)):
+            handler.do_POST()
+        return got
+
+    def test_switch_saves_on_and_off(self):
+        s = self.server
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.post({"phone_screen_on": True})
+            self.assertIs(s.CFG["phone_screen_on"], True)
+            self.assertIs(json.loads(s.CONF_PATH.read_text()).get("phone_screen_on"), True)
+            self.post({"phone_screen_on": False})
+            self.assertIs(s.CFG["phone_screen_on"], False)
+
+    def test_only_a_json_boolean_switches_it(self):
+        s = self.server
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.post({"phone_screen_on": "true"})
+            self.assertIs(s.CFG["phone_screen_on"], False)

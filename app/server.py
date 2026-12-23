@@ -13275,6 +13275,8 @@ class Handler(BaseHTTPRequestHandler):
                     upd["mail_on"] = bool(b["mail_on"])
                 if "phone_on" in b:
                     upd["phone_on"] = bool(b["phone_on"])
+                if isinstance(b.get("phone_screen_on"), bool):   # a JSON boolean only: "false" must not switch it on
+                    upd["phone_screen_on"] = b["phone_screen_on"]
                 if "whatsapp_on" in b and WA_CONFIG:
                     upd["whatsapp_on"] = bool(b["whatsapp_on"])
                 if "connectors" in b and _shared_value(b["connectors"], SHARED_RULES["connectors"]):
