@@ -1303,6 +1303,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div id="phoneDevs"></div>
       <div class="row" id="phoneScrRow"><label class="tg"><input type="checkbox" id="phoneScrSw"><span class="sw"></span><span class="l">Operate the phone's screen<small>Open apps, read the screen, go home or back and scroll by voice, through Omarchy Phone. Pressing and typing stay yours; an agent asks first.</small></span></label>
         <div class="h" id="phoneScrStat" hidden></div></div>
+      <div id="phoneScrDevs"></div>
       <div class="row" id="waRow" hidden><label class="tg"><input type="checkbox" id="waSw"><span class="sw"></span><span class="l" id="waLbl">WhatsApp</span></label>
         <div class="bar" style="margin-top:8px"><button class="btn sm" type="button" id="waPair">Pair</button><button class="btn sm" type="button" id="waForget">Unlink and forget</button></div>
         <div class="h" id="waMsg" hidden></div></div>
@@ -6026,15 +6027,27 @@ async function consentWithdraw(){
   }catch(e){ tick("Couldn't take it back",true); }
   finally{ consentWithdrawing=false; renderConsentSettings(); }
 }
-let phoneScr='';   // the last /api/phone/screen answer (#242): missing | off | no_phone | several | ready
-function phoneScrProbe(){ post('/api/phone/screen',{}).then(x=>x.json()).then(j=>{ phoneScr=j.state||''; renderPhone(); }).catch(()=>{}); }
+let phoneScr='', phoneScrDevs=[];   // the last /api/phone/screen answer (#242): missing | off | no_phone | several | ready, and its device rows (#246)
+function phoneScrProbe(){ post('/api/phone/screen',{}).then(x=>x.json()).then(j=>{ phoneScr=j.state||''; phoneScrDevs=Array.isArray(j.devices)?j.devices:[]; renderPhone(); }).catch(()=>{}); }
+function phoneScrRow(d){   // one device: model (or not connected / not checked), serial, its name (#246); text and value only
+  const r=document.createElement('div'); r.className='h phScrDev';
+  const m=document.createElement('span'); m.className='m'; m.textContent=d.status==='away'?'not connected':d.status==='unchecked'?'not checked':String(d.model||'');
+  const s=document.createElement('span'); s.className='s'; s.textContent=String(d.serial||''); s.style.margin='0 .6em';
+  const i=document.createElement('input'); i.type='text'; i.maxLength=30; i.pattern="[\\p{L}\\p{N}_ .'\\-]{1,30}"; i.placeholder='Name'; i.value=String(d.name||'');
+  i.setAttribute('aria-label','Name for '+String(d.serial||''));
+  const e=document.createElement('small'); e.className='e'; e.textContent=d.speakable===false?"Nixi can't hear this name: use letters, digits, spaces and ' . -":'';
+  i.addEventListener('change',()=>post('/api/settings',{phone_screen_name:{serial:d.serial,name:i.value}}).then(x=>{
+    e.textContent=x.status===409?'That name is already used':x.status===400?"Use up to 30 letters, digits, spaces and ' . -":x.ok?'':e.textContent;
+    if(x.ok){ d.name=i.value.trim(); d.speakable=true; } }).catch(()=>{}));
+  r.append(m,s,i,e); return r; }
 function renderPhone(){ const sw=$('#phoneSw'); if(!sw) return;
   const ss=$('#phoneScrSw'), sst=$('#phoneScrStat');
   if(ss){ const miss=info.phone_screen==='missing'||phoneScr==='missing'; ss.disabled=miss; ss.checked=!miss&&info.phone_screen==='on';
     sst.textContent=miss?"Omarchy Phone isn't installed on this machine yet: update Omarchy.":
       ss.checked&&phoneScr==='no_phone'?'No phone connected: plug it in or run omarchy setup phone.':
-      ss.checked&&phoneScr==='several'?'Several phones are connected: pick one on the phone.':'';
-    sst.hidden=!sst.textContent; } sw.checked=!!info.phone_on; const st=$('#phoneStat'); st.textContent=info.phone_status||''; st.hidden=!(info.phone_on&&info.phone_status);
+      ss.checked&&phoneScr==='several'?'Several devices are connected: name them below':'';
+    sst.hidden=!sst.textContent;
+    const dv=$('#phoneScrDevs'); if(!dv.contains(document.activeElement)) dv.replaceChildren(...(miss?[]:phoneScrDevs).map(phoneScrRow)); }   // (not under the typing hand) sw.checked=!!info.phone_on; const st=$('#phoneStat'); st.textContent=info.phone_status||''; st.hidden=!(info.phone_on&&info.phone_status);
   const box=$('#phoneDevs'); box.replaceChildren();
   for(const d of (info.phone_on?info.phone_devices||[]:[])){ const r=document.createElement('div'); r.className='h';
     const bits=[d.name, d.status]; if(typeof d.charge==='number') bits.push(d.charge+'%'+(d.charging?' ⚡':''));

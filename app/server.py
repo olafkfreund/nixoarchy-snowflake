@@ -284,6 +284,7 @@ DEFAULTS = {
     "proactive": False, "reactions": False, "news_watch": False, "notifications_takeover": False, "notify_details": False, "notify_speak": ["meeting"], "agent_voice_mute": [],
     "phone_on": False,                                               # the phone through Flux (#231): off
     "phone_screen_on": False,                                        # the phone's screen through omarchy phone (#242): off
+    "phone_screen_names": {},                                        # (#246) {serial: name}, per machine: not shared
     "whatsapp_on": False,
     "mail_on": False, "mail_accounts": [], "mail_model": "",       # hear and answer mail (#210): off, no address, no summaries
     "notify_sound": True, "notify_app_overrides": {}, "look_meeting": False, "look_music": False,
@@ -320,7 +321,7 @@ DEFAULTS = {
 LOCAL_ONLY = frozenset(("port", "cpu_split", "whisper_device", "mic_device", "mic_cmd", "cwd", "claude_bin",
                         "extra_args", "piper_voice", "projects", "voice_prompt", "quick_actions", "workout",
                         "mail_accounts", "lang_good", "peers_asked", "root_mode", "permission_mode", "music_online_lyrics",
-                        "camera_device"))
+                        "camera_device", "phone_screen_names"))
 SHARED_OK = frozenset(DEFAULTS) - LOCAL_ONLY
 SHARED_RULES = {
     **{k: ("bool",) for k in (
@@ -11612,13 +11613,38 @@ def _phone_labels(models):
     return ", ".join(models[:-1]) + f" {lang.t('phone.and')} " + models[-1]
 
 
+_PHONE_NAME = re.compile(r"[\w .'-]{1,30}")
+
+
+def _phone_name_key(name):
+    return " ".join(name.casefold().split())
+
+
+def phone_screen_saved_names():
+    """The saved names as stored, for display and the uniqueness check: a non-dict is {}, non-string entries are dropped."""
+    raw = CFG.get("phone_screen_names")
+    return {s: n for s, n in (raw if isinstance(raw, dict) else {}).items() if isinstance(s, str) and isinstance(n, str)}
+
+
 def phone_screen_names():
     """Settings → Phone's device names {serial: name}, filtered at use: valid serials, speakable names, none shared (#246)."""
-    raw = CFG.get("phone_screen_names")
-    ok = {s: n for s, n in (raw if isinstance(raw, dict) else {}).items()
-          if _phone_serial_ok(s) and isinstance(n, str) and re.fullmatch(r"[\w .'-]{1,30}", n)}
-    keys = [" ".join(n.casefold().split()) for n in ok.values()]
-    return {s: n for s, n in ok.items() if keys.count(" ".join(n.casefold().split())) == 1}
+    ok = {s: n for s, n in phone_screen_saved_names().items() if _phone_serial_ok(s) and _PHONE_NAME.fullmatch(n)}
+    keys = [_phone_name_key(n) for n in ok.values()]
+    return {s: n for s, n in ok.items() if keys.count(_phone_name_key(n)) == 1}
+
+
+def phone_screen_rows():
+    """/api/phone/screen -> {state, devices}: connected rows from the probe, then the saved names. A saved name is "away"
+    only after a probe that saw the devices; otherwise "unchecked" (absence is never claimed on a failed probe)."""
+    state, st = phone_screen_status()
+    pairs = (st["candidates"] if state == "several" and st else [(st["serial"], _phone_model(st))] if state == "ready" else None)
+    names = {s: n for s, n in phone_screen_saved_names().items() if _phone_serial_ok(s)}
+    row = lambda serial, model, status: {"serial": serial, "model": model, "name": names.get(serial, ""), "status": status,
+                                         "speakable": serial not in names or bool(_PHONE_NAME.fullmatch(names[serial]))}
+    rows = [row(serial, model, "connected") for serial, model in pairs or []]
+    seen = {r["serial"] for r in rows}
+    rows += [row(serial, "", "away" if pairs is not None else "unchecked") for serial in names if serial not in seen]
+    return {"state": state, "devices": rows}
 
 
 def phone_screen_pick(d, pool, names):
@@ -13461,6 +13487,15 @@ class Handler(BaseHTTPRequestHandler):
                             qa.append({"label": str(a["label"]).strip()[:40], "prompt": str(a["prompt"]).strip()[:1000],
                                        **({"attach": a["attach"]} if a.get("attach") in ("screen", "clipboard", "camera") else {})})
                     upd["quick_actions"] = qa
+                name_set = None
+                if "phone_screen_name" in b:                       # (#246) one device's name; merged under the lock below
+                    one = b["phone_screen_name"]
+                    serial, name = (one.get("serial"), one.get("name")) if isinstance(one, dict) else (None, None)
+                    name = name.strip() if isinstance(name, str) else None
+                    if not _phone_serial_ok(serial) or name is None or (name and not _PHONE_NAME.fullmatch(name)):
+                        return self._json({"error": "phone_screen_name needs a serial and a name of letters, digits, spaces, ' . -"}, 400)
+                    name_set = (serial, name)
+                    upd["phone_screen_names"] = None              # the marker: a name-only request reaches the save
                 if upd:
                     peers_changed = "peers_on" in upd and upd["peers_on"] != (CFG.get("peers_on") is True)
                     cut_cloud = ("tts" in upd and upd["tts"] != CFG.get("tts") and "elevenlabs" in (upd["tts"], CFG.get("tts"))) or (upd.get("eleven_on") is False and CFG.get("eleven_on") is True)
@@ -13468,6 +13503,16 @@ class Handler(BaseHTTPRequestHandler):
                     was_wa = CFG.get("whatsapp_on") is True
                     with _switch_lock:
                         with _config_lock:
+                            if name_set:                         # read, check and write under one lock: no lost names
+                                serial, name = name_set
+                                names = phone_screen_saved_names()
+                                if name and any(_phone_name_key(n) == _phone_name_key(name) for s, n in names.items() if s != serial):
+                                    return self._json({"error": "name_taken"}, 409)
+                                if name:
+                                    names[serial] = name
+                                else:
+                                    names.pop(serial, None)
+                                upd["phone_screen_names"] = names
                             if "voice" in upd:
                                 upd["voice_by_lang"] = {**(CFG.get("voice_by_lang") or {}), lang.active: upd["voice"]}
                                 if tts_mode() in ("auto", "piper") and VOICES[upd["voice"]].get("piper"):
@@ -13575,7 +13620,7 @@ class Handler(BaseHTTPRequestHandler):
                 what = "ring" if p.endswith("ring") else b.get("what")
                 return self._json(phone_pick_act(b.get("id"), what) if what in ("ring", "clip", "shot") else {"ok": False, "say": lang.t("phone.failed")})
             if p == "/api/phone/screen":                       # Settings → Phone opened: one status probe (#242)
-                return self._json({"state": phone_screen_status()[0]})
+                return self._json(phone_screen_rows())
             if p == "/api/phone/pick":
                 b = json.loads(self._body() or b"{}")
                 r, code = phone_pick_note(b.get("token") if isinstance(b, dict) else None)
