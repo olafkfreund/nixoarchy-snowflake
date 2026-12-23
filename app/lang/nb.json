@@ -116,6 +116,8 @@
     "phone.several": "Flere telefoner er tilkoblet. Velg én på telefonen.",
     "phone.several_which": "Flere er tilkoblet: {labels}. Si hvilken, eller gi dem navn i Innstillinger → Telefon.",
     "phone.and": "og",
+    "phone.device_away": "Enheten «{name}» er ikke tilkoblet.",
+    "phone.device_gone": "Den enheten er ikke tilkoblet lenger.",
     "phone.refused_link": "Jeg kan åpne apper, men ikke lenker på telefonen.",
     "phone.is_locked": "Telefonen din er låst.",
     "phone.is_unlocked": "Telefonen din er ulåst.",

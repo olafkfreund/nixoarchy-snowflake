@@ -575,11 +575,14 @@ Revert the PR. A `phone_screen_names` value left in `config.json` is ignored by 
 ## Deviations
 - Step 1: the new device and dry-matcher tests set `quick.cfg` to the server config, as `test_state_runs_no_subprocess` does, because it is None under `_ServerEnv` (test-only). English gains a few extra template variants ("what is on the {device}'s screen", "what is open on the {device}"). The standalone `plugins.reserved` check gave True before and after, so no `cfg is None` guard was added, as the step says.
 - Step 2: the fixture modes are one spec-driven Python fake `omarchy` (replies keyed by verb and serial) instead of shell modes; `PhoneScreenRunTest` keeps its shell fake. `test_stderr_never_leaks` covers status and actions here; speech is checked with the read path in step 3, as the O10 row says. The runner timeout stays covered by the existing `test_timeout`; step 3's probe timeout patches `subprocess.run`. Test-only.
+- Step 3: the `/api/quick` re-dispatch sits right after `quick.handle(said)`, before the existing chain, not inside the phone branch: a device action is answered first, and on None the no-template pass replaces `r` and runs the whole chain once (a reply dict carries none of the chain's action keys). `many` where every model is empty replies `phone.several`, never "Several are connected: .". O7's other-model case is spoken as a model ("on the sm-x710"), so the post-probe model re-check gives `cant_tell`. The non-matching name cases are asserted through `api_quick` as unhandled. The dry-matcher test patches `quick.phone_screen_names`, as the startup wiring does not run under `_ServerEnv`. nb and pl reply strings name the device as «{name}» / „{name}” so the grammar holds for any name.
 
 ## Evidence
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_plugins.py test_lang.py test_lang_words.py test_phone_flux_more.py test_whatsapp.py` → 6/6 files passed
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_phone.py test_phone_click.py test_phone_screen_fit.py` → 4/4 files passed
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` on d04f39f with step 2's test file → FAILED (failures=6, errors=8): untargeted discovery gave ('several', None), stderr not piped for status
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_phone.py test_phone_flux_more.py test_whatsapp.py test_plugins.py test_lang.py test_lang_words.py` → 7/7 files passed
+- 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` on 662af43 with step 3's test file → FAILED (failures=26): several_which instead of opened, no probe or --device, the base never reads
 
 ## Review triage
 

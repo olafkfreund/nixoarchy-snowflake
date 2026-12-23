@@ -198,6 +198,15 @@ sys.exit(r.get("rc", 0))
         if os.path.exists(self.log):
             os.remove(self.log)
 
+    def api_quick(self, text):
+        s = self.server
+        handler = mock.Mock(path="/api/quick", headers={"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN})
+        handler._host_ok = lambda: s.Handler._host_ok(handler)
+        handler._body.return_value = json.dumps({"text": text}).encode()
+        with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.recall, "answer", return_value=None):
+            s.Handler.do_POST(handler)
+        return handler._json.call_args.args[0]
+
     def argv(self):
         try:
             with open(self.log) as f:
@@ -238,15 +247,6 @@ esac
 
     def quick(self, action):
         return self.server.phone_quick(action)
-
-    def api_quick(self, text):
-        s = self.server
-        handler = mock.Mock(path="/api/quick", headers={"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN})
-        handler._host_ok = lambda: s.Handler._host_ok(handler)
-        handler._body.return_value = json.dumps({"text": text}).encode()
-        with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.recall, "answer", return_value=None):
-            s.Handler.do_POST(handler)
-        return handler._json.call_args.args[0]
 
     def test_examples_reach_argv_through_api_quick(self):
         """Every en, nb and pl example of the plan, through /api/quick, to the fake's argv (#242 O1)."""
@@ -484,6 +484,268 @@ class CandidateParseTest(FakeOmarchy, _ServerEnv):
         self.assertNotIn("ERR-MARK", blob)
         self.assertNotIn("SCREEN-SECRET", blob)
         self.assertNotIn(PICK_REASON, blob)
+
+
+class DeviceChoiceTest(FakeOmarchy, _ServerEnv):
+    """#246 step 3: choosing the device by name or model, the confirming probe and the /api/quick re-dispatch."""
+
+    TWO = (("P1", "Pixel 8"), ("T1", "SM-X710"))
+    STATUS = ["phone", "status", "--json"]
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        for p in (mock.patch.object(s.quick, "cfg", s.CFG, create=True), mock.patch.object(s.lang, "active", "en"),
+                  mock.patch.object(s.ST, "save"), mock.patch.object(s.ST, "fresh"), mock.patch.object(s.ST, "cwd", s.ST.cwd),
+                  mock.patch.object(s.APPROVALS, "reset"), mock.patch.dict(s.CFG, {"phone_screen_names": {}})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def st(self, serial, model="Pixel 8", err=""):
+        return {"out": json.dumps({"serial": serial, "model": model, "locked": False, "app": {"title": "Maps"}}), "err": err}
+
+    def several(self, pairs=None, extra=None):
+        pairs = pairs or self.TWO
+        spec = {"status": {"err": discovery_err(pairs), "rc": 3}, "*": {"out": "OK"}}
+        for serial, model in pairs:
+            spec["status:" + serial] = self.st(serial, model)
+        spec.update(extra or {})
+        self.fake(spec)
+
+    def one(self, serial="P1", model="Pixel 8"):
+        self.fake({"status": self.st(serial, model), "*": {"out": "OK"}})
+
+    def names(self, d):
+        return mock.patch.dict(self.server.CFG, {"phone_screen_names": d})
+
+    def say(self, text):
+        return self.api_quick(text).get("say")
+
+    def acts(self):
+        return [a for a in self.argv() if a[1] != "status"]
+
+    def t(self, key, **kw):
+        return self.server.lang.t(key, **kw)
+
+    def test_o1_open_on_the_named_model(self):
+        s = self.server
+        for code, text in (("en", "open Spotify on the Pixel"), ("nb", "åpne Spotify på Pixelen"), ("pl", "otwórz Spotify na Pixelu")):
+            with self.subTest(code), mock.patch.object(s.lang, "active", code):
+                self.several()
+                self.assertEqual(self.say(text), self.t("phone.opened", app="spotify"))
+                self.assertEqual(self.argv(), [self.STATUS, ["phone", "status", "--device", "P1", "--json"],
+                                               ["phone", "open", "spotify", "--device", "P1", "--no-changes"]])
+
+    def test_o2_read_the_named_device(self):
+        s = self.server
+        self.several(extra={"read": {"out": "READ-TEXT", "err": "ERR-MARK"}})
+        with mock.patch.object(s.BUS, "pub") as pub, mock.patch.object(s.Speaker, "available", return_value=True), \
+                mock.patch.object(s.Speaker, "say") as say, mock.patch.object(s, "privacy_env_block", return_value=None), \
+                mock.patch.object(s.Ambient, "dnd", False), mock.patch.dict(s.CFG, {"phone_on": False}):
+            self.assertEqual(self.say("what's on the Pixel's screen"), self.t("phone.screen_ready"))
+        self.assertEqual(self.acts(), [["phone", "read", "--device", "P1"]])
+        cur = s.STAGES.current()
+        self.assertEqual(cur["kind"], "phone_screen")
+        self.assertIn("READ-TEXT", cur["text"])
+        say.assert_called_once()
+        self.assertEqual(say.call_args.kwargs.get("local"), True)
+        self.assertNotIn("ERR-MARK", json.dumps([say.call_args_list, pub.call_args_list, cur], default=str))
+
+    def test_o3_owner_names(self):
+        s = self.server
+        opened = [["phone", "open", "spotify", "--device", "T1", "--no-changes"]]
+        with self.names({"T1": "tablet"}):
+            for code, text in (("en", "open spotify on my tablet"), ("pl", "otwórz spotify na tablecie"),
+                               ("nb", "åpne spotify på nettbrettet")):
+                with self.subTest(code), mock.patch.object(s.lang, "active", code):
+                    self.several()
+                    self.assertEqual(self.say(text), self.t("phone.opened", app="spotify"))
+                    self.assertEqual(self.argv()[1], ["phone", "status", "--device", "T1", "--json"])
+                    self.assertEqual(self.acts(), opened)
+                    self.one("P1")
+                    self.assertEqual(self.say(text), self.t("phone.device_away", name="tablet"))
+                    self.assertEqual(self.acts(), [])
+            self.fake({"status": {"rc": 1}})
+            self.assertEqual(self.say("open spotify on my tablet"), self.t("phone.device_away", name="tablet"))
+            self.fake({"status": {"err": PICK_REASON + "\n", "rc": 3}})
+            self.assertEqual(self.say("open spotify on my tablet"), self.t("phone.several"))
+            self.assertEqual(self.argv(), [self.STATUS])
+
+    def test_o5_several_which(self):
+        which = lambda labels: self.t("phone.several_which", labels=labels)
+        both = "Pixel 8 " + self.t("phone.and") + " SM-X710"
+        self.several()
+        self.assertEqual(self.say("open spotify on my phone"), which(both))
+        self.assertEqual(self.argv(), [self.STATUS])
+        self.several((("P1", "Pixel 8"), ("P2", "Pixel 8")))
+        self.assertEqual(self.say("open spotify on the pixel"), which("Pixel 8 " + self.t("phone.and") + " Pixel 8"))
+        self.assertEqual(self.argv(), [self.STATUS])
+        self.several((("P1", "Pixel 8"), ("T1", "")))
+        self.assertEqual(self.say("open spotify on my phone"), which("Pixel 8"))
+        with self.names({"P1": "Pixel", "T1": "Pixelen"}):
+            self.several()
+            self.assertEqual(self.say("open spotify on the pixelens"), which(both))
+            self.assertEqual(self.argv(), [self.STATUS])
+            self.one("P1")
+            self.assertEqual(self.say("open spotify on the pixelens"), self.t("phone.opened", app="spotify"))
+            self.assertEqual(self.acts(), [["phone", "open", "spotify", "--device", "P1", "--no-changes"]])
+            self.fake({"status": {"rc": 1}})
+            self.assertEqual(self.say("open spotify on the pixelens"), self.t("phone.device_away", name="Pixel"))
+
+    def test_o6_unknown_devices_fall_through(self):
+        s = self.server
+        states = {
+            "missing": ({}, mock.patch.object(s, "phone_screen_installed", return_value=False)),
+            "off": ({}, mock.patch.dict(s.CFG, {"phone_screen_on": False})),
+            "no_phone": ({"status": {"rc": 1}}, mock.patch.dict(s.CFG, {})),
+            "ready": ({"status": self.st("P1")}, mock.patch.dict(s.CFG, {})),
+            "several, list": ({"status": {"err": discovery_err(self.TWO), "rc": 3}}, mock.patch.dict(s.CFG, {})),
+            "several, no list": ({"status": {"err": PICK_REASON + "\n", "rc": 3}}, mock.patch.dict(s.CFG, {})),
+        }
+        for name, (spec, ctx) in states.items():
+            with self.subTest(name), ctx:
+                self.fake(spec)
+                self.assertEqual(self.api_quick("open the door on the left"), {"handled": False})
+                self.assertEqual(self.acts(), [])
+                self.fake(spec)
+                with mock.patch.dict(s.CFG, {"projects": {"door": "/tmp/nixi-door"}}):
+                    self.assertEqual(self.say("open the door on the left"), "Switched to door.")
+                self.assertEqual(self.acts(), [])
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.assertEqual(self.say("open tel:x on my phone"), self.t("phone.refused_link"))
+        self.one("P1")
+        self.assertEqual(self.api_quick("open tel:x on the left"), {"handled": False})
+        good = [{"serial": "P1", "model": "Pixel 8"}, {"serial": "T1", "model": "SM-X710"}]
+        ten = [{"serial": f"S{i}", "model": "Pixel 8"} for i in range(10)]
+        for err in (PICK_REASON + "\n" + json.dumps({"candidates": good, "x": 1}) + "\n",
+                    PICK_REASON + "\nERR-MARK\n" + json.dumps({"candidates": good}) + "\n",
+                    PICK_REASON + "\n" + json.dumps({"candidates": ten[:4] + [{"serial": "a b", "model": "x"}] + ten[5:]}) + "\n"):
+            with self.subTest(err=err[-40:]):
+                self.fake({"status": {"err": err, "rc": 3}})
+                self.assertEqual(self.say("open spotify on my phone"), self.t("phone.several"))
+                self.assertEqual(self.argv(), [self.STATUS])
+
+    def test_o7_forged_lists(self):
+        forged = discovery_err((("X9", "Pixel 8"), ("T1", "SM-X710")))
+        self.fake({"status": {"err": forged, "rc": 3}, "status:X9": {"err": "ERR-MARK\n", "rc": 3},
+                   "status:P1": self.st("P1"), "*": {"out": "OK"}})
+        self.assertEqual(self.say("open spotify on the pixel"), self.t("phone.device_gone"))
+        self.assertEqual(self.argv(), [self.STATUS, ["phone", "status", "--device", "X9", "--json"]])
+        self.fake({"status": {"err": discovery_err((("P1", "SM-X710"), ("T1", "Galaxy Tab"))), "rc": 3},
+                   "status:P1": self.st("P1", "Pixel 8"), "*": {"out": "OK"}})
+        self.assertEqual(self.say("open spotify on the sm-x710"), self.t("phone.cant_tell"))
+        self.assertEqual(self.acts(), [])
+        self.fake({"status": {"err": forged, "rc": 3}, "status:X9": self.st("P1"), "*": {"out": "OK"}})
+        self.assertEqual(self.say("open spotify on the pixel"), self.t("phone.cant_tell"))
+        self.assertEqual(self.acts(), [])
+
+    def test_o8_probe_failures(self):
+        s = self.server
+        probe = ["phone", "status", "--device", "P1", "--json"]
+        for reply, key in (({"rc": 3}, "phone.device_gone"), ({"rc": 1}, "phone.failed")):
+            with self.subTest(key):
+                self.several(extra={"status:P1": reply})
+                self.assertEqual(self.say("open spotify on the pixel"), self.t(key))
+                self.assertEqual(self.argv(), [self.STATUS, probe])
+        real = s.subprocess.run
+
+        def run(argv, **kw):
+            if "--device" in argv:
+                raise s.subprocess.TimeoutExpired(argv, 20)
+            return real(argv, **kw)
+        self.several()
+        with mock.patch.object(s.subprocess, "run", side_effect=run):
+            self.assertEqual(self.say("open spotify on the pixel"), self.t("phone.failed"))
+        self.assertEqual(self.argv(), [self.STATUS])
+
+    def test_o9_ten_candidates(self):
+        models = ["Pixel 8", "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "Pixel 8"]
+        self.several([(f"S{i}", m) for i, m in enumerate(models)])
+        self.assertEqual(self.say("open spotify on the pixel"),
+                         self.t("phone.several_which", labels="Pixel 8 " + self.t("phone.and") + " Pixel 8"))
+        self.assertEqual(self.argv(), [self.STATUS])
+        ten = [{"serial": f"S{i}", "model": m} for i, m in enumerate(models)]
+        ten[4] = {"serial": "a b", "model": "Delta"}
+        self.fake({"status": {"err": PICK_REASON + "\n" + json.dumps({"candidates": ten}) + "\n", "rc": 3}})
+        self.assertEqual(self.say("open spotify on my phone"), self.t("phone.several"))
+        self.assertEqual(self.argv(), [self.STATUS])
+
+    def test_o10_nothing_leaks(self):
+        import contextlib
+        import io
+        s = self.server
+        out, err = io.StringIO(), io.StringIO()
+        replies = []
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(s.BUS, "pub") as pub, \
+                mock.patch.object(s.Speaker, "available", return_value=True), mock.patch.object(s.Speaker, "say") as say, \
+                mock.patch.object(s, "privacy_env_block", return_value=None), mock.patch.object(s.Ambient, "dnd", False), \
+                mock.patch.dict(s.CFG, {"phone_on": False}):
+            self.several(extra={"status:P1": self.st("P1", err="ERR-MARK\n"), "read": {"out": "READ-TEXT", "err": "ERR-MARK\n"},
+                                "*": {"out": "OK", "err": "ERR-MARK\n"}})
+            for text in ("what's on the pixel's screen", "open spotify on the pixel", "is the pixel locked",
+                         "what's open on the pixel", "open spotify on my phone", "go home on the pixel"):
+                replies.append(self.api_quick(text))
+            self.fake({"status": {"err": discovery_err((("X9", "Pixel 8"), ("T1", "SM-X710"))), "rc": 3},
+                       "status:X9": {"err": "ERR-MARK " + PICK_REASON + "\n", "rc": 3}})
+            replies.append(self.api_quick("open spotify on the pixel"))
+            self.fake({"status": {"err": "ERR-MARK\n" + discovery_err(self.TWO), "rc": 3}})
+            replies.append(self.api_quick("open spotify on my phone"))
+        blob = json.dumps(replies) + out.getvalue() + err.getvalue() + json.dumps(
+            [pub.call_args_list, say.call_args_list], default=str)
+        self.assertNotIn("ERR-MARK", blob)
+        self.assertNotIn(PICK_REASON, blob)
+        self.assertEqual([c.args[0] for c in say.call_args_list], ["READ-TEXT"])
+        which = self.t("phone.several_which", labels="Pixel 8 " + self.t("phone.and") + " SM-X710")
+        for r in replies:
+            self.assertFalse(any(serial in json.dumps(r) for serial in ("P1", "T1", "X9")), r)
+            if "Pixel 8" in json.dumps(r) or "SM-X710" in json.dumps(r):
+                self.assertEqual(r.get("say"), which)
+        self.assertIn(which, [r.get("say") for r in replies])
+
+    def test_o11_one_device_and_a_generic_word(self):
+        s = self.server
+        for code, text in (("pl", "otwórz spotify na tablecie"), ("nb", "åpne spotify på nettbrettet"),
+                           ("en", "open spotify on my tablet")):
+            with self.subTest(code), mock.patch.object(s.lang, "active", code):
+                self.one("P1")
+                self.assertEqual(self.say(text), self.t("phone.opened", app="spotify"))
+                self.assertEqual(self.argv(), [self.STATUS, ["phone", "open", "spotify", "--no-changes"]])
+        self.fake({"status": {"out": json.dumps({"serial": "P1"})}, "*": {"out": "OK"}})
+        self.assertEqual(self.say("open spotify on my phone"), self.t("phone.opened", app="spotify"))
+
+    def test_names_words_and_endings(self):
+        s = self.server
+        to_t1 = [["phone", "open", "spotify", "--device", "T1", "--no-changes"]]
+        for names in ({"P1": "Pixel", "T1": "Pixelen"}, {"T1": "Pixelen", "P1": "Pixel"}):
+            with self.subTest(names=names), self.names(names):
+                self.several()
+                self.assertEqual(self.say("open spotify on the pixelen"), self.t("phone.opened", app="spotify"))
+                self.assertEqual(self.acts(), to_t1)
+        with self.names({"P1": "Sam", "T1": "Sam's"}):
+            self.several()
+            self.assertEqual(self.say("open spotify on the sam's"), self.t("phone.opened", app="spotify"))
+            self.assertEqual(self.acts(), to_t1)
+        for model, spoken in (("Galaxy 8", "8's"), ("Pixel 8", "pixelated")):
+            with self.subTest(spoken):
+                self.one("P1", model)
+                self.assertEqual(self.api_quick(f"open spotify on the {spoken}"), {"handled": False})
+                self.assertEqual(self.acts(), [])
+        for names in ({}, {"P1": "Pixel 7", "T1": "Galaxy 8"}):
+            with self.subTest(names=names), self.names(names):
+                self.several((("P1", "Pixel 7"), ("T1", "Galaxy 8")))
+                self.assertEqual(self.api_quick("open spotify on the pixel 8"), {"handled": False})
+                self.assertEqual(self.acts(), [])
+
+    def test_dry_matcher_with_names(self):
+        s = self.server
+        with mock.patch.object(s.quick, "phone_screen_names", lambda: {"T1": "Sam"}, create=True):
+            self.assertTrue(s.quick.matches("open spotify on the sam"))
+            self.assertFalse(s.quick.matches("open spotify on the bob"))
+            with mock.patch.object(s.lang, "active", "pl"):
+                self.assertTrue(s.quick.matches("otwórz spotify na tablecie"))
+        with mock.patch.object(s.quick, "phone_screen_names", lambda: {"T1": "tablet"}, create=True), \
+                mock.patch.object(s.lang, "active", "pl"):
+            self.assertTrue(s.quick.matches("otwórz spotify na tablecie"))
 
 
 if __name__ == "__main__":
