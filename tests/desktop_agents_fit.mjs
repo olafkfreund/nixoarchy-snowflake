@@ -264,24 +264,24 @@ const H = `
   eq(r, { before: { omarchy: false, on: false, mirror: true, mirrorOn: false }, posted: [{ desktop_agents: ['ai-mirror'] }] }, "enabled-but-uninstalled omarchy is not drawn, checked or posted");
 }
 
-// 15. two quick toggles before the first reply
+// 15. two quick toggles before the first reply: the second save waits (the server refuses overlap with 409), then posts both names
 {
   const r = await ev(H + `
     __set.length = 0;
     info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: [] };
     renderSettings();
-    const releases = [];
-    const hold = body => { window.__nextSettings = releases.length < 1 ? hold : null; return new Promise(res => releases.push(() => res(new Response(JSON.stringify({ ...info, desktop_agents: { installed: info.desktop_agents.installed, enabled: body.desktop_agents } }))))); };
-    window.__nextSettings = hold;   // both replies are held; the server answers in arrival order
+    let release;
+    window.__nextSettings = body => new Promise(res => { release = () => res(new Response(JSON.stringify({ ...info, desktop_agents: { installed: info.desktop_agents.installed, enabled: body.desktop_agents } }))); });
     sw('#desktopAgentAiMirrorSw').click();
     await new Promise(r => setTimeout(r, 50));
     sw('#desktopAgentOmarchySw')?.click();
     await new Promise(r => setTimeout(r, 50));
-    for (const rel of releases) { rel(); await new Promise(r => setTimeout(r, 50)); }
-    await new Promise(r => setTimeout(r, 100));
-    return { posted: __set, mirror: sw('#desktopAgentAiMirrorSw').checked, omarchy: sw('#desktopAgentOmarchySw')?.checked };
+    const whileHeld = __set.length;
+    release && release();
+    await new Promise(r => setTimeout(r, 200));
+    return { whileHeld, posted: __set, mirror: sw('#desktopAgentAiMirrorSw').checked, omarchy: sw('#desktopAgentOmarchySw')?.checked };
   `);
-  eq(r, { posted: [{ desktop_agents: ['ai-mirror'] }, { desktop_agents: ['ai-mirror', 'omarchy'] }], mirror: true, omarchy: true }, "two quick toggles post both names");
+  eq(r, { whileHeld: 1, posted: [{ desktop_agents: ['ai-mirror'] }, { desktop_agents: ['ai-mirror', 'omarchy'] }], mirror: true, omarchy: true }, "two quick toggles: the second save waits, then posts both names");
 }
 
 // 16. an uninstalled agent cannot post

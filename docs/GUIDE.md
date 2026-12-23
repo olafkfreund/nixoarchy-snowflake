@@ -975,7 +975,7 @@ same connectors list under it:
 In Nixi mode, **Settings → Desktop agent** shows a switch per installed desktop agent (`ai-mirror`, Omarchy). It appears
 once a conversation has started (after your first message), because the bridge reports it.
 
-- **When:** switching a desktop agent on applies to your next conversation (a running one keeps its tools); switching Omarchy off takes effect at once.
+- **When:** switching a desktop agent on applies to your next conversation (a running one keeps its tools); switching Omarchy off takes effect as soon as it is saved (while Nixi is answering, the save is refused: switch it off again when the reply ends).
 - **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.
 - **While a reply is running:** the switch says "still working on the last one".
 

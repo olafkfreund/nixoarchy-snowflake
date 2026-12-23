@@ -117,7 +117,7 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 
 ## Deviations
 
-None yet.
+- Step 2: desktop-agent saves are queued (`saveDesktopAgents`): the server refuses an overlapping save with 409 (`bridge_desktop_agents`, app/server.py:12297), so a quick second toggle waits for the first and sends the latest list. Case 15 now asserts the second POST waits. The hint and the three docs say switching Omarchy off takes effect once saved, and that a save during a reply is refused (codex diff r1).
 
 ## Evidence
 
@@ -127,6 +127,8 @@ None yet.
 - 3: docs/GUIDE.md
 - 3: README.md
 - 3: docs/SHOWCASE.md
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` with the 99221de page → CUT two quick toggles: whileHeld 2 (the second save did not wait)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py test_desktop_agents.py` after the save queue → 2/2 files passed
 - O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy drawn only when installed; an uninstalled switch is not drawn and never posted)
 - O2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy off on first run; toggling one agent keeps the other); restart and next-conversation are the post-merge owner check
 
@@ -140,3 +142,6 @@ None yet.
 - codex-plan r1 F6 document that switching Omarchy off is immediate => fixed (60bc9cd): hint, O2, step 3 wording and the grep (now includes `shows a switch for` and `keeps its tools`), read-through of each file; bridge.js:122 confirms
 - codex-plan r1 F7 outcome ids O1/O2a/O2b/O2 mismatch => fixed (60bc9cd) in the lead's form, not as the review's O3: O1 and O2 only, one Done-when row each, O2's pre-merge evidence and post-merge owner check split inside its row; checklist ticks O2
 - codex-plan r1 F8 fixture must use the bridge's real first-run default => fixed (60bc9cd): case 4 split into first-run `enabled ['ai-mirror']` (Omarchy off) and explicit `[]`; confirmed `resolveDesktopAgents(undefined)` returns `['ai-mirror']`
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 a quick second toggle could be refused with 409 and lost => fixed (QUEUE)
+- codex-diff r1 F2 the hint said switching Omarchy off takes effect at once, but a save during a reply is refused => fixed (QUEUE)
