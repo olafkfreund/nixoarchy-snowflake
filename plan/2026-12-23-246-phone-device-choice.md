@@ -586,6 +586,18 @@ Revert the PR. A `phone_screen_names` value left in `config.json` is ignored by 
 - 3 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` on 662af43 with step 3's test file → FAILED (failures=26): several_which instead of opened, no probe or --device, the base never reads
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_phone_screen_fit.py test_settings_fit.py test_agent_approvals.py test_shared_settings.py test_shared_size.py` → 6/6 files passed
 - 4 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_phone_screen_fit.py` on ea0e38a with step 4's test files → FAILED (failures=16) and the fit test's rows check failed: names not saved, 200 instead of 409/400, no devices rows
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py --exclude test_character_fit.py --exclude test_accessories_fit.py --exclude test_new_character_fit.py` → 145/146; the one failure, test_remember_fit.py, is a memory-page fit test that also fails intermittently on 21ba0aa (before any #246 code) and passed 3/3 when rerun alone
+- O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O1 (en/nb/pl open on the named device, probe then --device) (ea0e38a)
+- O2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O2 (read onto the private card, no marker in card or speech) (ea0e38a)
+- O3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O3 and the names tests (a saved name picks its device; away reported) (ea0e38a, 5591769)
+- O4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: PhoneScreenNamesTest (merge not replace, restart, 409 on a duplicate, two threads) (5591769)
+- O5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O5 (several with no or an ambiguous name: models said, nothing runs) (ea0e38a)
+- O6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O6 and test_exact_phrases_carry_no_device (d04f39f, ea0e38a)
+- O7: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: CandidateParseTest (only the exact two-line untargeted report) (662af43)
+- O8: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: test_targeted_exit_3_is_gone and DeviceChoiceTest (gone, nothing runs, no retry) (662af43, ea0e38a)
+- O9: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: CandidateParseTest and DeviceChoiceTest O9 (no cap; one bad entry, no pick) (662af43, ea0e38a)
+- O10: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: test_stderr_never_leaks and DeviceChoiceTest O10 (no stderr marker in replies, events, output or speech) (662af43, ea0e38a)
+- O11: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py` → 53 run, passed: DeviceChoiceTest O11 (nb/pl inflections; one-device na tablecie) (ea0e38a)
 
 ## Review triage
 
