@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 250
 tiers:
   1: "standard — rewrites two page-test cases and adds eight; the test is the regression check for step 2"
