@@ -367,30 +367,42 @@
       "er telefonen min ladet"
     ],
     "phone_open": [
-      "åpne {app} på telefonen",
-      "åpne {app} på nettbrettet"
+      "åpne {app} på {device}"
     ],
     "phone_screen": [
-      "hva står på telefonskjermen"
+      "hva står på telefonskjermen",
+      "hva står på skjermen til {device}",
+      "hva står på skjermen på {device}"
     ],
     "phone_home": [
-      "gå til startskjermen på telefonen"
+      "gå til startskjermen på telefonen",
+      "gå til startskjermen på {device}"
     ],
     "phone_back": [
-      "gå tilbake på telefonen"
+      "gå tilbake på telefonen",
+      "gå tilbake på {device}"
     ],
     "phone_scroll_down": [
-      "rull ned på telefonen"
+      "rull ned på telefonen",
+      "rull ned på {device}"
     ],
     "phone_scroll_up": [
-      "rull opp på telefonen"
+      "rull opp på telefonen",
+      "rull opp på {device}"
     ],
     "phone_locked": [
-      "er telefonen låst"
+      "er telefonen låst",
+      "er {device} låst"
     ],
     "phone_front": [
-      "hva er åpent på telefonen"
+      "hva er åpent på telefonen",
+      "hva er åpent på {device}"
     ],
+    "phone_device_generic": {
+      "phone": ["telefon", "telefonen", "mobil", "mobilen"],
+      "tablet": ["nettbrett", "nettbrettet"],
+      "device": ["enhet", "enheten"]
+    },
     "phone_read": [
       "les meldingene mine",
       "les opp meldingene mine",

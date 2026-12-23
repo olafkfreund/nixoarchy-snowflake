@@ -10,10 +10,6 @@ from test_speakable import _ServerEnv
 class PhoneScreenTest(_ServerEnv):
     def test_screen_phrases(self):
         cases = (
-            ({"do": "screen_open", "app": "google maps"},
-             "open Google Maps on my phone", "åpne Google Maps på telefonen", "otwórz Google Maps na telefonie"),
-            ({"do": "screen_open", "app": "spotify"},
-             "open Spotify on my tablet", "åpne Spotify på nettbrettet", "otwórz Spotify na tablecie"),
             ({"do": "screen_read"},
              "what's on my phone screen", "hva står på telefonskjermen", "co jest na ekranie telefonu"),
             ({"do": "screen_key", "key": "home"},
@@ -36,6 +32,57 @@ class PhoneScreenTest(_ServerEnv):
                     self.assertEqual(s.quick.handle(phrase + "?"), {"phone": expected})
                     self.assertEqual(s.quick.handle(phrases[0]), {"phone": expected})
 
+    def test_device_phrases(self):
+        """#246 step 1: {device} templates carry the spoken device, spelled as said, per language; English is the fallback."""
+        open_ = lambda app, dev: {"do": "screen_open", "app": app, "device": dev}
+        cases = (
+            ("en", "open Google Maps on my phone", open_("google maps", "phone")),
+            ("nb", "åpne Google Maps på telefonen", open_("google maps", "telefonen")),
+            ("pl", "otwórz Google Maps na telefonie", open_("google maps", "telefonie")),
+            ("en", "open Spotify on my tablet", open_("spotify", "tablet")),
+            ("nb", "åpne Spotify på nettbrettet", open_("spotify", "nettbrettet")),
+            ("pl", "otwórz Spotify na tablecie", open_("spotify", "tablecie")),
+            ("en", "open Spotify on the Pixel", open_("spotify", "pixel")),
+            ("nb", "åpne Spotify på Pixelen", open_("spotify", "pixelen")),
+            ("pl", "otwórz Spotify na Pixelu", open_("spotify", "pixelu")),
+            ("nb", "open Spotify on the Pixel", open_("spotify", "pixel")),          # English fallback, English spelling
+            ("en", "open google maps on the pixel", open_("google maps", "pixel")),
+            ("en", "open the door on the left", open_("the door", "left")),
+            ("en", "what's on the Pixel's screen", {"do": "screen_read", "device": "pixel"}),
+            ("en", "what’s on the Pixel screen", {"do": "screen_read", "device": "pixel"}),
+            ("nb", "hva står på skjermen til Pixelen", {"do": "screen_read", "device": "pixelen"}),
+            ("pl", "co jest na ekranie Pixela", {"do": "screen_read", "device": "pixela"}),
+            ("en", "go home on the Pixel", {"do": "screen_key", "key": "home", "device": "pixel"}),
+            ("nb", "gå tilbake på nettbrettet", {"do": "screen_key", "key": "back", "device": "nettbrettet"}),
+            ("pl", "przewiń w dół na tablecie", {"do": "screen_scroll", "direction": "down", "device": "tablecie"}),
+            ("en", "scroll up on the tablet", {"do": "screen_scroll", "direction": "up", "device": "tablet"}),
+            ("en", "is the Pixel locked", {"do": "screen_locked", "device": "pixel"}),
+            ("nb", "er nettbrettet låst", {"do": "screen_locked", "device": "nettbrettet"}),
+            ("pl", "co jest otwarte na tablecie", {"do": "screen_front", "device": "tablecie"}),
+            ("en", "what's open on the Pixel", {"do": "screen_front", "device": "pixel"}),
+        )
+        s = self.server
+        for code, phrase, expected in cases:
+            with (self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code),
+                  mock.patch.object(s.quick, "cfg", s.CFG, create=True)):
+                self.assertEqual(s.quick.handle(phrase), {"phone": expected})
+                self.assertNotIn("device", (s.quick.handle(phrase, device_templates=False) or {}).get("phone", {}))
+
+    def test_exact_phrases_carry_no_device(self):
+        s = self.server
+        for code, phrase in (("en", "go back on my phone"), ("en", "what's on my phone screen"), ("nb", "er telefonen låst"),
+                             ("pl", "cofnij na telefonie"), ("en", "phone status")):
+            with self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code):
+                self.assertNotIn("device", s.quick.handle(phrase)["phone"])
+
+    def test_dry_matcher_device_words(self):
+        s = self.server
+        with mock.patch.object(s.lang, "active", "en"), mock.patch.object(s.quick, "cfg", s.CFG, create=True):
+            self.assertFalse(s.quick.matches("open the door on the left"))
+            self.assertTrue(s.quick.matches("open spotify on my tablet"))
+        with mock.patch.object(s.lang, "active", "pl"), mock.patch.object(s.quick, "cfg", s.CFG, create=True):
+            self.assertTrue(s.quick.matches("otwórz spotify na tablecie"))
+
     def test_bare_moves_are_not_phone_actions(self):
         s = self.server
         for code, phrase in (("en", "scroll up"), ("nb", "rull opp"), ("pl", "przewiń w górę"), ("en", "go back"), ("en", "go home")):
@@ -46,7 +93,7 @@ class PhoneScreenTest(_ServerEnv):
         s = self.server
         with mock.patch.object(s.lang, "active", "en"):
             self.assertEqual(s.quick.handle("open tel:123 on my phone"),
-                             {"phone": {"do": "screen_open", "app": "tel:123"}})
+                             {"phone": {"do": "screen_open", "app": "tel:123", "device": "phone"}})
 
     def test_existing_phone_phrases(self):
         s = self.server
@@ -83,7 +130,7 @@ class PhoneScreenTest(_ServerEnv):
               mock.patch.object(s, "BRIDGED", False),
               mock.patch.object(s.recall, "answer", return_value=None)):
             s.Handler.do_POST(handler)
-            phone_quick.assert_called_once_with({"do": "screen_open", "app": "whatsapp"})
+            phone_quick.assert_called_once_with({"do": "screen_open", "app": "whatsapp", "device": "phone"})
             wa_quick.assert_not_called()
             handler._json.assert_called_once_with({"handled": True, "say": "Phone stub"})
 

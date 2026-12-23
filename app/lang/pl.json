@@ -426,30 +426,41 @@
       "czy mój telefon jest naładowany"
     ],
     "phone_open": [
-      "otwórz {app} na telefonie",
-      "otwórz {app} na tablecie"
+      "otwórz {app} na {device}"
     ],
     "phone_screen": [
-      "co jest na ekranie telefonu"
+      "co jest na ekranie telefonu",
+      "co jest na ekranie {device}"
     ],
     "phone_home": [
-      "przejdź do ekranu głównego na telefonie"
+      "przejdź do ekranu głównego na telefonie",
+      "przejdź do ekranu głównego na {device}"
     ],
     "phone_back": [
-      "cofnij na telefonie"
+      "cofnij na telefonie",
+      "cofnij na {device}"
     ],
     "phone_scroll_down": [
-      "przewiń w dół na telefonie"
+      "przewiń w dół na telefonie",
+      "przewiń w dół na {device}"
     ],
     "phone_scroll_up": [
-      "przewiń w górę na telefonie"
+      "przewiń w górę na telefonie",
+      "przewiń w górę na {device}"
     ],
     "phone_locked": [
-      "czy telefon jest zablokowany"
+      "czy telefon jest zablokowany",
+      "czy {device} jest zablokowany"
     ],
     "phone_front": [
-      "co jest otwarte na telefonie"
+      "co jest otwarte na telefonie",
+      "co jest otwarte na {device}"
     ],
+    "phone_device_generic": {
+      "phone": ["telefon", "telefonie", "telefonu"],
+      "tablet": ["tablet", "tablecie", "tabletu"],
+      "device": ["urządzenie", "urządzeniu"]
+    },
     "phone_read": [
       "przeczytaj moje wiadomości",
       "przeczytaj moje smsy",
