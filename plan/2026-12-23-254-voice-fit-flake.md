@@ -161,11 +161,11 @@ None yet.
 
 - codex-plan r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
 - claude-plan r1: 6 findings
-- claude-plan r1 F1 Step 1 red was a repro the fix never touches => fixed (plan revision): deterministic red/green via a temporary 200 ms `save_config` delay, old vs new wrapper
-- claude-plan r1 F2 O2/O3 and 20-of-20 cannot discriminate => fixed (plan revision): O2 is now the forced-window pair, O3 demoted to a post-merge watch
-- claude-plan r1 F3 repro.py in a non-durable scratchpad => fixed (plan revision): repro command and counts go inline in Evidence, path dropped
-- claude-plan r1 F4 canned object undefined before first POST => fixed (plan revision): initialised from a copy of `info`; uncovered late-refresh race stated
-- claude-plan r1 F5 wrong cited lines => fixed (plan revision): 5545 def, 13558 call, 5561 prepare, 5600-5608 except (checked against app/server.py)
-- claude-plan r1 F6 follow-up issue "if wanted" => fixed (plan revision): Post-merge 3 opens it now
+- claude-plan r1 F1 Step 1 red was a repro the fix never touches => fixed (1eeac2c): deterministic red/green via a temporary 200 ms `save_config` delay, old vs new wrapper
+- claude-plan r1 F2 O2/O3 and 20-of-20 cannot discriminate => fixed (1eeac2c): O2 is now the forced-window pair, O3 demoted to a post-merge watch
+- claude-plan r1 F3 repro.py in a non-durable scratchpad => fixed (1eeac2c): repro command and counts go inline in Evidence, path dropped
+- claude-plan r1 F4 canned object undefined before first POST => fixed (1eeac2c): initialised from a copy of `info`; uncovered late-refresh race stated
+- claude-plan r1 F5 wrong cited lines => fixed (1eeac2c): 5545 def, 13558 call, 5561 prepare, 5600-5608 except (checked against app/server.py)
+- claude-plan r1 F6 follow-up issue "if wanted" => fixed (1eeac2c): Post-merge 3 opens it now
 - codex-diff r1: pending
 - claude-diff r1: pending
