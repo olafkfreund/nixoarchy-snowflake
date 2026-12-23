@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 253
 spec: spec/2026-12-23-253-grant-companion.md
 # coders: none. Every step is sequential (each needs the reader or the events of the one before) and the manager's team
