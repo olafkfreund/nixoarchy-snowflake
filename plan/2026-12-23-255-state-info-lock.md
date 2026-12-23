@@ -134,12 +134,21 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 
 ## Deviations
 
+- Step 3 (manager): `graphify update .` was not run: this worktree has no graphify-out/ (it is not tracked).
 - Step 1 (manager): the tests are a new class `StateSnapshotTest` in tests/test_lang.py rather than added to `LangServerTest`, so its setUp (snapshot, BUS and state_info stubs) does not touch the existing tests. The revert-window test patches `lang_voice_name` to a test voice name instead of making the real one truthy through `tts_mode` and `piper_bin`; the precondition it asserts is the one that matters, that the voice file is absent in the temp HOME.
 
 ## Evidence
 
 - 1: tests/test_lang.py (`StateSnapshotTest`: revert window, never-blocks, runtime guard, AST tripwire)
 - 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_lang.py` on the unchanged app/server.py → FAILED (failures=3): `torn: en en 'Switching to Polski: downloading voice…'`, `no _publish_lang`, and the tripwire listing request_language:5556 and the other unpublished writes; never-blocks passes, as planned
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_lang.py` with the fix → ok, 34 tests, 1/1 files passed
+- 3: `run_tests.py test_lang.py test_mirror.py test_character_voice.py test_whisper_switch.py test_stt_serial.py test_shared_settings.py test_early_stt.py test_phone_flux_more.py` → 8/8 files passed
+- 3: `sed -n "${S},${E}p" app/server.py | grep -n "_switch_lock\|_config_lock\|^\s*with "` over state_info (12830-12886) → prints nothing
+- 4: `grep -rn "lang_status\|lang_active\|state_info" README.md AGENTS.md docs` → no match, so no doc describes the behaviour and nothing changed
+- O1: tests/test_lang.py (revert window and runtime guard, green after step 2)
+- O2: `assertWhole` checks date_locale and lines against lang_active on every reply; app/server.py state_info uses `la` for wl
+- O3: the step 1 red and the step 2 green above
+- O4: the never-blocks test and the step 3 grep
 
 ## Review triage
 
