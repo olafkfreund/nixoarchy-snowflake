@@ -27,8 +27,10 @@ await ev(`
   window.__posts=[]; window.__scr='ready';
   const f0=window.fetch.bind(window), R=o=>Promise.resolve(new Response(JSON.stringify(o)));
   window.fetch=(u,o)=>{ u=String(u);
-    if(u.includes('/api/phone/screen')){ window.__posts.push('/api/phone/screen'); return R({state:window.__scr}); }
-    if(u.includes('/api/settings')&&o&&o.method==='POST'){ window.__posts.push(['/api/settings',JSON.parse(o.body||'{}')]); return R({ok:true}); }
+    if(u.includes('/api/phone/screen')){ window.__posts.push('/api/phone/screen'); return R({state:window.__scr, devices:window.__devs||[]}); }
+    if(u.includes('/api/settings')&&o&&o.method==='POST'){ window.__posts.push(['/api/settings',JSON.parse(o.body||'{}')]);
+      const q=(window.__plan&&window.__plan.shift())||{code:window.__code||200, delay:window.__delay||0};
+      return new Promise(r=>setTimeout(r,q.delay)).then(()=>new Response(JSON.stringify(q.code===200?{ok:true}:{error:'x'}),{status:q.code})); }
     return f0(u,o); };
   sfx=()=>{}; enqueue=()=>{};
   setInterval(()=>{ nextFidAt=1e15; },50);
@@ -54,6 +56,58 @@ const s4 = await ev(`window.__scr='no_phone'; info={...info,phone_screen:'on'}; 
   const a=$('#phoneScrStat').textContent; window.__scr='missing'; info={...info,phone_screen:'missing'}; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
   return {noPhone:/No phone connected/.test(a), missing:$('#phoneScrSw').disabled&&!$('#phoneScrSw').checked&&/isn't installed/.test($('#phoneScrStat').textContent)};`);
 eq(s4, { noPhone: true, missing: true }, "no phone and missing give their reasons; missing disables the switch");
+
+// 2b. (#246) the device rows: connected, not connected and not checked, the unspeakable hint, one post per change, 409 and 400 on the row
+const DEVS = [{ serial: "P1", model: "Pixel 8", name: "Pixel", status: "connected", speakable: true },
+  { serial: "T1", model: "", name: "tablet", status: "away", speakable: true },
+  { serial: "X9", model: "", name: "Tab\tlet", status: "unchecked", speakable: false }];
+const d1 = await ev(`window.__scr='ready'; window.__devs=${JSON.stringify(DEVS)}; info={...info,phone_screen:'on'}; phoneScrProbe();
+  await new Promise(r=>setTimeout(r,400));
+  return [...document.querySelectorAll('#phoneScrDevs .phScrDev')].map(r=>({m:r.querySelector('.m').textContent,
+    s:r.querySelector('.s').textContent, v:r.querySelector('input').value, max:r.querySelector('input').maxLength, e:r.querySelector('.e').textContent}));`);
+eq(d1, [{ m: "Pixel 8", s: "P1", v: "Pixel", max: 30, e: "" }, { m: "not connected", s: "T1", v: "tablet", max: 30, e: "" },
+  { m: "not checked", s: "X9", v: "Tab\tlet", max: 30, e: "Nixi can't hear this name: use letters, digits, spaces and ' . -" }],
+  "the rows show the model or not connected / not checked, the serial, the name and the unspeakable hint");
+const change = (i, v) => ev(`window.__posts.length=0; const inp=document.querySelectorAll('#phoneScrDevs input')[${i}]; inp.value=${JSON.stringify(v)};
+  inp.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,300));
+  return {posts:window.__posts.filter(p=>p[0]==='/api/settings'), e:document.querySelectorAll('#phoneScrDevs .e')[${i}].textContent};`);
+const d2 = await change(0, "Phone");
+eq(d2, { posts: [["/api/settings", { phone_screen_name: { serial: "P1", name: "Phone" } }]], e: "" }, "a change posts one phone_screen_name");
+const d3 = await ev(`window.__code=409; return 1`).then(() => change(1, "Phone"));
+eq(d3.e, "That name is already used", "a 409 shows the name is taken on the row");
+const d4 = await ev(`window.__code=400; return 1`).then(() => change(1, "a<b"));
+eq(d4.e, "Use up to 30 letters, digits, spaces and ' . -", "a 400 shows the pattern hint on the row");
+const d5 = await ev(`window.__code=0; window.__scr='several'; phoneScrProbe(); await new Promise(r=>setTimeout(r,300)); return $('#phoneScrStat').textContent;`);
+eq(d5, "Several devices are connected: name them below", "several asks for names below");
+// 2c. (#246 review) the Flux switch and its status still draw; a missing Omarchy keeps the saved rows; a name error outlives a redraw
+const f1 = await ev(`window.__code=0; window.__scr='ready'; info={...info,phone_on:true,phone_status:'Flux: 1 device',phone_screen:'on'}; renderPhone();
+  return {sw:$('#phoneSw').checked, stat:$('#phoneStat').textContent, shown:!$('#phoneStat').hidden};`);
+eq(f1, { sw: true, stat: "Flux: 1 device", shown: true }, "the Flux switch and its status line still draw");
+const f8 = await ev(`window.__scr='missing'; window.__devs=[{serial:'Q1',model:'',name:'tablet',status:'unchecked',speakable:true}];
+  info={...info,phone_screen:'missing'}; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  return {disabled:$('#phoneScrSw').disabled, rows:[...document.querySelectorAll('#phoneScrDevs input')].map(i=>i.value)};`);
+eq(f8, { disabled: true, rows: ["tablet"] }, "with Omarchy Phone missing the saved names stay listed to fix or remove");
+const f9 = await ev(`window.__scr='ready'; window.__devs=${JSON.stringify(DEVS)}; info={...info,phone_screen:'on'}; phoneScrProbe();
+  await new Promise(r=>setTimeout(r,300)); window.__code=409; window.__delay=200;
+  const inp=document.querySelectorAll('#phoneScrDevs input')[1]; inp.value='Pixel'; inp.dispatchEvent(new Event('change',{bubbles:true}));
+  renderPhone(); await new Promise(r=>setTimeout(r,500)); renderPhone();
+  const row=document.querySelectorAll('#phoneScrDevs .phScrDev')[1]; window.__delay=0; window.__code=0;
+  return {v:row.querySelector('input').value, e:row.querySelector('.e').textContent};`);
+eq(f9, { v: "Pixel", e: "That name is already used" }, "a 409 that lands after a redraw, and another redraw, keep the rejected name and its error");
+// 2d. (#246 review r2) a late answer to an older edit is ignored; serials like "constructor" are only serials
+const g5 = await ev(`window.__scr='ready'; window.__devs=[{serial:'P5',model:'Pixel 5',name:'',status:'connected',speakable:true}];
+  info={...info,phone_screen:'on'}; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  window.__plan=[{code:409,delay:400},{code:200,delay:0}];
+  const inp=()=>document.querySelector('#phoneScrDevs input');
+  let i=inp(); i.value='Taken'; i.dispatchEvent(new Event('change',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,50)); i=inp(); i.value='Fixed'; i.dispatchEvent(new Event('change',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,600)); renderPhone(); window.__plan=null;
+  return {v:inp().value, e:document.querySelector('#phoneScrDevs .e').textContent};`);
+eq(g5, { v: "Fixed", e: "" }, "a late 409 for an older edit does not bring the old name back");
+const g6 = await ev(`window.__devs=[{serial:'constructor',model:'',name:'Box',status:'away',speakable:true},
+  {serial:'toString',model:'',name:'Bag',status:'away',speakable:true}]; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  return [...document.querySelectorAll('#phoneScrDevs .phScrDev')].map(r=>[r.querySelector('input').value, r.querySelector('.e').textContent]);`);
+eq(g6, [["Box", ""], ["Bag", ""]], "serials named constructor and toString show their saved names");
 await ev(`settings(false); return 1`);
 
 // 3. a phone_presence event is one quiet line in the chip, with the device's name

@@ -23,6 +23,7 @@ publish = None         # publish(**event) → page
 cfg = None             # the live config dict
 save_config = None     # save_config(**kw)
 phone_device_name = None  # read-only Flux device-name check for Norwegian "ring"
+phone_screen_names = None  # (#246) () -> {serial: name}, the owner's device names
 
 NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
        "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
@@ -344,7 +345,80 @@ def _phone_phrase(t, key):
     return None
 
 
-def _phone(t):
+_SCREEN_KEYS = (
+    ("phone_open", {"do": "screen_open"}),
+    ("phone_screen", {"do": "screen_read"}),
+    ("phone_home", {"do": "screen_key", "key": "home"}),
+    ("phone_back", {"do": "screen_key", "key": "back"}),
+    ("phone_scroll_down", {"do": "screen_scroll", "direction": "down"}),
+    ("phone_scroll_up", {"do": "screen_scroll", "direction": "up"}),
+    ("phone_locked", {"do": "screen_locked"}),
+    ("phone_front", {"do": "screen_front"}),
+)
+
+
+def _screen_phrase(t, phrase):
+    """A screen template with {app} / {device} slots -> its slot values, or None. Phrases without a slot are matched exactly."""
+    if "{" not in phrase:
+        return None
+    pat = re.escape(phrase).replace(r"\{app\}", r"(?P<app>.+)").replace(r"\{device\}", r"(?P<device>[\w .'-]{1,30})")
+    m = re.fullmatch(pat, t)
+    return {k: v.strip() for k, v in m.groupdict().items()} if m else None
+
+
+def _device_groups():
+    """{group: every word of it in en, nb and pl}: device words are spoken across languages."""
+    out = {}
+    for code in ("en", "nb", "pl"):
+        for group, words in lang.load(code).get("phrases", {}).get("phone_device_generic", {}).items():
+            out.setdefault(group, set()).update(w.casefold() for w in words)
+    return out
+
+
+def device_word_group(word):
+    """The meaning group (phone | tablet | device) of a spoken device word in any language's phone_device_generic, else None."""
+    w = (word or "").casefold()
+    return next((group for group, words in _device_groups().items() if w in words), None)
+
+
+_DEVICE_ENDINGS = ("'s", "s", "en", "et", "a", "ens", "ets", "u", "em", "ie", "y", "owi")   # en, nb, pl (#246)
+
+
+def device_words(text, spoken=False):
+    """Casefolded words; a spoken device also loses a leading my / the / min / mitt / mój."""
+    words = (text or "").casefold().split()
+    return words[1:] if spoken and words[:1] in (["my"], ["the"], ["min"], ["mitt"], ["mój"]) else words
+
+
+def device_word_match(w, m):
+    """A spoken word w is the word m, or m (3+ letters, no digit) with one fixed ending: "pixelen" is "pixel", "pixelated" is not."""
+    return w == m or (sum(c.isalpha() for c in m) >= 3 and not any(c.isdigit() for c in m) and w.startswith(m)
+                      and w[len(m):] in _DEVICE_ENDINGS)
+
+
+def device_name_hits(d, names):
+    """The owner names a spoken device means -> [(serial, name)]: exact, else by endings, else by device-word group."""
+    dw = device_words(d, spoken=True)
+    named = [(serial, name, device_words(name)) for serial, name in (names or {}).items()]
+    if not dw:
+        return []
+    hits = [(s, n) for s, n, nw in named if nw == dw]
+    if not hits:
+        hits = [(s, n) for s, n, nw in named if len(nw) == len(dw) and all(map(device_word_match, dw, nw))]
+    group = device_word_group(dw[0]) if not hits and len(dw) == 1 else None
+    if group:
+        hits = [(s, n) for s, n, nw in named if len(nw) == 1 and nw[0] in _device_groups()[group]]
+    return hits
+
+
+def _device_claimed(d):
+    """Dry run: a device template is ours only for a device word or an owner name (models can't be known here)."""
+    dw = device_words(d, spoken=True)
+    return bool(dw) and (len(dw) == 1 and device_word_group(dw[0]) is not None
+                         or bool(device_name_hits(d, phone_screen_names() if phone_screen_names else {})))
+
+
+def _phone(t, device_templates=True):
     """Match device and phone screen commands. The server does the work."""
     if t in lang.load(lang.active).get("phrases", {}).get("phone_notes", []) or t in lang.load("en").get("phrases", {}).get("phone_notes", []):
         return {"phone": {"do": "notes"}}
@@ -360,21 +434,17 @@ def _phone(t):
             return {"phone": {"do": do, "name": name or None, **({"generic": True} if generic else {})}}
     for code in dict.fromkeys((lang.active, "en")):
         phrases = lang.load(code).get("phrases", {})
-        for phrase in phrases.get("phone_open", []):
-            m = re.fullmatch(re.escape(phrase).replace(r"\{app\}", r"(.+)"), t)
-            if m:
-                return {"phone": {"do": "screen_open", "app": m[1]}}
-        for key, action in (
-            ("phone_screen", {"do": "screen_read"}),
-            ("phone_home", {"do": "screen_key", "key": "home"}),
-            ("phone_back", {"do": "screen_key", "key": "back"}),
-            ("phone_scroll_down", {"do": "screen_scroll", "direction": "down"}),
-            ("phone_scroll_up", {"do": "screen_scroll", "direction": "up"}),
-            ("phone_locked", {"do": "screen_locked"}),
-            ("phone_front", {"do": "screen_front"}),
-        ):
-            if t in phrases.get(key, []):
-                return {"phone": action}
+        for key, action in _SCREEN_KEYS:                     # exact #242 phrases first: they carry no device
+            if t in phrases.get(key, []) and "{" not in t:   # (a typed template is no exact phrase)
+                return {"phone": dict(action)}
+        if not device_templates:                             # (#246: the server's second pass after an unknown device)
+            continue
+        for key, action in _SCREEN_KEYS:
+            for phrase in phrases.get(key, []):
+                slots = _screen_phrase(t, phrase)
+                if slots is not None and (not getattr(_dry, "on", False) or "device" not in slots
+                                          or _device_claimed(slots["device"])):
+                    return {"phone": {**action, **slots}}
     return None
 
 
@@ -436,7 +506,7 @@ def _whatsapp(t):
     return None
 
 
-def handle(text):
+def handle(text, device_templates=True):
     t = " ".join((text or "").lower().replace("’", "'").split()).strip(" .!?")
     t = re.sub(r"^((?:hey|hi|okay|ok|yo|oi|hei|hallo|hej|cześć) nixi|nixi)[,\s]+", "", t)
     t = re.sub(r"^(please|can you|could you|would you|will you)\s+", "", t)
@@ -495,7 +565,7 @@ def handle(text):
     if r:
         return r
 
-    r = _phone(t)
+    r = _phone(t, device_templates)
     if r:
         return r
 

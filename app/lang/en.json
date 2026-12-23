@@ -114,6 +114,10 @@
     "phone.missing": "Omarchy Phone isn't installed on this machine yet: update Omarchy.",
     "phone.no_phone": "No phone connected: plug it in or run omarchy setup phone.",
     "phone.several": "Several phones are connected: pick one on the phone.",
+    "phone.several_which": "Several are connected: {labels}. Say which one, or name them in Settings → Phone.",
+    "phone.and": "and",
+    "phone.device_away": "Your {name} isn't connected.",
+    "phone.device_gone": "That device isn't connected any more.",
     "phone.refused_link": "I can open apps, but I can't open links on your phone.",
     "phone.is_locked": "Your phone is locked.",
     "phone.is_unlocked": "Your phone is unlocked.",
@@ -366,34 +370,50 @@
       "is my phone charged"
     ],
     "phone_open": [
-      "open {app} on my phone",
-      "open {app} on my tablet"
+      "open {app} on my {device}",
+      "open {app} on the {device}"
     ],
     "phone_screen": [
       "what's on my phone screen",
       "whats on my phone screen",
-      "what is on my phone screen"
+      "what is on my phone screen",
+      "what's on the {device}'s screen",
+      "what's on the {device} screen",
+      "what is on the {device}'s screen",
+      "what is on the {device} screen"
     ],
     "phone_home": [
-      "go home on my phone"
+      "go home on my phone",
+      "go home on the {device}"
     ],
     "phone_back": [
-      "go back on my phone"
+      "go back on my phone",
+      "go back on the {device}"
     ],
     "phone_scroll_down": [
-      "scroll down on my phone"
+      "scroll down on my phone",
+      "scroll down on the {device}"
     ],
     "phone_scroll_up": [
-      "scroll up on my phone"
+      "scroll up on my phone",
+      "scroll up on the {device}"
     ],
     "phone_locked": [
-      "is my phone locked"
+      "is my phone locked",
+      "is the {device} locked"
     ],
     "phone_front": [
       "what's open on my phone",
       "whats open on my phone",
-      "what is open on my phone"
+      "what is open on my phone",
+      "what's open on the {device}",
+      "what is open on the {device}"
     ],
+    "phone_device_generic": {
+      "phone": ["phone", "mobile"],
+      "tablet": ["tablet"],
+      "device": ["device"]
+    },
     "phone_read": [
       "read my texts",
       "any new messages",

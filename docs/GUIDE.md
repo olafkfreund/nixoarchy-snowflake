@@ -349,10 +349,22 @@ Norwegian: "åpne Spotify på telefonen", "hva står på telefonskjermen", "gå 
 telefonen", "er telefonen låst". Polish: "otwórz Spotify na telefonie", "co jest na ekranie telefonu", "cofnij na
 telefonie", "przewiń w dół na telefonie", "czy telefon jest zablokowany".
 
+**Several phones and tablets.** Say which one by its name or its model: "open Spotify on the Pixel", "what's on the
+tablet's screen", "åpne Spotify på Pixelen", "otwórz Spotify na Pixelu". Give each device a name of your own in
+Settings → Phone, where every connected device has a row; a device you named but haven't plugged in shows as not
+connected. "phone", "tablet" and the like mean the only device, or the one you named that way. With several devices
+and no name he lists their models and asks which one; with a name that isn't connected he says so ("Your tablet isn't
+connected"), and if the device goes away before he acts he says it isn't connected any more. A name he doesn't know is
+not a phone command, so "open the door on the left" still goes wherever it went before. To list the devices, Omarchy
+Phone reads each connected device's serial number and model; Nixi then checks only the device you named, and acts only
+when that device's own serial (and, for a model, its model) matches. The models he reads out for several devices are
+not checked, and if that list were forged, an action would still run only on the one connected device whose own serial
+matches (and, when you named a model rather than your own name for it, whose model matches too).
+
 - **Looking and moving only.** By voice he never presses, types, taps or swipes, and never opens a link (`tel:`,
   `https:` and other names with a colon are refused).
-- **Each action checks first.** He asks the phone's status before every action; with no phone, several phones or a
-  failed check, nothing runs and he says why.
+- **Each action checks first.** He asks the phone's status before every action; with no phone, several devices and
+  no name, a device that isn't connected or a failed check, nothing runs and he says why.
 - **A locked phone stays locked.** Omarchy Phone refuses to act on a phone locked with a PIN, pattern or password,
   and the PIN is yours. A phone with only a swipe lock is not protected that way.
 - **Screen text stays private.** A screen read goes onto a card that Back never brings back and that has no Copy. It is
