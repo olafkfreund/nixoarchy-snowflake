@@ -177,4 +177,4 @@ Revert the commit: the change is one test file, so nothing in the app, config or
 - claude-plan r1 F6 follow-up issue "if wanted" => fixed (1eeac2c): Post-merge 3 opens it now
 - codex-diff r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
 - claude-diff r1: 1 finding
-- claude-diff r1 F1 red evidence did not show which checks failed => fixed (red rerun lines in Evidence, this commit)
+- claude-diff r1 F1 red evidence did not show which checks failed => fixed (415e21e)
