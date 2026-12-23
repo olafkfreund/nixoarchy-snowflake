@@ -20,6 +20,7 @@ const realSleep = ms => new Promise(r => setTimeout(r, ms));
 // Frame mode (SHOWCASE_FRAMES=1): the page runs on virtual time, paused between frames, so every frame is a
 // full 2x screenshot with a see-through background and the clip is exactly as long as the scene says.
 const FRAMES = process.env.SHOWCASE_FRAMES === "1", FPS = 30, STEP = 1000 / FPS;
+const DPR = FRAMES ? 3 : 2;   // frame mode feeds the film, whose close-ups reach 1.45x: 3x keeps every Nixi pixel at or under 1:1
 let vt = false, frameDir = null, frameN = 0;
 const advance = ms => new Promise(r => { vtDone = r; send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: ms }); });
 async function tick() {   // one frame of page time; captured while a scene records
@@ -34,7 +35,7 @@ const ev = async js => { const p = send("Runtime.evaluate", { expression: `(asyn
 // the wording app/privacy.py refuse() returns, for a made-up password manager in the area
 const REFUSAL = "a password manager is visible in that area, so nothing was captured. Capture a specific region that excludes it, or ask the user to close it. This matches on window class and title, so it misses things and it misfires.";
 const W = 720, H = 460;   // every scene: the companion plus room for a card, at 2x
-const view = (w = W, h = H) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: false });
+const view = (w = W, h = H) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: DPR, mobile: false });
 const need = async (js, what) => { for (let i = 0; i < 20; i++) { if (await ev(js)) return; await sleep(150); }
   console.error(`${what}: not drawn as expected, nothing recorded`, process.env.SHOWCASE_DEBUG ? await ev(process.env.SHOWCASE_DEBUG) : ""); process.exit(1); };
 const shot = async (name, h) => { const r = await send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 340, height: h, scale: 1 } });
