@@ -11520,42 +11520,95 @@ def phone_screen_installed():
     return bool(shutil.which("omarchy-phone-status"))
 
 
-def phone_screen(verb, *args, as_json=False):
-    """Run `omarchy phone <verb>` -> (kind, stdout). kind: ok | failed | not_found | missing | timeout. stderr is never
-    read: the tool's reasons can quote the screen."""
+_PHONE_SERIAL = re.compile(r"[\w.:+-]+")
+_PHONE_PICK_REASON = "More than one phone is connected. Pick one with --device"   # Omarchy's device.py pick(), verbatim (#246)
+
+
+def _phone_serial_ok(serial):
+    """An adb serial we may pass to --device (the `_phone_fields` rule)."""
+    return isinstance(serial, str) and bool(_PHONE_SERIAL.fullmatch(serial)) and not serial.startswith("-")
+
+
+def _phone_candidates(err, targeted):
+    """A `status` exit 3's stderr -> [(serial, model)] | "gone" | None (several, no list) (#246).
+    Only Omarchy's exact two-line report counts; anything else is dropped unread, and nothing of it is kept but the pairs."""
+    if targeted:
+        return "gone"
+    lines = [line for line in (err or "").splitlines() if line.strip()]
+    if len(lines) != 2 or lines[0] != _PHONE_PICK_REASON:
+        return None
+    try:
+        report = json.loads(lines[1])
+    except ValueError:
+        return None
+    rows = report.get("candidates") if isinstance(report, dict) and set(report) == {"candidates"} else None
+    if not isinstance(rows, list) or len(rows) < 2:
+        return None
+    pairs = []
+    for row in rows:
+        if not (isinstance(row, dict) and set(row) == {"serial", "model"} and all(isinstance(v, str) for v in row.values())
+                and _phone_serial_ok(row["serial"]) and row["serial"] not in {p[0] for p in pairs}):
+            return None                                   # one bad entry and none is used (O9)
+        pairs.append((row["serial"], re.sub(r"[^\w .+-]", "", row["model"])[:40]))
+    return pairs
+
+
+def phone_screen(verb, *args, as_json=False, device=None):
+    """Run `omarchy phone <verb>` -> (kind, out). kind: ok | failed | not_found | missing | timeout, and for `status`
+    exit 3: several (out = the pairs or None) | gone (with --device). stderr is read for `status` only, and only an exit 3's
+    exact device list is kept: other reasons can quote the screen."""
     argv = ["omarchy", "phone", verb, *args]
+    if device is not None:
+        if not _phone_serial_ok(device):
+            return "failed", ""
+        argv += ["--device", device]
     if verb not in ("read", "status"):
         argv.append("--no-changes")                      # (its change report can carry new screen text)
     if as_json:
         argv.append("--json")
+    status = verb == "status"
     try:
-        r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           text=True, timeout=20)
+        r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE if status else subprocess.DEVNULL, text=True, timeout=20)
     except FileNotFoundError:
         return "missing", ""
     except subprocess.TimeoutExpired:
         return "timeout", ""
     except OSError:
         return "failed", ""
+    if status and r.returncode == 3:
+        found = _phone_candidates(r.stderr, device is not None)
+        return ("gone", None) if found == "gone" else ("several", found)
     return {0: "ok", 3: "not_found"}.get(r.returncode, "failed"), r.stdout or ""
 
 
-def phone_screen_status():
-    """-> (state, status dict or None). state: missing | off | no_phone | several | ready."""
+def phone_screen_status(device=None):
+    """-> (state, st). state: missing | off | no_phone | several | ready | gone (gone only with a device).
+    ready needs a valid serial; several carries {"candidates": [(serial, model)]} or None."""
     if not phone_screen_installed():
         return "missing", None
     if CFG.get("phone_screen_on") is not True:
         return "off", None
-    kind, out = phone_screen("status", as_json=True)
+    kind, out = phone_screen("status", as_json=True, device=device)
     if kind == "missing":
         return "missing", None
-    if kind == "not_found":
-        return "several", None
+    if kind == "gone":
+        return "gone", None
+    if kind == "several":
+        return "several", ({"candidates": out} if out else None)
     try:
         st = json.loads(out) if kind == "ok" else None
     except ValueError:
         st = None
-    return ("ready", st) if isinstance(st, dict) else ("no_phone", None)
+    return ("ready", st) if isinstance(st, dict) and _phone_serial_ok(st.get("serial")) else ("no_phone", None)
+
+
+def _phone_labels(models):
+    """Models joined with the language's "and", empty ones left out."""
+    models = [m for m in models if m]
+    if len(models) < 2:
+        return "".join(models)
+    return ", ".join(models[:-1]) + f" {lang.t('phone.and')} " + models[-1]
 
 
 def phone_screen_play_ok(board):
@@ -11575,6 +11628,9 @@ def phone_screen_quick(r):
     if do not in ("screen_open", "screen_read", "screen_key", "screen_scroll", "screen_locked", "screen_front"):
         return None
     state, st = phone_screen_status()
+    labels = _phone_labels(m for _, m in st["candidates"]) if state == "several" and st else ""
+    if labels:
+        return {"say": lang.t("phone.several_which", labels=labels)}
     if state != "ready":
         return {"say": lang.t({"missing": "phone.missing", "off": "phone.screen_off", "several": "phone.several"}.get(
             state, "phone.no_phone"))}

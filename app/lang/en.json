@@ -114,6 +114,8 @@
     "phone.missing": "Omarchy Phone isn't installed on this machine yet: update Omarchy.",
     "phone.no_phone": "No phone connected: plug it in or run omarchy setup phone.",
     "phone.several": "Several phones are connected: pick one on the phone.",
+    "phone.several_which": "Several are connected: {labels}. Say which one, or name them in Settings → Phone.",
+    "phone.and": "and",
     "phone.refused_link": "I can open apps, but I can't open links on your phone.",
     "phone.is_locked": "Your phone is locked.",
     "phone.is_unlocked": "Your phone is unlocked.",

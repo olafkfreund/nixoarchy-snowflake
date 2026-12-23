@@ -144,25 +144,78 @@ class PhoneScreenTest(_ServerEnv):
 
 
 
-class PhoneScreenRunTest(_ServerEnv):
+PICK_REASON = "More than one phone is connected. Pick one with --device"
+
+
+def discovery_err(pairs):
+    """Omarchy's exact two stderr lines for several devices (device.py pick(), cli.py main() with --json)."""
+    return PICK_REASON + "\n" + json.dumps({"candidates": [{"serial": s, "model": m} for s, m in pairs]}, ensure_ascii=False) + "\n"
+
+
+class FakeOmarchy:
+    """#246: a fake `omarchy` on PATH, driven by a JSON spec of replies; never a phone, adb or the real tool.
+    Reply keys: "<verb>:<serial>" for a --device run, then "<verb>", then "*"; each {"out", "err", "rc"}."""
+
+    def setUp(self):
+        super().setUp()
+        import os
+        import sys
+        import tempfile
+        self.bin = tempfile.mkdtemp(prefix="nixi-phone-bin-")
+        self.log = os.path.join(self.bin, "argv.log")
+        script = f"""#!{sys.executable}
+import json, os, sys
+d = os.path.dirname(os.path.abspath(__file__))
+a = sys.argv[1:]
+with open(os.path.join(d, "argv.log"), "a") as f:
+    f.write("\\t".join(a) + "\\n")
+with open(os.path.join(d, "spec.json")) as f:
+    spec = json.load(f)
+verb = a[1] if len(a) > 1 else ""
+dev = a[a.index("--device") + 1] if "--device" in a[:-1] else None
+r = (spec.get(verb + ":" + dev) if dev else None) or spec.get(verb) or spec.get("*") or {{}}
+sys.stdout.write(r.get("out", ""))
+sys.stderr.write(r.get("err", ""))
+sys.exit(r.get("rc", 0))
+"""
+        for name in ("omarchy", "omarchy-phone-status"):
+            path = os.path.join(self.bin, name)
+            with open(path, "w") as f:
+                f.write(script)
+            os.chmod(path, 0o755)
+        self.fake({})
+        self.path = mock.patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ.get("PATH", "")})
+        self.path.start()
+        self.addCleanup(self.path.stop)
+        self.cfg = mock.patch.dict(self.server.CFG, {"phone_screen_on": True})
+        self.cfg.start()
+        self.addCleanup(self.cfg.stop)
+
+    def fake(self, replies):
+        import os
+        with open(os.path.join(self.bin, "spec.json"), "w") as f:
+            json.dump(replies, f)
+        if os.path.exists(self.log):
+            os.remove(self.log)
+
+    def argv(self):
+        try:
+            with open(self.log) as f:
+                return [line.rstrip("\t").split("\t") for line in f.read().splitlines()]
+        except FileNotFoundError:
+            return []
+
+
+class PhoneScreenRunTest(FakeOmarchy, _ServerEnv):
     """The runner, the private read card and the gates, with a fake `omarchy` on PATH (no phone, no adb) (#242)."""
 
     def setUp(self):
         import os
         import stat
-        import tempfile
+        super().setUp()                                   # FakeOmarchy: the bin folder on PATH and the switch on (#246)
         self.os = os
-        self.bin = tempfile.mkdtemp(prefix="nixi-phone-bin-")
-        self.log = os.path.join(self.bin, "argv.log")
         self.status = {"serial": "s1", "locked": False, "secure": True, "app": {"package": "com.x", "title": "Maps"}}
         self.write_fake(0, json.dumps(self.status), act_out="SENTINEL-OUT")
-        self.path = mock.patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ.get("PATH", "")})
-        self.path.start()
-        self.addCleanup(self.path.stop)
-        s = self.server
-        self.cfg = mock.patch.dict(s.CFG, {"phone_screen_on": True})
-        self.cfg.start()
-        self.addCleanup(self.cfg.stop)
         self.stat = stat
 
     def write_fake(self, status_rc, status_out, act_out="", act_rc=0, read_out="SCREEN-SECRET line"):
@@ -182,13 +235,6 @@ esac
             with open(path, "w") as f:
                 f.write(script)
             os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
-
-    def argv(self):
-        try:
-            with open(self.log) as f:
-                return [line.rstrip("\t").split("\t") for line in f.read().splitlines()]
-        except FileNotFoundError:
-            return []
 
     def quick(self, action):
         return self.server.phone_quick(action)
@@ -334,6 +380,110 @@ esac
         s = self.server
         with mock.patch.object(s, "privacy_env_block", return_value=None), mock.patch.object(s, "phone_on_screen", return_value=True):
             self.assertEqual(s.privacy_block(), "phone messages are on screen")
+
+
+class CandidateParseTest(FakeOmarchy, _ServerEnv):
+    """#246 step 2: the runner's --device, the status-only stderr pipe and the exact exit-3 device list (O7, O9, O10)."""
+
+    TWO = (("P1", "Pixel 8"), ("T1", "SM-X710"))
+
+    def status(self, err, rc=3, out=""):
+        self.fake({"status": {"out": out, "err": err, "rc": rc}})
+        return self.server.phone_screen_status()
+
+    def test_untargeted_discovery_returns_the_pairs(self):
+        state, st = self.status(discovery_err(self.TWO))
+        self.assertEqual((state, st), ("several", {"candidates": [("P1", "Pixel 8"), ("T1", "SM-X710")]}))
+        self.assertEqual(self.argv(), [["phone", "status", "--json"]])
+
+    def test_stderr_is_piped_for_status_only(self):
+        s = self.server
+        real = s.subprocess.run
+        with mock.patch.object(s.subprocess, "run", side_effect=real) as run:
+            s.phone_screen("status", as_json=True)
+            for verb, *args in (("open", "Maps"), ("read",), ("key", "home"), ("scroll", "down")):
+                s.phone_screen(verb, *args)
+        seen = {c.args[0][2]: c.kwargs.get("stderr") for c in run.call_args_list}
+        self.assertEqual(seen, {"status": s.subprocess.PIPE, "open": s.subprocess.DEVNULL, "read": s.subprocess.DEVNULL,
+                                "key": s.subprocess.DEVNULL, "scroll": s.subprocess.DEVNULL})
+
+    def test_targeted_exit_3_is_gone(self):
+        self.fake({"status:P1": {"err": discovery_err(self.TWO), "rc": 3}})
+        self.assertEqual(self.server.phone_screen_status(device="P1"), ("gone", None))
+        self.assertEqual(self.argv(), [["phone", "status", "--device", "P1", "--json"]])
+
+    def test_device_goes_before_no_changes_and_json(self):
+        s = self.server
+        s.phone_screen("open", "spotify", device="P1")
+        s.phone_screen("status", as_json=True, device="P1")
+        self.assertEqual(self.argv(), [["phone", "open", "spotify", "--device", "P1", "--no-changes"],
+                                       ["phone", "status", "--device", "P1", "--json"]])
+
+    def test_a_bad_serial_runs_nothing(self):
+        for bad in ("-x", "a b", "", "x;y", "P1$"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.server.phone_screen("status", as_json=True, device=bad), ("failed", ""))
+                self.assertEqual(self.argv(), [])
+
+    def test_rejected_lists_give_several_without_a_list(self):
+        good = [{"serial": "P1", "model": "Pixel 8"}, {"serial": "T1", "model": "SM-X710"}]
+        ten = [{"serial": f"S{i}", "model": "Pixel 8"} for i in range(10)]
+        cases = {
+            "reason alone": PICK_REASON + "\n",
+            "extra key": PICK_REASON + "\n" + json.dumps({"candidates": good, "x": 1}) + "\n",
+            "extra entry key": PICK_REASON + "\n" + json.dumps({"candidates": [{**good[0], "x": 1}, good[1]]}) + "\n",
+            "non-string model": PICK_REASON + "\n" + json.dumps({"candidates": [{"serial": "P1", "model": 8}, good[1]]}) + "\n",
+            "non-string serial": PICK_REASON + "\n" + json.dumps({"candidates": [{"serial": 1, "model": "x"}, good[1]]}) + "\n",
+            "other first line": "No phone is connected.\n" + json.dumps({"candidates": good}) + "\n",
+            "three lines": PICK_REASON + "\nERR-MARK\n" + json.dumps({"candidates": good}) + "\n",
+            "duplicate serial": PICK_REASON + "\n" + json.dumps({"candidates": [good[0], good[0]]}) + "\n",
+            "bad serial": PICK_REASON + "\n" + json.dumps({"candidates": [{"serial": "-P1", "model": "x"}, good[1]]}) + "\n",
+            "one candidate": PICK_REASON + "\n" + json.dumps({"candidates": good[:1]}) + "\n",
+            "bad fifth entry": PICK_REASON + "\n" + json.dumps({"candidates": ten[:4] + [{"serial": "a b", "model": "x"}] + ten[5:]}) + "\n",
+            "not json": PICK_REASON + "\n{candidates\n",
+        }
+        for name, err in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.status(err), ("several", None))
+
+    def test_all_candidates_are_kept_and_models_cleaned(self):
+        pairs = [(f"S{i}", "Pixel 8") for i in range(9)] + [("S9", "Galaxy <Tab> S9 \u202e" + "x" * 60)]
+        state, st = self.status(discovery_err(pairs))
+        self.assertEqual(state, "several")
+        self.assertEqual(len(st["candidates"]), 10)
+        self.assertEqual(st["candidates"][9], ("S9", ("Galaxy Tab S9 " + "x" * 60)[:40]))
+
+    def test_exit_1_and_a_ready_status_without_a_serial_are_no_phone(self):
+        self.assertEqual(self.status(discovery_err(self.TWO), rc=1), ("no_phone", None))
+        for out in (json.dumps({"locked": False}), json.dumps({"serial": "-x"}), json.dumps({"serial": 5})):
+            with self.subTest(out=out):
+                self.assertEqual(self.status("", rc=0, out=out), ("no_phone", None))
+
+    def test_several_with_a_list_names_the_models(self):
+        s = self.server
+        self.fake({"status": {"err": discovery_err(self.TWO), "rc": 3}})
+        with mock.patch.object(s.lang, "active", "en"):
+            r = s.phone_quick({"do": "screen_open", "app": "Maps"})
+            self.assertEqual(r["say"], s.lang.t("phone.several_which", labels="Pixel 8 and SM-X710"))
+        self.assertEqual(self.argv(), [["phone", "status", "--json"]])
+
+    def test_stderr_never_leaks(self):
+        import contextlib
+        import io
+        s = self.server
+        out, err = io.StringIO(), io.StringIO()
+        mark = "ERR-MARK SCREEN-SECRET\n"
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(s.BUS, "pub") as pub:
+            self.fake({"status": {"err": mark + discovery_err(self.TWO), "rc": 3}})
+            replies = [s.phone_quick({"do": "screen_open", "app": "Maps"})]
+            self.fake({"status": {"out": json.dumps({"serial": "s1"}), "err": mark}, "*": {"err": mark, "rc": 1}})
+            replies += [s.phone_quick({"do": "screen_key", "key": "home"}), s.phone_quick({"do": "screen_open", "app": "Maps"})]
+            self.fake({"status": {"err": mark, "rc": 3}})
+            replies.append(s.phone_quick({"do": "screen_locked"}))
+        blob = json.dumps(replies) + out.getvalue() + err.getvalue() + json.dumps([c.kwargs for c in pub.call_args_list], default=str)
+        self.assertNotIn("ERR-MARK", blob)
+        self.assertNotIn("SCREEN-SECRET", blob)
+        self.assertNotIn(PICK_REASON, blob)
 
 
 if __name__ == "__main__":

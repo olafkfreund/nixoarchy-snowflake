@@ -114,6 +114,8 @@
     "phone.missing": "Omarchy Phone er ikke installert på denne maskinen ennå. Oppdater Omarchy.",
     "phone.no_phone": "Ingen telefon er tilkoblet. Koble den til, eller kjør omarchy setup phone.",
     "phone.several": "Flere telefoner er tilkoblet. Velg én på telefonen.",
+    "phone.several_which": "Flere er tilkoblet: {labels}. Si hvilken, eller gi dem navn i Innstillinger → Telefon.",
+    "phone.and": "og",
     "phone.refused_link": "Jeg kan åpne apper, men ikke lenker på telefonen.",
     "phone.is_locked": "Telefonen din er låst.",
     "phone.is_unlocked": "Telefonen din er ulåst.",

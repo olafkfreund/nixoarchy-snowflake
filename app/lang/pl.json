@@ -175,6 +175,8 @@
     "phone.missing": "Na tym komputerze nie ma jeszcze Omarchy Phone. Zaktualizuj Omarchy.",
     "phone.no_phone": "Nie wykryto telefonu. Podłącz go lub uruchom omarchy setup phone.",
     "phone.several": "Podłączono kilka telefonów. Wybierz jeden na telefonie.",
+    "phone.several_which": "Podłączono kilka urządzeń: {labels}. Powiedz które, albo nazwij je w Ustawieniach → Telefon.",
+    "phone.and": "i",
     "phone.refused_link": "Mogę otwierać aplikacje, ale nie linki na telefonie.",
     "phone.is_locked": "Twój telefon jest zablokowany.",
     "phone.is_unlocked": "Twój telefon jest odblokowany.",
