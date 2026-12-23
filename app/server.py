@@ -11553,10 +11553,7 @@ def _phone_candidates(err, targeted):
             return None                                   # one bad entry and none is used (O9)
         seen.add(row["serial"])
         pairs.append((row["serial"], re.sub(r"[^\w .+-]", "", row["model"])[:40]))
-    serials = {serial.casefold() for serial in seen}      # a model that holds any serial is never said (O10)
-    sizes = {len(x) for x in serials if len(x) <= 40}     # (models are at most 40: set lookups, not a scan per serial)
-    holds = lambda m: any(m[i:i + n] in serials for n in sizes for i in range(len(m) - n + 1))
-    return [(serial, "" if holds(model.casefold()) else model) for serial, model in pairs]
+    return pairs
 
 
 def _phone_json_object(members):
@@ -11582,7 +11579,7 @@ def phone_screen(verb, *args, as_json=False, device=None):
     status = verb == "status"
     try:
         r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE if status else subprocess.DEVNULL, text=True, errors="replace", timeout=20)
+                           stderr=subprocess.PIPE if status else subprocess.DEVNULL, timeout=20)
     except FileNotFoundError:
         return "missing", ""
     except subprocess.TimeoutExpired:
@@ -11590,9 +11587,13 @@ def phone_screen(verb, *args, as_json=False, device=None):
     except OSError:
         return "failed", ""
     if status and r.returncode == 3:
-        found = _phone_candidates(r.stderr, device is not None)
+        try:
+            err = (r.stderr or b"").decode() if device is None else ""   # strict: a damaged report is no report
+        except UnicodeDecodeError:
+            return "several", None
+        found = _phone_candidates(err, device is not None)
         return ("gone", None) if found == "gone" else ("several", found)
-    return {0: "ok", 3: "not_found"}.get(r.returncode, "failed"), r.stdout or ""
+    return {0: "ok", 3: "not_found"}.get(r.returncode, "failed"), (r.stdout or b"").decode(errors="replace")
 
 
 def phone_screen_status(device=None):
@@ -11616,9 +11617,16 @@ def phone_screen_status(device=None):
     return ("ready", st) if isinstance(st, dict) and _phone_serial_ok(st.get("serial")) else ("no_phone", None)
 
 
-def _phone_labels(models):
-    """Models joined with the language's "and", empty ones left out."""
-    models = [m for m in models if m]
+def _phone_labels(models, pool):
+    """Models joined with the language's "and" for speech. Empty ones are left out, and so is a model that holds any
+    serial in pool (O10): matching still sees every model, only the spoken words drop it."""
+    serials = {serial.casefold() for serial, _ in pool}
+    sizes = {len(x) for x in serials}
+
+    def holds(model):                                    # set lookups over the folded model, not a scan per serial
+        m = model.casefold()
+        return any(m[i:i + n] in serials for n in sizes if n <= len(m) for i in range(len(m) - n + 1))
+    models = [m for m in models if m and not holds(m)]
     if len(models) < 2:
         return "".join(models)
     return ", ".join(models[:-1]) + f" {lang.t('phone.and')} " + models[-1]
@@ -11670,14 +11678,27 @@ def phone_screen_pick(d, pool, names):
         on = [s for s, _ in hits if s in models]
         if len(on) == 1:
             return "serial", on[0], "name"
-        return ("many", _phone_labels(models[s] for s in on), None) if on else ("away", hits[0][1], None)
+        return ("many", _phone_labels([models[s] for s in on], pool), None) if on else ("away", hits[0][1], None)
     if len(dw) == 1 and quick.device_word_group(dw[0]):
         return "generic", None, None
     found = [s for s, m in (pool or []) if dw and all(any(quick.device_word_match(w, x) for x in quick.device_words(m))
                                                      for w in dw)]
     if len(found) == 1:
         return "serial", found[0], "model"
-    return ("many", _phone_labels(models[s] for s in found), None) if found else ("unknown", None, None)
+    return ("many", _phone_labels([models[s] for s in found], pool), None) if found else ("unknown", None, None)
+
+
+def _phone_pool(state, st):
+    """The connected (serial, model) pairs a state shows, or None when it can't be known."""
+    return (st["candidates"] if state == "several" and st else [(st["serial"], _phone_model(st))] if state == "ready"
+            else [] if state == "no_phone" else None)
+
+
+def phone_screen_device_known(act):
+    """(#246) Under the WhatsApp guard: does the named device name anything? The one status probe is kept on the action
+    for phone_screen_quick, so nothing runs twice and nothing acts ahead of quick memory."""
+    act["_status"] = phone_screen_status()
+    return phone_screen_pick(act["device"], _phone_pool(*act["_status"]), phone_screen_names())[0] != "unknown"
 
 
 def _phone_model(st):
@@ -11702,12 +11723,10 @@ def phone_screen_quick(r):
         return {"say": lang.t("phone.refused_link")}
     if do not in ("screen_open", "screen_read", "screen_key", "screen_scroll", "screen_locked", "screen_front"):
         return None
-    state, st = phone_screen_status()
+    state, st = r.pop("_status", None) or phone_screen_status()   # (the WhatsApp guard may have probed already)
     serial = None
     if device is not None:                                   # (#246) a device was named: the decision table
-        pool = (st["candidates"] if state == "several" and st else [(st["serial"], _phone_model(st))] if state == "ready"
-                else [] if state == "no_phone" else None)
-        kind, value, how = phone_screen_pick(device, pool, phone_screen_names())
+        kind, value, how = phone_screen_pick(device, _phone_pool(state, st), phone_screen_names())
         if kind == "unknown":
             return None                                      # /api/quick tries the phrase again without device templates
         if bad_app:
@@ -11730,7 +11749,7 @@ def phone_screen_quick(r):
                     device, [(value, _phone_model(pst))], {})[:2] != ("serial", value)):
                 return {"say": lang.t("phone.cant_tell")}
             state, st, serial = "ready", pst, value
-    labels = _phone_labels(m for _, m in st["candidates"]) if state == "several" and st else ""
+    labels = _phone_labels([m for _, m in st["candidates"]], st["candidates"]) if state == "several" and st else ""
     if labels:
         return {"say": lang.t("phone.several_which", labels=labels)}
     if state != "ready":
@@ -13579,11 +13598,8 @@ class Handler(BaseHTTPRequestHandler):
                 r = None
                 if whatsapp.mentions(said, lang.active):
                     r = quick.handle(said) or {}
-                    if "device" in r.get("phone", {}):          # (#246) a named device is answered here; an unknown one is
-                        done = phone_quick(r["phone"])          # the phrase again without device templates, under this guard
-                        if done is not None:
-                            return self._json({"handled": True, **done})
-                        r = quick.handle(said, device_templates=False) or {}
+                    if "device" in r.get("phone", {}) and not phone_screen_device_known(r["phone"]):
+                        r = quick.handle(said, device_templates=False) or {}   # (#246) an unknown device: again, under this guard
                     if not r.get("phone", {}).get("do", "").startswith("screen_"):
                         return self._json({"handled": True, **wa_quick(r.get("whatsapp"))})
                 fp = stages.fast_path(said, None) if BRIDGED and stages_on() else None      # "go back" is a stage's before it is the music's

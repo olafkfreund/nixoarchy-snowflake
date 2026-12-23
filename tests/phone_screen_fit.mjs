@@ -29,7 +29,8 @@ await ev(`
   window.fetch=(u,o)=>{ u=String(u);
     if(u.includes('/api/phone/screen')){ window.__posts.push('/api/phone/screen'); return R({state:window.__scr, devices:window.__devs||[]}); }
     if(u.includes('/api/settings')&&o&&o.method==='POST'){ window.__posts.push(['/api/settings',JSON.parse(o.body||'{}')]);
-      const code=window.__code||200; return new Promise(r=>setTimeout(r,window.__delay||0)).then(()=>new Response(JSON.stringify(code===200?{ok:true}:{error:'x'}),{status:code})); }
+      const q=(window.__plan&&window.__plan.shift())||{code:window.__code||200, delay:window.__delay||0};
+      return new Promise(r=>setTimeout(r,q.delay)).then(()=>new Response(JSON.stringify(q.code===200?{ok:true}:{error:'x'}),{status:q.code})); }
     return f0(u,o); };
   sfx=()=>{}; enqueue=()=>{};
   setInterval(()=>{ nextFidAt=1e15; },50);
@@ -93,6 +94,20 @@ const f9 = await ev(`window.__scr='ready'; window.__devs=${JSON.stringify(DEVS)}
   const row=document.querySelectorAll('#phoneScrDevs .phScrDev')[1]; window.__delay=0; window.__code=0;
   return {v:row.querySelector('input').value, e:row.querySelector('.e').textContent};`);
 eq(f9, { v: "Pixel", e: "That name is already used" }, "a 409 that lands after a redraw, and another redraw, keep the rejected name and its error");
+// 2d. (#246 review r2) a late answer to an older edit is ignored; serials like "constructor" are only serials
+const g5 = await ev(`window.__scr='ready'; window.__devs=[{serial:'P5',model:'Pixel 5',name:'',status:'connected',speakable:true}];
+  info={...info,phone_screen:'on'}; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  window.__plan=[{code:409,delay:400},{code:200,delay:0}];
+  const inp=()=>document.querySelector('#phoneScrDevs input');
+  let i=inp(); i.value='Taken'; i.dispatchEvent(new Event('change',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,50)); i=inp(); i.value='Fixed'; i.dispatchEvent(new Event('change',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,600)); renderPhone(); window.__plan=null;
+  return {v:inp().value, e:document.querySelector('#phoneScrDevs .e').textContent};`);
+eq(g5, { v: "Fixed", e: "" }, "a late 409 for an older edit does not bring the old name back");
+const g6 = await ev(`window.__devs=[{serial:'constructor',model:'',name:'Box',status:'away',speakable:true},
+  {serial:'toString',model:'',name:'Bag',status:'away',speakable:true}]; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  return [...document.querySelectorAll('#phoneScrDevs .phScrDev')].map(r=>[r.querySelector('input').value, r.querySelector('.e').textContent]);`);
+eq(g6, [["Box", ""], ["Bag", ""]], "serials named constructor and toString show their saved names");
 await ev(`settings(false); return 1`);
 
 // 3. a phone_presence event is one quiet line in the chip, with the device's name

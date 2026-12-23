@@ -130,7 +130,9 @@ class PhoneScreenTest(_ServerEnv):
               mock.patch.object(s, "BRIDGED", False),
               mock.patch.object(s.recall, "answer", return_value=None)):
             s.Handler.do_POST(handler)
-            phone_quick.assert_called_once_with({"do": "screen_open", "app": "whatsapp", "device": "phone"})
+            phone_quick.assert_called_once()                # (the WhatsApp guard's one status probe rides along as _status)
+            act = {k: v for k, v in phone_quick.call_args.args[0].items() if k != "_status"}
+            self.assertEqual(act, {"do": "screen_open", "app": "whatsapp", "device": "phone"})
             wa_quick.assert_not_called()
             handler._json.assert_called_once_with({"handled": True, "say": "Phone stub"})
 
@@ -200,12 +202,12 @@ sys.exit(r.get("rc", 0))
         if os.path.exists(self.log):
             os.remove(self.log)
 
-    def api_quick(self, text):
+    def api_quick(self, text, mem=None):
         s = self.server
         handler = mock.Mock(path="/api/quick", headers={"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN})
         handler._host_ok = lambda: s.Handler._host_ok(handler)
         handler._body.return_value = json.dumps({"text": text}).encode()
-        with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.recall, "answer", return_value=None):
+        with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.recall, "answer", return_value=mem):
             s.Handler.do_POST(handler)
         return handler._json.call_args.args[0]
 
@@ -981,6 +983,37 @@ class DiffReviewFixTest(DeviceHelpers, _ServerEnv):
         pairs = self.server._phone_candidates(err, False)
         self.assertEqual(len(pairs), 20000)
         self.assertLess(time.monotonic() - start, 3.0)
+
+
+class DiffReviewR2Test(DeviceHelpers, _ServerEnv):
+    """#246 diff review r2: models stay matchable while only spoken labels hide serials, raw bytes for the report,
+    quick memory before a named WhatsApp action."""
+
+    def test_g1_a_redacted_model_still_matches(self):
+        self.several((("S9", "Galaxy S9"), ("T1", "Galaxy Tab")))
+        self.assertEqual(self.say("open spotify on the galaxy"), self.t("phone.several_which", labels="Galaxy Tab"))
+        self.assertEqual(self.argv(), [self.STATUS])
+
+    def test_g2_the_serial_check_uses_the_folded_length(self):
+        long = "\u00df" * 21                                  # 21 characters, 42 once casefolded
+        err = PICK_REASON + "\n" + json.dumps({"candidates": [{"serial": long, "model": long},
+                                                              {"serial": "T1", "model": "Galaxy"}]}) + "\n"
+        self.fake({"status": {"err": err, "rc": 3}})
+        self.assertEqual(self.say("open spotify on my phone"), self.t("phone.several_which", labels="Galaxy"))
+
+    def test_g3_an_undecodable_report_is_no_list(self):
+        raw = (PICK_REASON + "\n" + '{"candidates": [{"serial": "P1", "model": "Pix').encode() + b"\xff" + \
+              b'el"}, {"serial": "T1", "model": "Tab"}]}\n'
+        self.fake({"status": {"err_hex": raw.hex(), "rc": 3}})
+        self.assertEqual(self.server.phone_screen_status(), ("several", None))
+
+    def test_g4_quick_memory_answers_before_a_named_whatsapp_action(self):
+        self.one("P1")
+        self.assertEqual(self.api_quick("open WhatsApp on the pixel", mem="MEM-ANSWER").get("say"), "MEM-ANSWER")
+        self.assertEqual(self.acts(), [])
+        self.one("P1")
+        self.assertEqual(self.say("open WhatsApp on the pixel"), self.t("phone.opened", app="whatsapp"))
+        self.assertEqual(self.argv(), [self.STATUS, ["phone", "open", "whatsapp", "--device", "P1", "--no-changes"]])
 
 
 if __name__ == "__main__":

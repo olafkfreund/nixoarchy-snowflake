@@ -6027,19 +6027,21 @@ async function consentWithdraw(){
   }catch(e){ tick("Couldn't take it back",true); }
   finally{ consentWithdrawing=false; renderConsentSettings(); }
 }
-let phoneScr='', phoneScrDevs=[], phoneScrErr={};   // phoneScrErr: serial -> [rejected name, its error], until saved   // the last /api/phone/screen answer (#242): missing | off | no_phone | several | ready, and its device rows (#246)
+let phoneScr='', phoneScrDevs=[], phoneScrErr=new Map(), phoneScrEdit=new Map();   // serial -> [rejected name, error] until saved; serial -> latest edit   // the last /api/phone/screen answer (#242): missing | off | no_phone | several | ready, and its device rows (#246)
 function phoneScrProbe(){ post('/api/phone/screen',{}).then(x=>x.json()).then(j=>{ phoneScr=j.state||''; phoneScrDevs=Array.isArray(j.devices)?j.devices:[]; renderPhone(); }).catch(()=>{}); }
 function phoneScrRow(d){   // one device: model (or not connected / not checked), serial, its name (#246); text and value only
   const r=document.createElement('div'); r.className='h phScrDev';
   const m=document.createElement('span'); m.className='m'; m.textContent=d.status==='away'?'not connected':d.status==='unchecked'?'not checked':String(d.model||'');
   const s=document.createElement('span'); s.className='s'; s.textContent=String(d.serial||''); s.style.margin='0 .6em';
-  const bad=phoneScrErr[d.serial];
+  const bad=phoneScrErr.get(d.serial);
   const i=document.createElement('input'); i.type='text'; i.maxLength=30; i.pattern="[\\p{L}\\p{N}_ .'\\-]{1,30}"; i.placeholder='Name'; i.value=bad?bad[0]:String(d.name||'');
   i.setAttribute('aria-label','Name for '+String(d.serial||''));
   const e=document.createElement('small'); e.className='e'; e.textContent=bad?bad[1]:d.speakable===false?"Nixi can't hear this name: use letters, digits, spaces and ' . -":'';
-  i.addEventListener('change',()=>{ const v=i.value; post('/api/settings',{phone_screen_name:{serial:d.serial,name:v}}).then(x=>{
+  i.addEventListener('change',()=>{ const v=i.value, n=(phoneScrEdit.get(d.serial)||0)+1; phoneScrEdit.set(d.serial,n);
+    post('/api/settings',{phone_screen_name:{serial:d.serial,name:v}}).then(x=>{
+    if(phoneScrEdit.get(d.serial)!==n) return;                  // a newer edit of this device answers for it
     const msg=x.status===409?'That name is already used':x.status===400?"Use up to 30 letters, digits, spaces and ' . -":'';
-    if(x.ok){ d.name=v.trim(); d.speakable=true; delete phoneScrErr[d.serial]; } else if(msg) phoneScrErr[d.serial]=[v,msg];
+    if(x.ok){ d.name=v.trim(); d.speakable=true; phoneScrErr.delete(d.serial); } else if(msg) phoneScrErr.set(d.serial,[v,msg]);
     if(e.isConnected){ if(x.ok||msg) e.textContent=msg; } else renderPhone(); }).catch(()=>{}); });
   r.append(m,s,i,e); return r; }
 function renderPhone(){ const sw=$('#phoneSw'); if(!sw) return;
