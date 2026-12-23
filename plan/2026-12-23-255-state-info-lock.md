@@ -136,9 +136,9 @@ None yet.
 
 - codex-plan r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
 - claude-plan r1: 6 findings
-- claude-plan r1 F1 site 8 can publish `(shared, active, stale error)` => fixed (plan revision): site 8 now calls `_publish_lang_request()`; step 1 gets a stale-status case
-- claude-plan r1 F2 step 3 skips tests that run the changed code => fixed (plan revision): added test_shared_settings, test_early_stt, test_phone_flux_more to step 3 and Tests
-- claude-plan r1 F3 AST tripwire cannot see site 8 => fixed (plan revision): the plan says the runtime guard alone covers it
-- claude-plan r1 F4 site 6 placement ambiguous => fixed (plan revision): after the inner `with _config_lock:` block, before `if mail_changed:`
-- claude-plan r1 F5 frontmatter format => fixed (plan revision): removed the unobtained codex (plan) reviewer, added `coders: []`; the red evidence is recorded as `- 1 red:` in `## Evidence` when it exists
-- claude-plan r1 F6 step 3 grep not mechanical, imports imprecise => fixed (plan revision): sed/grep pipeline with re-resolved lines; contextlib goes between collections and contextvars
+- claude-plan r1 F1 site 8 can publish `(shared, active, stale error)` => fixed (3664178): site 8 now calls `_publish_lang_request()`; step 1 gets a stale-status case
+- claude-plan r1 F2 step 3 skips tests that run the changed code => fixed (3664178): added test_shared_settings, test_early_stt, test_phone_flux_more to step 3 and Tests
+- claude-plan r1 F3 AST tripwire cannot see site 8 => fixed (3664178): the plan says the runtime guard alone covers it
+- claude-plan r1 F4 site 6 placement ambiguous => fixed (3664178): after the inner `with _config_lock:` block, before `if mail_changed:`
+- claude-plan r1 F5 frontmatter format => fixed (3664178): removed the unobtained codex (plan) reviewer, added `coders: []`; the red evidence is recorded as `- 1 red:` in `## Evidence` when it exists
+- claude-plan r1 F6 step 3 grep not mechanical, imports imprecise => fixed (3664178): sed/grep pipeline with re-resolved lines; contextlib goes between collections and contextvars
