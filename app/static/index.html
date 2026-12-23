@@ -216,6 +216,7 @@ body.bar #mailPop,body.hover #mailPop,body.calm #mailPop{display:none}
 #plate:has(#guideOffer:not([hidden])){flex-shrink:0;max-height:350px;overflow-y:auto}
 #guideOffer{width:100%;margin-top:4px;padding:8px 9px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);text-align:left;font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto}
 #guideOffer[hidden]{display:none}
+#desktopAgentsRow label[hidden]{display:none}
 #cap.off #guideOffer,body.appr #guideOffer,body.pnl #guideOffer{pointer-events:none}
 body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #guideOffer{display:none}   /* too small or click-through there: no dead buttons */
 #guideOffer .go-card{display:flex;flex-direction:column;gap:5px}
@@ -1164,7 +1165,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><label class="tg"><input type="checkbox" id="ambCalSw"><span class="sw"></span><span class="l">Next calendar item (uses gog)<small>Ten minutes before, a calendar mark and the title. Asks Google Calendar every 15 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="meetingaiSw"><span class="sw"></span><span class="l">MeetingAI handoff<small>Open local notes from your calendar. Hold ordinary notifications during meetings and show counts afterwards.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="camSw"><span class="sw"></span><span class="l">Camera<small>Lets Nixi take a webcam picture when you ask (“look at me”, “read this”). Off by default.</small></span></label></div>
-      <div class="row" id="desktopAgentsRow" hidden><div class="t">Desktop agent</div><label class="tg"><input type="checkbox" id="desktopAgentAiMirrorSw"><span class="sw"></span><span class="l">ai-mirror</span></label><div class="h">Applies to your next conversation.</div></div>
+      <div class="row" id="desktopAgentsRow" hidden><div class="t">Desktop agent</div><label class="tg" data-desktop-agent="ai-mirror"><input type="checkbox" id="desktopAgentAiMirrorSw"><span class="sw"></span><span class="l">ai-mirror</span></label><label class="tg" data-desktop-agent="omarchy" hidden><input type="checkbox" id="desktopAgentOmarchySw"><span class="sw"></span><span class="l">Omarchy</span></label><div class="h">Applies to your next conversation. Switching Omarchy off takes effect once saved; while Nixi is answering, try again when it is done.</div></div>
       <div class="row"><label class="tg"><input type="checkbox" id="ambWxSw"><span class="sw"></span><span class="l">Weather look (uses omarchy weather)<small>Frost on his tips below 0 °C, a slight thaw above 28 °C. Fetches the weather every 30 minutes.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="proactiveSw"><span class="sw"></span><span class="l">Desktop companion<small>Let him notice what happens on your desktop. Everything below is off until you switch it on.</small></span></label></div>
       <div class="row"><label class="tg"><input type="checkbox" id="newsWatchSw"><span class="sw"></span><span class="l">Notice new headlines<small>Every half hour, from the feeds you saved in the News plugin. Uses the internet. Only the number shows.</small></span></label></div>
@@ -6252,11 +6253,15 @@ function renderSettings(){
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
-  { const da=info.desktop_agents, row=$('#desktopAgentsRow'), swEl=$('#desktopAgentAiMirrorSw');
-    if(row&&swEl){
+  { const da=info.desktop_agents, row=$('#desktopAgentsRow');
+    if(row){
       const inst=da&&Array.isArray(da.installed)?da.installed:[], en=da&&Array.isArray(da.enabled)?da.enabled:[];
-      const show=inst.includes('ai-mirror');
-      row.hidden=!show; swEl.checked=show&&en.includes('ai-mirror');
+      let any=false;
+      for(const l of $$('#desktopAgentsRow label[data-desktop-agent]')){
+        const a=l.dataset.desktopAgent, show=inst.includes(a);
+        l.hidden=!show; l.querySelector('input').checked=show&&en.includes(a); any=any||show;
+      }
+      row.hidden=!any;
     }
   }
   { const e=$('#reactSw'); e.disabled=!info.proactive; e.closest('.row').style.opacity=info.proactive?'':'.5';   // (needs Proactive)
@@ -6502,6 +6507,19 @@ async function setSetting(b,errSel){
     return true;
   }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true); return false; }
 }
+// one desktop-agent save at a time: the server refuses an overlapping one (409), so a quick second toggle waits and sends the latest list (#250)
+let daSaving=false, daQueued=null;
+async function saveDesktopAgents(next){
+  daQueued=next; if(daSaving) return;
+  daSaving=true;
+  try{ while(daQueued!==null){
+    const n=daQueued; daQueued=null;
+    const ok=await setSetting({desktop_agents:n});
+    if(daQueued!==null){ for(const l of $$('#desktopAgentsRow label[data-desktop-agent]')) l.querySelector('input').checked=daQueued.includes(l.dataset.desktopAgent); }   // a reply must not undo a toggle still waiting
+    else if(!ok) renderSettings();
+  } }
+  finally{ daSaving=false; }
+}
 function setLook(patch){ clearTimeout(saveT); const L={...curLook(),...patch}; info.look=L; applyLook(L); lookShown=JSON.stringify([L,info.theme,info.plugin_characters]); return setSetting({look:L}); }
 $('#notifyAppId').addEventListener('input',()=>renderNotificationApp(true));
 async function applyLookPreset(name,button){
@@ -6614,10 +6632,13 @@ setEl.addEventListener('change',e=>{
   if(id==='ambSysSw') setSetting({ambient_system:on});
   if(id==='meetingaiSw') setSetting({meetingai_on:on});
   if(id==='camSw') setSetting({camera:on});
-  if(id==='desktopAgentAiMirrorSw'){
-    const cur=(info.desktop_agents&&Array.isArray(info.desktop_agents.enabled))?info.desktop_agents.enabled:[];
-    const next=on?(cur.includes('ai-mirror')?cur:[...cur,'ai-mirror']):cur.filter(x=>x!=='ai-mirror');
-    setSetting({desktop_agents:next}).then(ok=>{ if(!ok) renderSettings(); });
+  { const dl=e.target.closest('#desktopAgentsRow label[data-desktop-agent]');
+    if(dl){
+      const da=info.desktop_agents, inst=da&&Array.isArray(da.installed)?da.installed:[];
+      if(!inst.includes(dl.dataset.desktopAgent)){ renderSettings(); return; }
+      const next=$$('#desktopAgentsRow label[data-desktop-agent]').filter(l=>inst.includes(l.dataset.desktopAgent)&&l.querySelector('input').checked).map(l=>l.dataset.desktopAgent);
+      saveDesktopAgents(next);
+    }
   }
   if(id==='ambCalSw') setSetting({ambient_calendar:on});
   if(id==='ambWxSw') setSetting({ambient_weather:on});
