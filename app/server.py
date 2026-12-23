@@ -4299,7 +4299,8 @@ class Inbox:
 
     @classmethod
     def want(cls):
-        return bool(CFG.get("proactive") and CFG.get("notifications_takeover") and not Wake.asleep and BUS.subs and not Desk.fullscreen)
+        return bool(CFG.get("proactive") and CFG.get("notifications_takeover") and not Wake.asleep
+                    and BUS.subs and not Desk.fullscreen and Desk.locked() is not True)
 
     @classmethod
     def release(cls):
@@ -4428,6 +4429,16 @@ class Inbox:
                 if rich:                                      # (asked again in a minute: the shell may have been upgraded)
                     cls.legacy = now + 60 if out is not None else 0.0
             cls.wanted = out is not None
+            if out and out.strip() != "[]" and Desk.locked() is True:
+                try:
+                    data = json.loads(out)
+                except ValueError:
+                    return
+                for x in data if isinstance(data, list) else []:
+                    if isinstance(x, dict) and isinstance(key := x.get("key"), str) and cls.KEY.fullmatch(key):
+                        cls.unseen.pop(key, None)                 # (an update of a row already waiting: one popup, not two)
+                        cls.call("showKey", key)
+                return
             for row in cls.rows(out):
                 if WA_READY and cls.CHAT.search(row["app"] + " " + row["source"]) and re.search(r"(?i)web\.whatsapp\.com|\bwhatsapp\b", row["app"] + " " + row["source"]):
                     continue
