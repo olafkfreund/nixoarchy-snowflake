@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 253
 intent: intent/2026-12-23-253-grant-companion.md
 ---
