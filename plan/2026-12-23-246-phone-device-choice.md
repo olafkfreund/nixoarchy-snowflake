@@ -643,3 +643,10 @@ Revert the PR. A `phone_screen_names` value left in `config.json` is ignored by 
 - codex-diff r1 F9 name-save errors lost on redraw => fixed (2edebf3)
 - codex-diff r1 F10 quadratic duplicate check => fixed (2edebf3)
 - codex-diff r1 F11 GUIDE overstated the forged-list guarantee => fixed (2edebf3)
+- codex-diff r2: 6 findings
+- codex-diff r2 F1 [blocker] redacting a model removed it from matching, so an ambiguous name picked the other device => fixed (e95efdc)
+- codex-diff r2 F2 the serial length cutoff was applied before case folding => fixed (e95efdc)
+- codex-diff r2 F3 an undecodable discovery report was repaired into a list => fixed (e95efdc)
+- codex-diff r2 F4 quick memory lost precedence for a named WhatsApp command => fixed (e95efdc)
+- codex-diff r2 F5 a stale name-save response restored an old rejected name => fixed (e95efdc)
+- codex-diff r2 F6 serial-keyed errors on a plain object matched inherited names => fixed (e95efdc)
