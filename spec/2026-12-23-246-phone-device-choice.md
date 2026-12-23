@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 246
 intent: intent/2026-12-23-246-phone-device-choice.md
 ---
