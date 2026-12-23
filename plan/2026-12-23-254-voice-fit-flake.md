@@ -160,6 +160,7 @@ Revert the commit: the change is one test file, so nothing in the app, config or
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_voice_fit.py` (3 runs, no hook) → 1/1 files passed each time
 - 1: same command with the 0.5 s hook in `prepare()`'s except branch, new wrapper (5 runs) → 1/1 files passed each time
 - 1 red: same command with the same hook and the old `tests/voice_fit.mjs` (2 runs) → 0/1 files passed; failed: test_voice_fit.py (the CI CUT lines; the debugging agent saw 0/5)
+- 1 red: rerun → `CUT  clicking Polski chip did not post language='pl'  → [{"language":"pl"}]` and `CUT  status line not shown while switching  → No module named 'faster_whisper'`, 0/1 files passed
 - O1: tests/voice_fit.mjs
 - O1: `grep -c origFetch tests/voice_fit.mjs` → the Polski wrapper calls it only for other URLs
 - O2: `run_tests.py test_voice_fit.py` with the hook in `prepare()`'s except branch → old wrapper 0/1 (2 runs), new wrapper 1/1 (5 runs); see the Step 1 deviation for the hook's place
@@ -174,5 +175,6 @@ Revert the commit: the change is one test file, so nothing in the app, config or
 - claude-plan r1 F4 canned object undefined before first POST => fixed (1eeac2c): initialised from a copy of `info`; uncovered late-refresh race stated
 - claude-plan r1 F5 wrong cited lines => fixed (1eeac2c): 5545 def, 13558 call, 5561 prepare, 5600-5608 except (checked against app/server.py)
 - claude-plan r1 F6 follow-up issue "if wanted" => fixed (1eeac2c): Post-merge 3 opens it now
-- codex-diff r1: pending
-- claude-diff r1: pending
+- codex-diff r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
+- claude-diff r1: 1 finding
+- claude-diff r1 F1 red evidence did not show which checks failed => fixed (red rerun lines in Evidence, this commit)
