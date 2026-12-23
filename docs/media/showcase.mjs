@@ -61,7 +61,8 @@ async function record(name, ms, during) {
   const t0 = Date.now(); if (during) await during(); const left = ms - (Date.now() - t0); if (left > 0) await sleep(left);
   await send("Page.stopScreencast"); onFrame = null;
   if (got.length < 2) { console.error(`${name}: no frames`); process.exit(1); }
-  const list = got.map(([f, ts], i) => `file '${f}'\nduration ${Math.max(0.001, ((got[i + 1]?.[1] ?? ts + 1 / 30) - ts)).toFixed(4)}`).join("\n") + `\nfile '${got.at(-1)[0]}'\n`;
+  const rel = f => f.slice(dir.length + 1);   // concat resolves entries against list.txt's folder
+  const list = got.map(([f, ts], i) => `file '${rel(f)}'\nduration ${Math.max(0.001, ((got[i + 1]?.[1] ?? ts + 1 / 30) - ts)).toFixed(4)}`).join("\n") + `\nfile '${rel(got.at(-1)[0])}'\n`;
   writeFileSync(`${dir}/list.txt`, list);
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", `${dir}/list.txt`, "-vf", "fps=30,format=yuv420p",
     "-c:v", "libx264", "-crf", "16", `${scenes}/${name}.mp4`]);
