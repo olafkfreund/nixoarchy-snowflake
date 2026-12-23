@@ -143,5 +143,5 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 - codex-plan r1 F7 outcome ids O1/O2a/O2b/O2 mismatch => fixed (60bc9cd) in the lead's form, not as the review's O3: O1 and O2 only, one Done-when row each, O2's pre-merge evidence and post-merge owner check split inside its row; checklist ticks O2
 - codex-plan r1 F8 fixture must use the bridge's real first-run default => fixed (60bc9cd): case 4 split into first-run `enabled ['ai-mirror']` (Omarchy off) and explicit `[]`; confirmed `resolveDesktopAgents(undefined)` returns `['ai-mirror']`
 - codex-diff r1: 2 findings
-- codex-diff r1 F1 a quick second toggle could be refused with 409 and lost => fixed (QUEUE)
-- codex-diff r1 F2 the hint said switching Omarchy off takes effect at once, but a save during a reply is refused => fixed (QUEUE)
+- codex-diff r1 F1 a quick second toggle could be refused with 409 and lost => fixed (4d77d4f)
+- codex-diff r1 F2 the hint said switching Omarchy off takes effect at once, but a save during a reply is refused => fixed (4d77d4f)
