@@ -149,9 +149,9 @@ None yet.
 - claude-plan r1 F5 frontmatter format => fixed (3664178): removed the unobtained codex (plan) reviewer, added `coders: []`; the red evidence is recorded as `- 1 red:` in `## Evidence` when it exists
 - claude-plan r1 F6 step 3 grep not mechanical, imports imprecise => fixed (3664178): sed/grep pipeline with re-resolved lines; contextlib goes between collections and contextvars
 - claude-plan r2: 6 findings
-- claude-plan r2 F1 "Loading…" wrongly forbidden in O1 and step 1 => fixed (plan revision): dropped from the forbidden lists; "Loading speech model…" with `language == lang_active` is stated legal (5556)
-- claude-plan r2 F2 runtime guard did not say how delete-shared is driven => fixed (plan revision): HTTP like ResetSharedSettingsTest with `subprocess.Popen` patched, "locked body" fallback removed, stubs listed per driven path
-- claude-plan r2 F3 spec said site 8 calls `_publish_lang()` => fixed (spec amendment): the spec is amended (site 8 uses `_publish_lang_request()`); Deviations stays "None yet."
-- claude-plan r2 F4 test state not restored, prepare thread not joined => fixed (plan revision): `_stt`, `_whisper`, `_whisper_err` saved and restored; cleanup sets `go` then joins prepare
-- claude-plan r2 F5 line numbers and placement count => fixed (plan revision): re-grepped (`state_info` 12808, `eleven_voices()` 12809, `wl` 12810, reply dict 12863 all still correct); tier text now says eight placements (sites 1-6, 8, module-level)
-- claude-plan r2 F6 `threading.Thread` patched globally => fixed (plan revision): `server.threading` patched with `SimpleNamespace(Thread=capture)` as test_stt_serial.py:111-118
+- claude-plan r2 F1 "Loading…" wrongly forbidden in O1 and step 1 => fixed (1c30aa4): dropped from the forbidden lists; "Loading speech model…" with `language == lang_active` is stated legal (5556)
+- claude-plan r2 F2 runtime guard did not say how delete-shared is driven => fixed (1c30aa4): HTTP like ResetSharedSettingsTest with `subprocess.Popen` patched, "locked body" fallback removed, stubs listed per driven path
+- claude-plan r2 F3 spec said site 8 calls `_publish_lang()` => fixed (6cd09ca): the spec is amended (site 8 uses `_publish_lang_request()`); Deviations stays "None yet."
+- claude-plan r2 F4 test state not restored, prepare thread not joined => fixed (1c30aa4): `_stt`, `_whisper`, `_whisper_err` saved and restored; cleanup sets `go` then joins prepare
+- claude-plan r2 F5 line numbers and placement count => fixed (1c30aa4): re-grepped (`state_info` 12808, `eleven_voices()` 12809, `wl` 12810, reply dict 12863 all still correct); tier text now says eight placements (sites 1-6, 8, module-level)
+- claude-plan r2 F6 `threading.Thread` patched globally => fixed (1c30aa4): `server.threading` patched with `SimpleNamespace(Thread=capture)` as test_stt_serial.py:111-118
