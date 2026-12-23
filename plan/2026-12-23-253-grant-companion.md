@@ -643,19 +643,19 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - claude-plan r1 F19 the `answer` pin cannot be closed from this side => fixed (dc006b7): step 1 raises the contract on #251 when A4's handler is unmerged and the strings are pinned by a test; the pin itself stays open until A4 merges
 - claude-plan r1 F20 escaped grandchild holding the stdin read end (pre-existing) => fixed (dc006b7): recorded as a known gap in Post-merge for the p620 desk check; no code change (a non-blocking send is out of this issue's scope)
 - claude-plan r2: 16 findings
-- claude-plan r2 F1 ask_ack drops a fatal's message, so the 502 loses "fixture fatal" => fixed (plan revision): `ask_ack` returns the fatal dict, helpers branch on `type`, step 3 test keeps `test_desktop_agents.py:197-208`
-- claude-plan r2 F2 helpers race the reader's close and `BRIDGE.close()` is unscoped => fixed (plan revision): helpers use `close(only=p)` and return only after `p` is reaped, decision (d) and (e), step 3 test
-- claude-plan r2 F3 `a.agent` marks the grant card as an agent card (terminal button, 403 path) => fixed (plan revision): field `who`, `#apTerm` hidden, grant branch before any `a.agent` check, step 8 reds (checked: `:5033`, `:5062`, `:5081`, `:5429` test `a.agent`)
-- claude-plan r2 F4 `PARTS_REQUIRED` and `STOP_HOOKS` undefined => fixed (plan revision): `PARTS_REQUIRED` name to `fn(p)`, exact-`True` rule, `STOP_HOOKS` list of `fn()`, #195's `desk` entry, dummy-entry test in step 6
-- claude-plan r2 F5 a stray idle `done` can end the next turn => fixed (plan revision): `run_bridge` drains `p.q` before a prompt (keeps `None` and `fatal`), decision (e), step 6 test
-- claude-plan r2 F6 (L1) mark pointer-events reference wrong => fixed (plan revision): `index.html:3250` (`:3260` is the agent mark), also `:3249`, `:3254`, `:3255`, `:3553` listed in (k) and step 9
-- claude-plan r2 F7 (L2) `answer()` for a grant could turn `yes`/voice into Allow => fixed (plan revision): Escape and `n` map to deny, `yes`/`always`/voice never Allow, decision (k), step 8 test
-- claude-plan r2 F8 (L3) BRIDGE_GONE callbacks not idempotent => fixed (plan revision): per-proc `p.gone` flag via `Bridge._gone(p)`, decisions (b) and (d), step 3 test
-- claude-plan r2 F9 (L4) `cancel=False` ambiguity => fixed (plan revision): suppresses only the bridge cancel, a non-bridged `ST.proc` is still killed, decision (i)
-- claude-plan r2 F10 (L5) ask_ack kills on a just-landed ack => fixed (plan revision): one re-check of the waiter after `Empty` before `kill_group`, decision (e), step 3 test
-- claude-plan r2 F11 (L6) a retired-proc `close(only=p)` still cancelled approvals => fixed (plan revision): `cancel_all` and `BRIDGE_GONE` only when the call retired a proc or `only` is None, decision (d), step 3 test
-- claude-plan r2 F12 (L7) step 1 red claim wrong => fixed (plan revision): `NIXI_GRANT_CARD not in NOT_PASSED` passes on `main` (checked: no test or source mentions it); only the env assertion is the red
-- claude-plan r2 F13 (L8) hung-old-bridge timing => fixed (plan revision): about 3.5 s with `STOP_ACK_TIMEOUT` 3, test bound 4.5 s, step 6
-- claude-plan r2 F14 (L9) `state_info` reads `BRIDGE.proc` twice => fixed (plan revision): one local `p`, decision (g)
-- claude-plan r2 F15 (L10) `Mirror.revoke` line => fixed (plan revision): `server.py:916` (checked)
-- claude-plan r2 F16 (L11) old-bridge transcript fixture could leak => fixed (plan revision): synthetic prompt, temp HOME, reviewed and scrubbed before commit, step 2
+- claude-plan r2 F1 ask_ack drops a fatal's message, so the 502 loses "fixture fatal" => fixed (2b5a08d): `ask_ack` returns the fatal dict, helpers branch on `type`, step 3 test keeps `test_desktop_agents.py:197-208`
+- claude-plan r2 F2 helpers race the reader's close and `BRIDGE.close()` is unscoped => fixed (2b5a08d): helpers use `close(only=p)` and return only after `p` is reaped, decision (d) and (e), step 3 test
+- claude-plan r2 F3 `a.agent` marks the grant card as an agent card (terminal button, 403 path) => fixed (2b5a08d): field `who`, `#apTerm` hidden, grant branch before any `a.agent` check, step 8 reds (checked: `:5033`, `:5062`, `:5081`, `:5429` test `a.agent`)
+- claude-plan r2 F4 `PARTS_REQUIRED` and `STOP_HOOKS` undefined => fixed (2b5a08d): `PARTS_REQUIRED` name to `fn(p)`, exact-`True` rule, `STOP_HOOKS` list of `fn()`, #195's `desk` entry, dummy-entry test in step 6
+- claude-plan r2 F5 a stray idle `done` can end the next turn => fixed (2b5a08d): `run_bridge` drains `p.q` before a prompt (keeps `None` and `fatal`), decision (e), step 6 test
+- claude-plan r2 F6 (L1) mark pointer-events reference wrong => fixed (2b5a08d): `index.html:3250` (`:3260` is the agent mark), also `:3249`, `:3254`, `:3255`, `:3553` listed in (k) and step 9
+- claude-plan r2 F7 (L2) `answer()` for a grant could turn `yes`/voice into Allow => fixed (2b5a08d): Escape and `n` map to deny, `yes`/`always`/voice never Allow, decision (k), step 8 test
+- claude-plan r2 F8 (L3) BRIDGE_GONE callbacks not idempotent => fixed (2b5a08d): per-proc `p.gone` flag via `Bridge._gone(p)`, decisions (b) and (d), step 3 test
+- claude-plan r2 F9 (L4) `cancel=False` ambiguity => fixed (2b5a08d): suppresses only the bridge cancel, a non-bridged `ST.proc` is still killed, decision (i)
+- claude-plan r2 F10 (L5) ask_ack kills on a just-landed ack => fixed (2b5a08d): one re-check of the waiter after `Empty` before `kill_group`, decision (e), step 3 test
+- claude-plan r2 F11 (L6) a retired-proc `close(only=p)` still cancelled approvals => fixed (2b5a08d): `cancel_all` and `BRIDGE_GONE` only when the call retired a proc or `only` is None, decision (d), step 3 test
+- claude-plan r2 F12 (L7) step 1 red claim wrong => fixed (2b5a08d): `NIXI_GRANT_CARD not in NOT_PASSED` passes on `main` (checked: no test or source mentions it); only the env assertion is the red
+- claude-plan r2 F13 (L8) hung-old-bridge timing => fixed (2b5a08d): about 3.5 s with `STOP_ACK_TIMEOUT` 3, test bound 4.5 s, step 6
+- claude-plan r2 F14 (L9) `state_info` reads `BRIDGE.proc` twice => fixed (2b5a08d): one local `p`, decision (g)
+- claude-plan r2 F15 (L10) `Mirror.revoke` line => fixed (2b5a08d): `server.py:916` (checked)
+- claude-plan r2 F16 (L11) old-bridge transcript fixture could leak => fixed (2b5a08d): synthetic prompt, temp HOME, reviewed and scrubbed before commit, step 2
