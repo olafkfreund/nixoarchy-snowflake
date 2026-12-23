@@ -20,7 +20,7 @@ await send("Page.navigate", { url }); await sleep(4500);
 await ev("setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
 // the revoke is stubbed: window.__rev = {ok, calls}
 await ev(`window.__rev={ok:true,calls:[]}; const f0=window.fetch.bind(window);
-  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); return Promise.resolve(new Response(JSON.stringify(__rev.ok?{ok:true}:{ok:false,error:'nope'}),{status:200})); } if(String(u).includes('/api/state')) return f0(u,o).then(async r=>{ const j=await r.json(); j.mirror=window.__mir; return new Response(JSON.stringify(j),{status:200}); });
+  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); if(__rev.ok) window.__mir={owner:'off',watching:false}; return Promise.resolve(new Response(JSON.stringify(__rev.ok?{ok:true}:{ok:false,error:'nope'}),{status:200})); } if(String(u).includes('/api/state')) return f0(u,o).then(async r=>{ const j=await r.json(); j.mirror=window.__mir; return new Response(JSON.stringify(j),{status:200}); });
     return f0(u,o); };
   window.MS=(o,w)=>{ window.__mir=o; mirSet(o); return new Promise(r=>setTimeout(r,w||700)); };
   window.opa=e=>+e.getAttribute('opacity');

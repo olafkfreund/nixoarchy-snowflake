@@ -61,7 +61,9 @@ const done = async (...tabs) => { for (const t of tabs) await t.close(); console
 if (mode === "pixels") {
   // a fixed clock and a fixed dice; the rAF loop is ours (frame(ts) is called by hand), animations and transitions are off
   const PRE = `(()=>{ let T=1000; performance.now=()=>T; Date.now=()=>1.7e12+T; Math.random=()=>.5;
-    window.__setT=v=>{ T=v; }; window.__raf=[]; window.requestAnimationFrame=cb=>{ window.__raf.push(cb); return window.__raf.length; };
+    window.__setT=v=>{ T=v; };
+    const f0=window.fetch.bind(window); window.fetch=(u,o)=>String(u).includes('/api/click-key')?Promise.resolve(new Response('{}',{status:403})):f0(u,o);   /* #179: a used server must not be spoiled (its note draws in the bar) */
+    window.__raf=[]; window.requestAnimationFrame=cb=>{ window.__raf.push(cb); return window.__raf.length; };
     document.addEventListener('DOMContentLoaded',()=>{ const s=document.createElement('style');
       s.textContent='*,*::before,*::after{transition:none!important;animation:none!important}#fx,#fxBack,#flash,#orbBack,#orbFront,#paint,#micBars{display:none!important}'; document.head.append(s); }); })();`;
   const STATES = {
