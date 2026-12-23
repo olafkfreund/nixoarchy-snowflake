@@ -156,7 +156,7 @@ await run("tip: AM and #cue yield while a mirror mark shows, and return after", 
   return [c0,c1,c2,a0,a1,still,ptr,a2]`);
 
 // the server's state endpoint feeds the same function
-check(await ev("mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
+check(await ev("window.__mir=null; mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
 check(await ev("mirSet({owner:'weird'}); return MIR.owner===null"), "an unknown owner shows nothing");
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));
