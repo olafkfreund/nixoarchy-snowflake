@@ -153,9 +153,16 @@ Revert the commit: the change is one test file, so nothing in the app, config or
 
 ## Deviations
 
-None yet.
+- Step 1 red hook (manager): the plan's hook (a sleep in `save_config` after `CFG.update`) never went red, because it runs while `_config_lock` is held, so `state_info` waits in `user_settings()` and the window closes. A debugging agent found the torn window runs from `CFG.update` to `lang_status = str(e)` in `prepare()`'s except branch, outside the lock. The red uses a 0.5 s sleep between `save_config(language=lang.active)` and `lang_status = str(e)[:200]` instead. The fix itself is as planned.
 
 ## Evidence
+
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_voice_fit.py` (3 runs, no hook) → 1/1 files passed each time
+- 1: same command with the 0.5 s hook in `prepare()`'s except branch, new wrapper (5 runs) → 1/1 files passed each time
+- 1 red: same command with the same hook and the old `tests/voice_fit.mjs` (2 runs) → 0/1 files passed; failed: test_voice_fit.py (the CI CUT lines; the debugging agent saw 0/5)
+- O1: tests/voice_fit.mjs
+- O1: `grep -c origFetch tests/voice_fit.mjs` → the Polski wrapper calls it only for other URLs
+- O2: `run_tests.py test_voice_fit.py` with the hook in `prepare()`'s except branch → old wrapper 0/1 (2 runs), new wrapper 1/1 (5 runs); see the Step 1 deviation for the hook's place
 
 ## Review triage
 
