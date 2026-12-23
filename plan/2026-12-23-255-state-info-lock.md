@@ -134,6 +134,7 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 
 ## Deviations
 
+- Step 2 (manager): `_lang_snap` has no separate initial literal; the module-level `_publish_lang()` right after the helpers creates it at import (CFG and lang.active are set by line 477).
 - Step 3 (manager): `graphify update .` was not run: this worktree has no graphify-out/ (it is not tracked).
 - Step 1 (manager): the tests are a new class `StateSnapshotTest` in tests/test_lang.py rather than added to `LangServerTest`, so its setUp (snapshot, BUS and state_info stubs) does not touch the existing tests. The revert-window test patches `lang_voice_name` to a test voice name instead of making the real one truthy through `tts_mode` and `piper_bin`; the precondition it asserts is the one that matters, that the voice file is absent in the temp HOME.
 
@@ -145,6 +146,7 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 - 3: `run_tests.py test_lang.py test_mirror.py test_character_voice.py test_whisper_switch.py test_stt_serial.py test_shared_settings.py test_early_stt.py test_phone_flux_more.py` → 8/8 files passed
 - 3: `sed -n "${S},${E}p" app/server.py | grep -n "_switch_lock\|_config_lock\|^\s*with "` over state_info (12830-12886) → prints nothing
 - 4: `grep -rn "lang_status\|lang_active\|state_info" README.md AGENTS.md docs` → no match, so no doc describes the behaviour and nothing changed
+- 1: diff review fixes → `run_tests.py test_lang.py` → ok, 34 tests in 2.7 s (was 12.4 s with the leaked wake thread); the same file against origin/main's app/server.py → FAILED (failures=3), the same three reds
 - O1: tests/test_lang.py (revert window and runtime guard, green after step 2)
 - O2: `assertWhole` checks date_locale and lines against lang_active on every reply; app/server.py state_info uses `la` for wl
 - O3: the step 1 red and the step 2 green above
@@ -167,3 +169,10 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 - claude-plan r2 F4 test state not restored, prepare thread not joined => fixed (1c30aa4): `_stt`, `_whisper`, `_whisper_err` saved and restored; cleanup sets `go` then joins prepare
 - claude-plan r2 F5 line numbers and placement count => fixed (1c30aa4): re-grepped (`state_info` 12808, `eleven_voices()` 12809, `wl` 12810, reply dict 12863 all still correct); tier text now says eight placements (sites 1-6, 8, module-level)
 - claude-plan r2 F6 `threading.Thread` patched globally => fixed (1c30aa4): `server.threading` patched with `SimpleNamespace(Thread=capture)` as test_stt_serial.py:111-118
+- codex-diff r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
+- claude-diff r1: 5 findings
+- claude-diff r1 F1 the runtime guard's POST started a real Wake.loop through the patched threading, and join_all did not notice => fixed (review fix commit): Wake.ensure patched, join_all asserts each thread ended
+- claude-diff r1 F2 mock.Mock instead of SimpleNamespace for server.threading hid unlisted names => fixed (review fix commit)
+- claude-diff r1 F3 the parked reply was checked only for wholeness, not for the exact pre-revert tuple => fixed (review fix commit)
+- claude-diff r1 F4 a save_config that raises leaves the snapshot stale until the next publish => rejected: only on a failed config write (disk full), where save_config already raises to the caller; the next publish corrects it, and a try/finally would publish a CFG the file never got
+- claude-diff r1 F5 the initial `_lang_snap` literal is missing and not in Deviations => fixed (review fix commit): recorded in Deviations; the import-time publish creates it

@@ -6,6 +6,7 @@ import threading
 import urllib.request
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from test_speakable import REPO_ROOT, _ServerEnv
@@ -488,12 +489,13 @@ class StateSnapshotTest(_ServerEnv):
         return t
 
     def switch(self, code, **kw):
-        with mock.patch.object(self.server, "threading", mock.Mock(Thread=self.capture)):
+        with mock.patch.object(self.server, "threading", SimpleNamespace(Thread=self.capture)):
             self.server.request_language(code, **kw)
 
     def join_all(self):
         for t in self.threads:
             t.join(10)
+            self.assertFalse(t.is_alive(), f"{t.name} still running")
 
     def assertWhole(self, reply):
         lg, la, ls = reply["language"], reply["lang_active"], reply["lang_status"]
@@ -534,6 +536,8 @@ class StateSnapshotTest(_ServerEnv):
         reader.join(10)
         self.assertFalse(reader.is_alive(), "state_info waited for the switch")
         self.assertWhole(out["r"])
+        self.assertEqual((out["r"]["language"], out["r"]["lang_active"], out["r"]["lang_status"]),
+                         ("pl", "en", "Switching to Polski: downloading voice…"))      # the last whole state before the revert
         go.set()
         self.join_all()
         settled = s.state_info()
@@ -590,8 +594,8 @@ class StateSnapshotTest(_ServerEnv):
                                          headers={"X-Nixi-Token": s.TOKEN, "Content-Type": "application/json"})
             with urllib.request.urlopen(req) as r:
                 return json.load(r)
-        with mock.patch.object(s, "threading", mock.Mock(Thread=self.capture, RLock=threading.RLock, Lock=threading.Lock,
-                                                          current_thread=threading.current_thread, Event=threading.Event)):
+        self.enterContext(mock.patch.object(s.Wake, "ensure"))             # the POST ends in Wake.ensure(): never a real wake loop
+        with mock.patch.object(s, "threading", SimpleNamespace(Thread=self.capture)):
             self.assertWhole(post("/api/settings", {"language": "en"}))     # site 6, then the switch back
         self.join_all()
         s.lang_status = "download failed"                                    # a stale error before a shared reset (site 8)
