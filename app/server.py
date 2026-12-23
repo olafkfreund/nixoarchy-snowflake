@@ -4919,6 +4919,7 @@ class Desk:
 def _wire_quick():
     quick.notify, quick.publish, quick.cfg, quick.save_config = notify, BUS.pub, CFG, save_config
     quick.phone_device_name = lambda name: any(d["name"].casefold() == name.casefold() for d in Phone.devices())
+    quick.phone_screen_names = phone_screen_names
 
 
 # ---------------------------------------------------------------- speech to text
@@ -11611,6 +11612,41 @@ def _phone_labels(models):
     return ", ".join(models[:-1]) + f" {lang.t('phone.and')} " + models[-1]
 
 
+def phone_screen_names():
+    """Settings → Phone's device names {serial: name}, filtered at use: valid serials, speakable names, none shared (#246)."""
+    raw = CFG.get("phone_screen_names")
+    ok = {s: n for s, n in (raw if isinstance(raw, dict) else {}).items()
+          if _phone_serial_ok(s) and isinstance(n, str) and re.fullmatch(r"[\w .'-]{1,30}", n)}
+    keys = [" ".join(n.casefold().split()) for n in ok.values()]
+    return {s: n for s, n in ok.items() if keys.count(" ".join(n.casefold().split())) == 1}
+
+
+def phone_screen_pick(d, pool, names):
+    """A spoken device -> (kind, value, how): serial (s, name|model), away (name), owner, generic, many (labels) or unknown.
+    pool: [(serial, model)] connected, or None when it can't be known (then nothing is ever "away")."""
+    dw = quick.device_words(d, spoken=True)
+    models = dict(pool or [])
+    hits = quick.device_name_hits(d, names)
+    if hits:
+        if pool is None:
+            return "owner", None, None
+        on = [s for s, _ in hits if s in models]
+        if len(on) == 1:
+            return "serial", on[0], "name"
+        return ("many", _phone_labels(models[s] for s in on), None) if on else ("away", hits[0][1], None)
+    if len(dw) == 1 and quick.device_word_group(dw[0]):
+        return "generic", None, None
+    found = [s for s, m in (pool or []) if dw and all(any(quick.device_word_match(w, x) for x in quick.device_words(m))
+                                                     for w in dw)]
+    if len(found) == 1:
+        return "serial", found[0], "model"
+    return ("many", _phone_labels(models[s] for s in found), None) if found else ("unknown", None, None)
+
+
+def _phone_model(st):
+    return st.get("model") if isinstance(st.get("model"), str) else ""
+
+
 def phone_screen_play_ok(board):
     """A phone screen read may still be spoken: the switch, the card, the room (not privacy_block(): the card itself
     is a phone card), and no do-not-disturb."""
@@ -11623,11 +11659,40 @@ def phone_screen_quick(r):
     global PHONE_SID
     do = r.get("do")
     app = str(r.get("app") or "").strip()
-    if do == "screen_open" and (not app or ":" in app or app.startswith("-") or len(app) > 80):
+    device = r.get("device")
+    bad_app = do == "screen_open" and (not app or ":" in app or app.startswith("-") or len(app) > 80)
+    if bad_app and device is None:
         return {"say": lang.t("phone.refused_link")}
     if do not in ("screen_open", "screen_read", "screen_key", "screen_scroll", "screen_locked", "screen_front"):
         return None
     state, st = phone_screen_status()
+    serial = None
+    if device is not None:                                   # (#246) a device was named: the decision table
+        pool = (st["candidates"] if state == "several" and st else [(st["serial"], _phone_model(st))] if state == "ready"
+                else [] if state == "no_phone" else None)
+        kind, value, how = phone_screen_pick(device, pool, phone_screen_names())
+        if kind == "unknown":
+            return None                                      # /api/quick tries the phrase again without device templates
+        if bad_app:
+            return {"say": lang.t("phone.refused_link")}
+        if state in ("missing", "off") or kind in ("owner", "generic"):
+            pass                                             # #242's answers below
+        elif kind == "away":
+            return {"say": lang.t("phone.device_away", name=value)}
+        elif kind == "many":
+            return {"say": lang.t("phone.several_which", labels=value) if value else lang.t("phone.several")}
+        elif state == "ready":
+            serial = value                                   # st is already this device's own
+        else:                                                # several with a list: confirm the pick on that device alone
+            pstate, pst = phone_screen_status(device=value)
+            if pstate == "gone":
+                return {"say": lang.t("phone.device_gone")}
+            if pstate != "ready":
+                return {"say": lang.t("phone.failed")}
+            if pst["serial"] != value or (how == "model" and phone_screen_pick(
+                    device, [(value, _phone_model(pst))], {})[:2] != ("serial", value)):
+                return {"say": lang.t("phone.cant_tell")}
+            state, st, serial = "ready", pst, value
     labels = _phone_labels(m for _, m in st["candidates"]) if state == "several" and st else ""
     if labels:
         return {"say": lang.t("phone.several_which", labels=labels)}
@@ -11645,17 +11710,17 @@ def phone_screen_quick(r):
             return {"say": lang.t("phone.cant_tell")}
         return {"say": lang.t("phone.front", app=title)}
     if do == "screen_open":
-        kind, _ = phone_screen("open", app)
+        kind, _ = phone_screen("open", app, device=serial)
         return {"say": lang.t("phone.opened", app=app) if kind == "ok" else lang.t("phone.failed")}
     if do == "screen_key":
         key = r.get("key")
-        kind = phone_screen("key", key)[0] if key in ("home", "back") else "failed"
+        kind = phone_screen("key", key, device=serial)[0] if key in ("home", "back") else "failed"
         return {"say": lang.t("phone.done" if kind == "ok" else "phone.failed")}
     if do == "screen_scroll":
         way = r.get("direction")
-        kind = phone_screen("scroll", way)[0] if way in ("up", "down") else "failed"
+        kind = phone_screen("scroll", way, device=serial)[0] if way in ("up", "down") else "failed"
         return {"say": lang.t("phone.done" if kind == "ok" else "phone.failed")}
-    kind, out = phone_screen("read")                         # screen_read: a private card, local speech
+    kind, out = phone_screen("read", device=serial)          # screen_read: a private card, local speech
     text = out.strip()[:4000]
     if kind != "ok":
         return {"say": lang.t("phone.failed")}
@@ -13468,6 +13533,8 @@ class Handler(BaseHTTPRequestHandler):
                 if mem:
                     return self._json({"handled": True, "say": mem, "mood": "happy", "state": state_info()})
                 r = r or quick.handle(said)
+                if r and "device" in r.get("phone", {}):     # (#246) a named device; nothing known by that name -> the phrase
+                    r = phone_quick(r["phone"]) or quick.handle(said, device_templates=False)   # again, once, without device templates
                 if r and r.get("mirror") == "off":
                     # (ask ai-mirror itself, not the cache: the cache can lag a grant by a few seconds; nothing held → no revoke)
                     if not shutil.which("ai-mirror") or Mirror.live_owner() == "off":

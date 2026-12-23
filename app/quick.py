@@ -23,7 +23,7 @@ publish = None         # publish(**event) → page
 cfg = None             # the live config dict
 save_config = None     # save_config(**kw)
 phone_device_name = None  # read-only Flux device-name check for Norwegian "ring"
-phone_screen_names = None  # (#246) the owner's device names, for the dry matcher (wired in step 3)
+phone_screen_names = None  # (#246) () -> {serial: name}, the owner's device names
 
 NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
        "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
@@ -366,14 +366,55 @@ def _screen_phrase(t, phrase):
     return {k: v.strip() for k, v in m.groupdict().items()} if m else None
 
 
+def _device_groups():
+    """{group: every word of it in en, nb and pl}: device words are spoken across languages."""
+    out = {}
+    for code in ("en", "nb", "pl"):
+        for group, words in lang.load(code).get("phrases", {}).get("phone_device_generic", {}).items():
+            out.setdefault(group, set()).update(w.casefold() for w in words)
+    return out
+
+
 def device_word_group(word):
     """The meaning group (phone | tablet | device) of a spoken device word in any language's phone_device_generic, else None."""
     w = (word or "").casefold()
-    for code in ("en", "nb", "pl"):
-        for group, words in lang.load(code).get("phrases", {}).get("phone_device_generic", {}).items():
-            if w in words:
-                return group
-    return None
+    return next((group for group, words in _device_groups().items() if w in words), None)
+
+
+_DEVICE_ENDINGS = ("'s", "s", "en", "et", "a", "ens", "ets", "u", "em", "ie", "y", "owi")   # en, nb, pl (#246)
+
+
+def device_words(text, spoken=False):
+    """Casefolded words; a spoken device also loses a leading my / the / min / mitt / mój."""
+    words = (text or "").casefold().split()
+    return words[1:] if spoken and words[:1] in (["my"], ["the"], ["min"], ["mitt"], ["mój"]) else words
+
+
+def device_word_match(w, m):
+    """A spoken word w is the word m, or m (3+ letters, no digit) with one fixed ending: "pixelen" is "pixel", "pixelated" is not."""
+    return w == m or (len(m) >= 3 and not any(c.isdigit() for c in m) and w.startswith(m) and w[len(m):] in _DEVICE_ENDINGS)
+
+
+def device_name_hits(d, names):
+    """The owner names a spoken device means -> [(serial, name)]: exact, else by endings, else by device-word group."""
+    dw = device_words(d, spoken=True)
+    named = [(serial, name, device_words(name)) for serial, name in (names or {}).items()]
+    if not dw:
+        return []
+    hits = [(s, n) for s, n, nw in named if nw == dw]
+    if not hits:
+        hits = [(s, n) for s, n, nw in named if len(nw) == len(dw) and all(map(device_word_match, dw, nw))]
+    group = device_word_group(dw[0]) if not hits and len(dw) == 1 else None
+    if group:
+        hits = [(s, n) for s, n, nw in named if len(nw) == 1 and nw[0] in _device_groups()[group]]
+    return hits
+
+
+def _device_claimed(d):
+    """Dry run: a device template is ours only for a device word or an owner name (models can't be known here)."""
+    dw = device_words(d, spoken=True)
+    return bool(dw) and (len(dw) == 1 and device_word_group(dw[0]) is not None
+                         or bool(device_name_hits(d, phone_screen_names() if phone_screen_names else {})))
 
 
 def _phone(t, device_templates=True):
@@ -400,8 +441,8 @@ def _phone(t, device_templates=True):
         for key, action in _SCREEN_KEYS:
             for phrase in phrases.get(key, []):
                 slots = _screen_phrase(t, phrase)
-                # a dry run can't know models: only a device word claims the phrase (owner names join in step 3)
-                if slots is not None and (not getattr(_dry, "on", False) or device_word_group(slots.get("device"))):
+                if slots is not None and (not getattr(_dry, "on", False) or "device" not in slots
+                                          or _device_claimed(slots["device"])):
                     return {"phone": {**action, **slots}}
     return None
 
