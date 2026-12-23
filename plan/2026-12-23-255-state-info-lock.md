@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 255
 spec: spec/2026-12-23-255-state-info-lock.md
 tiers:
