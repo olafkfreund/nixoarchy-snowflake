@@ -1,6 +1,6 @@
 # A tour of Nixi
 
-Nixi is a small snowflake that sits on your desktop. You talk to him or type to him, and he passes your words to the agent behind nixi's bridge. He also keeps you posted: he can read the time, set timers, control your music, show notifications, and tell you when a long task has finished.
+Nixi is a small snowflake that sits on your desktop. You talk to him or type to him, and he passes your words to his agent (in Nixi mode, the agent behind nixi's bridge). He also keeps you posted: he can read the time, set timers, control your music, show notifications, and tell you when a long task has finished.
 
 This page walks through what he can do: his faces, the features, the example plugins, how speech works and everything you can say, the ai-mirror desktop control, the keys, and the settings. It is written from the code on `main`. The [Nixi guide](GUIDE.md) has the full setup and troubleshooting, and the [README](../README.md) has the first steps.
 
@@ -197,7 +197,7 @@ With `peers_on` on (the **Other machines** switch in the Plugins tab), plugins c
 
 ## Speech
 
-Speak, and your words go to speech-to-text on your machine. The text reaches the agent through nixi's bridge, and the reply comes back as captions and as speech in the voice you pick. The local voices run on your machine. ElevenLabs is the one optional cloud voice; see [Voices](#voices).
+Speak, and your words go to speech-to-text on your machine. The text reaches the agent (through nixi's bridge in Nixi mode), and the reply comes back as captions and as speech in the voice you pick. The local voices run on your machine. ElevenLabs is the one optional cloud voice; see [Voices](#voices).
 
 Some phrases are handled by Nixi itself rather than sent to the agent: volume, music, brightness, timers, time, screens and apps, sessions, phone and WhatsApp. A look at the camera or the screen takes a picture first, and then the agent answers about it. Everything else goes to the agent. The lists are under [Things you can say](#things-you-can-say).
 

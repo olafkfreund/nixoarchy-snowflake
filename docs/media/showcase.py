@@ -249,11 +249,13 @@ def sway_colors(c):
             f"client.focused_inactive {c['muted']} {c['background']} {c['foreground']} {c['muted']} {c['muted']}"]
 
 
-def _safe(path):
+def _safe(path, home):
     """Generated inputs only: no CSS import, no url(), no absolute path outside the throwaway home (Codex r3 F1)."""
     text = Path(path).read_text()
     if re.search(r"@import|url\(", text):
         sys.exit(f"{path}: an import or url() in a staged input")
+    if any(not m.startswith(str(home)) for m in re.findall(r"(?:^|(?<=[\s\"'=(:]))/[A-Za-z][^\s\"');]*", text, re.M)):
+        sys.exit(f"{path}: an absolute path outside the throwaway home in a staged input")
 
 
 def themed(out, take):
@@ -289,7 +291,7 @@ def themed(out, take):
     (home / ".config/foot/foot.ini").write_text(f"font={FONT}:size=15\npad=22x18\n[colors-dark]\n{foot_colors(nord)}"
                                                 f"[colors-light]\n{foot_colors(DUSK)}")
     for f in ("waybar.css", "bar-nord-v2.css", "bar-dusk.css", ".config/foot/foot.ini"):
-        _safe(home / f)
+        _safe(home / f, home)
     files = {"README.md": "# sample-app\n\nA small demo service.\n",
              "app.py": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass\nclass Booking:\n"
                        "    guest: str\n    day: date\n    nights: int = 1\n\n    def checkout(self) -> date:\n"

@@ -37,7 +37,7 @@ recorded at 3x and are never shown above their own pixels.
 10. Watches your agents: a "run the tests" card beside the thinking skull.
 11. Watches your agents: an approval card, "Can I run this?", with yes and no.
 12. Your day, in one place: a WhatsApp card beside the skull.
-13. Knows when to be quiet: the skull in a headset, "Quiet: meeting".
+13. Knows when to be quiet: the skull in its meeting tie, a held agent summary shown as text above it.
 14. Looks only when you ask: the skull alone, the caption on blocking the look.
 15. Plugins: a News card beside the skull.
 16. End card: the skull, "Nixi", and the two repo links.
