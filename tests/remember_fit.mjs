@@ -28,7 +28,7 @@ await ev(`
     if(/\\/api\\/memory/.test(s)){ __mem.push(body); if(__memDelay) await new Promise(r=>setTimeout(r,__memDelay)); if(__memThrow) throw new TypeError('network'); return new Response(__memRaw??JSON.stringify(__memReply), {status:__memStatus}); }
     if(/\\/api\\/ask/.test(s)){ __ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep flags under test
-    const j=await r.json(); return new Response(JSON.stringify({...j,bridge:info.bridge,memory_count:info.memory_count})); };
+    const j=await r.json(); return {json:async()=>({...j,bridge:info.bridge,memory_count:info.memory_count})}; };   // (read at use: a reset between reply and use must win)
   window.reset=(bridge,reply,count,status=200)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false;
     info.bridge=bridge; __memReply=reply; __memStatus=status; if(count!==undefined) info.memory_count=count; };
   return 1;`);
