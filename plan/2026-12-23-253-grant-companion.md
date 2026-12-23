@@ -618,6 +618,10 @@ None yet.
 
 Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC` case.
 
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py` → 1/1 files passed (run=3)
+- 1 red: the same command before the server.py edit → KeyError 'NIXI_GRANT_CARD', no GRANT_ANSWERS; FAILED (errors=2), 0/1 files passed
+- 1: GRANT_ANSWERS matches A4's stdin handler on feat/251-grant-broker (bridge/bridge.js, committed a98437c): string id, answer "allow" or "deny"; no contract request needed
+
 ## Review triage
 
 - codex-plan r1: not obtained (codex quota exhausted, run c0a5f8da quota_exhausted, 2026-12-23; a fresh Opus reviewer stood in)

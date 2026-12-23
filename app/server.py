@@ -98,6 +98,10 @@ def click_ok(header):
 
 TOOL_PATHS = {"/api/approve", "/api/capture", "/api/askpass", "/api/theme", "/api/agent-say/ready", "/api/agent-say"}   # /api/theme: the omarchy theme hook
 
+READY_CAPS = ("grants",)                                 # read from the bridge's "ready" line, strictly `is True` (#253)
+SCOPES = ("agent-desktop", "foreground")                 # the grant scopes A4's broker asks for
+GRANT_ANSWERS = {"allow": "allow", "deny": "deny"}       # the `answer` strings A4's bridge.js stdin handler takes
+
 VOICE_PROMPT = (
     "You are being driven from Nixi, a small voice-first desktop shell for Claude Code. "
     "The user is often speaking, so their message may contain speech-to-text mistakes; interpret them sensibly. "
@@ -8224,6 +8228,7 @@ class Bridge:
         for name in ("NIXI_LEAN", "NIXI_LEAN_DENY"):
             e.pop(name, None)                                    # never a stale value from our own environment
         e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
+        e["NIXI_GRANT_CARD"] = "1"                               # the bridge asks for grants on a Nixi card (#253)
         return e
 
     def alive(self):
