@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 253
 intent: intent/2026-12-23-253-grant-companion.md
 ---
@@ -54,7 +54,7 @@ process's state".
 
 **Logging.** Everything this half logs to stderr (a late `stop` ack, a handler exception, a failed window POST) carries
 only the event type, the scope or the part name, and a fixed string. It never carries `agent`, `reason`, `message`,
-`text`, a window title or `repr(o)` (the `ack` `reason` of `desk_show`/`desk_hide` can hold window titles). An
+`text`, a window title or `repr(o)` (the `ack` `message` of `desk_show`/`desk_hide` can hold window titles). An
 exception is logged as its class name only.
 
 **The table.** One module dict, `BRIDGE_EVENTS = {}`, next to `BRIDGE` (`:8322`), maps an event `type` to
@@ -203,15 +203,15 @@ if p == "/api/grant":
    - `p` is `None` or dead: no bridge part; nothing to fail.
    - `caps` is false: old bridge, done (the `cancel` went in step 3).
    - `caps` is true: `sid = secrets.token_hex(4)`; `BRIDGE.ask_ack(p, "stop", ForProc({"type": "stop", "id": sid})
-     with .proc = p, timeout=2, id=sid)`. The 2 s covers the write as well as the ack (section 1), so a hung bridge
+     with .proc = p, timeout=STOP_ACK_TIMEOUT (3), id=sid)`. The 3 s (the bridge's 2 s budget plus a 1 s margin) covers the write as well as the ack (section 1), so a hung bridge
      with a full stdin pipe cannot defeat it. The ack is matched by `of` and `id`, so two back-to-back stops never
      swap acks and a late ack is dropped by the reader.
-   - no ack in 2 s: `ask_ack` has already called `kill_group(p)` (section 1: `killpg` SIGKILL of the whole group, then
+   - no ack in 3 s: `ask_ack` has already called `kill_group(p)` (section 1: `killpg` SIGKILL of the whole group, then
      `BRIDGE.close(only=p)`, which retires it as `close()` does: `proc=None`, `APPROVALS.cancel_all`, grant state
      cleared). The next prompt starts a fresh bridge. `stop_all` adds the failed part "the Nixi bridge" and does not
      signal again.
    - `ask_ack` refused at once because `p` is already retired (`BRIDGE.proc is not p`: another Stop got there
-     first): no bridge part, not failed, no 2 s wait.
+     first): no bridge part, not failed, no wait.
 5. Join the revoke thread, build the report.
 
 **Which routes call it** (reconciled with A4 section 5; the intent's extras included):
@@ -351,7 +351,7 @@ not in `NOT_PASSED` (the bridge must see it; its agent never gets an unfiltered 
 Registered-by-#195 entries only, no reader change: `BRIDGE_EVENTS["signin_request" | "signin_end" | "desk_state"]`;
 `READY_CAPS += ("signin",)`; `BRIDGE_GONE.append(...)`; `STOP_HOOKS.append(...)`; `PARTS_REQUIRED["desk"]`;
 `card_hold()`; `Bridge.ask_ack(p, "desk_show"|"desk_hide", ...)` for the generic ack routed by `of` (and `id`), whose
-`ok:false` `reason` (`message` as a fallback) is shown as given, capped at 200. The `held_reason()`/`quiet`/`hold`
+`ok:false` `message` is shown as given, capped at 200. The `held_reason()`/`quiet`/`hold`
 event fields and `grantPump()` are the path #195's sign-in card reuses.
 
 ## Alternatives rejected
@@ -482,7 +482,7 @@ Run: `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
   - `Mirror.revoke` fails (fake `ai-mirror` exits 1): "ai-mirror" named; revoke and bridge stop overlap (the fake
     ack delayed 1.5 s, revoke delayed 1.5 s: total under 2.5 s).
   - No ack: with a fake bridge that spawns a grandchild in its group (pid written to a file) and never acks,
-    `stop_all()` returns in about 2 s, the bridge and the grandchild are dead (`os.kill(pid, 0)` raises), `BRIDGE.proc
+    `stop_all()` returns in about 3 s, the bridge and the grandchild are dead (`os.kill(pid, 0)` raises), `BRIDGE.proc
     is None`, `GRANTS` cleared, cards closed, "the Nixi bridge" named in `failed`; the next `BRIDGE.start()` makes a
     fresh process. Red: remove `kill_group`, the grandchild survives.
   - Stop with no session: `BRIDGE.proc is None`, `stop_all()` returns, `BRIDGE.start` is patched to fail and is
@@ -529,3 +529,4 @@ Run: `nix develop .#ci -c python3 -B .github/ci/run_tests.py`.
 
 - Allow is not refused while ai-mirror controls the screen: the owner accepts the risk that ai-mirror input counts as a trusted click (recorded under Risks).
 - `agent` on `grant_request`: A4's approved spec lists it; A4's broker adds it during implementation. Until then this half shows "An agent".
+- Stop ack deadline (plan review r1 F9): 3 s, not 2 s, so the companion never kills a bridge that is still inside its own 2 s budget. The ack field is `message`, as in `bridge.js` `ack()` and `server.py:8700`.

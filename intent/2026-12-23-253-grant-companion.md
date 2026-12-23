@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 253
 author: olafkfreund
 ---
@@ -84,7 +84,7 @@ companion (`app/server.py`, `app/static/index.html`) cannot take part yet:
   the voice off phrase, the menu entry, the mark and bar-button clicks, the new
   Stop button in the ai-mirror Settings row, and the window `cancel` (now
   server-side). It runs `Mirror.revoke()` in parallel with the bridge `stop`,
-  waits up to 2 s for the ack, and on no ack kills the bridge's process group
+  waits up to 3 s for the ack (the bridge's own 2 s stop budget plus a 1 s margin), and on no ack kills the bridge's process group
   (the next prompt starts a fresh bridge). It also cancels approvals and
   closes the grant and sign-in cards. It reports failed parts by name and
   points to Super+Shift+Esc; "Control is back with you." is said only when all
