@@ -148,4 +148,4 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 - codex-diff r1 F1 a quick second toggle could be refused with 409 and lost => fixed (4d77d4f)
 - codex-diff r1 F2 the hint said switching Omarchy off takes effect at once, but a save during a reply is refused => fixed (4d77d4f)
 - codex-pr r1: 1 finding
-- codex-pr r1 F1 a reply during a queued save unticked the waiting toggle => fixed (KEEP)
+- codex-pr r1 F1 a reply during a queued save unticked the waiting toggle => fixed (63aae97)
