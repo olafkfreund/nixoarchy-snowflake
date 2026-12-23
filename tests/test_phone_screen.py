@@ -748,10 +748,6 @@ class DeviceChoiceTest(FakeOmarchy, _ServerEnv):
             self.assertTrue(s.quick.matches("otwórz spotify na tablecie"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PhoneScreenSettingTest(_ServerEnv):
     """Settings → Phone's screen switch is saved by the settings POST (found in the #246 review)."""
 
@@ -780,3 +776,144 @@ class PhoneScreenSettingTest(_ServerEnv):
         with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
             self.post({"phone_screen_on": "true"})
             self.assertIs(s.CFG["phone_screen_on"], False)
+
+
+class PhoneScreenNamesTest(FakeOmarchy, _ServerEnv):
+    """#246 step 4: device names saved by the settings POST under the config lock, and the /api/phone/screen rows."""
+
+    ERR = "phone_screen_name needs a serial and a name of letters, digits, spaces, ' . -"
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        before = s.CONF_PATH.read_text() if s.CONF_PATH.exists() else None
+        self.addCleanup(lambda: s.CONF_PATH.write_text(before) if before is not None else s.CONF_PATH.unlink(missing_ok=True))
+        for p in (mock.patch.dict(s.CFG, {"phone_screen_names": {}}), mock.patch.object(s.quick, "cfg", s.CFG, create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        s.save_config(phone_screen_names={})
+
+    def handle(self, path, body):
+        s = self.server
+        handler = s.Handler.__new__(s.Handler)
+        handler.path = path
+        handler.headers = {"Host": "localhost", "X-Nixi-Token": s.TOKEN}
+        got = {}
+        with mock.patch.object(handler, "_body", return_value=json.dumps(body).encode()), \
+             mock.patch.object(handler, "_json", side_effect=lambda obj, code=200: got.update(obj=obj, code=code)):
+            handler.do_POST()
+        return got
+
+    def name(self, serial, name):
+        return self.handle("/api/settings", {"phone_screen_name": {"serial": serial, "name": name}})
+
+    def saved(self):
+        return json.loads(self.server.CONF_PATH.read_text()).get("phone_screen_names")
+
+    def probe(self):
+        return self.handle("/api/phone/screen", {})["obj"]
+
+    def test_a_name_only_post_saves(self):
+        s = self.server
+        self.assertEqual(self.name("P1", " Pixel ")["code"], 200)
+        self.assertEqual(s.CFG["phone_screen_names"], {"P1": "Pixel"})
+        self.assertEqual(self.saved(), {"P1": "Pixel"})
+
+    def test_offline_names_are_kept_and_reload(self):
+        s = self.server
+        self.name("P1", "Pixel")
+        self.name("T1", "tablet")
+        self.assertEqual(self.saved(), {"P1": "Pixel", "T1": "tablet"})
+        with mock.patch.dict(s.CFG, s.load_config()):
+            self.assertEqual(s.phone_screen_names(), {"P1": "Pixel", "T1": "tablet"})
+            self.assertEqual(s.phone_screen_pick("tablet", [("T1", "SM-X710")], s.phone_screen_names())[:2], ("serial", "T1"))
+
+    def test_a_taken_name_is_409_and_saves_nothing(self):
+        s = self.server
+        self.name("P1", "tablet")
+        before = s.CONF_PATH.read_text()
+        for n in ("Tablet", "  tablet "):
+            with self.subTest(n):
+                self.assertEqual(self.name("T1", n), {"obj": {"error": "name_taken"}, "code": 409})
+                self.assertEqual(s.CONF_PATH.read_text(), before)
+        self.assertEqual(self.name("P1", "Tablet")["code"], 200)         # its own name again is no clash
+
+    def test_bad_requests_are_400(self):
+        for body in ({"serial": "-x", "name": "a"}, {"serial": "P1", "name": "a<b"}, {"serial": "P1", "name": "x" * 31},
+                     {"serial": "P1"}, {"serial": "P1", "name": 5}, "P1", {"serial": 1, "name": "a"}):
+            with self.subTest(body=body):
+                self.assertEqual(self.handle("/api/settings", {"phone_screen_name": body}),
+                                 {"obj": {"error": self.ERR}, "code": 400})
+        self.assertEqual(self.saved(), {})
+
+    def test_an_empty_name_removes_it(self):
+        self.name("P1", "Pixel")
+        self.assertEqual(self.name("P1", "  ")["code"], 200)
+        self.assertEqual(self.saved(), {})
+
+    def test_a_non_dict_value_is_replaced(self):
+        s = self.server
+        s.CFG["phone_screen_names"] = "junk"
+        self.assertEqual(self.name("P1", "Pixel")["code"], 200)
+        self.assertEqual(s.CFG["phone_screen_names"], {"P1": "Pixel"})
+
+    def test_an_unspeakable_hand_edit_is_kept_and_still_blocks(self):
+        s = self.server
+        s.save_config(phone_screen_names={"T1": "Tab\tlet", "X1": 5})
+        self.assertEqual(self.name("P1", "Pixel")["code"], 200)
+        self.assertEqual(self.saved(), {"T1": "Tab\tlet", "P1": "Pixel"})
+        self.assertEqual(self.name("P1", "tab let"), {"obj": {"error": "name_taken"}, "code": 409})
+
+    def test_concurrent_saves(self):
+        import threading
+        s = self.server
+        for pairs in ((("P1", "Pixel"), ("T1", "tablet")), (("P1", "same"), ("T1", "same"))):
+            with self.subTest(pairs=pairs):
+                s.save_config(phone_screen_names={})
+                gate, codes = threading.Barrier(2), []
+
+                def go(serial, name):
+                    gate.wait()
+                    codes.append(self.name(serial, name)["code"])
+                threads = [threading.Thread(target=go, args=pair) for pair in pairs]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(30)
+                if pairs[0][1] != pairs[1][1]:
+                    self.assertEqual(codes, [200, 200])
+                    self.assertEqual(self.saved(), {"P1": "Pixel", "T1": "tablet"})
+                else:
+                    self.assertEqual(sorted(codes), [200, 409])
+                    self.assertEqual(list(self.saved().values()), ["same"])
+
+    def test_probe_rows(self):
+        s = self.server
+        row = lambda serial, model, name="", status="connected", speakable=True: {
+            "serial": serial, "model": model, "name": name, "status": status, "speakable": speakable}
+        st = lambda serial, model: {"out": json.dumps({"serial": serial, "model": model})}
+        self.fake({"status": st("P1", "Pixel 8")})
+        self.assertEqual(self.probe(), {"state": "ready", "devices": [row("P1", "Pixel 8")]})
+        self.fake({"status": {"err": discovery_err((("P1", "Pixel 8"), ("T1", "SM-X710"))), "rc": 3}})
+        self.assertEqual(self.probe(), {"state": "several", "devices": [row("P1", "Pixel 8"), row("T1", "SM-X710")]})
+        s.save_config(phone_screen_names={"P1": "Pixel", "T1": "tablet"})
+        self.fake({"status": st("P1", "Pixel 8")})
+        self.assertEqual(self.probe(), {"state": "ready", "devices": [row("P1", "Pixel 8", "Pixel"),
+                                                                      row("T1", "", "tablet", "away")]})
+        unchecked = [row("P1", "", "Pixel", "unchecked"), row("T1", "", "tablet", "unchecked")]
+        for name, spec in (("no_phone", {"status": {"rc": 1}}), ("several", {"status": {"err": PICK_REASON + "\n", "rc": 3}})):
+            with self.subTest(name):
+                self.fake(spec)
+                self.assertEqual(self.probe(), {"state": name, "devices": unchecked})
+        with mock.patch.object(s.subprocess, "run", side_effect=s.subprocess.TimeoutExpired("omarchy", 20)):
+            self.assertEqual(self.probe(), {"state": "no_phone", "devices": unchecked})
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}), mock.patch.object(s.subprocess, "run") as run:
+            self.assertEqual(self.probe(), {"state": "off", "devices": unchecked})
+            run.assert_not_called()
+        s.save_config(phone_screen_names={"T1": "Tab\tlet"})
+        self.fake({"status": st("T1", "SM-X710")})
+        self.assertEqual(self.probe(), {"state": "ready", "devices": [row("T1", "SM-X710", "Tab\tlet", speakable=False)]})
+
+
+if __name__ == "__main__":
+    unittest.main()
