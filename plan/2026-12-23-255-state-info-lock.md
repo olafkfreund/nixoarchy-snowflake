@@ -134,9 +134,12 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 
 ## Deviations
 
-None yet.
+- Step 1 (manager): the tests are a new class `StateSnapshotTest` in tests/test_lang.py rather than added to `LangServerTest`, so its setUp (snapshot, BUS and state_info stubs) does not touch the existing tests. The revert-window test patches `lang_voice_name` to a test voice name instead of making the real one truthy through `tts_mode` and `piper_bin`; the precondition it asserts is the one that matters, that the voice file is absent in the temp HOME.
 
 ## Evidence
+
+- 1: tests/test_lang.py (`StateSnapshotTest`: revert window, never-blocks, runtime guard, AST tripwire)
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_lang.py` on the unchanged app/server.py → FAILED (failures=3): `torn: en en 'Switching to Polski: downloading voice…'`, `no _publish_lang`, and the tripwire listing request_language:5556 and the other unpublished writes; never-blocks passes, as planned
 
 ## Review triage
 
