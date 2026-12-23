@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 255
 intent: intent/2026-12-23-255-state-info-lock.md
 ---
@@ -64,15 +64,15 @@ Writers of `language` that do not go through `lang_status`/`lang.active` (all un
 | - | ---- | --------- | -------- | ------- |
 | 6 | POST `/api/settings`, `save_config(**upd)` (13534-13550), writes `CFG["language"]` | `_switch_lock`, then `_config_lock` | `request_language` (13558) runs only after `mail_reset()`, `Phone.start()`/`Hfp.start()` and `wa_switch()` (a `subprocess.run` with no timeout, 9625), so waiting for it would leave the chip on the old language for that long, and for good if one of them raises. This site publishes itself | in the same `_switch_lock` hold, right after `save_config(**upd)`, when `"language" in upd`: `_publish_lang_request()` (below). It publishes `(new, old, "")`, a state that really existed: language saved, switch not started. `request_language` then publishes at site 1 or 2 as before |
 | 7 | `change_look_preset`, `CFG.update` at 7670 | `_config_lock` only | **not a site**: it writes only `LOOK_PRESETS` keys (`presence`, `hover`, `PRESET_LOOK`) and `look_preset_undo`, never `language` (an earlier draft listed it; removed) | none |
-| 8 | delete-shared, `CFG[key] = SHARED[key]` at 13343 (inside `with _config_lock` at 13322) | now `_switch_lock`, then `_config_lock`, only when `key == "language"` | the handler wraps the existing `with _config_lock` in `with _switch_lock if key == "language" else contextlib.nullcontext():` (same order as 13534; no inversion with `prepare`'s `_switch_lock` -> `_whisper_lock` -> `_config_lock`). Other keys take nothing new, so they never wait on a switch | `if key == "language": _publish_lang()` after the assignment, inside both holds. It cannot see a torn `prepare` state, because `prepare` holds `_switch_lock` for the whole of 5586-5599 and 5601-5608. Cost: a delete of the shared `language` waits for a running switch hold (a cold model load, or `wa_switch`); a rare settings action on its own request thread, not the state poll |
+| 8 | delete-shared, `CFG[key] = SHARED[key]` at 13343 (inside `with _config_lock` at 13322) | now `_switch_lock`, then `_config_lock`, only when `key == "language"` | the handler wraps the existing `with _config_lock` in `with _switch_lock if key == "language" else contextlib.nullcontext():` (same order as 13534; no inversion with `prepare`'s `_switch_lock` -> `_whisper_lock` -> `_config_lock`). Other keys take nothing new, so they never wait on a switch | `if key == "language": _publish_lang_request()` after the assignment, inside both holds (not plain `_publish_lang()`: `language` is not in `LIVE_SHARED_SETTINGS` (7588), so `request_language` never runs there and a stale error status would publish `(shared, active, "download failed")`). It cannot see a torn `prepare` state, because `prepare` holds `_switch_lock` for the whole of 5586-5599 and 5601-5608. Cost: a delete of the shared `language` waits for a running switch hold (a cold model load, or `wa_switch`); a rare settings action on its own request thread, not the state poll |
 | 9 | startup, 14461-14462 | none; before the server threads serve requests | `request_language` publishes | none |
 | 10 | first-run seed, 467-468 and `lang.active =` at 476 | import time, single thread | before the helper exists | the module-level call after 4934 |
 
-`_publish_lang_request()` (site 6 only, next to the helper):
+`_publish_lang_request()` (sites 6 and 8, next to the helper):
 
 ```python
 def _publish_lang_request():
-    # call with _switch_lock held, right after save_config(language=...) in the POST handler
+    # call with _switch_lock held, right after save_config(language=...) in the POST handler, and after CFG["language"] = SHARED["language"] in delete-shared
     global lang_status
     lang_status = ""      # a status from an older switch must not pair with the new language
     _publish_lang()
@@ -252,3 +252,5 @@ never `time.sleep` (`_ServerEnv` stubs it).
     every recorded publish), plus a grep
     in the plan's step that `state_info` contains no `_switch_lock`, `_config_lock` or
     `with` before the reply dict.
+
+Amended 2026-12-23 (plan review r2 F3, manager, owner's standing pre-approval): site 8 uses _publish_lang_request().
