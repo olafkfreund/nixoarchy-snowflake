@@ -601,23 +601,23 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 ## Review triage
 
 - claude-plan r1: 20 findings
-- claude-plan r1 F1 crash window while the bridge starts (caps, q, waiters, wlock set only after ready) => fixed (plan revision): state created before `self.proc` is published, decision (b); step 2 test
-- claude-plan r1 F2 kill_group returncode guard contradicts its own red test => fixed (plan revision): guard dropped, `p.group_killed` flag, decision (e) and step 3
-- claude-plan r1 F3 Stop can hang on an old bridge (cancel sent on the calling thread) => fixed (plan revision): `Bridge.send_bounded` plus `kill_group`, decision (i) steps 3 and 4, hung-old-bridge test in step 6
-- claude-plan r1 F4 close(only=p) check is not atomic => fixed (plan revision): the check is repeated inside `self.lock`, decision (d), forced-interleaving test in step 2
-- claude-plan r1 F5 false failure when ai-mirror is absent => fixed (plan revision): revoke skipped when not installed or `live_owner()` is off, decision (i) step 2, tests in step 6
-- claude-plan r1 F6 `tools/test_nixi.py` does not exist in this repo (checked: no `tools/` directory) => fixed (plan revision): removed from O8, step 11 and Tests
-- claude-plan r1 F7 permanent git-diff test fails future PRs => fixed (plan revision): now a review check of the PR diff, not a unit test (O7, step 10)
-- claude-plan r1 F8 lock discipline unstated, check-then-publish race => fixed (plan revision): lock rules bullet in decision (g), `BRIDGE_GONE` outside `BRIDGE.lock` in (d), interleaving tests in step 4
-- claude-plan r1 F9 stop 2 s timeout equals the bridge's own 2 s budget => fixed (plan revision): intent and spec amended to 3 s (685a44b), STOP_ACK_TIMEOUT = 3
-- claude-plan r1 F10 O6 not carried everywhere (body classes, CSS, calmCheck, regions, title) => fixed (plan revision): new `mirPaint()` bullet in decision (k) and step 9 tests
-- claude-plan r1 F11 wrong test traps in steps 5 and 7 => fixed (plan revision): one process-wide click key, in-process import for patched tests, `_token` and `XDG_DATA_HOME`, lambda returns None
-- claude-plan r1 F12 one malformed line can kill the reader => fixed (plan revision): whole per-line body in `try/except`, decision (c), unhashable-line test in step 2
-- claude-plan r1 F13 duplicate cards on SSE re-emit => fixed (plan revision): dedupe by id in the `grant` handler, decision (k), step 8 test
-- claude-plan r1 F14 tiers of steps 1 and 11 (and 10) graded light => fixed (plan revision): all three are standard
-- claude-plan r1 F15 patched clock cannot shorten a queue timeout => fixed (plan revision): `ACK_TIMEOUT` and `STOP_ACK_TIMEOUT` constants, step 3 test and per-file deadline note
-- claude-plan r1 F16 reds are source mutants the runner cannot run, Evidence empty => fixed (plan revision): in-test monkeypatch mutants, hand-run reds recorded in `## Evidence` (rule added)
-- claude-plan r1 F17 missing tests for carried spec bullets => fixed (plan revision): added to step 6 (error == say, parts not a dict, name cap, bool forced, logging, idle Stop then next turn)
-- claude-plan r1 F18 old-bridge compatibility only against the plan's own fake => fixed (plan revision): recorded transcript fixture replayed in step 2, the four `NIXI_SRC` cases run by hand in step 11, gap stated in Tests
-- claude-plan r1 F19 the `answer` pin cannot be closed from this side => fixed (plan revision): step 1 raises the contract on #251 when A4's handler is unmerged and the strings are pinned by a test; the pin itself stays open until A4 merges
-- claude-plan r1 F20 escaped grandchild holding the stdin read end (pre-existing) => fixed (plan revision): recorded as a known gap in Post-merge for the p620 desk check; no code change (a non-blocking send is out of this issue's scope)
+- claude-plan r1 F1 crash window while the bridge starts (caps, q, waiters, wlock set only after ready) => fixed (dc006b7): state created before `self.proc` is published, decision (b); step 2 test
+- claude-plan r1 F2 kill_group returncode guard contradicts its own red test => fixed (dc006b7): guard dropped, `p.group_killed` flag, decision (e) and step 3
+- claude-plan r1 F3 Stop can hang on an old bridge (cancel sent on the calling thread) => fixed (dc006b7): `Bridge.send_bounded` plus `kill_group`, decision (i) steps 3 and 4, hung-old-bridge test in step 6
+- claude-plan r1 F4 close(only=p) check is not atomic => fixed (dc006b7): the check is repeated inside `self.lock`, decision (d), forced-interleaving test in step 2
+- claude-plan r1 F5 false failure when ai-mirror is absent => fixed (dc006b7): revoke skipped when not installed or `live_owner()` is off, decision (i) step 2, tests in step 6
+- claude-plan r1 F6 `tools/test_nixi.py` does not exist in this repo (checked: no `tools/` directory) => fixed (dc006b7): removed from O8, step 11 and Tests
+- claude-plan r1 F7 permanent git-diff test fails future PRs => fixed (dc006b7): now a review check of the PR diff, not a unit test (O7, step 10)
+- claude-plan r1 F8 lock discipline unstated, check-then-publish race => fixed (dc006b7): lock rules bullet in decision (g), `BRIDGE_GONE` outside `BRIDGE.lock` in (d), interleaving tests in step 4
+- claude-plan r1 F9 stop 2 s timeout equals the bridge's own 2 s budget => fixed (dc006b7): intent and spec amended to 3 s (685a44b), STOP_ACK_TIMEOUT = 3
+- claude-plan r1 F10 O6 not carried everywhere (body classes, CSS, calmCheck, regions, title) => fixed (dc006b7): new `mirPaint()` bullet in decision (k) and step 9 tests
+- claude-plan r1 F11 wrong test traps in steps 5 and 7 => fixed (dc006b7): one process-wide click key, in-process import for patched tests, `_token` and `XDG_DATA_HOME`, lambda returns None
+- claude-plan r1 F12 one malformed line can kill the reader => fixed (dc006b7): whole per-line body in `try/except`, decision (c), unhashable-line test in step 2
+- claude-plan r1 F13 duplicate cards on SSE re-emit => fixed (dc006b7): dedupe by id in the `grant` handler, decision (k), step 8 test
+- claude-plan r1 F14 tiers of steps 1 and 11 (and 10) graded light => fixed (dc006b7): all three are standard
+- claude-plan r1 F15 patched clock cannot shorten a queue timeout => fixed (dc006b7): `ACK_TIMEOUT` and `STOP_ACK_TIMEOUT` constants, step 3 test and per-file deadline note
+- claude-plan r1 F16 reds are source mutants the runner cannot run, Evidence empty => fixed (dc006b7): in-test monkeypatch mutants, hand-run reds recorded in `## Evidence` (rule added)
+- claude-plan r1 F17 missing tests for carried spec bullets => fixed (dc006b7): added to step 6 (error == say, parts not a dict, name cap, bool forced, logging, idle Stop then next turn)
+- claude-plan r1 F18 old-bridge compatibility only against the plan's own fake => fixed (dc006b7): recorded transcript fixture replayed in step 2, the four `NIXI_SRC` cases run by hand in step 11, gap stated in Tests
+- claude-plan r1 F19 the `answer` pin cannot be closed from this side => fixed (dc006b7): step 1 raises the contract on #251 when A4's handler is unmerged and the strings are pinned by a test; the pin itself stays open until A4 merges
+- claude-plan r1 F20 escaped grandchild holding the stdin read end (pre-existing) => fixed (dc006b7): recorded as a known gap in Post-merge for the p620 desk check; no code change (a non-blocking send is out of this issue's scope)
