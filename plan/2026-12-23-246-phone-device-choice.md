@@ -2,6 +2,12 @@
 status: approved
 issue: 246
 spec: spec/2026-12-23-246-phone-device-choice.md
+coders:        # the planning team's Claude agent implements, the manager checks and commits each step
+  1: claude   # heavy and long across the run: a fresh agent that already holds this plan costs less than the manager's full context (owner asked for a team per issue, 2026-12-23)
+  2: claude   # heavy and long across the run: a fresh agent that already holds this plan costs less than the manager's full context (owner asked for a team per issue, 2026-12-23)
+  3: claude   # heavy and long across the run: a fresh agent that already holds this plan costs less than the manager's full context (owner asked for a team per issue, 2026-12-23)
+  4: claude   # heavy and long across the run: a fresh agent that already holds this plan costs less than the manager's full context (owner asked for a team per issue, 2026-12-23)
+  5: claude   # heavy and long across the run: a fresh agent that already holds this plan costs less than the manager's full context (owner asked for a team per issue, 2026-12-23)
 tiers:
   1: "standard — phrase templates in three languages, a grouped word map and quick matching (no device selection), with phrase and dry-matcher tests"
   2: "heavy — privacy boundary: the runner starts reading status's stderr; fixed-schema parse with contamination tests"
