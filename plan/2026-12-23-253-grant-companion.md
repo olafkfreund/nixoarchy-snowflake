@@ -17,8 +17,10 @@ tiers:
   10: "standard — trust text plus new wording tests (a new check); two files"
   11: "standard — nine test files with changed expectations and the whole suite; no new logic"
 reviewers:
-  - codex          # plan review (agent-team on): the manager is Claude, so another provider reads the draft once
-  - codex (diff)   # fresh read-only diff review after step 11: Claude implemented every step, so another provider reviews
+  - codex (plan)   # plan review (agent-team on): another provider reads the draft; not obtained, Codex quota exhausted
+  - claude (plan)  # fresh Opus plan reviewer standing in while Codex has no quota (two rounds)
+  - codex (diff)   # fresh read-only diff review after step 11, another provider than the implementer
+  - claude (diff)  # fresh Opus diff reviewer if Codex still has no quota
 files:
   - plan/2026-12-23-253-grant-companion.md
   - app/server.py
@@ -86,7 +88,7 @@ These are the approved decisions, copied so the plan stands alone.
 (b) **One reader.** `Bridge.start()` (`app/server.py:8233`) keeps its pre-`ready` loop (`:8251`). Right after `Popen` and **before**
 `self.proc = p` is published (`:8243`; `desktop_agents_supported` is set early there for the same reason) it creates the
 per-process state: `p.caps = {name: False for name in READY_CAPS}` (`READY_CAPS = ("grants",)`), `p.q = queue.Queue()`,
-`p.waiters = {}` guarded by `p.wlock`, so a Stop, `state_info()`, a second `start()` or `run_bridge` that reads the proc
+`p.waiters = {}` guarded by `p.wlock`, `p.gone = False` (L3), so a Stop, `state_info()`, a second `start()` or `run_bridge` that reads the proc
 during the up to 30 s before `ready` never meets a missing attribute. On `ready` it sets `p.caps` to one strict bool per
 name and starts one daemon thread `Bridge._read(p)` that owns `p.stdout` to EOF. No
 other code touches `p.stdout` after this change: the loops in `run_bridge` (`:8687`), `bridge_trust` (`:12278`),
@@ -103,24 +105,33 @@ never reach a turn); any other missed ack goes to `p.q` (the `steer` ack stays a
 
 (d) **EOF.** The `finally` runs each step in its own `try/except`: first wake all waiters with `None` and
 `p.q.put(None)` (the sentinel), then each `BRIDGE_GONE` callback (each in its own `try/except`; `Grants.gone` is one),
-last `BRIDGE.close(only=p)`. `close()` (`:8291`) gains `only=None`: an early return when `only` is set and `self.proc is not only` (before
+last `BRIDGE.close(only=p)`. The `BRIDGE_GONE` callbacks fire once per proc through one helper `Bridge._gone(p)` that sets `p.gone` under `p.wlock` and
+returns without running them when it was already set (the reader's `finally`, `close()` and `kill_group` all reach it, so a callback is idempotent by that
+flag, not by its own state). `close()` (`:8291`) gains `only=None`: an early return when `only` is set and `self.proc is not only` (before
 `APPROVALS.cancel_all()`, so a stale reader never cancels a newer bridge's cards), and the same test **again inside
 `self.lock`** before `p, self.proc = self.proc, None` (the early check alone is check-then-act: a newer bridge can be
-published between the two, and `run_bridge` and the reader's `finally` both call `close(only=p)` concurrently). The
-`BRIDGE_GONE` callbacks and `APPROVALS.cancel_all()` run after `BRIDGE.lock` is released, never under it. `run_bridge`'s own
+published between the two, and `run_bridge` and the reader's `finally` both call `close(only=p)` concurrently). `APPROVALS.cancel_all()` and `_gone(p)` run
+only when this call retired a proc (it took `self.proc` out) or `only` is None (L6: a call that found `only` already retired does nothing), after `BRIDGE.lock` is
+released, never under it. Every `close(only=p)` caller that must be sure the proc is gone (the helpers of (e), `kill_group`) returns only after `p` is reaped:
+the retiring call waits for `p` (`p.wait(timeout=...)` after the terminate/kill it already does), and a call that found it retired by a concurrent reader
+waits for the same reap (`p.wait` is safe from two threads), so no helper returns while the old bridge still runs (F2). `run_bridge`'s own
 `BRIDGE.close()` calls (`:8743`, `:8751`) become `BRIDGE.close(only=p)`. `close()` itself also runs the `BRIDGE_GONE`
 callbacks and `APPROVALS.cancel_all()` as today.
 
-(e) **Consumers.** `run_bridge` reads `o = p.q.get()` in a loop; `None` is the old "loop ended" branch (`:8747`: `stopped`
+(e) **Consumers.** `run_bridge` reads `o = p.q.get()` in a loop; right before it sends a new prompt it drains `p.q` of stale non-fatal lines (keeps `None` and `fatal`), so an idle `done` cannot end the next turn (F5); `None` is the old "loop ended" branch (`:8747`: `stopped`
 or "The nixi bridge exited." then `BRIDGE.close(only=p)`). `Bridge.ask_ack(p, of, msg, timeout=10, id=None)`: register
 the waiter `(of, id)` under `p.wlock` before sending, run `BRIDGE.send(msg)` on a short-lived daemon thread (the write
 holds `BRIDGE.lock`, `:8278`, and blocks on a full stdin pipe of about 64 KB), then `w.get(timeout)`; the timeout
-starts before the write. Returns the ack dict, or `None` on `fatal`, EOF, a refused send (`p` retired, no wait) or a
-timeout. On `queue.Empty` it pops its own waiter and calls `Bridge.kill_group(p)`. The three helpers use it with their
+starts before the write. Returns the ack dict; on `fatal` the **fatal dict itself** (a waiter woken by a fatal gets the dict, so `bridge_desktop_agents` still puts its
+`message` in the 502 and `tests/test_desktop_agents.py:197-208` keeps asserting "fixture fatal"); `None` on EOF, a refused send (`p` retired, no wait) or a
+timeout. A caller tells the cases apart by `o.get("type")` (`ack` or `fatal`). On `queue.Empty` it first re-checks its waiter once (L5: an ack that landed after
+the timeout fired, before the pop, is returned and nothing is killed), then pops it and calls `Bridge.kill_group(p)`. The three helpers use it with their
 existing messages (`bridge_trust` "The nixi bridge stopped before it confirmed the trust level.", `bridge_desktop_agents`
-its 502 message, `bridge_remember` "The nixi bridge stopped before it saved that."); their 10 s `p.kill` timers go.
+its 502 message with the fatal's `message` when the result is a fatal dict, `bridge_remember` "The nixi bridge stopped before it saved that."); their 10 s `p.kill` timers go.
+Where a helper today ends in `BRIDGE.close()` (`:12291`, `:12332`, `:12363`) it becomes `BRIDGE.close(only=p)` and returns only after that call (F2); on a
+timeout `ask_ack`'s own `kill_group(p)` has already retired `p`, so the helper does not close again.
 `Bridge.kill_group(p)`: `os.killpg(p.pid, signal.SIGKILL)` (the bridge leads its group, `start_new_session=True` `:8239`),
-swallowing `ProcessLookupError`, then `BRIDGE.close(only=p)`; no `BRIDGE.lock`. It has **no `returncode` guard**: a pgid
+swallowing `ProcessLookupError`, then `BRIDGE.close(only=p)` and a bounded `p.wait` until `p` is reaped before it returns; no `BRIDGE.lock`. It has **no `returncode` guard**: a pgid
 cannot be reused while any member lives, and `BRIDGE.alive()` polls and so reaps the leader before an ack times out, so a
 guard would skip the kill of a surviving grandchild. A per-proc `p.group_killed` flag stops a second signal. The defaults
 are module constants `ACK_TIMEOUT = 10` and `STOP_ACK_TIMEOUT = 3` (a `queue.get` argument: tests patch the constant, a
@@ -149,8 +160,8 @@ string, never `agent`, `reason`, `message`, `text`, a window title or `repr(o)`;
 - `answer(gid, ans)`: pops the card (a second click is refused) and sends `ForProc({"type":"grant","id":gid,"answer":ans})`
   with `.proc` the card's proc; returns `"sent"` (send returned True), `"lost"` (False or None: nothing was granted) or
   `"gone"` (unknown id); publishes `grant_done` `why="answered"` only for `"sent"` and `why="lost"` for `"lost"`.
-- `close_cards(why)`: pops every card and publishes `grant_done` for each. `gone(p)` (in `BRIDGE_GONE`): only when
-  `self.owner is p`, reset `state`, `close_cards("bridge")`, publish `grants`; a retired reader changes nothing.
+- `close_cards(why)`: pops every card and publishes `grant_done` for each. `gone(p)` (in `BRIDGE_GONE`, called once per proc by `Bridge._gone`): only when
+`self.owner is p`, reset `state`, `close_cards("bridge")`, publish `grants`; a retired reader changes nothing.
 - `snapshot()` copies `state`; the SSE connect (`:13995`, beside `emit(t="mirror", ...)`) also emits `t="grants"` and one
   `t="grant"` per open card (re-evaluating `card_hold()`).
 - **Lock rules.** `Grants.answer` pops the card under `Grants.lock`, releases it, and only then calls `BRIDGE.send` (a
@@ -160,8 +171,8 @@ string, never `agent`, `reason`, `message`, `text`, a window title or `repr(o)`;
   `close_cards` cannot publish `grant_done` between them. `BRIDGE_GONE` callbacks never run under `BRIDGE.lock` (`Grants.gone`
   would otherwise nest `Grants.lock` under it, the reverse of `answer`).
 - `Grants` never speaks and never calls `Speaker`; the `grant` event has no `say`.
-- `state_info()` (`:12808`) gets `"grants": BRIDGED and BRIDGE.alive() and BRIDGE.proc.caps.get("grants") is True` from
-  one read of `BRIDGE.proc`. `Bridge.env()` (`:8217`) sets `e["NIXI_GRANT_CARD"] = "1"` unconditionally after the loop,
+- `state_info()` (`:12808`) reads `p = BRIDGE.proc` once into a local (L9) and gets `"grants": BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True`
+(never `BRIDGE.alive()` followed by `BRIDGE.proc.caps`, which can meet a `None` between the two reads). `Bridge.env()` (`:8217`) sets `e["NIXI_GRANT_CARD"] = "1"` unconditionally after the loop,
   beside `NIXI_LEAN`; it is not in `NOT_PASSED`.
 
 (h) **`POST /api/grant`** in the full-token block of `do_POST` (`:13044` on), beside `/api/approve/answer` (`:13750`):
@@ -175,13 +186,14 @@ for it; nothing but the string `"allow"`/`"deny"` is forwarded.
 (i) **`stop_all(announce=True)`**, beside `stop_proc` (`:12397`), returns `{"ok","say","failed":[names],"forced":n}` and,
 when `announce`, also `BUS.pub(t="stop_all", ok, say, failed)`. It never takes `ST.lock` and never calls
 `BRIDGE.start()`. Order:
-1. Cards, no waiting: `APPROVALS.cancel_all()`, `GRANTS.close_cards("stop")`, each `STOP_HOOKS` entry (`STOP_HOOKS = []`).
-2. `Mirror.revoke()` (`:911`, a 10 s subprocess timeout) on a thread started before step 4; joined last. The thread first skips the revoke (it counts as ok, no failed part) when
+1. Cards, no waiting: `APPROVALS.cancel_all()`, `GRANTS.close_cards("stop")`, each `STOP_HOOKS` entry (`STOP_HOOKS = []`, a list of `fn()` called with no argument, each in its own `try/except`).
+2. `Mirror.revoke()` (`:916`, a 10 s subprocess timeout) on a thread started before step 4; joined last. The thread first skips the revoke (it counts as ok, no failed part) when
    `shutil.which("ai-mirror")` is empty or `Mirror.live_owner()` is `"off"` (the voice branch's own guard, `:13617`); a
    `live_owner()` of `None` (it could not say) still revokes.
 3. One read `p = BRIDGE.proc`; `caps = p.caps["grants"] is True` from that `p` only; then
    `stop_proc(cancel=False)`: `stop_proc()` is refactored to take `cancel=True` (the default, as `/api/stop` calls it); it sets `ST.stopped` and kills the
-   camera process (`:12400` to `:12404`) as today and sends `cancel` only when `cancel` is true, which `stop_all` never asks for. It runs **before**
+   camera process (`:12400` to `:12404`) as today; `cancel=False` suppresses **only** the bridge `cancel` message (L4): a non-bridged `ST.proc` is still
+   killed, as today; `stop_all` never asks for the bridge cancel here. It runs **before**
    anything is sent or killed, so a bridge `done` that races ahead, or a killed group, still ends the turn as `stopped`
    and never as an empty `result` or "The nixi bridge exited."; an old bridge's one `cancel` goes in step 4.
 4. Bridge part from the same `p`: `None` or dead: nothing to fail; `caps` false (old bridge): one `cancel` through `Bridge.send_bounded(p, msg, STOP_ACK_TIMEOUT)`, never `BRIDGE.send` on the
@@ -197,7 +209,9 @@ when `announce`, also `BUS.pub(t="stop_all", ok, say, failed)`. It never takes `
 **Report.** "All parts ok" is computed from `parts` and `forced`, never from the top-level `ok`. `KNOWN = ("grants","calls",
 "browser","turn")`: for a grants bridge with an ack, each name whose value is not exactly `True` (missing included) is
 failed; `parts` not a dict fails all four. Unknown keys (`desk`, #195): reported by name only when exactly `False`, any
-other value ignored. `PARTS_REQUIRED = {}` ships empty (#195 fills it). `forced` an int (not a bool) above 0 adds the failed part "a
+other value ignored. `PARTS_REQUIRED` is a dict `name -> fn(p) -> bool` (`fn` gets the bridge proc read in step 3): a part whose `fn(p)` is true is required and fails unless its value is exactly `True`
+(missing included), where an unrequired unknown key fails only when exactly `False`; it ships empty and #195 adds `"desk": lambda p: p.caps.get("signin")`. `STOP_HOOKS`
+is a list of `fn()` (step 1 of the order). `forced` an int (not a bool) above 0 adds the failed part "a
 call that had to be killed". `Mirror.revoke()` not ok adds "ai-mirror" (its `error` capped at 200; not when the revoke was skipped). Old bridge or no
 bridge: the bridge part is skipped, `ok` is the revoke's `ok`. Names in words: `grants` "the agent's permission",
 `calls` "Omarchy actions", `browser` "the agent's browser", `turn` "the running task", `desk` "the agent's desktop
@@ -218,7 +232,7 @@ a turn cancel (revoking a conversation-long grant on every interrupt would make 
 `stop_proc` only for the turn part. No new route.
 
 (j) **Hooks left for #195, registered by it, no reader change:** `BRIDGE_EVENTS["signin_request"|"signin_end"|"desk_state"]`,
-`READY_CAPS += ("signin",)`, `BRIDGE_GONE.append(...)`, `STOP_HOOKS.append(...)`, `PARTS_REQUIRED["desk"]`, `card_hold()`,
+`READY_CAPS += ("signin",)`, `BRIDGE_GONE.append(...)`, `STOP_HOOKS.append(...)`, `PARTS_REQUIRED["desk"] = lambda p: p.caps.get("signin")`, `card_hold()`,
 `Bridge.ask_ack(p, "desk_show"|"desk_hide", ...)` (the generic ack by `of` and `id`, whose `ok:false` `reason`, `message`
 as a fallback, is shown as given and capped at 200), and the `held_reason()`/`quiet`/`hold` event fields with `grantPump()`.
 This half ships `BRIDGE_EVENTS` with `grant_request`, `grant_request_end`, `grants`, and `BRIDGE_GONE = [Grants.gone]`.
@@ -233,9 +247,10 @@ This half ships `BRIDGE_EVENTS` with `grant_request`, `grant_request_end`, `gran
   tools: click to stop", `agentdesk` "An agent is working in its own desktop", `pending` "An agent is asking to use the
   desktop", `watch` unchanged.
 - Read sites: every `mirKind()` read tests non-empty (`:2882`, `:3248`, `:3258`, `:3260`, `:3527`), so `agentdesk` needs no
-  edit there; `:3248` `k==='agent'` becomes `'screen'` (ring colour and pointer glyph for `screen`, the amber ring-and-dot
+  edit there; `:3248` `k==='agent'` becomes `'screen'` (also `:3249`, `:3250`) (ring colour and pointer glyph for `screen`, the amber ring-and-dot
   for `pending`, `agentdesk` the amber ring with the pointer hidden and a steady dot: same mark, no new animation or
-  filter); `:3260` pointer events `all` for `screen`, `agentdesk` and `pending` (the click is Stop for all three). The
+  filter); the mark's `pointer-events` at `:3250` (not `:3260`, which is the agent-mark's) is `all` for `screen`, `agentdesk` and `pending` (the click is Stop for all three); `:3249` (ring `stroke`
+  colour and `display`), `:3254` (ring pulse, `mirLast==='agent'`) and `:3255` (hover opacity, `mirLast==='agent'`) read `'agent'` too and become `screen` (`agentdesk` and `pending` keep the pending pulse rules); `:3553` (`mirSet`'s `MIR.owner==='agent'` scare) becomes `mirScreen()`. The
   `MIR.owner==='agent'` reads at `:2694`, `:3216`, `:6875`, `:6940`, `:6941`, `:6986` become `mirScreen()`; the
   `MIR.owner==='pending'` reads at `:2369` and `:6986` become `mirKind()==='pending'`. The menu `mirror` button
   (`layoutMenu` `:5615`) shows for any kind except `watch` and `''`. Mood (`:2694-2695`): `screen` `'worried'`,
@@ -251,14 +266,15 @@ This half ships `BRIDGE_EVENTS` with `grant_request`, `grant_request_end`, `gran
   title and aria-label (`:3550`) are set in `mirPaint()` because `grSet` can change `mirKind()`.
 - The card rides the approval card (`pendingAppr`, `queueApproval`, `nextApproval` `:5020`, `answer` `:5055`), which carries
   the arming delay and the click-only rule. `ev.t==='grant'` builds
-  `a = {id, grant:true, scope, tool:'grant', confirm:'click', always:false, say:'', agent, life, allow}`; if
+  `a = {id, grant:true, scope, tool:'grant', confirm:'click', always:false, say:'', who, life, allow}` (the agent's name is **`who`**, never `agent`: `a.agent` is
+  truthy-tested at `:5033`, `:5062`, `:5081` and `:5429` as "an agent's own approval card" and would give the grant card the terminal button and the wrong 403 path); if
   `ev.quiet||quietNow()||hiddenNow` it goes to `grantHeld` and only `grSet` runs (the mark); an id already shown, queued or held is ignored first (the SSE connect re-emits every open card, so a reconnect must not duplicate one); otherwise `queueApproval(a)`.
   `grantPump()` (called from the SIT update, from the call that clears `hiddenNow`, and from the existing 1 s `quietNow`
   tick) moves held cards on once `!quietNow()&&!hiddenNow`; a held card whose request ends first is dropped.
 - `nextApproval` branch for `a.grant`, returning **before** `askAloud` (never spoken, never starts the microphone in
   `approve` mode): `#apQ` "Let the agent use its own desktop?" or "Let the agent control your screen?" by scope (unknown
-  scope: "An agent asked for something Nixi doesn't know." and Allow hidden); `#apWho` the agent name (`textContent`,
-  sliced to 40 again, "An agent" when empty) plus " · until this task ends" or " · this conversation"; `#apCmd`
+  scope: "An agent asked for something Nixi doesn't know." and Allow hidden); `#apWho` the name from `a.who` (`textContent`,
+  sliced to 40 again, "An agent" when empty); `#apTerm` hidden for a grant card (`$('#apTerm').hidden=!a.agent` at `:5033` is true already, and the branch sets it explicitly) plus " · until this task ends" or " · this conversation"; `#apCmd`
   "Stop (Super+Shift+Esc) ends it at once."; hint "click Allow or Deny"; buttons Allow and Deny, `always` hidden;
   `fitCard()` as for any card.
 - **Who may answer Allow:** for `a.grant` the click listener (`:5077-5080`) passes a third value
@@ -269,7 +285,9 @@ This half ships `BRIDGE_EVENTS` with `grant_request`, `grant_request_end`, `gran
   cards keep today's rule unchanged. The card's two buttons send `allow`/`deny` (not `yes`/`no`/`always`), and a refused Allow
   (no pointer, no key, a 403) never sets `a.sent`, so the card stays answerable. Owner decision (2026-12-23): Allow is **not** refused while ai-mirror controls the
   screen; a trusted click from ai-mirror input counts, as in the existing approval-card model (risk recorded in the spec).
-- `answer()` for `a.grant` posts `/api/grant {id, answer}`. A 403 leaves the card up with the existing "That needs a click
+- `answer()` for `a.grant` branches **first**, before any `a.agent` check (`:5062` is `!a.agent`-gated, which for a grant card must not decide anything): it maps `'no'` (Escape, `n`, the Deny
+  button's `deny`) to `deny`, `'allow'` to `allow` only from the click listener, and **never** turns `'yes'`, `'always'` or a voice answer (`:5051`) into Allow (L2: the keyboard `y` path
+  at `:7074` already returns before `answer` for `confirm==='click'`; a grant card ignores `'yes'`). It posts `/api/grant {id, answer}`. A 403 leaves the card up (`a.sent=false`) with the existing "That needs a click
   on yes here" line; `{gone:true}` closes it at once with `approvalGone(id)` ("That one had already gone"); "okay!" shows
   only for `ok:true`. `ev.t==='grant_done'`: `approvalGone(id)` for a shown card, drop from `grantHeld`, `grSet`.
   `ev.t==='stop_all'`: close any grant card, `mirSet({owner:'off',...})` when `ok`, then `poke('happy')` + `say(...)` or
@@ -316,9 +334,9 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    deviation. Start `tests/fake_grant_bridge.py` (a script run as `NIXI_BRIDGE=["python3", fake.py]` with real pipes; modes:
    emit `ready` with `grants` true, `"yes"` or absent, emit idle events, ack by `id` with optional delay, log stdin to a
    file, spawn a grandchild in its group and write its pid, never ack, never read stdin) and the first assertions of
-   `tests/test_grant_reader.py`: `Bridge().env()["NIXI_GRANT_CARD"] == "1"` and `"NIXI_GRANT_CARD" not in Bridge.NOT_PASSED`.
-   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py`. Red: run the two assertions
-   before the edit; both fail on `main` (no such key).
+   `tests/test_grant_reader.py`: `Bridge().env()["NIXI_GRANT_CARD"] == "1"` (the red) and `"NIXI_GRANT_CARD" not in Bridge.NOT_PASSED` (a guard).
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py`. Red: run the assertions
+   before the edit; `env()["NIXI_GRANT_CARD"] == "1"` fails on `main` (no such key); `"NIXI_GRANT_CARD" not in NOT_PASSED` already passes on `main` and only guards against a later edit.
    Deps: none
    Traps: tests use `nixi_env.server_env` and a temp HOME, never the real HOME or live XDG_RUNTIME_DIR; the fake bridge
    lives in `tests/` without a `test_` prefix so the runner does not collect it; do not import the server before the temp
@@ -350,7 +368,8 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    ready, `p.caps == {"grants": False}`, `p.q`, `p.waiters`, `p.wlock` exist and `state_info()` and a second `start()` do not
    raise (red: set them after `ready`, AttributeError); the `close(only=p)` race is forced by a lock wrapper whose
    `__enter__` publishes B before acquiring, and A's close leaves B alone (red: no re-check inside the lock); a trace file
-   `tests/fixtures/old_bridge_transcript.jsonl` replays through the reader to the same turn events as the live loop.
+   `tests/fixtures/old_bridge_transcript.jsonl` replays through the reader to the same turn events as the live loop. The fixture is recorded once by hand with `NIXI_SRC` set, a synthetic prompt
+   ("say ok") and a temp HOME with its own `XDG_RUNTIME_DIR`, then read and scrubbed (paths, ids, tokens, user text) before it is committed.
    Deps: 1
    Traps: the reader must never call `BRIDGE.start()`, take `ST.lock` or block; `BRIDGE.close(only=p)` takes no lock before
    its check; no global `Bridge.caps`; killing the fake in a test uses its own pid or process group only (never `pkill -f`
@@ -365,7 +384,7 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    its other reasons.
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py test_desktop_agents.py test_bridge.py`
    with these reds in `test_grant_reader.py`: `bridge_trust`, `bridge_desktop_agents` and `bridge_remember` pass against the
-   fake with unchanged messages; a fake that never answers ends each within a patched `ACK_TIMEOUT` (0.5 s) and retires the proc;
+   fake with unchanged messages, and a `fatal` makes `bridge_desktop_agents` return its `message` in the 502 (`test_desktop_agents.py:197-208` unchanged) while `bridge_trust` and `bridge_remember` return their fixed texts; each helper returns only after the old process is reaped (`p.poll()` is not None at return; red: close without the wait, or `close()` instead of `close(only=p)` racing the reader); a fake that never answers ends each within a patched `ACK_TIMEOUT` (0.5 s) and retires the proc; an ack landing between the timeout and the pop is returned and kills nothing (L5); `BRIDGE_GONE` callbacks run once per proc across the reader's EOF, `close()` and `kill_group` (red: no `p.gone`, a counting callback runs twice); `close(only=p)` of an already retired proc runs no `cancel_all` and no callbacks (L6);
    two back-to-back `stop` messages with ids S1 and S2 whose acks arrive in reverse order each return their own ack, and a
    stop ack with no waiter never reaches `p.q` (red: drop the id key, the acks swap); on a timeout `p.waiters` is empty and
    a late ack never reaches `p.q`; a fake bridge that never reads stdin, its pipe filled by a large write holding
@@ -429,14 +448,14 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
 
 6. `app/server.py:12397` (`stop_proc` gains `cancel=True`), new `stop_all` beside it, `:13120` (`/api/mirror/off`), `:13615`
    (the `/api/say` mirror-off branch and its "No agent is controlling ..." shortcut), `STOP_HOOKS = []` and
-   `PARTS_REQUIRED = {}` near `BRIDGE_EVENTS`; `tests/test_stop_all.py`; update expectations in
+   `PARTS_REQUIRED = {}` (name to `fn(p)`) near `BRIDGE_EVENTS`; `tests/test_stop_all.py`; update expectations in
    `tests/test_mirror_http.py` and `tests/test_mirror.py` (voice reply wording and `/api/mirror/off`'s extra fields only).
    Implement decision (i) exactly: ST.stopped first, then the stop ack with `ask_ack`, revoke in a thread, the report.
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_all.py test_mirror_http.py test_mirror.py
    test_cancel_fit.py test_grant_reader.py`. Reds in `test_stop_all.py`: all four parts true and `forced:0` gives `say ==
    "Control is back with you."` and `ok`; each of `grants`, `calls`, `browser`, `turn` false or missing in turn is not ok,
    names that part, carries the hint and not "back with you"; `forced:1` with every part true names a failed part and the
-   hint; unknown `parts.desk:false` is named, `parts.desk:true` and `parts.future:"x"` are tolerated, a top-level `ok:true`
+   hint; unknown `parts.desk:false` is named, `parts.desk:true` and `parts.future:"x"` are tolerated, a dummy `PARTS_REQUIRED["dummy"] = lambda p: True` makes a missing, `"x"` or `1` value fail and `True` pass, and `lambda p: False` leaves it optional; a dummy `STOP_HOOKS` entry is called once (and one that raises does not stop the rest), a top-level `ok:true`
    with a false part is still failed (red: read the top-level `ok`, that case fails); `Mirror.revoke` failing (fake
    ai-mirror exits 1) names "ai-mirror", and revoke and the bridge stop overlap (ack delayed 1.5 s and revoke delayed 1.5 s:
    total under 2.5 s); a fake that spawns a grandchild in its group (pid in a file) and never acks makes `stop_all()` return
@@ -446,7 +465,8 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    called and no process is spawned; with `ST.lock` held by the test thread `stop_all()` in another thread still finishes;
    with a grants fake whose `done` follows the `stop` at once the running turn's last event is `stopped`, never `result`,
    and with a no-ack kill the turn ends `stopped`, not "The nixi bridge exited." (red: set `ST.stopped` after the ack, the
-   first assertion fails); a second `stop_all()` holding a retired `p` returns at once, not failed, and an old bridge gets one
+   first assertion fails); `run_bridge` drains `p.q` of stale non-fatal lines (keeping `None` and a `fatal`) right before it sends a new prompt, so a stray idle `done` from
+   a stopped turn cannot end the next one (test: put a `done` on `p.q` while idle, start a turn, it runs to `result`; red: no drain, the stale `done` ends it empty; a queued `fatal` survives the drain); a second `stop_all()` holding a retired `p` returns at once, not failed, and an old bridge gets one
    `cancel`, not two; with a camera/turn flag set `ST.stopped` becomes true through `stop_proc(cancel=False)` and no `cancel`
    line reaches a grants bridge while an old bridge gets `cancel`; spies show `/api/mirror/off` and the `/api/say` voice
    branch (`announce=False`, no `stop_all` bus event) call `stop_all` and `/api/stop` does not; the voice shortcut says
@@ -457,7 +477,7 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    runs to `result` (`ST.stopped` is reset at turn start, `:14252`) and a stale `done` does not end it; no `ai-mirror` on
    PATH and a fully successful bridge stop says "Control is back with you." with `ok` true, and `live_owner() == "off"`
    skips the revoke; a fake bridge that has not yet emitted `ready` does not break `stop_all`; a hung old bridge (stdin pipe
-   full, never reads) makes `stop_all()` return in about 2.5 s with the group killed and "the Nixi bridge" failed, and
+   full, never reads) makes `stop_all()` return in about 3.5 s (`STOP_ACK_TIMEOUT` 3 plus the kill and reap; the test asserts under 4.5 s) with the group killed and "the Nixi bridge" failed, and
    `/api/mirror/off` returns.
    Deps: 4, 5
    Traps: `stop_all` never takes `ST.lock` and never calls `BRIDGE.start()`; `ST.stopped` is set before anything is sent or
@@ -498,7 +518,7 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    post nothing and show "Allow needs a click" (red: drop the `viaPointer` test, the key cases post Allow); a real pointer
    press and click with a pointer record posts Allow with the click key; the same keys on Deny post Deny; a missing `agent`
    shows "An agent"; a `{ok:false, gone:true}` reply closes the card and a 403 leaves it up; a re-emitted `grant` for a shown, a queued and a held id adds no second card (red: no id dedupe, the extra card shows after the first is answered); a non-grant approval card keeps
-   today's rule (existing tests pass unchanged).
+   today's rule (existing tests pass unchanged); the grant card has no `#apTerm` button (hidden) and its 403 keeps the card up with `a.sent` false (red: name the field `agent`, the terminal button shows and a 403 closes the card); Escape and `n` post `deny`, and `answer('yes')`, `answer('always')` and a voice-style answer post nothing on a grant card.
    Deps: 4, 5
    Traps: headless `--disable-gpu` Chromium only (a GPU Chrome preview hung the AMD GPU and crashed Hyprland twice); the
    fit test starts its own server with `server_env` and never the live companion; all server text goes through
@@ -506,7 +526,7 @@ lock around `stop_all`; SIGTERM then SIGKILL for the fallback.
    browser tests skip without chromium, so run them where it exists and add no skip-list entry.
    Skills: frontend-design, ui-design:accessibility-compliance
 
-9. `app/static/index.html:2756-2757` (`mirKind`, `MIR_TXT`), `:2694-2695` (mood), `:2369`, `:2694`, `:3216`, `:3248`, `:3258-3260`,
+9. `app/static/index.html:2756-2757` (`mirKind`, `MIR_TXT`), `:2694-2695` (mood), `:2369`, `:2694`, `:3216`, `:3248-3250`, `:3254-3255`, `:3258-3260`, `:3553`,
    `:3527`, `:3548-3562` (`mirSet`, `mirRevoke`, mark and bar clicks), `:5615-5640` (`layoutMenu`), `:6875`, `:6940-6941`,
    `:6986` (the `MIR.owner` reads), `:1319` (the ai-mirror Settings row); `tests/grant_fit.mjs`, `tests/mirror_fit.mjs` and
    `tests/test_mirror_fit.py` (expectations `'agent'` to `'screen'` only): add `GR`, `grSet`, `ctlEdge`, `mirScreen`, the new
@@ -600,6 +620,7 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 
 ## Review triage
 
+- codex-plan r1: not obtained (codex quota exhausted, run c0a5f8da quota_exhausted, 2026-12-23; a fresh Opus reviewer stood in)
 - claude-plan r1: 20 findings
 - claude-plan r1 F1 crash window while the bridge starts (caps, q, waiters, wlock set only after ready) => fixed (dc006b7): state created before `self.proc` is published, decision (b); step 2 test
 - claude-plan r1 F2 kill_group returncode guard contradicts its own red test => fixed (dc006b7): guard dropped, `p.group_killed` flag, decision (e) and step 3
@@ -621,3 +642,20 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - claude-plan r1 F18 old-bridge compatibility only against the plan's own fake => fixed (dc006b7): recorded transcript fixture replayed in step 2, the four `NIXI_SRC` cases run by hand in step 11, gap stated in Tests
 - claude-plan r1 F19 the `answer` pin cannot be closed from this side => fixed (dc006b7): step 1 raises the contract on #251 when A4's handler is unmerged and the strings are pinned by a test; the pin itself stays open until A4 merges
 - claude-plan r1 F20 escaped grandchild holding the stdin read end (pre-existing) => fixed (dc006b7): recorded as a known gap in Post-merge for the p620 desk check; no code change (a non-blocking send is out of this issue's scope)
+- claude-plan r2: 16 findings
+- claude-plan r2 F1 ask_ack drops a fatal's message, so the 502 loses "fixture fatal" => fixed (plan revision): `ask_ack` returns the fatal dict, helpers branch on `type`, step 3 test keeps `test_desktop_agents.py:197-208`
+- claude-plan r2 F2 helpers race the reader's close and `BRIDGE.close()` is unscoped => fixed (plan revision): helpers use `close(only=p)` and return only after `p` is reaped, decision (d) and (e), step 3 test
+- claude-plan r2 F3 `a.agent` marks the grant card as an agent card (terminal button, 403 path) => fixed (plan revision): field `who`, `#apTerm` hidden, grant branch before any `a.agent` check, step 8 reds (checked: `:5033`, `:5062`, `:5081`, `:5429` test `a.agent`)
+- claude-plan r2 F4 `PARTS_REQUIRED` and `STOP_HOOKS` undefined => fixed (plan revision): `PARTS_REQUIRED` name to `fn(p)`, exact-`True` rule, `STOP_HOOKS` list of `fn()`, #195's `desk` entry, dummy-entry test in step 6
+- claude-plan r2 F5 a stray idle `done` can end the next turn => fixed (plan revision): `run_bridge` drains `p.q` before a prompt (keeps `None` and `fatal`), decision (e), step 6 test
+- claude-plan r2 F6 (L1) mark pointer-events reference wrong => fixed (plan revision): `index.html:3250` (`:3260` is the agent mark), also `:3249`, `:3254`, `:3255`, `:3553` listed in (k) and step 9
+- claude-plan r2 F7 (L2) `answer()` for a grant could turn `yes`/voice into Allow => fixed (plan revision): Escape and `n` map to deny, `yes`/`always`/voice never Allow, decision (k), step 8 test
+- claude-plan r2 F8 (L3) BRIDGE_GONE callbacks not idempotent => fixed (plan revision): per-proc `p.gone` flag via `Bridge._gone(p)`, decisions (b) and (d), step 3 test
+- claude-plan r2 F9 (L4) `cancel=False` ambiguity => fixed (plan revision): suppresses only the bridge cancel, a non-bridged `ST.proc` is still killed, decision (i)
+- claude-plan r2 F10 (L5) ask_ack kills on a just-landed ack => fixed (plan revision): one re-check of the waiter after `Empty` before `kill_group`, decision (e), step 3 test
+- claude-plan r2 F11 (L6) a retired-proc `close(only=p)` still cancelled approvals => fixed (plan revision): `cancel_all` and `BRIDGE_GONE` only when the call retired a proc or `only` is None, decision (d), step 3 test
+- claude-plan r2 F12 (L7) step 1 red claim wrong => fixed (plan revision): `NIXI_GRANT_CARD not in NOT_PASSED` passes on `main` (checked: no test or source mentions it); only the env assertion is the red
+- claude-plan r2 F13 (L8) hung-old-bridge timing => fixed (plan revision): about 3.5 s with `STOP_ACK_TIMEOUT` 3, test bound 4.5 s, step 6
+- claude-plan r2 F14 (L9) `state_info` reads `BRIDGE.proc` twice => fixed (plan revision): one local `p`, decision (g)
+- claude-plan r2 F15 (L10) `Mirror.revoke` line => fixed (plan revision): `server.py:916` (checked)
+- claude-plan r2 F16 (L11) old-bridge transcript fixture could leak => fixed (plan revision): synthetic prompt, temp HOME, reviewed and scrubbed before commit, step 2
