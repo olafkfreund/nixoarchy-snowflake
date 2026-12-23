@@ -366,34 +366,50 @@
       "is my phone charged"
     ],
     "phone_open": [
-      "open {app} on my phone",
-      "open {app} on my tablet"
+      "open {app} on my {device}",
+      "open {app} on the {device}"
     ],
     "phone_screen": [
       "what's on my phone screen",
       "whats on my phone screen",
-      "what is on my phone screen"
+      "what is on my phone screen",
+      "what's on the {device}'s screen",
+      "what's on the {device} screen",
+      "what is on the {device}'s screen",
+      "what is on the {device} screen"
     ],
     "phone_home": [
-      "go home on my phone"
+      "go home on my phone",
+      "go home on the {device}"
     ],
     "phone_back": [
-      "go back on my phone"
+      "go back on my phone",
+      "go back on the {device}"
     ],
     "phone_scroll_down": [
-      "scroll down on my phone"
+      "scroll down on my phone",
+      "scroll down on the {device}"
     ],
     "phone_scroll_up": [
-      "scroll up on my phone"
+      "scroll up on my phone",
+      "scroll up on the {device}"
     ],
     "phone_locked": [
-      "is my phone locked"
+      "is my phone locked",
+      "is the {device} locked"
     ],
     "phone_front": [
       "what's open on my phone",
       "whats open on my phone",
-      "what is open on my phone"
+      "what is open on my phone",
+      "what's open on the {device}",
+      "what is open on the {device}"
     ],
+    "phone_device_generic": {
+      "phone": ["phone", "mobile"],
+      "tablet": ["tablet"],
+      "device": ["device"]
+    },
     "phone_read": [
       "read my texts",
       "any new messages",

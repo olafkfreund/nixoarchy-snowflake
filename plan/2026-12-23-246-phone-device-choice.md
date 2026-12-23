@@ -573,10 +573,10 @@ Revert the PR. A `phone_screen_names` value left in `config.json` is ignored by 
 #242's behaviour returns: exit 3 → "several phones are connected", nothing run.
 
 ## Deviations
-
-None yet.
+- Step 1: the new device and dry-matcher tests set `quick.cfg` to the server config, as `test_state_runs_no_subprocess` does, because it is None under `_ServerEnv` (test-only). English gains a few extra template variants ("what is on the {device}'s screen", "what is open on the {device}"). The standalone `plugins.reserved` check gave True before and after, so no `cfg is None` guard was added, as the step says.
 
 ## Evidence
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone_screen.py test_plugins.py test_lang.py test_lang_words.py test_phone_flux_more.py test_whatsapp.py` → 6/6 files passed
 
 ## Review triage
 

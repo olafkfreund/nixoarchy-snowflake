@@ -45,6 +45,12 @@ class T(unittest.TestCase):
         self.assertIsNone(p.error)
         self.assertEqual((p.id, p.source), ("pirate-quips", "nix"))
 
+    def test_reserved_device_phrase_standalone(self):
+        # #246 step 1: pinned on 71511ce, where `plugins.py --check` runs with quick.cfg None and this was True.
+        import quick
+        with mock.patch.object(quick, "cfg", None):
+            self.assertTrue(plugins.reserved("open the door on the left"))
+
     def test_reserved_voice_clips(self):
         self.assertTrue(plugins.reserved("play the first video"))
         self.assertTrue(plugins.reserved("play the second clip"))
