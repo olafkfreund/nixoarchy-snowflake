@@ -70,8 +70,8 @@ const SHOTS = [
   [33, 36, 'plate', 13.8, [1000, 540, 1.05], [1000, 540, 1.1]],
   [36, 39, 'plate', 24.4, [960, 540, 1], [1000, 560, 1.08]],
   [39, 42, 'plate', 30.5, [960, 540, 1], [960, 540, 1.05]],
-  [30, 36, 'fullcontrol', 0, [N, NY, .7], [N, NY, .72], { at: SQ ? [800, 600] : [1560, 700], z: 30 }],
-  [36, 42, 'fullcontrol', 4, [N, NY, .72], [N, NY, .74], { at: SQ ? [800, 600] : [1560, 700], z: 30 }],
+  [30, 36, 'fullcontrol', 0, [N, NY, SQ ? .5 : .7], [N, NY, SQ ? .52 : .72], { at: SQ ? [860, 560] : [1560, 700], z: 30 }],
+  [36, 42, 'fullcontrol', 4, [N, NY, SQ ? .52 : .72], [N, NY, SQ ? .54 : .74], { at: SQ ? [860, 560] : [1560, 700], z: 30 }],
   // 42-50 stop: "give me my desktop back", the key clears the mark
   [42, 44.8, 'stop', 0, [N, NY, 1.1], [N, NY, 1.15]],
   [44.8, 47.2, 'plate', 41.6, [960, 540, 1], [960, 540, 1.04]],
@@ -108,12 +108,14 @@ SHOTS.forEach(([a, b, src, ms, from, to, o = {}], i) => {
   v.style.width = (desk ? 1920 : 1440) + 'px';   /* scenes are 2160x1380 (3x), shown at 1440 CSS px */ v.style.height = (desk ? 1080 : 920) + 'px';
   if (o.z) v.style.zIndex = o.z;
   main.appendChild(v);
-  const [tx, ty] = o.at || (desk ? [W / 2, H / 2] : [HERO.x, HERO.y]), base = desk ? 1 : HERO.base;
+  const fit = desk && SQ;   // square: a desktop take fits the width (whole screen shown) above the captions, the ground around it
+  const [tx, ty] = o.at || (desk ? [W / 2, fit ? 440 : H / 2] : [HERO.x, HERO.y]), base = desk ? (fit ? W / 1920 : 1) : HERO.base;
   const fa = f(a), fb = f(b), xs = [], ys = [], ss = [];
   for (let k = fa; ; k = Math.min(fb, k + 3)) {               // a zoom path sampled every 3 frames: focal (fx, fy) at (tx, ty)
     const u = ease((k - fa) / Math.max(1, fb - fa)), s = Math.min(desk ? 1 : 1.5, base * lerp(from[2], to[2], u));   // never above the source's own pixels (1:1)
     let x = tx - lerp(from[0], to[0], u) * s, y = ty - lerp(from[1], to[1], u) * s;
-    if (desk) { x = Math.min(0, Math.max(W - 1920 * s, x)); y = Math.min(0, Math.max(H - 1080 * s, y)); }   // a desktop take always fills the frame
+    if (desk) x = Math.min(0, Math.max(W - 1920 * s, x));   // a desktop take always fills the width
+    if (desk && !fit) y = Math.min(0, Math.max(H - 1080 * s, y));   // and, wide, the height
     xs.push([k, x]); ys.push([k, y]); ss.push([k, s]);
     if (k === fb) break;
   }
