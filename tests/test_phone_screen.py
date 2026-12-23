@@ -1,0 +1,323 @@
+"""Phrase matching and quick-route dispatch for phone screen commands (#242)."""
+
+import json
+import unittest
+from unittest import mock
+
+from test_speakable import _ServerEnv
+
+
+class PhoneScreenTest(_ServerEnv):
+    def test_screen_phrases(self):
+        cases = (
+            ({"do": "screen_open", "app": "google maps"},
+             "open Google Maps on my phone", "åpne Google Maps på telefonen", "otwórz Google Maps na telefonie"),
+            ({"do": "screen_open", "app": "spotify"},
+             "open Spotify on my tablet", "åpne Spotify på nettbrettet", "otwórz Spotify na tablecie"),
+            ({"do": "screen_read"},
+             "what's on my phone screen", "hva står på telefonskjermen", "co jest na ekranie telefonu"),
+            ({"do": "screen_key", "key": "home"},
+             "go home on my phone", "gå til startskjermen på telefonen", "przejdź do ekranu głównego na telefonie"),
+            ({"do": "screen_key", "key": "back"},
+             "go back on my phone", "gå tilbake på telefonen", "cofnij na telefonie"),
+            ({"do": "screen_scroll", "direction": "down"},
+             "scroll down on my phone", "rull ned på telefonen", "przewiń w dół na telefonie"),
+            ({"do": "screen_scroll", "direction": "up"},
+             "scroll up on my phone", "rull opp på telefonen", "przewiń w górę na telefonie"),
+            ({"do": "screen_locked"},
+             "is my phone locked", "er telefonen låst", "czy telefon jest zablokowany"),
+            ({"do": "screen_front"},
+             "what's open on my phone", "hva er åpent på telefonen", "co jest otwarte na telefonie"),
+        )
+        s = self.server
+        for expected, *phrases in cases:
+            for code, phrase in zip(("en", "nb", "pl"), phrases):
+                with self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code):
+                    self.assertEqual(s.quick.handle(phrase + "?"), {"phone": expected})
+                    self.assertEqual(s.quick.handle(phrases[0]), {"phone": expected})
+
+    def test_bare_moves_are_not_phone_actions(self):
+        s = self.server
+        for code, phrase in (("en", "scroll up"), ("nb", "rull opp"), ("pl", "przewiń w górę"), ("en", "go back"), ("en", "go home")):
+            with self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code):
+                self.assertNotIn("phone", s.quick.handle(phrase) or {})
+
+    def test_open_passes_colon_to_phone_quick_for_refusal(self):
+        s = self.server
+        with mock.patch.object(s.lang, "active", "en"):
+            self.assertEqual(s.quick.handle("open tel:123 on my phone"),
+                             {"phone": {"do": "screen_open", "app": "tel:123"}})
+
+    def test_existing_phone_phrases(self):
+        s = self.server
+        cases = (
+            ({"do": "read"}, "read my texts", "les meldingene mine", "przeczytaj moje wiadomości"),
+            ({"do": "ring", "name": None, "generic": True},
+             "find my phone", "finn telefonen min", "znajdź mój telefon"),
+            ({"do": "status", "name": None}, "phone status", "telefonstatus", "status telefonu"),
+        )
+        for expected, *phrases in cases:
+            for code, phrase in zip(("en", "nb", "pl"), phrases):
+                with self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code):
+                    self.assertEqual(s.quick.handle(phrase), {"phone": expected})
+
+    def test_call_and_ring_collisions(self):
+        s = self.server
+        with mock.patch.object(s.lang, "active", "nb"), mock.patch.object(s.quick, "phone_device_name") as known:
+            known.return_value = False
+            self.assertEqual(s.quick.handle("ring Anna"), {"phone": {"do": "call", "target": "anna"}})
+            known.return_value = True
+            self.assertEqual(s.quick.handle("ring Anna"), {"phone": {"do": "ring", "name": "anna"}})
+        with mock.patch.object(s.lang, "active", "pl"):
+            self.assertEqual(s.quick.handle("zadzwoń do Anny"), {"phone": {"do": "call", "target": "anny"}})
+            self.assertEqual(s.quick.handle("zadzwoń na Pixela"), {"phone": {"do": "ring", "name": "pixela"}})
+
+    def test_whatsapp_diversion(self):
+        s = self.server
+        handler = mock.Mock(path="/api/quick", headers={"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN})
+        handler._host_ok = lambda: s.Handler._host_ok(handler)
+        handler._body.return_value = json.dumps({"text": "open WhatsApp on my phone"}).encode()
+        with (mock.patch.object(s.lang, "active", "en"),
+              mock.patch.object(s, "phone_quick", return_value={"say": "Phone stub"}) as phone_quick,
+              mock.patch.object(s, "wa_quick", return_value={"say": "WhatsApp stub"}) as wa_quick,
+              mock.patch.object(s, "BRIDGED", False),
+              mock.patch.object(s.recall, "answer", return_value=None)):
+            s.Handler.do_POST(handler)
+            phone_quick.assert_called_once_with({"do": "screen_open", "app": "whatsapp"})
+            wa_quick.assert_not_called()
+            handler._json.assert_called_once_with({"handled": True, "say": "Phone stub"})
+
+            handler._json.reset_mock()
+            handler._body.return_value = json.dumps({"text": "open WhatsApp"}).encode()
+            s.Handler.do_POST(handler)
+            wa_quick.assert_called_once_with({"do": "read"})
+            self.assertEqual(phone_quick.call_count, 1)
+            handler._json.assert_called_once_with({"handled": True, "say": "WhatsApp stub"})
+
+
+
+
+class PhoneScreenRunTest(_ServerEnv):
+    """The runner, the private read card and the gates, with a fake `omarchy` on PATH (no phone, no adb) (#242)."""
+
+    def setUp(self):
+        import os
+        import stat
+        import tempfile
+        self.os = os
+        self.bin = tempfile.mkdtemp(prefix="nixi-phone-bin-")
+        self.log = os.path.join(self.bin, "argv.log")
+        self.status = {"serial": "s1", "locked": False, "secure": True, "app": {"package": "com.x", "title": "Maps"}}
+        self.write_fake(0, json.dumps(self.status), act_out="SENTINEL-OUT")
+        self.path = mock.patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ.get("PATH", "")})
+        self.path.start()
+        self.addCleanup(self.path.stop)
+        s = self.server
+        self.cfg = mock.patch.dict(s.CFG, {"phone_screen_on": True})
+        self.cfg.start()
+        self.addCleanup(self.cfg.stop)
+        self.stat = stat
+
+    def write_fake(self, status_rc, status_out, act_out="", act_rc=0, read_out="SCREEN-SECRET line"):
+        import os
+        import stat
+        script = f"""#!/bin/sh
+for a in "$@"; do printf '%s\\t' "$a"; done >> {self.log}; echo >> {self.log}
+echo SENTINEL-ERR >&2
+case "$2" in
+  status) printf '%s' '{status_out}'; exit {status_rc} ;;
+  read) printf '%s' '{read_out}'; exit 0 ;;
+  *) printf '%s' '{act_out}'; exit {act_rc} ;;
+esac
+"""
+        for name in ("omarchy", "omarchy-phone-status"):
+            path = os.path.join(self.bin, name)
+            with open(path, "w") as f:
+                f.write(script)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+
+    def argv(self):
+        try:
+            with open(self.log) as f:
+                return [line.rstrip("\t").split("\t") for line in f.read().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def quick(self, action):
+        return self.server.phone_quick(action)
+
+    def api_quick(self, text):
+        s = self.server
+        handler = mock.Mock(path="/api/quick", headers={"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN})
+        handler._host_ok = lambda: s.Handler._host_ok(handler)
+        handler._body.return_value = json.dumps({"text": text}).encode()
+        with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.recall, "answer", return_value=None):
+            s.Handler.do_POST(handler)
+        return handler._json.call_args.args[0]
+
+    def test_examples_reach_argv_through_api_quick(self):
+        """Every en, nb and pl example of the plan, through /api/quick, to the fake's argv (#242 O1)."""
+        import contextlib
+        import io
+        s = self.server
+        examples = (
+            (["phone", "open", "google maps", "--no-changes"],
+             "open Google Maps on my phone", "åpne Google Maps på telefonen", "otwórz Google Maps na telefonie"),
+            (["phone", "open", "whatsapp", "--no-changes"],
+             "open WhatsApp on my phone", "åpne WhatsApp på telefonen", "otwórz WhatsApp na telefonie"),
+            (["phone", "key", "home", "--no-changes"],
+             "go home on my phone", "gå til startskjermen på telefonen", "przejdź do ekranu głównego na telefonie"),
+            (["phone", "key", "back", "--no-changes"],
+             "go back on my phone", "gå tilbake på telefonen", "cofnij na telefonie"),
+            (["phone", "scroll", "down", "--no-changes"],
+             "scroll down on my phone", "rull ned på telefonen", "przewiń w dół na telefonie"),
+            (["phone", "scroll", "up", "--no-changes"],
+             "scroll up on my phone", "rull opp på telefonen", "przewiń w górę na telefonie"),
+            (None, "is my phone locked", "er telefonen låst", "czy telefon jest zablokowany"),
+        )
+        err = io.StringIO()
+        with mock.patch.object(s.BUS, "pub") as pub, contextlib.redirect_stderr(err):
+            for argv, *phrases in examples:
+                for code, phrase in zip(("en", "nb", "pl"), phrases):
+                    with self.subTest(code=code, phrase=phrase), mock.patch.object(s.lang, "active", code):
+                        if self.os.path.exists(self.log):
+                            self.os.remove(self.log)
+                        r = self.api_quick(phrase)
+                        self.assertTrue(r.get("handled"), r)
+                        self.assertNotIn("SENTINEL", json.dumps(r))
+                        want = [["phone", "status", "--json"]] + ([argv] if argv else [])
+                        self.assertEqual(self.argv(), want)
+        self.assertNotIn("SENTINEL", err.getvalue())
+        self.assertFalse(any("SENTINEL" in json.dumps(c.kwargs, default=str) for c in pub.call_args_list))
+
+    def test_missing_and_off(self):
+        s = self.server
+        with mock.patch.object(s.shutil, "which", return_value=None):
+            self.assertEqual(self.quick({"do": "screen_open", "app": "Maps"})["say"], s.lang.t("phone.missing"))
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.assertEqual(self.quick({"do": "screen_read"})["say"], s.lang.t("phone.screen_off"))
+        self.assertEqual(self.argv(), [])
+
+    def test_open_runs_status_then_open_with_no_changes(self):
+        s = self.server
+        r = self.quick({"do": "screen_open", "app": "Maps"})
+        self.assertEqual(r["say"], s.lang.t("phone.opened", app="Maps"))
+        self.assertEqual(self.argv(), [["phone", "status", "--json"], ["phone", "open", "Maps", "--no-changes"]])
+        self.assertNotIn("SENTINEL", json.dumps(r))
+
+    def test_links_never_run(self):
+        s = self.server
+        for app in ("tel:1", "https://x", "-x", ""):
+            with self.subTest(app=app):
+                self.assertEqual(self.quick({"do": "screen_open", "app": app})["say"], s.lang.t("phone.refused_link"))
+        self.assertEqual(self.argv(), [])
+
+    def test_keys_and_scroll(self):
+        s = self.server
+        self.assertEqual(self.quick({"do": "screen_key", "key": "home"})["say"], s.lang.t("phone.done"))
+        self.assertEqual(self.quick({"do": "screen_scroll", "direction": "down"})["say"], s.lang.t("phone.done"))
+        self.assertEqual(self.quick({"do": "screen_key", "key": "enter"})["say"], s.lang.t("phone.failed"))
+        acts = [a for a in self.argv() if a[1] != "status"]
+        self.assertEqual(acts, [["phone", "key", "home", "--no-changes"], ["phone", "scroll", "down", "--no-changes"]])
+
+    def test_preflight_failures_run_no_action(self):
+        s = self.server
+        for rc, out, key in ((3, "", "phone.several"), (1, "", "phone.no_phone"), (0, "not json", "phone.no_phone")):
+            with self.subTest(rc=rc):
+                import os
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                self.write_fake(rc, out)
+                self.assertEqual(self.quick({"do": "screen_open", "app": "Maps"})["say"], s.lang.t(key))
+                self.assertEqual(self.argv(), [["phone", "status", "--json"]])
+
+    def test_timeout(self):
+        s = self.server
+        with mock.patch.object(s.subprocess, "run", side_effect=s.subprocess.TimeoutExpired("omarchy", 20)):
+            self.assertEqual(self.quick({"do": "screen_key", "key": "back"})["say"], s.lang.t("phone.no_phone"))
+
+    def test_status_answers(self):
+        s = self.server
+        self.assertEqual(self.quick({"do": "screen_locked"})["say"], s.lang.t("phone.is_unlocked"))
+        with mock.patch.object(s, "privacy_env_block", return_value=None):
+            self.assertEqual(self.quick({"do": "screen_front"})["say"], s.lang.t("phone.front", app="Maps"))
+        with mock.patch.object(s, "privacy_env_block", return_value="you're in a meeting"):
+            self.assertEqual(self.quick({"do": "screen_front"})["say"], s.lang.t("phone.cant_tell"))
+        self.write_fake(0, json.dumps({"serial": "s1"}))
+        self.assertEqual(self.quick({"do": "screen_locked"})["say"], s.lang.t("phone.cant_tell"))
+
+    def test_read_is_a_private_card_with_gated_local_speech(self):
+        s = self.server
+        with mock.patch.object(s.BUS, "pub") as pub, mock.patch.object(s.Speaker, "available", return_value=True), \
+                mock.patch.object(s.Speaker, "say") as say, mock.patch.object(s, "privacy_env_block", return_value=None), \
+                mock.patch.object(s.Ambient, "dnd", False), mock.patch.dict(s.CFG, {"phone_on": False}):
+            r = self.quick({"do": "screen_read"})
+        self.assertNotIn("SCREEN-SECRET", json.dumps(r))
+        cur = s.STAGES.current()
+        self.assertEqual(cur["kind"], "phone_screen")
+        self.assertIn("SCREEN-SECRET", cur["text"])
+        self.assertTrue(s.phone_on_screen())
+        say.assert_called_once()
+        self.assertEqual(say.call_args.kwargs.get("local"), True)
+        self.assertFalse(any("SENTINEL" in json.dumps(c.kwargs, default=str) for c in pub.call_args_list))
+        # at playback: dropped when the switch, the room or do-not-disturb changes
+        board = cur
+        with mock.patch.object(s, "privacy_env_block", return_value=None), mock.patch.object(s.Ambient, "dnd", False):
+            self.assertTrue(s.phone_play_ok((s.PHONE_GEN, board)))
+            with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+                self.assertFalse(s.phone_play_ok((s.PHONE_GEN, board)))
+            with mock.patch.object(s.Ambient, "dnd", True):
+                self.assertFalse(s.phone_play_ok((s.PHONE_GEN, board)))
+        for why in ("the screen is locked", "you're in a meeting", "you're on a call"):
+            with mock.patch.object(s, "privacy_env_block", return_value=why):
+                self.assertFalse(s.phone_play_ok((s.PHONE_GEN, board)))
+        # Back never brings it back
+        s.STAGES.put({"v": 1, "kind": "facts", "title": "x", "points": ["y"]})
+        self.assertIsNone(s.STAGES._keep(s.STAGES.prev))
+
+    def test_state_runs_no_subprocess(self):
+        s = self.server
+        with mock.patch.object(s.subprocess, "run") as run, mock.patch.object(s.quick, "cfg", s.CFG, create=True):
+            self.assertEqual(s.state_info()["phone_screen"], "on")
+            with mock.patch.object(s.shutil, "which", return_value=None):
+                self.assertEqual(s.state_info()["phone_screen"], "missing")
+            self.assertFalse(any("omarchy" in str(c.args[:1]) for c in run.call_args_list))
+
+    def test_privacy_block_still_covers_phone_cards(self):
+        s = self.server
+        with mock.patch.object(s, "privacy_env_block", return_value=None), mock.patch.object(s, "phone_on_screen", return_value=True):
+            self.assertEqual(s.privacy_block(), "phone messages are on screen")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class PhoneScreenSettingTest(_ServerEnv):
+    """Settings → Phone's screen switch is saved by the settings POST (found in the #246 review)."""
+
+    def post(self, body):
+        s = self.server
+        handler = s.Handler.__new__(s.Handler)
+        handler.path = "/api/settings"
+        handler.headers = {"Host": "localhost", "X-Nixi-Token": s.TOKEN}
+        got = {}
+        with mock.patch.object(handler, "_body", return_value=json.dumps(body).encode()), \
+             mock.patch.object(handler, "_json", side_effect=lambda obj, code=200: got.update(obj=obj, code=code)):
+            handler.do_POST()
+        return got
+
+    def test_switch_saves_on_and_off(self):
+        s = self.server
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.post({"phone_screen_on": True})
+            self.assertIs(s.CFG["phone_screen_on"], True)
+            self.assertIs(json.loads(s.CONF_PATH.read_text()).get("phone_screen_on"), True)
+            self.post({"phone_screen_on": False})
+            self.assertIs(s.CFG["phone_screen_on"], False)
+
+    def test_only_a_json_boolean_switches_it(self):
+        s = self.server
+        with mock.patch.dict(s.CFG, {"phone_screen_on": False}):
+            self.post({"phone_screen_on": "true"})
+            self.assertIs(s.CFG["phone_screen_on"], False)

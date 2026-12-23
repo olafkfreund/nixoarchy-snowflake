@@ -168,6 +168,19 @@
     "phone.nothing": "Nie ma nic do wysłania.",
     "phone.too_long": "To jest za długie, żeby wysłać.",
     "phone.failed": "Nie udało się.",
+    "phone.opened": "Udało się otworzyć {app} na twoim telefonie.",
+    "phone.done": "Gotowe.",
+    "phone.screen_ready": "Oto ekran twojego telefonu.",
+    "phone.screen_title": "Ekran telefonu",
+    "phone.missing": "Na tym komputerze nie ma jeszcze Omarchy Phone. Zaktualizuj Omarchy.",
+    "phone.no_phone": "Nie wykryto telefonu. Podłącz go lub uruchom omarchy setup phone.",
+    "phone.several": "Podłączono kilka telefonów. Wybierz jeden na telefonie.",
+    "phone.refused_link": "Mogę otwierać aplikacje, ale nie linki na telefonie.",
+    "phone.is_locked": "Twój telefon jest zablokowany.",
+    "phone.is_unlocked": "Twój telefon jest odblokowany.",
+    "phone.front": "Na twoim telefonie jest teraz otwarta aplikacja {app}.",
+    "phone.cant_tell": "Nie udało mi się tego sprawdzić.",
+    "phone.screen_off": "Sterowanie ekranem telefonu jest wyłączone.",
     "phone.min": "{n} min",
     "phone.hour": "{n} godz.",
     "phone.day": "{n} dni",
@@ -182,6 +195,8 @@
     "phone.summary": "{name} ma {pct} procent, {where}.",
     "phone.summary_charging": "{name} ma {pct} procent i się ładuje, {where}.",
     "phone.offline_word": "offline",
+    "phone.presence_on": "{name} jest online",
+    "phone.presence_off": "{name} jest offline",
     "phone.call_named": "{caller} dzwoni na {name}",
     "phone.call": "Połączenie na {name}",
     "phone.approve": "Zatwierdź na {name} ({kind})",
@@ -409,6 +424,31 @@
       "status telefonu",
       "bateria w telefonie",
       "czy mój telefon jest naładowany"
+    ],
+    "phone_open": [
+      "otwórz {app} na telefonie",
+      "otwórz {app} na tablecie"
+    ],
+    "phone_screen": [
+      "co jest na ekranie telefonu"
+    ],
+    "phone_home": [
+      "przejdź do ekranu głównego na telefonie"
+    ],
+    "phone_back": [
+      "cofnij na telefonie"
+    ],
+    "phone_scroll_down": [
+      "przewiń w dół na telefonie"
+    ],
+    "phone_scroll_up": [
+      "przewiń w górę na telefonie"
+    ],
+    "phone_locked": [
+      "czy telefon jest zablokowany"
+    ],
+    "phone_front": [
+      "co jest otwarte na telefonie"
     ],
     "phone_read": [
       "przeczytaj moje wiadomości",

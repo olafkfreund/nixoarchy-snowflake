@@ -345,7 +345,7 @@ def _phone_phrase(t, key):
 
 
 def _phone(t):
-    """Find my phone / send to my phone / how is my phone (#231). The server does the work."""
+    """Match device and phone screen commands. The server does the work."""
     if t in lang.load(lang.active).get("phrases", {}).get("phone_notes", []) or t in lang.load("en").get("phrases", {}).get("phone_notes", []):
         return {"phone": {"do": "notes"}}
     if t in lang.load(lang.active).get("phrases", {}).get("phone_read", []) or t in lang.load("en").get("phrases", {}).get("phone_read", []):
@@ -358,6 +358,23 @@ def _phone(t):
                 continue
             generic = bool(re.search(r"\b(?:my phone|telefonen min|mobilen min|mój telefon)\b", t))
             return {"phone": {"do": do, "name": name or None, **({"generic": True} if generic else {})}}
+    for code in dict.fromkeys((lang.active, "en")):
+        phrases = lang.load(code).get("phrases", {})
+        for phrase in phrases.get("phone_open", []):
+            m = re.fullmatch(re.escape(phrase).replace(r"\{app\}", r"(.+)"), t)
+            if m:
+                return {"phone": {"do": "screen_open", "app": m[1]}}
+        for key, action in (
+            ("phone_screen", {"do": "screen_read"}),
+            ("phone_home", {"do": "screen_key", "key": "home"}),
+            ("phone_back", {"do": "screen_key", "key": "back"}),
+            ("phone_scroll_down", {"do": "screen_scroll", "direction": "down"}),
+            ("phone_scroll_up", {"do": "screen_scroll", "direction": "up"}),
+            ("phone_locked", {"do": "screen_locked"}),
+            ("phone_front", {"do": "screen_front"}),
+        ):
+            if t in phrases.get(key, []):
+                return {"phone": action}
     return None
 
 

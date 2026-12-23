@@ -1301,6 +1301,8 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row" id="phoneRow"><label class="tg"><input type="checkbox" id="phoneSw"><span class="sw"></span><span class="l">Phone (Flux)<small>Find, send to and watch your phone or tablet through Flux. Off until you switch it on.</small></span></label>
         <div class="h" id="phoneStat" hidden></div></div>
       <div id="phoneDevs"></div>
+      <div class="row" id="phoneScrRow"><label class="tg"><input type="checkbox" id="phoneScrSw"><span class="sw"></span><span class="l">Operate the phone's screen<small>Open apps, read the screen, go home or back and scroll by voice, through Omarchy Phone. Pressing and typing stay yours; an agent asks first.</small></span></label>
+        <div class="h" id="phoneScrStat" hidden></div></div>
       <div class="row" id="waRow" hidden><label class="tg"><input type="checkbox" id="waSw"><span class="sw"></span><span class="l" id="waLbl">WhatsApp</span></label>
         <div class="bar" style="margin-top:8px"><button class="btn sm" type="button" id="waPair">Pair</button><button class="btn sm" type="button" id="waForget">Unlink and forget</button></div>
         <div class="h" id="waMsg" hidden></div></div>
@@ -3645,6 +3647,7 @@ function onEvent(ev){
   if(ev.t==='mirror'){ mirSet(ev); return; }
   if(ev.t==='call'){ HS.set(ev); return; }
   if(ev.t==='phone'){ info.phone_status=ev.status; info.phone_devices=ev.devices||[]; renderPhone(); workChip(); return; }
+  if(ev.t==='phone_presence'){ tick(pageLine(ev.online?'phone.presence_on':'phone.presence_off',ev.online?'{name} is online':'{name} went away').replace('{name}',ev.name||'')); return; }
   if(ev.t==='theme'){ info.theme=ev.theme; lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); return; }
   if(ev.t==='beat'){ beat=Math.max(beat,+ev.v||0); beatAt=performance.now(); return; }   // the music's kick (look_beat)
   if(ev.t==='saw'&&ev.kind==='look'){ if(busy&&ev.request_id===turnTiming?.id){ screenTag(true); wake(); } return; }
@@ -4090,6 +4093,7 @@ function stageBuild(ev){
   else if(ev.kind==='phone_sms'||ev.kind==='phone_threads') stagePhoneMessages(ev,bd,fn);
   else if(ev.kind==='phone_thread') stagePhoneThread(ev,bd,acts,fn);
   else if(ev.kind==='phone_notes') stagePhoneNotes(ev,bd,fn);
+  else if(ev.kind==='phone_screen') stagePhoneScreen(ev,bd);
   else if(ev.kind==='phone_note_draft') stagePhoneNoteDraft(ev,bd,fn);
   else if(ev.kind==='phone_missed') stagePhoneMissed(ev,bd,acts,fn);
   else if(ev.kind==='phone_draft') stagePhoneDraft(ev,bd,fn);
@@ -4156,6 +4160,7 @@ function stagePhoneThread(ev,bd,acts,fn){
     row.appendChild(tx); bd.appendChild(row); });
   if(ev.reply) acts.appendChild(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,ev.reply,fn)));
 }
+function stagePhoneScreen(ev,bd){ const t=hx('div','vm',ev.text||''); t.style.whiteSpace='pre-wrap'; bd.appendChild(t); }   // text only (#242)
 function stagePhoneNotes(ev,bd,fn){
   if(!(ev.rows||[]).length) bd.appendChild(hx('div','pt1',ev.empty||''));
   (ev.rows||[]).forEach(r=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab');
@@ -5854,7 +5859,8 @@ function moveInd(){ const b=$('#tabs button.on'), ind=$('#tabInd'); if(!b||!ind)
 function showTab(t,focus){ if(!TABS.includes(t)) t='look';
   $$('#tabs button').forEach(b=>{ const on=b.dataset.tab===t; b.classList.toggle('on',on); b.setAttribute('aria-selected',on?'true':'false'); b.tabIndex=on?0:-1; if(on&&focus) b.focus(); });
   $$('#set .tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
-  moveInd(); try{ localStorage.setItem('nixi.tab',t); }catch(e){} }
+  moveInd(); try{ localStorage.setItem('nixi.tab',t); }catch(e){}
+  if(t==='phone'&&setEl.classList.contains('on')) phoneScrProbe(); }
 try{ const t=localStorage.getItem('nixi.tab'); if(t) showTab(t); }catch(e){}
 $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('[data-tab]'); if(b) showTab(b.dataset.tab); });
 $('#tabs').addEventListener('keydown',e=>{
@@ -6020,7 +6026,15 @@ async function consentWithdraw(){
   }catch(e){ tick("Couldn't take it back",true); }
   finally{ consentWithdrawing=false; renderConsentSettings(); }
 }
-function renderPhone(){ const sw=$('#phoneSw'); if(!sw) return; sw.checked=!!info.phone_on; const st=$('#phoneStat'); st.textContent=info.phone_status||''; st.hidden=!(info.phone_on&&info.phone_status);
+let phoneScr='';   // the last /api/phone/screen answer (#242): missing | off | no_phone | several | ready
+function phoneScrProbe(){ post('/api/phone/screen',{}).then(x=>x.json()).then(j=>{ phoneScr=j.state||''; renderPhone(); }).catch(()=>{}); }
+function renderPhone(){ const sw=$('#phoneSw'); if(!sw) return;
+  const ss=$('#phoneScrSw'), sst=$('#phoneScrStat');
+  if(ss){ const miss=info.phone_screen==='missing'||phoneScr==='missing'; ss.disabled=miss; ss.checked=!miss&&info.phone_screen==='on';
+    sst.textContent=miss?"Omarchy Phone isn't installed on this machine yet: update Omarchy.":
+      ss.checked&&phoneScr==='no_phone'?'No phone connected: plug it in or run omarchy setup phone.':
+      ss.checked&&phoneScr==='several'?'Several phones are connected: pick one on the phone.':'';
+    sst.hidden=!sst.textContent; } sw.checked=!!info.phone_on; const st=$('#phoneStat'); st.textContent=info.phone_status||''; st.hidden=!(info.phone_on&&info.phone_status);
   const box=$('#phoneDevs'); box.replaceChildren();
   for(const d of (info.phone_on?info.phone_devices||[]:[])){ const r=document.createElement('div'); r.className='h';
     const bits=[d.name, d.status]; if(typeof d.charge==='number') bits.push(d.charge+'%'+(d.charging?' ⚡':''));
@@ -6594,6 +6608,7 @@ setEl.addEventListener('change',e=>{
   if(id==='clickSw') setSetting({click_through:on}).then(()=>sendRegion(true));
   if(id==='notifySw') setSetting({notify_done:on});
   if(id==='phoneSw') setSetting({phone_on:on}).then(renderPhone);
+  if(id==='phoneScrSw') setSetting({phone_screen_on:on}).then(()=>{ info.phone_screen=on?'on':'off'; phoneScrProbe(); });
   if(id==='waSw') setSetting({whatsapp_on:on}).then(renderPhone);
   if(id==='mailSw') setSetting({mail_on:on}).then(()=>{ mailOptT=0; renderMail(); });
   if(id==='mailModel') setSetting({mail_model:e.target.value});

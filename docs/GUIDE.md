@@ -330,6 +330,42 @@ renews the pause, for about 10 minutes at most; after that it isn't paused again
 - A copy made before the notification can still go out, and so can a send already past Flux's check.
 - A notification seen again after 10 minutes, or after 64 other code notifications, counts as new.
 
+### Operate the phone's screen
+
+With **Operate the phone's screen** on (Settings → Phone) he looks at and moves around your Android phone or tablet
+through Omarchy Phone (`omarchy phone`). It is off until you switch it on, and it needs Omarchy Phone on this machine
+(Omarchy edge today) and a phone set up with `omarchy setup phone`. Opening the Phone tab checks that; when something
+is missing, the switch says what.
+
+| say | |
+|---|---|
+| "open Spotify on my phone" · "open Google Maps on my tablet" | opens that app |
+| "what's on my phone screen" | reads the screen onto a private card, and aloud when nobody else can hear |
+| "go home on my phone" · "go back on my phone" | the Home or Back key |
+| "scroll down on my phone" · "scroll up on my phone" | scrolls the screen |
+| "is my phone locked" · "what's open on my phone" | answers from the phone's status |
+
+Norwegian: "åpne Spotify på telefonen", "hva står på telefonskjermen", "gå tilbake på telefonen", "rull ned på
+telefonen", "er telefonen låst". Polish: "otwórz Spotify na telefonie", "co jest na ekranie telefonu", "cofnij na
+telefonie", "przewiń w dół na telefonie", "czy telefon jest zablokowany".
+
+- **Looking and moving only.** By voice he never presses, types, taps or swipes, and never opens a link (`tel:`,
+  `https:` and other names with a colon are refused).
+- **Each action checks first.** He asks the phone's status before every action; with no phone, several phones or a
+  failed check, nothing runs and he says why.
+- **A locked phone stays locked.** Omarchy Phone refuses to act on a phone locked with a PIN, pattern or password,
+  and the PIN is yours. A phone with only a swipe lock is not protected that way.
+- **Screen text stays private.** A screen read goes onto a card that Back never brings back and that has no Copy. It is
+  spoken only on this computer, and dropped before it plays if the switch goes off, the card closes, the screen locks,
+  you are in a meeting or a call, or do not disturb is on. Screen text never goes into logs.
+- **Agents ask first.** When Nixi's own agent wants to run `omarchy phone`, `omarchy-phone-<verb>` or `adb`, anything
+  beyond a read-only look (status, apps, controls, read, screenshot, home, back, recents, scroll, open an app) waits for
+  your click in Nixi, and so does any command that could build one (`omarchy` beside the word "phone" or a shell
+  expansion). The rule reads commands, so a name split across strings in a script can still slip past it. Other agents
+  on this machine (a terminal Claude or Codex) are not gated by Nixi: they follow the Omarchy Phone skill's own rules.
+- With **Phone (Flux)** and **Proactive** on, a paired phone coming online or going away shows as one quiet line,
+  never during a meeting, a call, do not disturb or a locked screen.
+
 ### Take calls on Nixi
 
 When a call comes in on your phone, a retro handset pops up beside him (or as a compact pill in bar mode). It works over three paths:

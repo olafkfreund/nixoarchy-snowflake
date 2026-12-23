@@ -107,6 +107,19 @@
     "phone.nothing": "There's nothing to send.",
     "phone.too_long": "That's too long to send.",
     "phone.failed": "I couldn't do that.",
+    "phone.opened": "Opened {app} on your phone.",
+    "phone.done": "Done.",
+    "phone.screen_ready": "Here's your phone screen.",
+    "phone.screen_title": "Phone screen",
+    "phone.missing": "Omarchy Phone isn't installed on this machine yet: update Omarchy.",
+    "phone.no_phone": "No phone connected: plug it in or run omarchy setup phone.",
+    "phone.several": "Several phones are connected: pick one on the phone.",
+    "phone.refused_link": "I can open apps, but I can't open links on your phone.",
+    "phone.is_locked": "Your phone is locked.",
+    "phone.is_unlocked": "Your phone is unlocked.",
+    "phone.front": "{app} is open on your phone.",
+    "phone.cant_tell": "I couldn't tell.",
+    "phone.screen_off": "Phone screen controls are off.",
     "phone.min": "{n} min",
     "phone.hour": "{n} h",
     "phone.day": "{n} days",
@@ -121,6 +134,8 @@
     "phone.summary": "{name} is at {pct} percent, {where}.",
     "phone.summary_charging": "{name} is at {pct} percent and charging, {where}.",
     "phone.offline_word": "offline",
+    "phone.presence_on": "{name} is online",
+    "phone.presence_off": "{name} went away",
     "phone.call_named": "{caller} is calling on your {name}",
     "phone.call": "A call on your {name}",
     "phone.approve": "Approve on your {name} ({kind})",
@@ -349,6 +364,35 @@
       "phone status",
       "phone battery",
       "is my phone charged"
+    ],
+    "phone_open": [
+      "open {app} on my phone",
+      "open {app} on my tablet"
+    ],
+    "phone_screen": [
+      "what's on my phone screen",
+      "whats on my phone screen",
+      "what is on my phone screen"
+    ],
+    "phone_home": [
+      "go home on my phone"
+    ],
+    "phone_back": [
+      "go back on my phone"
+    ],
+    "phone_scroll_down": [
+      "scroll down on my phone"
+    ],
+    "phone_scroll_up": [
+      "scroll up on my phone"
+    ],
+    "phone_locked": [
+      "is my phone locked"
+    ],
+    "phone_front": [
+      "what's open on my phone",
+      "whats open on my phone",
+      "what is open on my phone"
     ],
     "phone_read": [
       "read my texts",

@@ -1720,5 +1720,75 @@ class CallHandset(unittest.TestCase):
         self.assertEqual(client.devices()[0]["lastCall"], {"id": "a1", "end": "hangup", "at": 5})
 
 
+class PhonePresenceTests(unittest.TestCase):
+    def setUp(self):
+        import server
+        self.srv = server
+        self._orig_online = server.PHONE_ONLINE
+        self._orig_phone_on = server.CFG.get("phone_on")
+        self._orig_proactive = server.CFG.get("proactive")
+        self._orig_asleep = server.Wake.asleep
+        self._orig_meeting = server.Ambient.meeting
+        self._orig_call = server.Ambient.phone_call
+        self._orig_dnd = server.Ambient.dnd
+        server.PHONE_ONLINE = None
+        server.CFG["phone_on"] = True
+        server.CFG["proactive"] = True
+        server.Wake.asleep = False
+        server.Ambient.meeting = False
+        server.Ambient.phone_call = False
+        server.Ambient.dnd = False
+
+    def tearDown(self):
+        self.srv.PHONE_ONLINE = self._orig_online
+        self.srv.CFG["phone_on"] = self._orig_phone_on
+        self.srv.CFG["proactive"] = self._orig_proactive
+        self.srv.Wake.asleep = self._orig_asleep
+        self.srv.Ambient.meeting = self._orig_meeting
+        self.srv.Ambient.phone_call = self._orig_call
+        self.srv.Ambient.dnd = self._orig_dnd
+
+    def _run_snap(self, devs, locked=False):
+        events = []
+        with mock.patch.object(self.srv.Phone, "devices", return_value=devs), \
+             mock.patch.object(self.srv.Desk, "locked", return_value=locked), \
+             mock.patch.object(self.srv.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
+             mock.patch("subprocess.run") as m_run, \
+             mock.patch("subprocess.Popen") as m_popen:
+            self.srv.phone_state()
+        m_run.assert_not_called()
+        m_popen.assert_not_called()
+        return [e for e in events if e.get("t") == "phone_presence"]
+
+    def test_baseline_silent_then_online_and_offline(self):
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]), [])
+        self.assertEqual(
+            self._run_snap([{"id": "p1", "name": "Pixel", "online": True}]),
+            [{"t": "phone_presence", "name": "Pixel", "online": True}],
+        )
+        self.assertEqual(
+            self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]),
+            [{"t": "phone_presence", "name": "Pixel", "online": False}],
+        )
+
+    def test_suppressed_by_quiet_meeting_and_lock(self):
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]), [])
+        self.srv.Ambient.dnd = True
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": True}]), [])
+        self.srv.Ambient.dnd = False
+        self.srv.Ambient.meeting = True
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]), [])
+        self.srv.Ambient.meeting = False
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": True}], locked=True), [])
+
+
+    def test_phone_off_resets_the_baseline(self):
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": False}]), [])
+        self.srv.CFG["phone_on"] = False
+        self.srv.phone_presence_check([{"id": "p1", "name": "Pixel", "online": False}])
+        self.srv.CFG["phone_on"] = True
+        self.assertEqual(self._run_snap([{"id": "p1", "name": "Pixel", "online": True}]), [])   # a new baseline, not a stale change
+
+
 if __name__ == "__main__":
     unittest.main()
