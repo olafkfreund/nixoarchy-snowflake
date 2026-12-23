@@ -392,7 +392,8 @@ def device_words(text, spoken=False):
 
 def device_word_match(w, m):
     """A spoken word w is the word m, or m (3+ letters, no digit) with one fixed ending: "pixelen" is "pixel", "pixelated" is not."""
-    return w == m or (len(m) >= 3 and not any(c.isdigit() for c in m) and w.startswith(m) and w[len(m):] in _DEVICE_ENDINGS)
+    return w == m or (sum(c.isalpha() for c in m) >= 3 and not any(c.isdigit() for c in m) and w.startswith(m)
+                      and w[len(m):] in _DEVICE_ENDINGS)
 
 
 def device_name_hits(d, names):
@@ -434,7 +435,7 @@ def _phone(t, device_templates=True):
     for code in dict.fromkeys((lang.active, "en")):
         phrases = lang.load(code).get("phrases", {})
         for key, action in _SCREEN_KEYS:                     # exact #242 phrases first: they carry no device
-            if t in phrases.get(key, []):
+            if t in phrases.get(key, []) and "{" not in t:   # (a typed template is no exact phrase)
                 return {"phone": dict(action)}
         if not device_templates:                             # (#246: the server's second pass after an unknown device)
             continue

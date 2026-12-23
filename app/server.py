@@ -11540,19 +11540,30 @@ def _phone_candidates(err, targeted):
     if len(lines) != 2 or lines[0] != _PHONE_PICK_REASON:
         return None
     try:
-        report = json.loads(lines[1])
+        report = json.loads(lines[1], object_pairs_hook=_phone_json_object)
     except ValueError:
         return None
     rows = report.get("candidates") if isinstance(report, dict) and set(report) == {"candidates"} else None
     if not isinstance(rows, list) or len(rows) < 2:
         return None
-    pairs = []
+    pairs, seen = [], set()
     for row in rows:
         if not (isinstance(row, dict) and set(row) == {"serial", "model"} and all(isinstance(v, str) for v in row.values())
-                and _phone_serial_ok(row["serial"]) and row["serial"] not in {p[0] for p in pairs}):
+                and _phone_serial_ok(row["serial"]) and row["serial"] not in seen):
             return None                                   # one bad entry and none is used (O9)
+        seen.add(row["serial"])
         pairs.append((row["serial"], re.sub(r"[^\w .+-]", "", row["model"])[:40]))
-    return pairs
+    serials = {serial.casefold() for serial in seen}      # a model that holds any serial is never said (O10)
+    sizes = {len(x) for x in serials if len(x) <= 40}     # (models are at most 40: set lookups, not a scan per serial)
+    holds = lambda m: any(m[i:i + n] in serials for n in sizes for i in range(len(m) - n + 1))
+    return [(serial, "" if holds(model.casefold()) else model) for serial, model in pairs]
+
+
+def _phone_json_object(members):
+    """json object hook: a repeated member makes the report ambiguous, so it is no report."""
+    if len({k for k, _ in members}) != len(members):
+        raise ValueError("repeated member")
+    return dict(members)
 
 
 def phone_screen(verb, *args, as_json=False, device=None):
@@ -11571,7 +11582,7 @@ def phone_screen(verb, *args, as_json=False, device=None):
     status = verb == "status"
     try:
         r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE if status else subprocess.DEVNULL, text=True, timeout=20)
+                           stderr=subprocess.PIPE if status else subprocess.DEVNULL, text=True, errors="replace", timeout=20)
     except FileNotFoundError:
         return "missing", ""
     except subprocess.TimeoutExpired:
@@ -13568,6 +13579,11 @@ class Handler(BaseHTTPRequestHandler):
                 r = None
                 if whatsapp.mentions(said, lang.active):
                     r = quick.handle(said) or {}
+                    if "device" in r.get("phone", {}):          # (#246) a named device is answered here; an unknown one is
+                        done = phone_quick(r["phone"])          # the phrase again without device templates, under this guard
+                        if done is not None:
+                            return self._json({"handled": True, **done})
+                        r = quick.handle(said, device_templates=False) or {}
                     if not r.get("phone", {}).get("do", "").startswith("screen_"):
                         return self._json({"handled": True, **wa_quick(r.get("whatsapp"))})
                 fp = stages.fast_path(said, None) if BRIDGED and stages_on() else None      # "go back" is a stage's before it is the music's

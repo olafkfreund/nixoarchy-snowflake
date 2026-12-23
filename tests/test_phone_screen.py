@@ -176,6 +176,8 @@ dev = a[a.index("--device") + 1] if "--device" in a[:-1] else None
 r = (spec.get(verb + ":" + dev) if dev else None) or spec.get(verb) or spec.get("*") or {{}}
 sys.stdout.write(r.get("out", ""))
 sys.stderr.write(r.get("err", ""))
+sys.stderr.flush()
+sys.stderr.buffer.write(bytes.fromhex(r.get("err_hex", "")))
 sys.exit(r.get("rc", 0))
 """
         for name in ("omarchy", "omarchy-phone-status"):
@@ -447,11 +449,11 @@ class CandidateParseTest(FakeOmarchy, _ServerEnv):
                 self.assertEqual(self.status(err), ("several", None))
 
     def test_all_candidates_are_kept_and_models_cleaned(self):
-        pairs = [(f"S{i}", "Pixel 8") for i in range(9)] + [("S9", "Galaxy <Tab> S9 \u202e" + "x" * 60)]
+        pairs = [(f"D{i}", "Pixel 8") for i in range(9)] + [("D9", "Galaxy <Tab> S9 \u202e" + "x" * 60)]
         state, st = self.status(discovery_err(pairs))
         self.assertEqual(state, "several")
         self.assertEqual(len(st["candidates"]), 10)
-        self.assertEqual(st["candidates"][9], ("S9", ("Galaxy Tab S9 " + "x" * 60)[:40]))
+        self.assertEqual(st["candidates"][9], ("D9", ("Galaxy Tab S9 " + "x" * 60)[:40]))
 
     def test_exit_1_and_a_ready_status_without_a_serial_are_no_phone(self):
         self.assertEqual(self.status(discovery_err(self.TWO), rc=1), ("no_phone", None))
@@ -486,8 +488,8 @@ class CandidateParseTest(FakeOmarchy, _ServerEnv):
         self.assertNotIn(PICK_REASON, blob)
 
 
-class DeviceChoiceTest(FakeOmarchy, _ServerEnv):
-    """#246 step 3: choosing the device by name or model, the confirming probe and the /api/quick re-dispatch."""
+class DeviceHelpers(FakeOmarchy):
+    """The two-device fake, names and /api/quick helpers for the #246 device tests."""
 
     TWO = (("P1", "Pixel 8"), ("T1", "SM-X710"))
     STATUS = ["phone", "status", "--json"]
@@ -526,6 +528,11 @@ class DeviceChoiceTest(FakeOmarchy, _ServerEnv):
 
     def t(self, key, **kw):
         return self.server.lang.t(key, **kw)
+
+
+
+class DeviceChoiceTest(DeviceHelpers, _ServerEnv):
+    """#246 step 3: choosing the device by name or model, the confirming probe and the /api/quick re-dispatch."""
 
     def test_o1_open_on_the_named_model(self):
         s = self.server
@@ -913,6 +920,67 @@ class PhoneScreenNamesTest(FakeOmarchy, _ServerEnv):
         s.save_config(phone_screen_names={"T1": "Tab\tlet"})
         self.fake({"status": st("T1", "SM-X710")})
         self.assertEqual(self.probe(), {"state": "ready", "devices": [row("T1", "SM-X710", "Tab\tlet", speakable=False)]})
+
+
+class DiffReviewFixTest(DeviceHelpers, _ServerEnv):
+    """#246 diff review r1: serials kept out of labels, exact JSON, raw stderr bytes, the WhatsApp guard, template literals,
+    letters for endings, and a linear duplicate check."""
+
+    def test_f2_a_model_holding_a_serial_is_never_spoken(self):
+        self.several((("P1", "Pixel P1"), ("T1", "Galaxy"), ("X2", "Tab T1 x")))
+        r = self.say("open spotify on my phone")
+        self.assertEqual(r, self.t("phone.several_which", labels="Galaxy"))
+        self.several((("P1", "P1"), ("T1", "T1")))
+        self.assertEqual(self.say("open spotify on my phone"), self.t("phone.several"))
+
+    def test_f3_duplicate_json_members_give_no_list(self):
+        good = '{"serial": "P1", "model": "Pixel 8"}, {"serial": "T1", "model": "SM-X710"}'
+        for raw in ('{"candidates": "x", "candidates": [' + good + ']}',
+                    '{"candidates": [{"serial": "Q9", "serial": "P1", "model": "Pixel 8"}, {"serial": "T1", "model": "SM-X710"}]}'):
+            with self.subTest(raw=raw):
+                self.fake({"status": {"err": PICK_REASON + "\n" + raw + "\n", "rc": 3}})
+                self.assertEqual(self.server.phone_screen_status(), ("several", None))
+
+    def test_f4_undecodable_stderr_is_harmless(self):
+        self.fake({"status": {**self.st("P1"), "err_hex": "fffe80"}, "*": {"out": "OK"}})
+        self.assertEqual(self.say("is the pixel locked"), self.t("phone.is_unlocked"))
+        self.several(extra={"status:P1": {"rc": 3, "err_hex": "fffe80"}})
+        self.assertEqual(self.say("open spotify on the pixel"), self.t("phone.device_gone"))
+        self.fake({"status": {"err_hex": "fffe80", "rc": 3}})
+        self.assertEqual(self.say("open spotify on my phone"), self.t("phone.several"))
+
+    def test_f5_an_unknown_device_keeps_the_whatsapp_guard(self):
+        s = self.server
+        self.one("P1")
+        with mock.patch.dict(s.CFG, {"projects": {"whatsapp": "/tmp/nixi-wa"}}), \
+                mock.patch.object(s, "wa_quick", return_value={"say": "WA-CARD"}) as wa:
+            self.assertEqual(self.api_quick("open WhatsApp on the left"), {"handled": True, "say": "WA-CARD"})
+            wa.assert_called_once()
+            self.assertEqual(self.acts(), [])
+            self.assertEqual(self.say("open WhatsApp on the pixel"), self.t("phone.opened", app="whatsapp"))
+            self.assertEqual(self.acts(), [["phone", "open", "whatsapp", "--device", "P1", "--no-changes"]])
+
+    def test_f6_a_template_literal_is_no_exact_phrase(self):
+        s = self.server
+        for text in ("go back on the {device}", "open {app} on my {device}"):
+            with self.subTest(text):
+                self.assertNotIn("phone", s.quick.handle(text) or {})
+
+    def test_f7_endings_need_three_letters(self):
+        q = self.server.quick
+        self.assertFalse(q.device_word_match("x--s", "x--"))
+        self.assertFalse(q.device_word_match("a_bs", "a_b"))
+        self.assertTrue(q.device_word_match("pixelen", "pixel"))
+        self.assertTrue(q.device_word_match("x--", "x--"))
+
+    def test_f10_a_long_list_parses_in_linear_time(self):
+        import time
+        rows = [{"serial": f"S{i}", "model": "Pixel 8"} for i in range(20000)]
+        err = PICK_REASON + "\n" + json.dumps({"candidates": rows}) + "\n"
+        start = time.monotonic()
+        pairs = self.server._phone_candidates(err, False)
+        self.assertEqual(len(pairs), 20000)
+        self.assertLess(time.monotonic() - start, 3.0)
 
 
 if __name__ == "__main__":

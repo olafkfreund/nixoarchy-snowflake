@@ -359,7 +359,7 @@ not a phone command, so "open the door on the left" still goes wherever it went 
 Phone reads each connected device's serial number and model; Nixi then checks only the device you named, and acts only
 when that device's own serial (and, for a model, its model) matches. The models he reads out for several devices are
 not checked, and if that list were forged, an action would still run only on the one connected device whose own serial
-and model match.
+matches (and, when you named a model rather than your own name for it, whose model matches too).
 
 - **Looking and moving only.** By voice he never presses, types, taps or swipes, and never opens a link (`tel:`,
   `https:` and other names with a colon are refused).

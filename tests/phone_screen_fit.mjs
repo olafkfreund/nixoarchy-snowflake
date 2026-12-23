@@ -29,7 +29,7 @@ await ev(`
   window.fetch=(u,o)=>{ u=String(u);
     if(u.includes('/api/phone/screen')){ window.__posts.push('/api/phone/screen'); return R({state:window.__scr, devices:window.__devs||[]}); }
     if(u.includes('/api/settings')&&o&&o.method==='POST'){ window.__posts.push(['/api/settings',JSON.parse(o.body||'{}')]);
-      const code=window.__code||200; return Promise.resolve(new Response(JSON.stringify(code===200?{ok:true}:{error:'x'}),{status:code})); }
+      const code=window.__code||200; return new Promise(r=>setTimeout(r,window.__delay||0)).then(()=>new Response(JSON.stringify(code===200?{ok:true}:{error:'x'}),{status:code})); }
     return f0(u,o); };
   sfx=()=>{}; enqueue=()=>{};
   setInterval(()=>{ nextFidAt=1e15; },50);
@@ -78,6 +78,21 @@ const d4 = await ev(`window.__code=400; return 1`).then(() => change(1, "a<b"));
 eq(d4.e, "Use up to 30 letters, digits, spaces and ' . -", "a 400 shows the pattern hint on the row");
 const d5 = await ev(`window.__code=0; window.__scr='several'; phoneScrProbe(); await new Promise(r=>setTimeout(r,300)); return $('#phoneScrStat').textContent;`);
 eq(d5, "Several devices are connected: name them below", "several asks for names below");
+// 2c. (#246 review) the Flux switch and its status still draw; a missing Omarchy keeps the saved rows; a name error outlives a redraw
+const f1 = await ev(`window.__code=0; window.__scr='ready'; info={...info,phone_on:true,phone_status:'Flux: 1 device',phone_screen:'on'}; renderPhone();
+  return {sw:$('#phoneSw').checked, stat:$('#phoneStat').textContent, shown:!$('#phoneStat').hidden};`);
+eq(f1, { sw: true, stat: "Flux: 1 device", shown: true }, "the Flux switch and its status line still draw");
+const f8 = await ev(`window.__scr='missing'; window.__devs=[{serial:'Q1',model:'',name:'tablet',status:'unchecked',speakable:true}];
+  info={...info,phone_screen:'missing'}; phoneScrProbe(); await new Promise(r=>setTimeout(r,300));
+  return {disabled:$('#phoneScrSw').disabled, rows:[...document.querySelectorAll('#phoneScrDevs input')].map(i=>i.value)};`);
+eq(f8, { disabled: true, rows: ["tablet"] }, "with Omarchy Phone missing the saved names stay listed to fix or remove");
+const f9 = await ev(`window.__scr='ready'; window.__devs=${JSON.stringify(DEVS)}; info={...info,phone_screen:'on'}; phoneScrProbe();
+  await new Promise(r=>setTimeout(r,300)); window.__code=409; window.__delay=200;
+  const inp=document.querySelectorAll('#phoneScrDevs input')[1]; inp.value='Pixel'; inp.dispatchEvent(new Event('change',{bubbles:true}));
+  renderPhone(); await new Promise(r=>setTimeout(r,500)); renderPhone();
+  const row=document.querySelectorAll('#phoneScrDevs .phScrDev')[1]; window.__delay=0; window.__code=0;
+  return {v:row.querySelector('input').value, e:row.querySelector('.e').textContent};`);
+eq(f9, { v: "Pixel", e: "That name is already used" }, "a 409 that lands after a redraw, and another redraw, keep the rejected name and its error");
 await ev(`settings(false); return 1`);
 
 // 3. a phone_presence event is one quiet line in the chip, with the device's name
