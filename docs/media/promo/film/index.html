@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nixi</title>
+<!-- The Nixi promo film (#238), built on motionmaxxing's film template and runtime.
+     Rendered from a build folder next to this file's copy: ./runtime/ (motionmaxxing's runtime), ./media/ (the step 8 desktop
+     takes and the step 9 Nixi scenes, never committed) and ./fonts/ (JetBrains Mono Nerd Font, OFL).
+     Layouts: index.html (1920x1080) and index.html?square (1080x1080), the same film. -->
+<style>
+/* ACCENT = Nixi's own words: a headline lands in frost blue and settles to snow. Nord colours, one mono face. */
+@font-face { font-family: "JBM"; src: url("./fonts/jbm-regular.ttf"); font-weight: 400; }
+@font-face { font-family: "JBM"; src: url("./fonts/jbm-bold.ttf"); font-weight: 700; }
+:root { --ground: #2E3440; --ground-2: #242933; --ink: #ECEFF4; --ink-soft: #D8DEE9; --accent: #88C0D0; --amber: #EBCB8B; --font: "JBM", monospace; }
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow: hidden; background: #000; }
+#main { position: absolute; left: 0; top: 0; overflow: hidden; background: radial-gradient(ellipse at 45% 40%, #3B4252 0%, var(--ground) 55%, var(--ground-2) 100%); color: var(--ink); font-family: var(--font); }
+#ground { position: absolute; inset: -60px; background: url("./media/ground.png") center / cover; filter: blur(26px) brightness(.42) saturate(.8); }
+.shot { position: absolute; left: 0; top: 0; transform-origin: 0 0; }   /* hidden until its M.show: the runtime owns visibility */
+.cap { position: absolute; white-space: pre; text-shadow: 0 0 6px #242933, 0 2px 22px #242933, 0 0 40px #242933; }   /* readable over desktop takes */
+.cap.h { font-weight: 700; }
+.cap.s { font-weight: 400; color: var(--ink-soft); }
+#stage { position: absolute; padding: 10px 16px; border: 1px solid #4C566A; border-radius: 8px; background: #2E3440cc; color: var(--ink-soft); font-size: 22px; line-height: 28px; white-space: pre; }
+#mark { position: absolute; font-weight: 700; color: var(--ink); white-space: pre; }
+.link { position: absolute; color: var(--ink-soft); white-space: pre; }
+</style>
+</head>
+<body>
+<div id="main"><div id="ground"></div></div>
+
+<script src="./runtime/vendor/gsap.min.js"></script>
+<script src="./runtime/motion.js"></script>
+<script>
+/* SEEK CONTRACT: every frame is a pure function of t. Only M.* calls; <video> layers are seeked by render.mjs (data-start / data-media-start). */
+const SQ = /square/.test(location.search);
+const W = SQ ? 1080 : 1920, H = 1080, FPS = 30, DUR = 89;
+const main = document.getElementById('main');
+main.style.width = W + 'px'; main.style.height = H + 'px';
+document.documentElement.style.width = document.body.style.width = W + 'px';
+document.documentElement.style.height = document.body.style.height = H + 'px';
+const M = Motion.film({ fps: FPS, duration: DUR, width: W, height: H, clock: 'smooth' });
+const ACCENT = '#88C0D0';
+const f = s => Math.round(s * FPS);
+
+/* Where Nixi's focal point lands (webm scenes) and the scale of a 1440x920 scene; desktop takes (1920x1080) centre on the frame. */
+const HERO = SQ ? { x: 540, y: 420, base: .85 } : { x: 960, y: 430, base: 1 };
+const SRC = { native: 'native.mp4', plate: 'plate.mp4' };   // desktop takes; anything else is a Nixi scene <name>.webm
+const N = 345, NY = 360;                                    // Nixi's centre in a scene frame
+
+/* The storyboard's shots: [start s, end s, source, media start s, from [fx, fy, z], to [fx, fy, z], options] */
+const SHOTS = [
+  // 0-6 cold open: the native skull on the desktop, the camera pushes in, then the skull close
+  [0, 2.2, 'native', 0, [960, 540, 1], [960, 540, 1]],                 // the desktop as recorded: never above 1:1
+  [2.2, 4, 'coldopen', .6, [N, NY, 1], [N, NY, 1.45]],                  // the push lands on the skull (3x scene pixels)
+  [4, 6, 'coldopen', 2.6, [N, NY, 1.15], [N, NY, 1.22]],
+  // 6-14 faces: the twelve, then the skull's own reactions close up
+  [6, 9.2, 'faces', 0, [N, NY, 1], [N, NY, 1.05]],            // faces change every 0.5 s in the scene's first 5 s
+  [9.2, 11.4, 'faces', 3.2, [N, NY, 1.05], [N, NY, 1.1]],     // the last faces, the skull lands
+  [11.4, 14, 'faces', 5.2, [N, NY, 1.35], [N, 340, 1.45]],    // the skull's own reactions close up
+  // 14-22 hey nixi
+  [14, 16.5, 'heynixi', 0, [N, NY, 1.1], [N, NY, 1.15]],
+  [16.5, 19.5, 'heynixi', 1.9, [340, 540, 1], [340, 560, 1.06]],   // ends before the hover dot (scene ~5.4 s)
+  [19.5, 22, 'heynixi', .2, [N, 470, 1.3], [N, 470, 1.38]],       // listening, close (the hover dot later in the scene is too small to carry the beat)
+  // 22-30 in control: "open the terminal", then Settings -> Look -> Character, then the recolour
+  [22, 24.6, 'native', 7.6, [960, 540, 1], [1100, 600, 1.1]],
+  [24.6, 27.2, 'incontrol', .8, [600, 400, .85], [600, 400, .9]],
+  [27.2, 30, 'incontrol', 6.4, [N, NY, 1.15], [N, NY, 1.22]],
+  // 30-42 full control: the agent drives the desktop (plate), the skull with its ring over it
+  [30, 33, 'plate', 9.6, [960, 540, 1], [960, 560, 1.06]],
+  [33, 36, 'plate', 13.8, [1000, 540, 1.05], [1000, 540, 1.1]],
+  [36, 39, 'plate', 24.4, [960, 540, 1], [1000, 560, 1.08]],
+  [39, 42, 'plate', 30.5, [960, 540, 1], [960, 540, 1.05]],
+  [30, 36, 'fullcontrol', 0, [N, NY, SQ ? .5 : .7], [N, NY, SQ ? .52 : .72], { at: SQ ? [860, 560] : [1560, 700], z: 30 }],
+  [36, 42, 'fullcontrol', 4, [N, NY, SQ ? .52 : .72], [N, NY, SQ ? .54 : .74], { at: SQ ? [860, 560] : [1560, 700], z: 30 }],
+  // 42-50 stop: "give me my desktop back", the key clears the mark
+  [42, 44.8, 'stop', 0, [N, NY, 1.1], [N, NY, 1.15]],
+  [44.8, 47.2, 'plate', 41.6, [960, 540, 1], [960, 540, 1.04]],
+  [47.2, 50, 'stop', 4.2, [N, NY, 1.2], [N, NY, 1.3]],
+  // 50-59 agents: the ticked trail, then the approval card
+  [50, 53, 'agents', .3, [N, 340, 1], [N, 340, 1.05]],
+  [53, 56, 'agents', 3.6, [N, NY, 1.1], [N, NY, 1.16]],
+  [56, 59, 'agents', 6.8, [340, 520, .9], [340, 530, .96]],
+  // 59-68 your day
+  [59, 62, 'day', .5, [N, NY, 1.05], [N, NY, 1.1]],
+  [62, 65, 'day', 4.5, [780, NY, SQ ? .78 : .9], [800, NY, SQ ? .82 : .96]],   // Nixi and the card both in frame
+  [65, 68, 'day', 8.6, [800, 330, SQ ? .78 : .9], [820, 330, SQ ? .82 : .96]],
+  // 68-73 quiet
+  [68, 70.5, 'quiet', .5, [N, NY, 1.1], [N, NY, 1.15]],
+  [70.5, 73, 'quiet', 4.6, [N, 300, 1], [N, 300, 1.05]],
+  // 73-79 look
+  [73, 76, 'look', 1.5, [N, 380, 1], [N, 380, 1.06]],
+  [76, 79, 'look', 7.5, [N, 380, 1.1], [N, 380, 1.16]],
+  // 79-84 plugins
+  [79, 81.5, 'plugins', .5, [780, NY, SQ ? .78 : .9], [800, NY, SQ ? .82 : .96]],
+  [81.5, 84, 'plugins', 5, [N, 340, 1.1], [N, 340, 1.15]],
+  // 84-89 end card: the skull
+  [84, 86.4, 'coldopen', .4, [N, NY, 1.35], [N, NY, 1.25], { at: [W / 2, SQ ? 420 : 400] }],
+  [86.4, 89, 'coldopen', 2.8, [N, NY, 1.12], [N, NY, 1.1], { at: [W / 2, SQ ? 400 : 380] }],
+];
+
+const lerp = (a, b, u) => a + (b - a) * u;
+const ease = u => u * u * (3 - 2 * u);
+SHOTS.forEach(([a, b, src, ms, from, to, o = {}], i) => {
+  const desk = src in SRC, v = document.createElement('video');
+  v.className = 'shot'; v.id = 'shot' + i; v.muted = true; v.preload = 'auto'; v.playsInline = true;
+  v.src = './media/' + (desk ? SRC[src] : src + '.webm');
+  v.dataset.start = a; v.dataset.mediaStart = ms;
+  v.style.width = (desk ? 1920 : 1440) + 'px';   /* scenes are 2160x1380 (3x), shown at 1440 CSS px */ v.style.height = (desk ? 1080 : 920) + 'px';
+  if (o.z) v.style.zIndex = o.z;
+  main.appendChild(v);
+  const fit = desk && SQ;   // square: a desktop take fits the width (whole screen shown) above the captions, the ground around it
+  const [tx, ty] = o.at || (desk ? [W / 2, fit ? 440 : H / 2] : [HERO.x, HERO.y]), base = desk ? (fit ? W / 1920 : 1) : HERO.base;
+  const fa = f(a), fb = f(b), xs = [], ys = [], ss = [];
+  for (let k = fa; ; k = Math.min(fb, k + 3)) {               // a zoom path sampled every 3 frames: focal (fx, fy) at (tx, ty)
+    const u = ease((k - fa) / Math.max(1, fb - fa)), s = Math.min(desk ? 1 : 1.5, base * lerp(from[2], to[2], u));   // never above the source's own pixels (1:1)
+    let x = tx - lerp(from[0], to[0], u) * s, y = ty - lerp(from[1], to[1], u) * s;
+    if (desk) x = Math.min(0, Math.max(W - 1920 * s, x));   // a desktop take always fills the width
+    if (desk && !fit) y = Math.min(0, Math.max(H - 1080 * s, y));   // and, wide, the height
+    xs.push([k, x]); ys.push([k, y]); ss.push([k, s]);
+    if (k === fb) break;
+  }
+  M.kf(v, 'x', xs); M.kf(v, 'y', ys); M.kf(v, 'scale', ss);
+  M.show(v, fa, fb);
+  if (!o.z && a > 0) M.mark(fa, 'cut', src + ' ' + a + 's');
+});
+
+/* Captions: kinetic type at speech rhythm, bottom left; one row = one caption, it leaves as the row ends */
+const ROWS = [
+  [0, 6, 'Nixi.', 'A desktop companion for NixOS.'],
+  [6, 14, 'Twelve faces.', 'Pick one, or add your own with a plugin.'],
+  [14, 22, 'Talk to him.', '"Hey Nixi" or a key. Speech-to-text runs on your machine.'],
+  [22, 30, 'Part of your desktop.', 'Opens apps, follows your theme, moves between screens.'],
+  [30, 42, 'Full control, when you allow it.', "nixi's agent drives your desktop through ai-mirror."],
+  [42, 50, 'Your desktop stays yours.', 'One key takes it back: Super+Shift+Esc.'],
+  [50, 59, 'Watches your agents.', 'Alerts from Claude Code, Codex and agy. Approve Claude Code and Codex in one click.'],
+  [59, 68, 'Your day, in one place.', 'Notifications, mail, WhatsApp, calls.'],
+  [68, 73, 'Knows when to be quiet.', 'Meetings, calls, do-not-disturb, a locked screen.'],
+  [73, 79, 'Looks only when you ask.', 'And blocks the look when it spots a private window.'],
+  [79, 84, 'Plugins.', 'Stages, props, characters, quips.'],
+];
+const CAP = SQ ? { y: 860, h: 56, s: 30, ls: 42, wrap: 52 } : { y: 900, h: 72, s: 36, ls: 50, wrap: 80 };   // centred under Nixi: a statement, not a deck block
+const wrap = (text, n) => { const out = []; let line = ''; for (const w of text.split(' ')) { if ((line + ' ' + w).trim().length > n) { out.push(line.trim()); line = w; } else line += ' ' + w; } out.push(line.trim()); return out; };
+const capEl = (cls, text, y, size, line) => { const d = document.createElement('div'); d.className = 'cap ' + cls; d.textContent = text;
+  Object.assign(d.style, { left: 0, width: W + 'px', textAlign: 'center', top: y + 'px', fontSize: size + 'px', lineHeight: line + 'px', zIndex: 40 }); main.appendChild(d); return d; };
+ROWS.forEach(([a, b, head, sub], i) => {
+  const lines = wrap(sub, CAP.wrap), top = CAP.y - (lines.length - 1) * CAP.ls;
+  const h = capEl('h', head, top - CAP.h - 14, Math.min(CAP.h, Math.floor((W - 100) / (head.length * .6))), CAP.h + 8);   // mono ~.6em a char: never wider than the frame
+  const at = f(a) + (a === 0 ? 14 : 8);
+  const onsets = M.words(h, { at, mech: 'rise', dist: 60, frames: 12, ease: 'softLand', smear: true, fixedSlots: false, accent: { color: ACCENT, frames: 20, word: 'all' } });
+  let next = onsets[onsets.length - 1] + 10;
+  lines.forEach((l, k) => { const s = capEl('s', l, top + k * CAP.ls, CAP.s, CAP.ls);
+    const o = M.words(s, { at: next, mech: 'focus', frames: 10, gaps: 3, fixedSlots: false }); next = o[o.length - 1] + 6; M.hide(s, f(b) - 2); });
+  M.hide(h, f(b) - 2);
+});
+
+/* The staging label, throughout the full-control beat (honesty over the template's no-disclaimer rule) */
+const stage = document.createElement('div'); stage.id = 'stage'; stage.textContent = SQ ? 'Staged demo:\nscripted desktop actions,\nreal Nixi indicators' : 'Staged demo: scripted desktop actions, real Nixi indicators';
+Object.assign(stage.style, SQ ? { right: '36px', top: '36px' } : { right: '48px', top: '44px' }); stage.style.zIndex = 50; main.appendChild(stage);
+M.show(stage, f(30), f(42));
+
+/* End card: the skull, the name, the two links; lands by 87.6 s and holds */
+const mark = document.createElement('div'); mark.id = 'mark'; mark.textContent = 'Nixi';
+Object.assign(mark.style, { left: 0, width: W + 'px', textAlign: 'center', top: (SQ ? 690 : 680) + 'px', fontSize: (SQ ? 96 : 104) + 'px', lineHeight: '120px', zIndex: 40 }); main.appendChild(mark);
+M.enter(mark, { at: f(84.4), frames: 16, ease: 'snapSettle', from: { y: 40, scale: 1.12, blur: 8, opacity: 0 } });
+[['github.com/olafkfreund/nixoarchy-snowflake', 0], ['ai-mirror: github.com/olafkfreund/ai-mirror', 1]].forEach(([t, k]) => {
+  const l = document.createElement('div'); l.className = 'link'; l.textContent = t;
+  Object.assign(l.style, { left: 0, width: W + 'px', textAlign: 'center', top: ((SQ ? 830 : 820) + k * 48) + 'px', fontSize: (SQ ? 30 : 34) + 'px', lineHeight: '44px', zIndex: 40 }); main.appendChild(l);
+  M.enter(l, { at: f(85.2) + k * 8, frames: 12, ease: 'softLand', from: { y: 24, opacity: 0 } });
+});
+
+window.__ready = Motion.loaded().then(() => { if (/selftest/.test(location.search)) Motion.selfTest(M, { samples: 24 }); });
+</script>
+</body>
+</html>
