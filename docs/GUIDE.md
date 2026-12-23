@@ -972,10 +972,10 @@ same connectors list under it:
 
 ### Desktop agent
 
-In Nixi mode, **Settings → Desktop agent** shows a switch for `ai-mirror` when `ai-mirror` is installed. It appears
+In Nixi mode, **Settings → Desktop agent** shows a switch per installed desktop agent (`ai-mirror`, Omarchy). It appears
 once a conversation has started (after your first message), because the bridge reports it.
 
-- **When:** it applies to your next conversation; a running one keeps its tools.
+- **When:** switching a desktop agent on applies to your next conversation (a running one keeps its tools); switching Omarchy off takes effect at once.
 - **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.
 - **While a reply is running:** the switch says "still working on the last one".
 

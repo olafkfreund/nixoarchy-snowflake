@@ -388,7 +388,7 @@ A plugin folder has a `plugin.json` with `"api": 1`, an `id`, a `name`, a `versi
 
 What it gives Nixi:
 
-- **Desktop agent.** In Nixi mode, Settings → Desktop agent has an ai-mirror switch once ai-mirror is installed and a conversation has started. It applies to your next conversation, and the bridge keeps the choice across a restart.
+- **Desktop agent.** In Nixi mode, Settings → Desktop agent has a switch per installed desktop agent (ai-mirror, Omarchy) once a conversation has started. Switching one on applies to your next conversation, switching Omarchy off takes effect at once, and the bridge keeps the choice across a restart.
 - **The mark.** The character shows a mark while ai-mirror is busy: an amber ring while an agent asks for control, a red ring with a pointer while an agent holds control, and an eye when it has just read the screen.
 - **Taking control back.** Say "take control back", "stop the agent", "revoke control" or "give me my desktop back".
 - **The kill switch.** Super+Shift+Esc takes control back from any window, and it also cancels his turn.

@@ -257,7 +257,7 @@ nixi-companion restart
 
 **If not**, and the level is still the old one after a card change, run the restart again and check that nixi works on its own.
 
-In Nixi mode, **Desktop agent** in settings toggles `ai-mirror` when it is installed. It appears after your first message and applies to your next conversation.
+In Nixi mode, **Desktop agent** in settings has a switch per installed desktop agent (`ai-mirror`, Omarchy). It appears after your first message. Switching one on applies to your next conversation; switching Omarchy off takes effect at once.
 
 ## What stays on your machine, and what doesn't
 

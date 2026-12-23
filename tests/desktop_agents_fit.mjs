@@ -60,36 +60,61 @@ await ev(`
   eq(r, true, "hidden when installed is empty");
 }
 
-// 3. one switch for ["ai-mirror"], and hint text
+// helpers for the page script: measure the label, never the input (.tg input{display:none})
+const H = `
+  const lab = n => document.querySelector('#desktopAgentsRow label[data-desktop-agent="'+n+'"]');
+  const drawn = n => { const l = lab(n); return !!l && getComputedStyle(l).display !== 'none' && l.getClientRects().length > 0 && l.getBoundingClientRect().width > 0; };
+  const sw = id => document.querySelector(id);
+`;
+
+// 3. ai-mirror drawn, omarchy not, and hint text
 {
-  const r = await ev(`
+  const r = await ev(H + `
     info.desktop_agents = { installed: ['ai-mirror'], enabled: ['ai-mirror'] };
     renderSettings();
     const row = document.querySelector('#desktopAgentsRow');
+    const ol = lab('omarchy');
     return {
       hidden: row.hidden,
-      switches: row.querySelectorAll('input[type="checkbox"]').length,
-      checked: document.querySelector('#desktopAgentAiMirrorSw').checked,
+      mirror: drawn('ai-mirror'),
+      omarchy: drawn('omarchy'),
+      omarchyNone: !!ol && getComputedStyle(ol).display === 'none',
+      checked: sw('#desktopAgentAiMirrorSw').checked,
       hasHint: row.textContent.includes('Applies to your next conversation.')
     };
   `);
-  eq(r, { hidden: false, switches: 1, checked: true, hasHint: true }, "one checked switch and hint for ['ai-mirror']");
+  eq(r, { hidden: false, mirror: true, omarchy: false, omarchyNone: true, checked: true, hasHint: true }, "ai-mirror drawn, omarchy label hidden, hint for ['ai-mirror']");
 }
 
-// 4. no Omarchy switch when installed has omarchy
+// 4a. both installed, first run (the bridge's real default): ai-mirror on, Omarchy off
 {
-  const r = await ev(`
-    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: [] };
+  const r = await ev(H + `
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: ['ai-mirror'] };
     renderSettings();
     const row = document.querySelector('#desktopAgentsRow');
     return {
       hidden: row.hidden,
-      switches: row.querySelectorAll('input[type="checkbox"]').length,
-      checked: document.querySelector('#desktopAgentAiMirrorSw').checked,
-      hasOmarchy: /omarchy/i.test(row.textContent)
+      mirror: drawn('ai-mirror'), omarchy: drawn('omarchy'),
+      mirrorOn: sw('#desktopAgentAiMirrorSw').checked,
+      omarchyOn: sw('#desktopAgentOmarchySw')?.checked,
+      omarchyText: lab('omarchy')?.textContent.trim()
     };
   `);
-  eq(r, { hidden: false, switches: 1, checked: false, hasOmarchy: false }, "no omarchy switch when installed has omarchy");
+  eq(r, { hidden: false, mirror: true, omarchy: true, mirrorOn: true, omarchyOn: false, omarchyText: 'Omarchy' }, "both drawn on first run: ai-mirror on, Omarchy off");
+}
+
+// 4b. both installed, explicitly all off
+{
+  const r = await ev(H + `
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: [] };
+    renderSettings();
+    return {
+      mirror: drawn('ai-mirror'), omarchy: drawn('omarchy'),
+      mirrorOn: sw('#desktopAgentAiMirrorSw').checked,
+      omarchyOn: sw('#desktopAgentOmarchySw')?.checked
+    };
+  `);
+  eq(r, { mirror: true, omarchy: true, mirrorOn: false, omarchyOn: false }, "both drawn and off for enabled []");
 }
 
 // 5. toggle posts the list
@@ -151,6 +176,126 @@ await ev(`
     };
   `);
   eq(r, { checked: true, errTick: true }, "rejected fetch reverts switch and shows error");
+}
+
+// 9. omarchy only
+{
+  const r = await ev(H + `
+    info.desktop_agents = { installed: ['omarchy'], enabled: [] };
+    renderSettings();
+    return { hidden: document.querySelector('#desktopAgentsRow').hidden, omarchy: drawn('omarchy'), mirror: drawn('ai-mirror') };
+  `);
+  eq(r, { hidden: false, omarchy: true, mirror: false }, "omarchy only: row shown, only Omarchy drawn");
+}
+
+// 10. omarchy toggle posts the full list
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: ['ai-mirror'] };
+    renderSettings();
+    sw('#desktopAgentOmarchySw')?.click();
+    await new Promise(r => setTimeout(r, 100));
+    return { posted: __set, checked: sw('#desktopAgentOmarchySw')?.checked };
+  `);
+  eq(r, { posted: [{ desktop_agents: ['ai-mirror', 'omarchy'] }], checked: true }, "omarchy on posts both names");
+}
+
+// 10b. ai-mirror added while omarchy is on
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: ['omarchy'] };
+    renderSettings();
+    sw('#desktopAgentAiMirrorSw').click();
+    await new Promise(r => setTimeout(r, 100));
+    return __set;
+  `);
+  eq(r, [{ desktop_agents: ['ai-mirror', 'omarchy'] }], "ai-mirror on keeps omarchy (row order)");
+}
+
+// 11. keeps the other agent
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: ['omarchy', 'ai-mirror'] };
+    renderSettings();
+    sw('#desktopAgentAiMirrorSw').click();
+    await new Promise(r => setTimeout(r, 100));
+    return __set;
+  `);
+  eq(r, [{ desktop_agents: ['omarchy'] }], "ai-mirror off keeps omarchy");
+}
+
+// 12. reverse order
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: ['ai-mirror', 'omarchy'] };
+    renderSettings();
+    sw('#desktopAgentOmarchySw')?.click();
+    await new Promise(r => setTimeout(r, 100));
+    return __set;
+  `);
+  eq(r, [{ desktop_agents: ['ai-mirror'] }], "omarchy off keeps ai-mirror");
+}
+
+// 13. omarchy installed and enabled
+{
+  const r = await ev(H + `
+    info.desktop_agents = { installed: ['omarchy'], enabled: ['omarchy'] };
+    renderSettings();
+    return { omarchy: drawn('omarchy'), on: sw('#desktopAgentOmarchySw')?.checked, mirror: drawn('ai-mirror') };
+  `);
+  eq(r, { omarchy: true, on: true, mirror: false }, "omarchy installed and enabled: drawn and checked");
+}
+
+// 14. enabled but not installed: not drawn, not checked, never posted
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror'], enabled: ['omarchy'] };
+    renderSettings();
+    const before = { omarchy: drawn('omarchy'), on: sw('#desktopAgentOmarchySw')?.checked, mirror: drawn('ai-mirror'), mirrorOn: sw('#desktopAgentAiMirrorSw').checked };
+    sw('#desktopAgentAiMirrorSw').click();
+    await new Promise(r => setTimeout(r, 100));
+    return { before, posted: __set };
+  `);
+  eq(r, { before: { omarchy: false, on: false, mirror: true, mirrorOn: false }, posted: [{ desktop_agents: ['ai-mirror'] }] }, "enabled-but-uninstalled omarchy is not drawn, checked or posted");
+}
+
+// 15. two quick toggles before the first reply
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: [] };
+    renderSettings();
+    const releases = [];
+    const hold = body => { window.__nextSettings = releases.length < 1 ? hold : null; return new Promise(res => releases.push(() => res(new Response(JSON.stringify({ ...info, desktop_agents: { installed: info.desktop_agents.installed, enabled: body.desktop_agents } }))))); };
+    window.__nextSettings = hold;   // both replies are held; the server answers in arrival order
+    sw('#desktopAgentAiMirrorSw').click();
+    await new Promise(r => setTimeout(r, 50));
+    sw('#desktopAgentOmarchySw')?.click();
+    await new Promise(r => setTimeout(r, 50));
+    for (const rel of releases) { rel(); await new Promise(r => setTimeout(r, 50)); }
+    await new Promise(r => setTimeout(r, 100));
+    return { posted: __set, mirror: sw('#desktopAgentAiMirrorSw').checked, omarchy: sw('#desktopAgentOmarchySw')?.checked };
+  `);
+  eq(r, { posted: [{ desktop_agents: ['ai-mirror'] }, { desktop_agents: ['ai-mirror', 'omarchy'] }], mirror: true, omarchy: true }, "two quick toggles post both names");
+}
+
+// 16. an uninstalled agent cannot post
+{
+  const r = await ev(H + `
+    __set.length = 0;
+    info.desktop_agents = { installed: ['ai-mirror'], enabled: ['ai-mirror'] };
+    renderSettings();
+    const o = sw('#desktopAgentOmarchySw');
+    if (o) { o.click(); o.dispatchEvent(new Event('change', { bubbles: true })); }
+    await new Promise(r => setTimeout(r, 100));
+    return { posted: __set.length, on: !!sw('#desktopAgentOmarchySw')?.checked };
+  `);
+  eq(r, { posted: 0, on: false }, "uninstalled omarchy posts nothing and stays off");
 }
 
 ws.close();

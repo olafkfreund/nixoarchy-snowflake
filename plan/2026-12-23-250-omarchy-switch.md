@@ -121,6 +121,15 @@ None yet.
 
 ## Evidence
 
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` before step 2 → FAIL, 10 failed (CUT lines for the omarchy cases, the first-run state, two quick toggles and the uninstalled agent; cases 11 and 16 green as planned)
+- 1: tests/desktop_agents_fit.mjs
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py test_desktop_agents.py` → 2/2 files passed
+- 3: docs/GUIDE.md
+- 3: README.md
+- 3: docs/SHOWCASE.md
+- O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy drawn only when installed; an uninstalled switch is not drawn and never posted)
+- O2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy off on first run; toggling one agent keeps the other); restart and next-conversation are the post-merge owner check
+
 ## Review triage
 - codex-plan r1: 8 findings
 - codex-plan r1 F1 second toggle posts a stale enabled list => fixed (60bc9cd): the handler builds the list from the checked state of the installed switches, not the last reply; case 15 holds the first reply and expects both names in the second POST
