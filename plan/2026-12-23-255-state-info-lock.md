@@ -171,8 +171,8 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 - claude-plan r2 F6 `threading.Thread` patched globally => fixed (1c30aa4): `server.threading` patched with `SimpleNamespace(Thread=capture)` as test_stt_serial.py:111-118
 - codex-diff r1: not obtained (codex quota exhausted; a fresh Opus reviewer stood in)
 - claude-diff r1: 5 findings
-- claude-diff r1 F1 the runtime guard's POST started a real Wake.loop through the patched threading, and join_all did not notice => fixed (review fix commit): Wake.ensure patched, join_all asserts each thread ended
-- claude-diff r1 F2 mock.Mock instead of SimpleNamespace for server.threading hid unlisted names => fixed (review fix commit)
-- claude-diff r1 F3 the parked reply was checked only for wholeness, not for the exact pre-revert tuple => fixed (review fix commit)
+- claude-diff r1 F1 the runtime guard's POST started a real Wake.loop through the patched threading, and join_all did not notice => fixed (60bb115): Wake.ensure patched, join_all asserts each thread ended
+- claude-diff r1 F2 mock.Mock instead of SimpleNamespace for server.threading hid unlisted names => fixed (60bb115)
+- claude-diff r1 F3 the parked reply was checked only for wholeness, not for the exact pre-revert tuple => fixed (60bb115)
 - claude-diff r1 F4 a save_config that raises leaves the snapshot stale until the next publish => rejected: only on a failed config write (disk full), where save_config already raises to the caller; the next publish corrects it, and a try/finally would publish a CFG the file never got
-- claude-diff r1 F5 the initial `_lang_snap` literal is missing and not in Deviations => fixed (review fix commit): recorded in Deviations; the import-time publish creates it
+- claude-diff r1 F5 the initial `_lang_snap` literal is missing and not in Deviations => fixed (60bb115): recorded in Deviations; the import-time publish creates it
