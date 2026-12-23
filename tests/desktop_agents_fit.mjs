@@ -270,18 +270,22 @@ const H = `
     __set.length = 0;
     info.desktop_agents = { installed: ['ai-mirror', 'omarchy'], enabled: [] };
     renderSettings();
-    let release;
-    window.__nextSettings = body => new Promise(res => { release = () => res(new Response(JSON.stringify({ ...info, desktop_agents: { installed: info.desktop_agents.installed, enabled: body.desktop_agents } }))); });
+    const releases = [];
+    const hold = body => { window.__nextSettings = releases.length < 1 ? hold : null; return new Promise(res => releases.push(() => res(new Response(JSON.stringify({ ...info, desktop_agents: { installed: info.desktop_agents.installed, enabled: body.desktop_agents } }))))); };
+    window.__nextSettings = hold;
     sw('#desktopAgentAiMirrorSw').click();
     await new Promise(r => setTimeout(r, 50));
     sw('#desktopAgentOmarchySw')?.click();
     await new Promise(r => setTimeout(r, 50));
     const whileHeld = __set.length;
-    release && release();
+    releases[0] && releases[0]();
+    await new Promise(r => setTimeout(r, 100));
+    const omarchyWhileQueued = sw('#desktopAgentOmarchySw')?.checked;   // the first reply must not untick the queued toggle
+    releases[1] && releases[1]();
     await new Promise(r => setTimeout(r, 200));
-    return { whileHeld, posted: __set, mirror: sw('#desktopAgentAiMirrorSw').checked, omarchy: sw('#desktopAgentOmarchySw')?.checked };
+    return { whileHeld, omarchyWhileQueued, posted: __set, mirror: sw('#desktopAgentAiMirrorSw').checked, omarchy: sw('#desktopAgentOmarchySw')?.checked };
   `);
-  eq(r, { whileHeld: 1, posted: [{ desktop_agents: ['ai-mirror'] }, { desktop_agents: ['ai-mirror', 'omarchy'] }], mirror: true, omarchy: true }, "two quick toggles: the second save waits, then posts both names");
+  eq(r, { whileHeld: 1, omarchyWhileQueued: true, posted: [{ desktop_agents: ['ai-mirror'] }, { desktop_agents: ['ai-mirror', 'omarchy'] }], mirror: true, omarchy: true }, "two quick toggles: the second save waits, then posts both names");
 }
 
 // 16. an uninstalled agent cannot post

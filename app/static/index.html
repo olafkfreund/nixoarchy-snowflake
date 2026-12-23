@@ -6512,7 +6512,12 @@ let daSaving=false, daQueued=null;
 async function saveDesktopAgents(next){
   daQueued=next; if(daSaving) return;
   daSaving=true;
-  try{ while(daQueued!==null){ const n=daQueued; daQueued=null; if(!await setSetting({desktop_agents:n})&&daQueued===null) renderSettings(); } }
+  try{ while(daQueued!==null){
+    const n=daQueued; daQueued=null;
+    const ok=await setSetting({desktop_agents:n});
+    if(daQueued!==null){ for(const l of $$('#desktopAgentsRow label[data-desktop-agent]')) l.querySelector('input').checked=daQueued.includes(l.dataset.desktopAgent); }   // a reply must not undo a toggle still waiting
+    else if(!ok) renderSettings();
+  } }
   finally{ daSaving=false; }
 }
 function setLook(patch){ clearTimeout(saveT); const L={...curLook(),...patch}; info.look=L; applyLook(L); lookShown=JSON.stringify([L,info.theme,info.plugin_characters]); return setSetting({look:L}); }

@@ -117,7 +117,7 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 
 ## Deviations
 
-- Step 2: desktop-agent saves are queued (`saveDesktopAgents`): the server refuses an overlapping save with 409 (`bridge_desktop_agents`, app/server.py:12297), so a quick second toggle waits for the first and sends the latest list. Case 15 now asserts the second POST waits. The hint and the three docs say switching Omarchy off takes effect once saved, and that a save during a reply is refused (codex diff r1).
+- Step 2: desktop-agent saves are queued (`saveDesktopAgents`): the server refuses an overlapping save with 409 (`bridge_desktop_agents`, app/server.py:12297), so a quick second toggle waits for the first and sends the latest list. Case 15 now asserts the second POST waits. The hint and the three docs say switching Omarchy off takes effect once saved, and that a save during a reply is refused (codex diff r1). While a save is queued, a reply re-applies the queued list to the switches, so it never unticks a waiting toggle (PR review).
 
 ## Evidence
 
@@ -129,6 +129,8 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 - 3: docs/SHOWCASE.md
 - 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` with the 99221de page → CUT two quick toggles: whileHeld 2 (the second save did not wait)
 - 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py test_desktop_agents.py` after the save queue → 2/2 files passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` with the 2216e81 page → CUT two quick toggles: omarchyWhileQueued false (the first reply unticked the queued toggle)
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py test_desktop_agents.py` after keeping queued toggles → 2/2 files passed
 - O1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy drawn only when installed; an uninstalled switch is not drawn and never posted)
 - O2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_desktop_agents_fit.py` → 1/1 files passed (Omarchy off on first run; toggling one agent keeps the other); restart and next-conversation are the post-merge owner check
 
@@ -145,3 +147,5 @@ Revert the commit: the page goes back to the one ai-mirror switch. The server an
 - codex-diff r1: 2 findings
 - codex-diff r1 F1 a quick second toggle could be refused with 409 and lost => fixed (4d77d4f)
 - codex-diff r1 F2 the hint said switching Omarchy off takes effect at once, but a save during a reply is refused => fixed (4d77d4f)
+- codex-pr r1: 1 finding
+- codex-pr r1 F1 a reply during a queued save unticked the waiting toggle => fixed (KEEP)
