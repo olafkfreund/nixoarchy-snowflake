@@ -2,7 +2,8 @@
 //   node tests/mirror_fit.mjs <cdp-port> <page-url>
 // Needs a headless Chromium started with --disable-gpu (never a desktop browser: an animated page on a forced-GPU
 // Chrome hung an AMD GPU twice, #138). The server state is simulated by calling the page's own mirSet(); /api/mirror/off
-// is a stubbed fetch, and /api/state (which the page polls) is made to say the same. Exit 0 = pass.
+// is a stubbed fetch that also delivers the server's stop_all event (#253: the event says how it went; __rev.fail: the
+// request itself fails), and /api/state (which the page polls) is made to say the same. Exit 0 = pass.
 const [port, url] = process.argv.slice(2);
 const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
 const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -19,8 +20,10 @@ await send("Emulation.setDeviceMetricsOverride", { width: 340, height: 460, devi
 await send("Page.navigate", { url }); await sleep(4500);
 await ev("setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
 // the revoke is stubbed: window.__rev = {ok, calls}
-await ev(`window.__rev={ok:true,calls:[]}; const f0=window.fetch.bind(window);
-  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); return Promise.resolve(new Response(JSON.stringify(__rev.ok?{ok:true}:{ok:false,error:'nope'}),{status:200})); } if(String(u).includes('/api/state')) return f0(u,o).then(async r=>{ const j=await r.json(); j.mirror=window.__mir; return new Response(JSON.stringify(j),{status:200}); });
+await ev(`window.__rev={ok:true,fail:false,calls:[]}; const f0=window.fetch.bind(window);
+  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); if(__rev.fail) return Promise.reject(new TypeError('Failed to fetch')); if(__rev.ok) window.__mir={owner:'off',watching:false};
+      const r=__rev.ok?{ok:true,say:'Control is back with you.',failed:[]}:{ok:false,say:"I couldn't stop everything: ai-mirror. Press Super, Shift and Escape.",failed:['ai-mirror']};
+      onEvent({t:'stop_all',...r}); return Promise.resolve(new Response(JSON.stringify({...r,forced:0}),{status:200})); } if(String(u).includes('/api/state')) return f0(u,o).then(async r=>{ const j=await r.json(); j.mirror=window.__mir; return new Response(JSON.stringify(j),{status:200}); });
     return f0(u,o); };
   window.MS=(o,w)=>{ window.__mir=o; mirSet(o); return new Promise(r=>setTimeout(r,w||700)); };
   window.opa=e=>+e.getAttribute('opacity');
@@ -42,13 +45,13 @@ await run("idleActive while pending and agent; not after off", `
 await ev("info.idle_mode='off'; nixiIdleScale(1); setIdle('full'); return 1");
 
 // the marks sit inside the window, with the exact tooltip strings
-for (const [k, o, txt] of [["pending", { owner: "pending", watching: false }, "An agent is asking to control your desktop"],
-  ["agent", { owner: "agent", watching: false }, "An agent controls your desktop — click to take control back"],
+for (const [k, o, txt] of [["pending", { owner: "pending", watching: false }, "An agent is asking to use the desktop"],
+  ["agent", { owner: "agent", watching: false }, "An agent is controlling your screen through Nixi's tools: click to stop"],
   ["watching", { owner: "off", watching: true }, "ai-mirror read your screen recently"]]) {
   await run(`${k}: mark drawn inside the window, tooltip text`, `
     await MS(${JSON.stringify(o)},900); const r=[]; for(let i=0;i<12;i++){ r.push(ins(MX.mk)&&opa(MX.mk)>.5); await new Promise(x=>setTimeout(x,120)); }
     return [r.every(Boolean), MX.ttl.textContent==${JSON.stringify(txt)}, MX.mk.getAttribute('aria-label')===${JSON.stringify(txt)}, !MX.mk.getAttribute('aria-label').includes('is watching'),
-      MX.mk.getAttribute('pointer-events')===${JSON.stringify(k === "agent" ? "all" : "none")}]`);
+      MX.mk.getAttribute('pointer-events')===${JSON.stringify(k === "watching" ? "none" : "all")}]`);   // (#253: the click is Stop while pending too)
 }
 await ev("await MS({owner:'off',watching:false},800); return 1");
 
@@ -70,10 +73,15 @@ await run("click posts /api/mirror/off; success fades the mark, happy, caption",
   const mid=mirV; const happy=mood(performance.now())==='happy'; const cap=(himEl.textContent||'').includes('Control is back with you.');
   await new Promise(r=>setTimeout(r,900));
   return [__rev.calls.length===1, __rev.calls[0].endsWith('/api/mirror/off'), MIR.owner==='off', happy, cap, mid<1, opa(MX.mk)===0, mirV===0]`);
-await run("failure: error caption and the red mark stays", `
+await run("failure: the stop_all event's line and the red mark stays", `
   __rev.ok=false; __rev.calls=[]; await MS({owner:'agent',watching:false},900);
   MX.mk.dispatchEvent(new MouseEvent('click',{bubbles:true})); await new Promise(r=>setTimeout(r,900));
   __rev.ok=true;
+  return [__rev.calls.length===1, MIR.owner==='agent', opa(MX.mk)>.5, (himEl.textContent||'').includes("I couldn't stop everything: ai-mirror. Press Super, Shift and Escape."), himEl.classList.contains('err')]`);
+await run("a failed request: error caption and the red mark stays", `
+  __rev.fail=true; __rev.calls=[]; await MS({owner:'agent',watching:false},900);
+  MX.mk.dispatchEvent(new MouseEvent('click',{bubbles:true})); await new Promise(r=>setTimeout(r,900));
+  __rev.fail=false;
   return [__rev.calls.length===1, MIR.owner==='agent', opa(MX.mk)>.5, (himEl.textContent||'').includes("Couldn't take control back — press Super+Shift+Esc."), himEl.classList.contains('err')]`);
 await run("pending caption", `
   await MS({owner:'off',watching:false},400); await MS({owner:'pending',watching:false},900);
@@ -156,7 +164,7 @@ await run("tip: AM and #cue yield while a mirror mark shows, and return after", 
   return [c0,c1,c2,a0,a1,still,ptr,a2]`);
 
 // the server's state endpoint feeds the same function
-check(await ev("mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
+check(await ev("window.__mir=null; mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
 check(await ev("mirSet({owner:'weird'}); return MIR.owner===null"), "an unknown owner shows nothing");
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));

@@ -1,5 +1,6 @@
 import io
 import json
+import queue
 from unittest import mock
 
 from test_speakable import _ServerEnv
@@ -16,7 +17,14 @@ class OfferMechanicTest(_ServerEnv):
         self.enterContext(mock.patch.object(self.s, "stages_on", return_value=False))
 
     def bridge_output(self, *messages):
-        self.bridge.start.return_value.stdout = iter(json.dumps(message) for message in messages)
+        q = queue.Queue()                                    # run_bridge reads the reader's queue; None = stdout ended (#253)
+        self.bridge.start.return_value.q = q                 # the answer arrives once the prompt is sent (stale lines are drained first)
+
+        def send(msg):
+            for m in (*messages, None):
+                q.put(m)
+            return True
+        self.bridge.send.side_effect = send
 
     def run_turn(self, *messages):
         self.bridge_output(*messages, {"type": "done"})
@@ -53,15 +61,15 @@ class OfferMechanicTest(_ServerEnv):
         handler.do_POST()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue()
 
-    def assert_trust_reply(self, expected, *messages, closed=False):
+    def assert_trust_reply(self, expected, reply, closed=False):
         self.bridge.reset_mock()
-        self.bridge_output(*messages)
+        self.bridge.ask_ack.return_value = reply             # the ack, a fatal dict or None (#253)
         status, body = self.post_mechanic()
         self.assertEqual(status, 200)
         self.assertEqual([json.loads(line[6:]) for line in body.splitlines() if line.startswith(b"data: ")], [
             {"t": "delta", "text": expected}, {"t": "result", "text": ""}, {"t": "done"},
         ])
-        self.bridge.send.assert_called_once_with({"type": "trust", "trust": "mechanic"})
+        self.bridge.ask_ack.assert_called_once_with(self.bridge.start.return_value, "trust", {"type": "trust", "trust": "mechanic"})
         self.assertEqual(self.bridge.close.call_count, int(closed))
         self.assertFalse(self.s.ST.lock.locked())
 
@@ -77,10 +85,10 @@ class OfferMechanicTest(_ServerEnv):
         self.assertEqual(status, 409)
         self.assertEqual(json.loads(body), {"error": "still working on the last one"})
         self.bridge.start.assert_not_called()
-        self.bridge.send.assert_not_called()
+        self.bridge.ask_ack.assert_not_called()
 
     def test_mechanic_bridge_exits_before_ack(self):
-        for messages in ((), ({"type": "fatal", "message": "Bridge failed."},)):
-            with self.subTest(messages=messages):
+        for reply in (None, {"type": "fatal", "message": "Bridge failed."}):
+            with self.subTest(reply=reply):
                 self.assert_trust_reply("The nixi bridge stopped before it confirmed the trust level.",
-                                        *messages, closed=True)
+                                        reply, closed=True)

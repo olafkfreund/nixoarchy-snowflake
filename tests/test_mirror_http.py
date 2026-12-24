@@ -109,7 +109,7 @@ class MirrorHttp(unittest.TestCase):
         self.assertEqual(r.get("say"), "Control is back with you.")
         self.assertEqual(r.get("mood"), "happy")
         r = json.loads(self.post("/api/quick", {"text": "take control back"}).read())   # (it asks ai-mirror live: nothing held now)
-        self.assertEqual(r.get("say"), "No agent is controlling the mouse and keyboard through ai-mirror.")
+        self.assertEqual(r.get("say"), "No agent is controlling your screen through Nixi's tools.")   # (#253)
         self.assertEqual(self.argv_log.read_text().count("control off"), 1)              # (no needless revoke, no audit entry)
 
         argv = self.argv_log.read_text().split("\n")

@@ -292,10 +292,10 @@ class MirrorTest(unittest.TestCase):
 
     def test_quick_handler_branches_in_source(self):
         src = (REPO_ROOT / "app" / "server.py").read_text()
-        for s in ('"say": "Control is back with you.", "mood": "happy", "sfx": "ok"',
-                  '"say": "I couldn\'t take it back — press Super, Shift and Escape.", "mood": "sad", "sfx": "error"',
-                  '"say": "No agent is controlling the mouse and keyboard through ai-mirror.", "mood": "curious"',
-                  'Mirror.live_owner() == "off"', "Mirror.revoke()[\"ok\"]"):
+        for s in ('res = stop_all(announce=False)',                          # (#253: every Stop is stop_all)
+                  '{"say": res["say"], "mood": "happy", "sfx": "ok"} if res["ok"] else {"say": res["say"], "mood": "sad", "sfx": "error"}',
+                  '"say": "No agent is controlling your screen through Nixi\'s tools.", "mood": "curious"',
+                  'Mirror.live_owner() == "off"', 'GRANTS.snapshot() == GRANTS_OFF'):
             self.assertIn(s, src)
 
     def test_state_info_carries_mirror(self):

@@ -1,4 +1,5 @@
 import json
+import queue
 import unittest
 from unittest import mock
 
@@ -22,6 +23,19 @@ class WriteOnlyProc:
     @property
     def stdout(self):
         raise AssertionError("steering read stdout")
+
+
+class LineQueue:
+    """The reader's queue for one turn (#253): each line parsed in order, then None (the bridge's stdout ended)."""
+    def __init__(self, lines):
+        self.lines = iter(lines or ())
+
+    def get(self):
+        line = next(self.lines, None)
+        return None if line is None else json.loads(line)
+
+    def get_nowait(self):
+        raise queue.Empty                        # nothing left over from before the prompt: its lines are this turn's
 
 
 class SteerBridgeTest(_ServerEnv):
@@ -87,7 +101,7 @@ class SteerBridgeTest(_ServerEnv):
 
     def run_turn(self, stdout, rid=RID):
         self.server.ST.steer_turn = None
-        self.bridge.proc = mock.Mock(stdout=stdout)
+        self.bridge.proc = mock.Mock(q=LineQueue(stdout))
         self.events = []
         result = self.server.run_bridge("hello", lambda **event: self.events.append(event), rid=rid)
         self.assertEqual(result, "done")
@@ -174,6 +188,7 @@ class SteerBridgeTest(_ServerEnv):
         self.assertIs(bridge.steering, False)
         self.enterContext(mock.patch.object(bridge, "env", return_value={}))
         self.enterContext(mock.patch.object(s.threading, "Timer"))
+        self.enterContext(mock.patch.object(bridge, "_read"))          # (the reader thread is not under test here)
         popen = self.enterContext(mock.patch.object(s.subprocess, "Popen"))
         proc = popen.return_value
         proc.stderr = []

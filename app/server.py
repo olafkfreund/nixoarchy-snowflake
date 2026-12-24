@@ -12,6 +12,7 @@ import argparse
 import array
 import base64
 import collections
+import contextlib
 import contextvars
 import datetime
 import email.utils
@@ -22,6 +23,7 @@ import json
 import http.client
 import math
 import os
+import queue
 import random
 import re
 import select
@@ -97,6 +99,10 @@ def click_ok(header):
 
 
 TOOL_PATHS = {"/api/approve", "/api/capture", "/api/askpass", "/api/theme", "/api/agent-say/ready", "/api/agent-say"}   # /api/theme: the omarchy theme hook
+
+READY_CAPS = ("grants",)                                 # read from the bridge's "ready" line, strictly `is True` (#253)
+SCOPES = ("agent-desktop", "foreground")                 # the grant scopes A4's broker asks for
+GRANT_ANSWERS = {"allow": "allow", "deny": "deny"}       # the `answer` strings A4's bridge.js stdin handler takes
 
 VOICE_PROMPT = (
     "You are being driven from Nixi, a small voice-first desktop shell for Claude Code. "
@@ -1460,6 +1466,116 @@ class Approvals:
 
 APPROVALS = Approvals()
 
+GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+GRANTS_OFF = {"agentDesktop": False, "foreground": False, "pending": None}
+
+
+class Grants:
+    """The bridge's desktop grants and its open grant cards (#253). Never speaks. The reader calls on_*: they only store and
+    publish (BUS.pub does not block); the hold check runs on a worker thread. BRIDGE.send is never reached under self.lock."""
+
+    def __init__(self):
+        self.state = dict(GRANTS_OFF)
+        self.cards = {}                        # id -> {scope, agent, proc}
+        self.lock = threading.Lock()
+        self.owner = None                      # the bridge process the state came from
+
+    @staticmethod
+    def _live(p):
+        return p.caps.get("grants") is True and p is BRIDGE.proc and not p.gone     # (gone: after its fatal, nothing new is stored)
+
+    def on_grants(self, p, o):
+        if not self._live(p):
+            return
+        pending = o.get("pending")
+        new = {"agentDesktop": o.get("agentDesktop") is True, "foreground": o.get("foreground") is True,
+               "pending": pending if isinstance(pending, str) and pending in SCOPES else None}
+        with self.lock:
+            self.owner = p
+            if new != self.state:
+                self.state = new
+                BUS.pub(t="grants", **new)
+
+    def on_request(self, p, o):
+        gid = o.get("id")
+        if not self._live(p) or not isinstance(gid, str) or not GRANT_ID.fullmatch(gid):
+            return
+        scope = o.get("scope") if isinstance(o.get("scope"), str) and o.get("scope") in SCOPES else "unknown"
+        agent = re.sub(r"[^\w .@+-]", "", str(o.get("agent") or ""))[:40] or "An agent"
+        with self.lock:
+            self.owner = p
+            if gid in self.cards:
+                return
+            self.cards[gid] = {"scope": scope, "agent": agent, "proc": p}
+        threading.Thread(target=self._show, args=(gid,), daemon=True).start()
+
+    def _show(self, gid):
+        hold = card_hold()                     # (may ask Hyprland: never on the reader)
+        with self.lock:                        # the check and the publish are one step: no grant after its grant_done
+            c = self.cards.get(gid)
+            if c:
+                BUS.pub(**self._event(gid, c, hold))
+
+    @staticmethod
+    def _event(gid, c, hold):
+        return dict(t="grant", id=gid, scope=c["scope"], agent=c["agent"], life="task" if c["scope"] == "foreground" else "chat",
+                    allow=c["scope"] != "unknown", **hold)
+
+    def on_end(self, p, o):
+        gid = o.get("id")
+        with self.lock:
+            c = self.cards.get(gid) if isinstance(gid, str) else None
+            if c is None or c["proc"] is not p:
+                return
+            del self.cards[gid]
+            BUS.pub(t="grant_done", id=gid, why="end")
+
+    def answer(self, gid, ans):
+        """Send the user's answer for card `gid` to its own bridge: "sent", "lost" (nothing was granted) or "gone"."""
+        with self.lock:
+            c = self.cards.get(gid) if isinstance(gid, str) else None
+            if c is not None and ans == "allow" and c["scope"] == "unknown":
+                return "refused"                     # (no Allow for a scope the card cannot describe; the card stays for Deny)
+            if c is not None:
+                del self.cards[gid]
+        if c is None:
+            return "gone"
+        msg = ForProc({"type": "grant", "id": gid, "answer": GRANT_ANSWERS[ans]})
+        msg.proc = c["proc"]
+        r = "sent" if BRIDGE.send(msg) is True else "lost"          # (after the lock: a full pipe holds BRIDGE.lock)
+        BUS.pub(t="grant_done", id=gid, why="answered" if r == "sent" else "lost")
+        return r
+
+    def close_cards(self, why, proc=None):
+        with self.lock:
+            for gid in [g for g, c in self.cards.items() if proc is None or c["proc"] is proc]:
+                del self.cards[gid]
+                BUS.pub(t="grant_done", id=gid, why=why)
+
+    def gone(self, p):
+        """A BRIDGE_GONE callback: the grants of a bridge that's gone are over. A retired reader changes nothing."""
+        with self.lock:
+            if self.owner is not p:
+                return
+            self.owner = None
+            self.state = dict(GRANTS_OFF)
+        self.close_cards("bridge", proc=p)
+        BUS.pub(t="grants", **GRANTS_OFF)
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.state)
+
+    def card_events(self):
+        """One grant event per open card, for a page that (re)connects; the hold is evaluated now."""
+        with self.lock:
+            cards = list(self.cards.items())
+        hold = card_hold() if cards else {}
+        return [self._event(gid, c, hold) for gid, c in cards]
+
+
+GRANTS = Grants()
+
 
 class AgentApprovals:
     """One pending request per hook, with one owner for every terminal transition."""
@@ -2323,6 +2439,13 @@ def held_reason():
     if Ambient.phone_call:
         return "call"
     return None
+
+
+def card_hold():
+    """A card held back: {"quiet": True, "hold": reason} means mark it only, no pop-up and no speech; {} shows it. Call it
+    from a worker thread, never the bridge reader: held_reason() can ask Hyprland (#253)."""
+    reason = held_reason() or ("hidden" if Wake.asleep else None)      # (Wake.asleep is not in held_reason())
+    return {"quiet": True, "hold": reason} if reason else {}
 
 
 def agent_say_accept(b):
@@ -4932,6 +5055,22 @@ _stt = None                         # (model, language, device); one immutable s
 _switch_lock = threading.RLock()
 sg = 0
 lang_status = ""
+
+
+def _publish_lang():
+    """(#255) Publish (language, active, status) as one tuple for state_info. Call it under _switch_lock, after the last write."""
+    global _lang_snap
+    _lang_snap = (lang.norm(CFG.get("language")), lang.active, lang_status)
+
+
+def _publish_lang_request():
+    """(#255) A saved language whose switch has not started: no old status (an error from an earlier switch) goes with it."""
+    global lang_status
+    lang_status = ""
+    _publish_lang()
+
+
+_publish_lang()
 _cpu_stt_ms = None
 
 
@@ -5549,12 +5688,14 @@ def request_language(code, force=False):
         if code == lang.active and not force:
             sg += 1
             lang_status = ""
+            _publish_lang()
             return
         sg += 1
         generation = sg
         changed = code != lang.active
         lang_status = (f"Loading speech model for {lang.LANGS[code]['name']}…" if force and not changed
                        else f"Switching to {lang.LANGS[code]['name']}…")
+        _publish_lang()
     if changed:
         BUS.pub(t="remind", text=lang_status)
 
@@ -5578,6 +5719,7 @@ def request_language(code, force=False):
                 with _switch_lock:
                     if generation == sg and not voice_file(name).exists():
                         lang_status = f"Switching to {lang.LANGS[code]['name']}: downloading voice…"
+                        _publish_lang()
                 ok, reason = fetch_voice_sync(name)
                 if not ok:
                     raise RuntimeError(reason)
@@ -5597,6 +5739,7 @@ def request_language(code, force=False):
                         restore_voice(code)
                         save_config(lang_good=code)
                 lang_status = ""
+                _publish_lang()
         except Exception as e:  # noqa: BLE001
             with _switch_lock:
                 if generation == sg:
@@ -5606,6 +5749,7 @@ def request_language(code, force=False):
                         else:
                             save_config(language=lang.active)
                     lang_status = str(e)[:200]
+                    _publish_lang()
 
     threading.Thread(target=prepare, daemon=True).start()
 
@@ -8224,6 +8368,7 @@ class Bridge:
         for name in ("NIXI_LEAN", "NIXI_LEAN_DENY"):
             e.pop(name, None)                                    # never a stale value from our own environment
         e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
+        e["NIXI_GRANT_CARD"] = "1"                               # the bridge asks for grants on a Nixi card (#253)
         return e
 
     def alive(self):
@@ -8239,6 +8384,9 @@ class Bridge:
                              encoding="utf-8", errors="replace", start_new_session=True)
         p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
         p.desktop_agents_supported = False
+        # per-process state before the proc is published: a Stop, state_info() or a second start() may read it before "ready" (#253)
+        p.caps = {name: False for name in READY_CAPS}
+        p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
         with self.lock:                                  # (published and retired only under the write lock)
             self.proc = p
             self.desktop_agents = None
@@ -8259,6 +8407,9 @@ class Bridge:
                     p.desktop_agents_supported = desktop_agents is not None
                     self.refresh_desktop_agents(p, desktop_agents)
                     self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
+                    p.caps = {name: o.get(name) is True for name in READY_CAPS}
+                    p.reader = threading.Thread(target=self._read, args=(p,), daemon=True)
+                    p.reader.start()                     # from here on the reader alone owns p.stdout
                     return p
                 if isinstance(o, dict) and o.get("type") == "fatal":
                     self.close()
@@ -8267,6 +8418,66 @@ class Bridge:
             timer.cancel()
         self.close()
         raise OSError("the nixi bridge did not start (no \"ready\" within 30 seconds)")
+
+    def _read(self, p):
+        """The one reader of p.stdout from "ready" to EOF (#253). It never blocks, never starts a bridge, never takes ST.lock;
+        it logs only types, part names and exception class names."""
+        try:
+            for line in p.stdout:
+                try:                                 # one bad line (not JSON, unhashable keys, a raising handler) is skipped
+                    o = json.loads(line)
+                    if not isinstance(o, dict):
+                        continue
+                    ty = o.get("type")
+                    if ty == "fatal":
+                        p.q.put(o)
+                        self._wake(p, o)
+                        self._gone(p)
+                    elif ty == "ack":
+                        of = o.get("of")
+                        with p.wlock:
+                            w = p.waiters.pop((of, o.get("id")), None) or p.waiters.pop((of, None), None)
+                        if w is not None:
+                            w.put(o)
+                        elif of == "stop":               # a late stop ack must never reach a turn
+                            print("[bridge] dropped a stop ack with no waiter", file=sys.stderr)
+                        else:
+                            p.q.put(o)                   # (the steer ack stays a turn event)
+                    elif ty in BRIDGE_EVENTS:
+                        BRIDGE_EVENTS[ty](p, o)
+                    else:
+                        p.q.put(o)
+                except Exception as e:
+                    print(f"[bridge] skipped a line ({type(e).__name__})", file=sys.stderr)
+        except Exception as e:
+            print(f"[bridge] the reader stopped ({type(e).__name__})", file=sys.stderr)
+        finally:
+            for step in (lambda: (self._wake(p, None), p.q.put(None)), lambda: self._gone(p), lambda: self.close(only=p)):
+                try:
+                    step()
+                except Exception as e:
+                    print(f"[bridge] the reader's cleanup failed ({type(e).__name__})", file=sys.stderr)
+
+    @staticmethod
+    def _wake(p, o):
+        """Hand `o` (a fatal, or None at EOF) to every waiting ask."""
+        with p.wlock:
+            waiters, p.waiters = list(p.waiters.values()), {}
+        for w in waiters:
+            w.put(o)
+
+    @staticmethod
+    def _gone(p):
+        """Run the BRIDGE_GONE callbacks once per proc, never under BRIDGE.lock."""
+        with p.wlock:
+            if p.gone:
+                return
+            p.gone = True
+        for fn in list(BRIDGE_GONE):
+            try:
+                fn(p)
+            except Exception as e:
+                print(f"[bridge] a bridge-gone callback failed ({type(e).__name__})", file=sys.stderr)
 
     def refresh_desktop_agents(self, p, state):
         with self.lock:
@@ -8288,38 +8499,133 @@ class Bridge:
             except (AttributeError, OSError, ValueError):
                 return False
 
-    def close(self):
-        APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
+    def close(self, only=None):
+        """Retire the live bridge; with `only`, only if `only` is still the live one (a stale reader never touches a newer
+        bridge). A call that finds `only` already retired waits for it to be reaped and does nothing else."""
+        if only is not None and self.proc is not only:
+            return self._reap(only)
+        stale = False
         with self.lock:                              # retired under the write lock: a prompt is written whole before, or never
-            p, self.proc, self.images = self.proc, None, None
-            self.desktop_agents = None
-            self.steering = False
-            if not p:
-                return
-            try:
-                if p.poll() is None:
-                    p.stdin.write('{"type":"close"}\n')
-                    p.stdin.flush()
-            except (OSError, ValueError):
-                pass
-            finally:
-                try:
-                    p.stdin.close()                      # in every case: a failed write must not stay buffered for a later flush (#227)
-                except (OSError, ValueError):
-                    pass
-            if p.poll() is not None:
-                return
+            if only is not None and self.proc is not only:
+                stale = True                         # (a newer bridge was published since the check above)
+            else:
+                p, self.proc, self.images = self.proc, None, None
+                self.desktop_agents = None
+                self.steering = False
+                if p:
+                    try:
+                        if p.poll() is None:
+                            p.stdin.write('{"type":"close"}\n')
+                            p.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+                    finally:
+                        try:
+                            p.stdin.close()                      # in every case: a failed write must not stay buffered for a later flush (#227)
+                        except (OSError, ValueError):
+                            pass
+        if stale:
+            return self._reap(only)
+        APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered (after the lock, never under it)
+        if not p:
+            return
+        if hasattr(p, "wlock"):
+            self._gone(p)
+        if p.poll() is not None:
+            return
         try:
             p.wait(2)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(p.pid, signal.SIGTERM)
+            try:                                     # SIGKILL only: the bridge already sent each launcher its one SIGINT (#253)
+                os.killpg(p.pid, signal.SIGKILL)
                 p.wait(2)
             except (ProcessLookupError, subprocess.TimeoutExpired):
                 pass
 
+    @staticmethod
+    def _reap(p):
+        try:
+            p.wait(4)                                # the retiring call's own budget: 2 s, then SIGKILL and 2 s
+        except subprocess.TimeoutExpired:
+            pass
+
+    def ask_ack(self, p, of, msg, timeout=None, id=None):
+        """Send `msg` to `p` and wait for its ack by (of, id) (#253). Returns the ack, the fatal dict on a fatal, or None
+        (EOF, a refused send, or no ack in `timeout`, after which p's group is killed). The write runs off this thread:
+        it holds self.lock and blocks on a full stdin pipe, and the timeout starts before it."""
+        timeout = ACK_TIMEOUT if timeout is None else timeout
+        msg = self._for(p, msg)
+        w, key = queue.Queue(), (of, id)
+        with p.wlock:
+            gone = p.gone
+            if not gone:
+                p.waiters[key] = w
+        if gone:                                     # after a fatal: a bridge still live may never answer, so end its group
+            if p is self.proc:
+                self.kill_group(p)
+            return None
+
+        def write():
+            if not self.send(msg):
+                with p.wlock:
+                    if p.waiters.get(key) is w:
+                        del p.waiters[key]
+                w.put(None)
+        threading.Thread(target=write, daemon=True).start()
+        try:
+            return w.get(timeout=timeout)
+        except queue.Empty:
+            pass
+        with p.wlock:
+            mine = p.waiters.get(key) is w
+            if mine:
+                del p.waiters[key]
+        if not mine:                                 # taken just after the timeout: its answer is on the way, kill nothing
+            try:
+                return w.get(timeout=1)
+            except queue.Empty:
+                pass
+        self.kill_group(p)
+        return None
+
+    @staticmethod
+    def _for(p, msg):
+        if getattr(msg, "proc", None) is None:
+            msg = ForProc(msg)
+            msg.proc = p                             # (never written to a newer bridge)
+        return msg
+
+    def send_bounded(self, p, msg, timeout):
+        """ask_ack's off-thread write with no ack: the send's result (True, or False when refused or failed), or None while
+        the write has still not returned after `timeout` (a hung bridge with a full stdin pipe)."""
+        msg, r = self._for(p, msg), []
+        t = threading.Thread(target=lambda: r.append(self.send(msg)), daemon=True)
+        t.start()
+        t.join(timeout)
+        return r[0] if r else None
+
+    def kill_group(self, p):
+        """SIGKILL the bridge's whole process group once, then retire and reap it. SIGKILL only (the bridge already sent each
+        launcher its one SIGINT), and no returncode guard: a pgid is not reused while any member lives, and a reaped leader
+        can leave a grandchild."""
+        with p.wlock:
+            first, p.group_killed = not getattr(p, "group_killed", False), True
+        if first:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        self.close(only=p)                           # (returns once p is reaped)
+
 
 BRIDGE = Bridge()
+BRIDGE_EVENTS = {                                        # bridge event type -> fn(p, o), called by the reader, never blocking (#253)
+    "grant_request": GRANTS.on_request, "grant_request_end": GRANTS.on_end, "grants": GRANTS.on_grants}
+BRIDGE_GONE = [GRANTS.gone]                              # fn(p), once per bridge process when it is gone
+ACK_TIMEOUT = 10                                         # seconds Bridge.ask_ack waits (a queue timeout: tests patch this)
+STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack
+STOP_HOOKS = []                                          # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
+PARTS_REQUIRED = {}                                      # stop part name -> fn(p): when true, that part fails unless exactly True
 STEER_LOCK = threading.Lock()
 
 
@@ -8667,6 +8973,15 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     msg.proc = p                                         # to the process that was checked, or to none
     if held:                                             # the last check: inside the bridge's write lock, just before the write
         msg.ok = lambda: consent_still(mark, p)
+    stale = []                                           # an idle line left over (a stopped turn's late done) must not end this turn
+    while True:
+        try:
+            stale.append(p.q.get_nowait())
+        except queue.Empty:
+            break
+    for o in stale:
+        if o is None or o.get("type") == "fatal":        # (the bridge's end and its fatal still count)
+            p.q.put(o)
     sent = BRIDGE.send(msg)
     if sent is None:
         consent_refuse(emit, p)
@@ -8684,12 +8999,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             with STEER_LOCK:
                 ST.steer_turn = turn
         mid = None
-        for line in p.stdout:
-            try:
-                o = json.loads(line)
-            except ValueError:
-                continue
-            ty = o.get("type") if isinstance(o, dict) else None
+        while (o := p.q.get()) is not None:              # the reader's queue; None = the bridge's stdout ended (#253)
+            ty = o.get("type")
             if ty == "ack" and o.get("of") == "steer":
                 steer_id = o.get("id")
                 with STEER_LOCK:
@@ -8740,7 +9051,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
                 return "done"
             elif ty == "fatal":
                 emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
-                BRIDGE.close()
+                BRIDGE.close(only=p)
                 return "done"
             elif ty == "diagnostic":
                 print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
@@ -8748,7 +9059,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             emit(t="stopped")
         else:
             emit(t="error", text="The nixi bridge exited.")
-        BRIDGE.close()
+        BRIDGE.close(only=p)
         return "done"
     finally:
         with STEER_LOCK:
@@ -12272,23 +12583,12 @@ def bridge_trust(level):
         p = BRIDGE.start()
     except OSError as e:
         return f"Couldn't start the nixi bridge: {e}"
-    BRIDGE.send({"type": "trust", "trust": level})
-    timer = threading.Timer(10, p.kill)                  # (this holds ST.lock: never wait forever)
-    timer.start()
-    for line in p.stdout:
-        try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(o, dict) and o.get("type") == "ack" and o.get("of") == "trust":
-            timer.cancel()
-            if o.get("ok"):
-                return f"Trust set to {str(o.get('trust') or level).capitalize()}."
-            return str(o.get("message") or "Couldn't change the trust level.")
-        if isinstance(o, dict) and o.get("type") == "fatal":
-            break
-    timer.cancel()
-    BRIDGE.close()
+    o = BRIDGE.ask_ack(p, "trust", {"type": "trust", "trust": level})     # (this holds ST.lock: never waits forever)
+    if o and o.get("type") == "ack":
+        if o.get("ok"):
+            return f"Trust set to {str(o.get('trust') or level).capitalize()}."
+        return str(o.get("message") or "Couldn't change the trust level.")
+    BRIDGE.close(only=p)                                 # (returns once p is reaped)
     return "The nixi bridge stopped before it confirmed the trust level."
 
 
@@ -12305,31 +12605,16 @@ def bridge_desktop_agents(enabled):
         msg = ForProc({"type": "desktopAgents", "enabled": enabled})
         msg.proc = p
         error = "The nixi bridge stopped before it confirmed the desktop agent setting."
-        timer = threading.Timer(10, p.kill)           # a blocked write also holds ST.lock
-        timer.start()
-        try:
-            if BRIDGE.send(msg):
-                for line in p.stdout:
-                    try:
-                        o = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(o, dict):
-                        continue
-                    if o.get("type") == "ack" and o.get("of") == "desktopAgents":
-                        ok = o.get("ok") is True
-                        if ok or "desktopAgents" in o:
-                            if not BRIDGE.refresh_desktop_agents(p, desktop_agent_state(o.get("desktopAgents"))):
-                                return error, 502
-                        return (None, 200) if ok else (str(o.get("message") or "Couldn't change desktop agents."), 502)
-                    if o.get("type") == "fatal":
-                        error = str(o.get("message") or error)
-                        break
-        except (OSError, ValueError):
-            pass
-        finally:
-            timer.cancel()
-        BRIDGE.close()
+        o = BRIDGE.ask_ack(p, "desktopAgents", msg)     # a blocked write also holds ST.lock: ask_ack times out
+        if o and o.get("type") == "ack":
+            ok = o.get("ok") is True
+            if ok or "desktopAgents" in o:
+                if not BRIDGE.refresh_desktop_agents(p, desktop_agent_state(o.get("desktopAgents"))):
+                    return error, 502
+            return (None, 200) if ok else (str(o.get("message") or "Couldn't change desktop agents."), 502)
+        if o and o.get("type") == "fatal":
+            error = str(o.get("message") or error)
+        BRIDGE.close(only=p)
         return error, 502
     finally:
         ST.lock.release()
@@ -12341,26 +12626,12 @@ def bridge_remember(text):
         p = BRIDGE.start()
     except OSError as e:
         return False, f"Couldn't start the nixi bridge: {e}"
-    BRIDGE.send({"type": "remember", "text": text})
-    timer = threading.Timer(10, p.kill)
-    timer.start()
-    try:
-        for line in p.stdout:
-            try:
-                o = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(o, dict):
-                continue
-            if o.get("type") == "ack" and o.get("of") == "remember":
-                if o.get("ok"):
-                    return True, ""
-                return False, str(o.get("message") or "Couldn't save that.")
-            if o.get("type") == "fatal":
-                break
-    finally:
-        timer.cancel()
-    BRIDGE.close()
+    o = BRIDGE.ask_ack(p, "remember", {"type": "remember", "text": text})
+    if o and o.get("type") == "ack":
+        if o.get("ok"):
+            return True, ""
+        return False, str(o.get("message") or "Couldn't save that.")
+    BRIDGE.close(only=p)
     return False, "The nixi bridge stopped before it saved that."
 
 
@@ -12394,7 +12665,8 @@ def open_in_nixi(text=None):
     return "Over to Nixi."
 
 
-def stop_proc():
+def stop_proc(cancel=True):
+    """The turn's Stop (/api/stop): ends the turn, never a grant. cancel=False (stop_all) sets ST.stopped and sends no bridge cancel."""
     APPROVALS.cancel_all()
     cam = ST.cam_proc
     if ST.cam_turn or (cam and cam.poll() is None):  # Stop in a camera turn before the agent has it: no picture, no agent (#187)
@@ -12404,7 +12676,8 @@ def stop_proc():
     if BRIDGED:
         if BRIDGE.alive():
             ST.stopped = True
-            BRIDGE.send({"type": "cancel"})
+            if cancel:
+                BRIDGE.send({"type": "cancel"})
         return
     p = ST.proc
     if p and p.poll() is None:
@@ -12413,6 +12686,88 @@ def stop_proc():
             os.killpg(p.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
+
+
+STOP_KNOWN = ("grants", "calls", "browser", "turn")
+STOP_WORDS = {"grants": "the agent's permission", "calls": "Omarchy actions", "browser": "the agent's browser",
+              "turn": "the running task", "desk": "the agent's desktop window"}
+STOP_BRIDGE = "the Nixi bridge (it did not answer, so I ended it)"
+
+
+def stop_failed(ack, p):
+    """The failed parts, in words, of a grants bridge's stop ack: from `parts` and `forced`, never the top-level `ok`."""
+    parts = ack.get("parts")
+    if not isinstance(parts, dict):
+        names = list(STOP_KNOWN)
+    else:
+        required = set()
+        for name, fn in list(PARTS_REQUIRED.items()):
+            try:
+                if fn(p):
+                    required.add(name)
+            except Exception as e:  # noqa: BLE001
+                print(f"[nixi] a stop part check failed ({type(e).__name__})", file=sys.stderr)
+                required.add(name)                       # (cannot tell: it must say True)
+        names = [n for n in STOP_KNOWN if parts.get(n) is not True]
+        names += [n for n in sorted(required) if n not in STOP_KNOWN and parts.get(n) is not True]
+        names += [n for n, v in parts.items() if n not in STOP_KNOWN and n not in required and v is False]
+    failed = [STOP_WORDS.get(n) or re.sub(r"[^\w .-]", "", str(n))[:30] for n in names]
+    forced = ack.get("forced")
+    if type(forced) is int and forced > 0:               # (an int: a bool or a string never counts)
+        failed.append("a call that had to be killed")
+    return failed
+
+
+def stop_all(announce=True):
+    """Every Stop button, the window's cancel and the voice "take control back" (#253): close the cards, end ai-mirror's
+    control and the bridge's grants, and stop the turn. Never takes ST.lock, never starts a bridge."""
+    APPROVALS.cancel_all()
+    GRANTS.close_cards("stop")
+    for fn in list(STOP_HOOKS):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            print(f"[nixi] a stop hook failed ({type(e).__name__})", file=sys.stderr)
+    rev = {}
+
+    def revoke():                                        # in parallel with the bridge's stop (up to 10 s)
+        try:
+            skip = not shutil.which("ai-mirror") or Mirror.live_owner() == "off"
+            rev["r"] = {"ok": True} if skip else Mirror.revoke()
+        except Exception as e:  # noqa: BLE001
+            print(f"[nixi] the ai-mirror revoke failed ({type(e).__name__})", file=sys.stderr)
+    t = threading.Thread(target=revoke, daemon=True)
+    t.start()
+    p = BRIDGE.proc                                      # one read: the caps and the stop are this process's
+    caps = p is not None and p.caps.get("grants") is True
+    stop_proc(cancel=False)                              # ST.stopped before anything is sent or killed
+    failed, forced = [], 0
+    if p is not None and p.poll() is None:
+        if not caps:                                     # an old bridge: one cancel, and never a write that can hang us
+            if BRIDGE.send_bounded(p, {"type": "cancel"}, STOP_ACK_TIMEOUT) is None:
+                BRIDGE.kill_group(p)
+                failed.append(STOP_BRIDGE)
+        else:
+            sid = secrets.token_hex(4)
+            ack = BRIDGE.ask_ack(p, "stop", {"type": "stop", "id": sid}, timeout=STOP_ACK_TIMEOUT, id=sid)
+            if isinstance(ack, dict) and ack.get("type") == "ack":
+                failed += stop_failed(ack, p)
+                forced = ack.get("forced") if type(ack.get("forced")) is int else 0
+            elif ack is not None:                        # a fatal instead of the ack: end it
+                BRIDGE.kill_group(p)
+                failed.append(STOP_BRIDGE)
+            elif getattr(p, "group_killed", False):      # no ack in time: ask_ack ended it (a retired p is not a failure)
+                failed.append(STOP_BRIDGE)
+    elif p is not None and p is BRIDGE.proc:             # the leader died but is not retired yet: a grandchild may still act
+        BRIDGE.kill_group(p)
+    t.join()
+    if not rev.get("r", {}).get("ok"):
+        failed.append("ai-mirror")
+    say = "Control is back with you." if not failed else \
+        f"I couldn't stop everything: {', '.join(failed)}. Press Super, Shift and Escape."
+    if announce:
+        BUS.pub(t="stop_all", ok=not failed, say=say, failed=failed)
+    return {"ok": not failed, "say": say, "failed": failed, "forced": forced}
 
 
 # ---------------------------------------------------------------- updates
@@ -12806,8 +13161,9 @@ def voice_ready(v):
 
 
 def state_info():
+    lg, la, ls = _lang_snap              # (#255) one published snapshot, no lock: never torn, never waits
     evoices, eerr = eleven_voices()
-    wl = lang.LANGS[lang.active]["whisper"]
+    wl = lang.LANGS[la]["whisper"]
     evoices = sorted(evoices, key=lambda v: not any(str(c).lower().split("-")[0] == wl for c in v.get("languages") or []))   # (voices speaking the language first)
     eng = tts_engine(True)
     by_character = CFG.get("voice_by_character")
@@ -12816,6 +13172,7 @@ def state_info():
     local_keys = set(local)
     if not app_overrides:
         local_keys.discard("notify_app_overrides")
+    p = BRIDGE.proc
     return {
         "shared": SHARED, "overrides": sorted(local_keys & SHARED.keys()),
         "setting_sources": {k: "local" if k in local_keys else "shared" if k in SHARED else "default"
@@ -12825,6 +13182,7 @@ def state_info():
         "local_notification_apps": app_overrides,
         "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
         "desktop_agents": BRIDGE.desktop_agents if BRIDGED and BRIDGE.alive() else None,
+        "grants": BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True,   # (one read of BRIDGE.proc)
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
@@ -12860,7 +13218,7 @@ def state_info():
         "agent_voice_mute": CFG.get("agent_voice_mute") or [],
         "workout": CFG.get("workout") or [], "water_every": CFG.get("water_every") or 0,
         "quick_actions": CFG.get("quick_actions") or [], "memory_count": 0 if BRIDGED else len(mem_load()),
-        "language": lang.norm(CFG.get("language")), "lang_active": lang.active, "lang_status": lang_status, "date_locale": lang.LANGS[lang.active]["date"], "lines": lang.lines(),
+        "language": lg, "lang_active": la, "lang_status": ls, "date_locale": lang.LANGS[la]["date"], "lines": lang.lines(la),
         "mic_device": CFG.get("mic_device") or "", "whisper_model": CFG.get("whisper_model") or "auto",
         "can_shoot": any(shutil.which(t) for t in ("grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import")),
         "eye_color": CFG.get("eye_color") or "#3e5993", "eye_white": CFG.get("eye_white") or "#ffffff",
@@ -13117,8 +13475,9 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/approve/release":
                 b = json.loads(self._body() or b"{}")
                 return self._json({"ok": AGENT_APPROVALS.release(str(b.get("id")))})
-            if p == "/api/mirror/off":
-                return self._json(Mirror.revoke())
+            if p == "/api/mirror/off":               # every Stop the page has (#253)
+                r = stop_all()
+                return self._json(r if r["ok"] else {**r, "error": r["say"]})
             if p == "/api/ticket":                 # (window token only) a one-time ticket for the browser fallback
                 return self._json({"ticket": Tickets.new()})
             if p == "/api/theme":                  # the Omarchy theme changed: re-read it and tell the page
@@ -13319,7 +13678,7 @@ class Handler(BaseHTTPRequestHandler):
                 key = b.get("key") if isinstance(b, dict) else None
                 if not isinstance(key, str) or key not in SHARED:
                     return self._json({"error": "not a shared setting"}, 400)
-                with _config_lock:
+                with _switch_lock if key == "language" else contextlib.nullcontext(), _config_lock:   # (#255) language writers hold _switch_lock
                     try:
                         cur = json.loads(CONF_PATH.read_text(encoding="utf-8-sig"))
                     except (OSError, ValueError):
@@ -13341,6 +13700,8 @@ class Handler(BaseHTTPRequestHandler):
                     if key == "voice":
                         CFG["voice_by_lang"] = {**(SHARED.get("voice_by_lang") or {}), **(by_lang or {})} if isinstance(by_lang, dict) else dict(SHARED.get("voice_by_lang") or {})
                     CFG[key] = SHARED[key]
+                    if key == "language":
+                        _publish_lang_request()
                     if key == "notify_details" and SHARED[key] is False:
                         NImage.clear()
                     if key == "trust":
@@ -13548,6 +13909,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if tts_mode() in ("auto", "piper") and VOICES[upd["voice"]].get("piper"):
                                     fetch_voice(localize(VOICES[upd["voice"]], key=upd["voice"])["piper"])
                             save_config(**upd)
+                        if "language" in upd:
+                            _publish_lang_request()      # (#255) the saved language, before the switch starts
                         if mail_changed:
                             mail_reset()
                         if "phone_on" in upd and upd["phone_on"] != was_phone:
@@ -13613,13 +13976,13 @@ class Handler(BaseHTTPRequestHandler):
                 if r and "device" in r.get("phone", {}):     # (#246) a named device; nothing known by that name -> the phrase
                     r = phone_quick(r["phone"]) or quick.handle(said, device_templates=False)   # again, once, without device templates
                 if r and r.get("mirror") == "off":
-                    # (ask ai-mirror itself, not the cache: the cache can lag a grant by a few seconds; nothing held → no revoke)
-                    if not shutil.which("ai-mirror") or Mirror.live_owner() == "off":
-                        r = {"say": "No agent is controlling the mouse and keyboard through ai-mirror.", "mood": "curious"}
-                    elif Mirror.revoke()["ok"]:
-                        r = {"say": "Control is back with you.", "mood": "happy", "sfx": "ok"}
+                    # (ask ai-mirror itself, not the cache: the cache can lag a grant by a few seconds; nothing held → no stop)
+                    if ((not shutil.which("ai-mirror") or Mirror.live_owner() == "off") and GRANTS.snapshot() == GRANTS_OFF
+                            and not GRANTS.cards and not ST.lock.locked()):
+                        r = {"say": "No agent is controlling your screen through Nixi's tools.", "mood": "curious"}
                     else:
-                        r = {"say": "I couldn't take it back — press Super, Shift and Escape.", "mood": "sad", "sfx": "error"}
+                        res = stop_all(announce=False)
+                        r = {"say": res["say"], "mood": "happy", "sfx": "ok"} if res["ok"] else {"say": res["say"], "mood": "sad", "sfx": "error"}
                 if r and ("session_status" in r or "session_send" in r):    # nixi's agent does the work, as an ordinary ask (#95)
                     say, ask = session_send(*r["session_send"]) if "session_send" in r else session_status(r["session_status"], r.get("loose"))
                     if ask:
@@ -13747,6 +14110,17 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 pw = b.get("pw")
                 return self._json({"ok": AskPass.answer(str(b.get("id")), pw if isinstance(pw, str) else None)})
+            if p == "/api/grant":                    # a grant card's answer: the window's token only (not in TOOL_PATHS), Allow only with a real click (#253)
+                b = json.loads(self._body() or b"{}")
+                gid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
+                if not isinstance(gid, str) or not isinstance(ans, str) or ans not in GRANT_ANSWERS:
+                    return self._json({"ok": False}, 400)
+                if ans == "allow" and not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                r = GRANTS.answer(gid, ans)
+                if r == "refused":
+                    return self._json({"ok": False}, 403)
+                return self._json({"ok": True} if r == "sent" else {"ok": False, "gone": True})
             if p == "/api/approve/answer":
                 b = json.loads(self._body() or b"{}")
                 raw_ans = b.get("ans")
@@ -13993,6 +14367,9 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="hello")
             emit(t="situation", **Ambient.situation())
             emit(t="mirror", **Mirror.snapshot())
+            emit(t="grants", **GRANTS.snapshot())
+            for ev in GRANTS.card_events():                  # (a reload still sees an open grant card)
+                emit(**ev)
             current = Call.current_event()
             emit(**(current or {"t": "call", "phase": "gone"}))   # (a reconnect also drops a handset whose call ended meanwhile)
             emit(t="wa_voice", playing=WaVoice.playing(), snap=True)   # (a note that ended while the page was away)

@@ -320,20 +320,17 @@ const langTest = await ev(`
   }
 
   const posted = [];
+  let canned = { ...info };   // a copy of info, so a refresh before the click stays valid
   const origFetch = window.fetch;
   window.fetch = async (u, opts = {}) => {
     if (u === '/api/settings') {
       const body = JSON.parse(opts.body || '{}');
       posted.push(body);
-      const r = await origFetch(u, opts);
-      const j = await r.clone().json().catch(() => ({}));
-      if (body.language === 'pl' && (!j.lang_status || !/Switching|Przełączam/i.test(j.lang_status))) {
-        j.language = 'pl';
-        j.lang_status = 'Switching to Polski: downloading the speech model and voice…';
-      }
-      j.lang_active = 'en';
-      return new Response(JSON.stringify(j), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      // Canned (#254): the real switch fails in CI (no faster_whisper) and its revert can tear a real reply.
+      canned = { ...info, language: body.language, lang_active: 'en', lang_status: 'Switching to Polski: downloading the speech model and voice…' };
+      return new Response(JSON.stringify(canned), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
+    if (u === '/api/state') return new Response(JSON.stringify(canned), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return origFetch(u, opts);
   };
   let statusDuring = '', htmlLangDuring = '', plOnDuring = false;
@@ -523,7 +520,8 @@ const langTest = await ev(`
   };
   window.say = (t, follow) => { spokenFromState.push(t); };
   window.fetch = async (u, opts = {}) => {
-    if (u === '/api/mirror/off') return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u === '/api/mirror/off') { onEvent({ t: 'stop_all', ok: true, say: 'Control is back with you.', failed: [] });   // (#253: the server's stop_all event carries the line)
+      return new Response(JSON.stringify({ ok: true, say: 'Control is back with you.', failed: [], forced: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
     if (u === '/api/compact') return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u === '/api/state') return new Response(JSON.stringify({ ...info, lines: curLines }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u === '/api/settings') {
