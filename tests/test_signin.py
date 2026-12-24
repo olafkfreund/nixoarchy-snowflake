@@ -2,8 +2,10 @@
 
 import json
 import os
+import re
 import threading
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -922,3 +924,32 @@ class FlagTest(stop_tests.StopBase):
         self.assertIn("for ev in SIGNIN.card_events():", src)
         s.SIGNIN.on_end(p, B2C["signin_end"])
         self.assertEqual(s.SIGNIN.card_events(), [])
+
+
+class DocsWordingTest(unittest.TestCase):
+    """README.md and SECURITY.md say what A5 does and never claim more than Nixi's brokered tools (#195, D11)."""
+    ROOT = Path(__file__).resolve().parent.parent
+    OVERCLAIM = re.compile(r"your screen is safe|no agent can|nothing can|always protected|"
+                           r"\b(?:cannot|can't|can not|never)\b[^.\n]*\boutside\b", re.I)
+
+    def test_the_three_claims_are_in_both_files(self):
+        for rel in ("README.md", "SECURITY.md"):
+            t = (self.ROOT / rel).read_text()
+            self.assertIn("Nixi does not see them", t, rel)
+            self.assertIn("`foreground` grant", t, rel)
+            self.assertIn("Each sign-in asks once", t, rel)
+        t = (self.ROOT / "SECURITY.md").read_text()
+        for claim in ("cover only Nixi's brokered tools", "can still run `omarchy agent` outside this flow",
+                      "screenshot and accessibility tools", "never field values, at most 2000 characters, and keeps none",
+                      "hostname for your eyes only"):
+            self.assertIn(claim, t)
+
+    def test_no_line_claims_more_than_the_brokered_tools(self):
+        for rel in ("README.md", "SECURITY.md"):
+            for n, line in enumerate((self.ROOT / rel).read_text().splitlines(), 1):
+                self.assertIsNone(self.OVERCLAIM.search(line), f"{rel}:{n}: {line[:120]}")
+
+    def test_the_wording_check_catches_an_overclaim(self):
+        for bad in ("The agent cannot act outside the brokered tools.", "Your screen is safe.", "No agent can see it."):
+            self.assertIsNotNone(self.OVERCLAIM.search(bad), bad)
+        self.assertIsNone(self.OVERCLAIM.search("At Mechanic, a shell can still run `omarchy agent` outside this flow."))
