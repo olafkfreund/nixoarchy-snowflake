@@ -1577,12 +1577,35 @@ class Grants:
 GRANTS = Grants()
 
 
+SIGNIN_OUTCOMES = ("signed in", "still on the sign-in page", "could not tell", "the owner did not sign in",
+                   "the owner said not now", "stopped", "cancelled", "could not show")
+CARD_HOST = re.compile(r"(?=[a-z0-9.-]{1,80}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\Z")
+
+
+def card_text(v, cap):
+    """Untrusted card text (#195): control characters become a space; format characters (bidi overrides, zero-width) and
+    lone surrogates go; whitespace collapses, so nothing can build a second line; then the cap."""
+    if not isinstance(v, str):
+        return ""
+    cat = unicodedata.category
+    return " ".join("".join(" " if cat(c) == "Cc" else "" if cat(c) in ("Cf", "Cs") else c for c in v).split())[:cap]
+
+
+def card_host(v):
+    """The Site line (#195): an ASCII hostname, lower-cased, dot-separated labels of a-z0-9- (no leading or trailing
+    hyphen), at most 80 characters; anything else, or none, is "unknown"."""
+    h = v.lower() if isinstance(v, str) and v.isascii() else ""
+    return h if CARD_HOST.match(h) else "unknown"
+
+
 class Signin:
-    """A5's sign-in request and the agent desktop's shown state (#195). The reader calls on_*: they only store, under
-    self.lock, and never block. Only a bridge that said both `grants` and `signin` in its "ready" is listened to."""
+    """A5's sign-in request and the agent desktop's shown state (#195). The reader calls on_*: they only store and
+    publish (BUS.pub does not block), under self.lock; the hold check runs on a worker thread, as Grants does. Only a
+    bridge that said both `grants` and `signin` in its "ready" is listened to. Card text is never logged or spoken."""
 
     def __init__(self):
-        self.card = None                       # the open request: {id, phase: "ask" | "lent", proc}
+        self.card = None                       # the open request: {id, phase: "ask" | "lent", proc, app, title, host, reason}
+        self.closed = collections.deque(maxlen=32)   # the last closed ids: a late signin_request for one opens nothing
         self.shown = False                     # the bridge's last desk_state
         self.lock = threading.Lock()
         self.owner = None                      # the bridge process the state came from
@@ -1596,22 +1619,46 @@ class Signin:
         sid = o.get("id")
         if not self._live(p) or not isinstance(sid, str) or not GRANT_ID.fullmatch(sid):
             return
+        app = card_text(o.get("app"), 58) or "A window"
+        card = {"id": sid, "phase": "ask", "proc": p, "app": app, "title": card_text(o.get("title"), max(0, 58 - len(app))),
+                "host": card_host(o.get("host")), "reason": card_text(o.get("reason"), 120)}     # ("<app>: <title>" in 60)
         with self.lock:
             self.owner = p
-            if self.card is None or self.card["id"] != sid:
-                self.card = {"id": sid, "phase": "ask", "proc": p}
+            c = self.card
+            if sid in self.closed or (c is not None and c["id"] == sid):
+                return
+            if c is not None:                  # (one sign-in at a time: a newer request ends an older one we missed)
+                self._end(c["id"], "cancelled")
+            self.card = card
+        threading.Thread(target=self._show, args=(sid,), daemon=True).start()
+
+    def _show(self, sid):
+        hold = card_hold()                     # (may ask Hyprland: never on the reader)
+        with self.lock:                        # the check and the publish are one step: nothing after its signin_end
+            c = self.card
+            if c is not None and c["id"] == sid:
+                BUS.pub(t="signin", **{k: c[k] for k in ("id", "phase", "app", "title", "host", "reason")}, **hold)
+
+    def _end(self, sid, outcome):
+        """Under self.lock: close `sid` and tell the page."""
+        self.card = None
+        self.closed.append(sid)
+        BUS.pub(t="signin_end", id=sid, outcome=outcome)
 
     def on_lent(self, p, o):
         with self.lock:
             c = self.card
-            if c is not None and c["id"] == o.get("id") and c["proc"] is p and c["phase"] == "ask":
-                c["phase"] = "lent"            # (only the bridge's signin_lent turns the card, never the click)
+            if c is None or c["id"] != o.get("id") or c["proc"] is not p or c["phase"] != "ask":
+                return
+            c["phase"] = "lent"                # (only the bridge's signin_lent turns the card, never the click)
+        threading.Thread(target=self._show, args=(c["id"],), daemon=True).start()
 
     def on_end(self, p, o):
+        outcome = o.get("outcome")
         with self.lock:
             c = self.card
             if c is not None and c["id"] == o.get("id") and c["proc"] is p:
-                self.card = None
+                self._end(c["id"], outcome if isinstance(outcome, str) and outcome in SIGNIN_OUTCOMES else "ended")
 
     def on_desk(self, p, o):
         if not self._live(p):
@@ -1629,11 +1676,11 @@ class Signin:
             if self.card is not None and self.card["proc"] is p:
                 self.card = None
 
-    def close(self, sid):
+    def close(self, sid, outcome):
         """Close the open request `sid` on the companion's side (a refused signin_go)."""
         with self.lock:
             if self.card is not None and self.card["id"] == sid:
-                self.card = None
+                self._end(sid, outcome)
 
     def shown_by(self, p):
         with self.lock:
@@ -1705,7 +1752,7 @@ def signin_answer(sid, action):
             SIGNIN.asking.discard((of, sid))
     r = a5_reply(o, SIGNIN_SAID[action])
     if action == "go" and isinstance(o, dict) and o.get("type") == "ack" and o.get("ok") is not True:
-        SIGNIN.close(sid)                                   # a refused Show me ends the card; only signin_lent turns it
+        SIGNIN.close(sid, "could not show")                 # a refused Show me ends the card; only signin_lent turns it
     return r
 
 

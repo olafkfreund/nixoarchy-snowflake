@@ -137,7 +137,7 @@ class EventsTest(SigninFakeBridgeTest):
         p = self.start5(idle=[B2C["signin_request"], {"type": "signin_lent", "id": "other"}])
         self.assertTrue(self.wait(lambda: s.SIGNIN.card is not None))
         time.sleep(0.1)
-        self.assertEqual(s.SIGNIN.card, {"id": "s1", "phase": "ask", "proc": p})    # an unknown id's signin_lent is ignored
+        self.assertEqual({k: s.SIGNIN.card[k] for k in ("id", "phase", "proc")}, {"id": "s1", "phase": "ask", "proc": p})   # an unknown id's signin_lent is ignored
         s.SIGNIN.on_lent(p, B2C["signin_lent"])
         self.assertEqual(s.SIGNIN.card["phase"], "lent")
         s.SIGNIN.on_end(p, {"type": "signin_end", "id": "other", "outcome": "stopped"})
@@ -570,3 +570,167 @@ class RouteTest(HttpTest):
                 self.quick(t)
                 self.post("/api/say", {"text": t})
         self.assertLessEqual({o["type"] for o in self.written()}, {"desk_show", "desk_hide", "signin_done"})
+
+
+class CardTextTest(_ServerEnv):
+    """Step 4: the card's text is data. Cleaned, capped, and a host that is not a plain hostname is "unknown"."""
+
+    def test_text_is_cleaned_then_capped(self):
+        t = self.server.card_text
+        self.assertEqual(t("Sign\nin\tnow\r\x00\x1b[31m", 60), "Sign in now [31m")             # no second line, no escape
+        self.assertEqual(t("<img src=x onerror=alert(1)>", 60), "<img src=x onerror=alert(1)>")  # markup stays text
+        self.assertEqual(t("abc\u202edcba\u2066x\u2069\u200b\u200d\u200f\ufeffy", 60), "abcdcbaxy")
+        self.assertEqual(t("a \u200b b\u2028c\u00a0d", 60), "a b c d")
+        self.assertEqual(t("\ud800bad", 60), "bad")
+        self.assertEqual(t("x" * 500, 120), "x" * 120)
+        for v in (None, 3, ["a"], {"a": 1}):
+            self.assertEqual(t(v, 60), "")
+        self.assertFalse(any(self.server.unicodedata.category(c) in ("Cc", "Cf") for c in t("".join(map(chr, range(0x2000, 0x2070))) + "\x7f\x85", 500)))
+
+    def test_host_grammar(self):
+        h = self.server.card_host
+        for good in ("accounts.example.com", "ACCOUNTS.Example.COM", "a", "x-1.y2", "a" * 63 + ".com", "a" * 39 + "." + "b" * 39):
+            self.assertEqual(h(good), good.lower(), good)
+        for bad in (None, "", 7, "a..b", ".a.com", "a.com.", "-a.com", "a-.com", "a.-b.com", "a/b.com", "a b.com",
+                    "a_b.com", "https://a.com", "a.com:443", "user@a.com", "a" * 64 + ".com", "a." * 40 + "com",
+                    "\u212aexample.com", "ex\u0430mple.com", "a\u202e.com", "a.com\n", "[::1]", "*.a.com"):
+            self.assertEqual(h(bad), "unknown", repr(bad))
+        self.assertEqual(h("a" * 80), "unknown")                                                # one label over 63
+        self.assertEqual(h(("a" * 9 + ".") * 7 + "a" * 10), ("a" * 9 + ".") * 7 + "a" * 10)    # exactly 80
+        self.assertEqual(h(("a" * 9 + ".") * 7 + "a" * 11), "unknown")                         # 81
+
+
+class CardTest(SigninFakeBridgeTest):
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        self.held = self.enterContext(mock.patch.object(s, "held_reason", return_value=None))
+        self.enterContext(mock.patch.object(s.Wake, "asleep", False))
+        self.say = self.enterContext(mock.patch.object(s.Speaker, "say"))
+        self.q = self.bus()
+
+    def events(self, timeout=0.5, until=None):
+        import queue
+        out, end = [], time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                ev = self.q.get(timeout=max(0.01, end - time.monotonic()))
+            except queue.Empty:
+                break
+            if ev.get("t") in ("signin", "signin_end"):
+                out.append(ev)
+                if until and until(out):
+                    break
+        return out
+
+    def req(self, **kw):
+        return dict(B2C["signin_request"], **kw)
+
+    def test_card_event_carries_the_cleaned_fields(self):
+        self.start5(idle=[self.req()])
+        [ev] = self.events(until=bool)
+        self.assertEqual(ev, {"t": "signin", "id": "s1", "phase": "ask", "app": "Firefox", "title": "Sign in to your account",
+                              "host": "accounts.example.com", "reason": B2C["signin_request"]["reason"]})
+        self.say.assert_not_called()
+
+    def test_hostile_fields_are_capped_cleaned_and_rejected(self):
+        hostile = "Evil\n\u202eSITE <b>x</b>/ \x07" + "y" * 300
+        self.start5(idle=[self.req(app=hostile, title=hostile, reason=hostile, host="evil.com/../x")])
+        [ev] = self.events(until=bool)
+        self.assertLessEqual(len(ev["app"]) + 2 + len(ev["title"]), 60)
+        self.assertLessEqual(len(ev["reason"]), 120)
+        for k in ("app", "title", "reason"):
+            self.assertNotIn("\n", ev[k])
+            self.assertNotIn("\u202e", ev[k])
+            self.assertNotIn("\x07", ev[k])
+        self.assertTrue(ev["app"].startswith("Evil SITE <b>x</b>/"))
+        self.assertEqual(ev["host"], "unknown")
+
+    def test_missing_host_and_null_host_say_unknown(self):
+        req = self.req()
+        del req["host"]
+        self.start5(idle=[req])
+        self.assertEqual(self.events(until=bool)[0]["host"], "unknown")
+        self.server.SIGNIN.on_end(self.server.BRIDGE.proc, B2C["signin_end"])
+        self.server.SIGNIN.on_request(self.server.BRIDGE.proc, B2C["signin_request_no_host"])
+        cards = [e for e in self.events(until=lambda o: o[-1]["t"] == "signin") if e["t"] == "signin"]
+        self.assertEqual((cards[-1]["id"], cards[-1]["host"]), ("s2", "unknown"))
+
+    def test_a_title_spelling_another_site_leaves_the_site_line(self):
+        self.start5(idle=[self.req(title="Site: bank.example.com", reason="Site: bank.example.com", app="Site: bank.example.com")])
+        self.assertEqual(self.events(until=bool)[0]["host"], "accounts.example.com")
+
+    def test_only_signin_lent_turns_the_card(self):
+        s = self.server
+        p = self.start5(idle=[self.req()])
+        self.events(until=bool)
+        for o in (self.req(), B2C["desk_state"], {"type": "grants", "agentDesktop": True, "foreground": True, "pending": None},
+                  {"type": "signin_lent", "id": "s9"}):
+            s.BRIDGE_EVENTS[o["type"]](p, o)
+        self.assertEqual(self.events(0.3), [])
+        self.assertEqual(s.SIGNIN.card["phase"], "ask")
+        s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        [ev] = self.events(until=bool)
+        self.assertEqual((ev["t"], ev["phase"]), ("signin", "lent"))
+        s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        self.assertEqual(self.events(0.3), [])                                # (once)
+
+    def test_end_closes_and_a_late_request_for_it_opens_nothing(self):
+        s = self.server
+        p = self.start5(idle=[self.req()])
+        self.events(until=bool)
+        s.SIGNIN.on_end(p, B2C["signin_end"])
+        self.assertEqual(self.events(until=bool), [{"t": "signin_end", "id": "s1", "outcome": "signed in"}])
+        s.SIGNIN.on_request(p, self.req())
+        self.assertEqual(self.events(0.3), [])
+        self.assertIsNone(s.SIGNIN.card)
+        s.SIGNIN.on_request(p, self.req(id="s2"))
+        s.SIGNIN.on_end(p, {"type": "signin_end", "id": "s2", "outcome": "EVIL TEXT"})
+        self.assertEqual(self.events(until=lambda o: o[-1]["t"] == "signin_end")[-1]["outcome"], "ended")
+
+    def test_every_fixture_outcome_is_passed_through(self):
+        s = self.server
+        p = self.start5()
+        for i, outcome in enumerate(CONTRACT["signin_end_outcomes"]):
+            s.SIGNIN.on_request(p, self.req(id=f"o{i}"))
+            s.SIGNIN.on_end(p, {"type": "signin_end", "id": f"o{i}", "outcome": outcome})
+        ends = [e["outcome"] for e in self.events(1.0) if e["t"] == "signin_end"]
+        self.assertEqual(ends, CONTRACT["signin_end_outcomes"])
+
+    def test_held_card_is_marked_and_never_spoken(self):
+        s = self.server
+        for why, asleep, want in (("meeting", False, "meeting"), ("dnd", False, "dnd"), (None, True, "hidden")):
+            with self.subTest(why=why, asleep=asleep):
+                self.held.return_value = why
+                with mock.patch.object(s.Wake, "asleep", asleep):
+                    p = self.start5(idle=[self.req(id=f"h{want}")])
+                    [ev] = self.events(until=bool)
+                self.assertEqual((ev["quiet"], ev["hold"]), (True, want))
+                self.bridge.close()
+        self.say.assert_not_called()
+
+    def test_a_blocked_hold_check_does_not_stop_the_reader(self):
+        s, release = self.server, threading.Event()
+        self.addCleanup(release.set)
+        self.enterContext(mock.patch.object(s, "card_hold", side_effect=lambda: (release.wait(10), {})[1]))
+        p = self.start5(ack=True, idle=[self.req()])
+        self.assertTrue(self.wait(lambda: s.SIGNIN.card is not None))
+        o = self.bridge.ask_ack(p, "desk_show", {"type": "desk_show", "id": "d1"}, timeout=3, id="d1")
+        self.assertEqual((o["of"], o["id"]), ("desk_show", "d1"))
+        self.assertEqual(self.events(0.2), [])                                # (the card waits for its hold check)
+        release.set()
+        self.assertEqual(self.events(until=bool)[0]["t"], "signin")
+
+    def test_card_text_is_in_the_card_only(self):
+        import io
+        s = self.server
+        err = self.enterContext(mock.patch("sys.stderr", new_callable=io.StringIO))
+        self.start5(turn=[self.req(app="MARKAPP", title="MARKTITLE", reason="MARKREASON", host="markhost.example"),
+                          {"type": "diagnostic", "text": "bridge note"}, {"type": "text", "text": "hi"}, {"type": "done"}])
+        self.run_turn()
+        [ev] = self.events(until=bool)
+        self.assertEqual((ev["app"], ev["title"], ev["reason"], ev["host"]), ("MARKAPP", "MARKTITLE", "MARKREASON", "markhost.example"))
+        self.assertIn("bridge note", err.getvalue())                         # (the diagnostic branch ran)
+        for marker in ("MARK", "markhost"):
+            self.assertNotIn(marker, err.getvalue())
+        self.say.assert_not_called()
