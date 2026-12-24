@@ -727,7 +727,7 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - O4: tests/test_grant_route.py (click key, Deny, unknown and retired ids, TOOL_PATHS, voice phrases, unknown-scope Allow) → 11 tests passed (step 5 and the review fixes)
 - O5: tests/test_stop_all.py (35 tests: report from parts, parallel revoke, 3 s ack, group kill, entry points) → passed (step 6 and the review fixes)
 - O6: tests/grant_fit.mjs mark states and screenshots, tests/mirror_fit.mjs → passed (step 9)
-- O7: tests/test_grant_fit.py `GrantWording` → passed; `git diff --stat fe8c36e..HEAD -- README.md SECURITY.md flake.nix` → empty (step 10)
+- O7: tests/test_grant_fit.py `GrantWording` → passed; `git diff --stat origin/main..HEAD -- README.md SECURITY.md flake.nix` at b035363 → empty (step 10)
 - O8: every step's `- n red:` line above, the grandchild proof in `test_no_ack_kills_the_group_and_clears_the_grants`, the wording tests and the headless (--disable-gpu) page fits
 
 ## Review triage
