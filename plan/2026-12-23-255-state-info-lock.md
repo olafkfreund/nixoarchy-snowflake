@@ -147,6 +147,8 @@ Revert the commit. The app goes back to the unlocked three-value read; nothing i
 - 3: `sed -n "${S},${E}p" app/server.py | grep -n "_switch_lock\|_config_lock\|^\s*with "` over state_info (12830-12886) → prints nothing
 - 4: `grep -rn "lang_status\|lang_active\|state_info" README.md AGENTS.md docs` → no match, so no doc describes the behaviour and nothing changed
 - 1: diff review fixes → `run_tests.py test_lang.py` → ok, 34 tests in 2.7 s (was 12.4 s with the leaked wake thread); the same file against origin/main's app/server.py → FAILED (failures=3), the same three reds
+- 3: full suite `run_tests.py --deadline 1800` on 5dfe214 → 147/149 files passed; test_weather_fit.py timed out at 600 s under the parallel load, and test_voice_fit.py failed its STT-refusal check (`chipTxtOnOk` held an ElevenLabs status), a check the language snapshot does not feed
+- 3: after merging origin/main (ba71a10, #254's fix), each alone → test_voice_fit.py 1/1 passed 3 of 3 runs; test_weather_fit.py ok in 169.3 s
 - O1: tests/test_lang.py (revert window and runtime guard, green after step 2)
 - O2: `assertWhole` checks date_locale and lines against lang_active on every reply; app/server.py state_info uses `la` for wl
 - O3: the step 1 red and the step 2 green above
