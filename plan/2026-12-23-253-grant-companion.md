@@ -652,6 +652,11 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   `run_bridge` now drains.
 - Step 6: the plan's "per-process caps" red (a retired grants:true bridge and a grants:false successor) has no separate test:
   `stop_all` reads `p = BRIDGE.proc` once and uses only that `p.caps`.
+- Step 7 (incident during the worker's first run): the first draft of `tests/test_window_cancel.py` patched a stale
+  `urllib.request` (test_window_token's `sys.modules` patch leaves another module object behind), so two real POSTs to
+  `/api/mirror/off` reached the live companion on 127.0.0.1:47777 with the fake token "tok" and got an HTTPError back (the
+  token check refuses an unknown token before routing). The test now patches `window`'s own `urllib.request` and uses
+  port 9 (discard), so an unpatched post reaches no companion.
 
 ## Evidence
 
@@ -674,6 +679,8 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_all.py test_mirror_http.py test_mirror.py test_cancel_fit.py test_grant_reader.py test_grant_route.py test_consent.py test_offer_mechanic.py test_show_agent.py test_timing_desktop.py test_lang.py test_location.py test_plugin_stage.py test_stage_actions.py test_steer_bridge.py test_desktop_agents.py test_memory_bridge.py test_call.py test_bridge.py` → 19/19 files passed (test_stop_all run=32)
 - 6 red: ask_ack's timeout closing with `close(only=p)` instead of `kill_group(p)` (scratch copy) → FAILED (failures=2): test_no_ack_kills_the_group_and_clears_the_grants, test_second_stop_with_a_retired_bridge_returns_at_once
 - 6 red: `stop_failed` returning no failures when the top-level `ok` is true (scratch copy) → FAILED (failures=10)
+- 7: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_window_cancel.py test_cancel_launcher.py test_cancel_fit.py test_window_token.py` → 4/4 files passed
+- 7 red: the cancel entry without `and None` (scratch copy) → FAILED (failures=2)
 
 ## Review triage
 

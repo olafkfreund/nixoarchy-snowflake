@@ -26,6 +26,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.request
 from urllib.parse import urlparse
 
 import aside
@@ -1698,6 +1699,22 @@ class NixiWindow:
         log("couldn't read the server's token (runtime.json)")
         return ""
 
+    def _stop_all(self):
+        """The cancel key also takes control back (#253): POST /api/mirror/off (the server's stop_all) off the main loop.
+        A failure is logged by class name and shown nowhere; the page's own cancel runs either way."""
+        def post():
+            tok = self._token(tries=1)                                 # (one read: never the waiting one)
+            if not tok:
+                return
+            u = urlparse(self.url)
+            try:
+                req = urllib.request.Request(f"{u.scheme}://{u.netloc}/api/mirror/off", data=b"{}",
+                                             headers={"Content-Type": "application/json", "X-Nixi-Token": tok})
+                urllib.request.urlopen(req, timeout=20).close()        # (stop_all can take the bridge's 3 s and a 10 s revoke)
+            except Exception as e:  # noqa: BLE001
+                log(f"stop: taking control back failed ({type(e).__name__})")
+        threading.Thread(target=post, daemon=True).start()
+
     def _hand_token(self, tries=50):
         self.ucm.remove_all_scripts()
         tok = self._token(tries)
@@ -1877,7 +1894,8 @@ class NixiWindow:
                   "hover-off": lambda: self.cmd("hover-off"),
                   "actions": lambda: self.cmd("actions"),
                   "ptt-down": lambda: self.cmd("ptt-down"), "ptt-up": lambda: self._js("window.nixiCmd&&nixiCmd('ptt-up')"),
-                  "cancel": lambda: self._js("window.nixiCmd&&nixiCmd('cancel')")}.get(cmd)
+                  # (the cancel key is every Stop, #253; `and None`: a truthy return would make idle_add run it again)
+                  "cancel": lambda: (self._js("window.nixiCmd&&nixiCmd('cancel')"), self._stop_all()) and None}.get(cmd)
             if fn:
                 GLib.idle_add(fn)
 
