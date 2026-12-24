@@ -612,7 +612,10 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
 
 ## Deviations
 
-None yet.
+- Step 2: `tests/test_consent.py` (not in `files:`) needed changed expectations only. Its `FakeProc` models a bridge by
+  `stdout`; it now also carries `q` (its lines, then `None`) because `run_bridge` reads `p.q`, and `BridgeWriteTest.setUp`
+  patches `Bridge._read` because its fakes are live bridges whose `stdout` ends after one line, and the reader retires a bridge at
+  that end. No assertion changed.
 
 ## Evidence
 
@@ -620,6 +623,9 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 
 - 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py` → 1/1 files passed (run=3)
 - 1 red: the same command before the server.py edit → KeyError 'NIXI_GRANT_CARD', no GRANT_ANSWERS; FAILED (errors=2), 0/1 files passed
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py test_bridge.py test_steer_bridge.py test_consent.py` → 4/4 files passed (test_grant_reader 17 tests)
+- 2 red: the same test_grant_reader.py against c2ffc1e's app/server.py → FAILED (errors=12): no reader, no `p.caps`, no `close(only=)`
+- 2: tests/fixtures/old_bridge_transcript.jsonl (6 lines; no path, id, token or user text)
 - 1: GRANT_ANSWERS matches A4's stdin handler on feat/251-grant-broker (bridge/bridge.js, committed a98437c): string id, answer "allow" or "deny"; no contract request needed
 
 ## Review triage

@@ -22,6 +22,7 @@ import json
 import http.client
 import math
 import os
+import queue
 import random
 import re
 import select
@@ -8244,6 +8245,9 @@ class Bridge:
                              encoding="utf-8", errors="replace", start_new_session=True)
         p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
         p.desktop_agents_supported = False
+        # per-process state before the proc is published: a Stop, state_info() or a second start() may read it before "ready" (#253)
+        p.caps = {name: False for name in READY_CAPS}
+        p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
         with self.lock:                                  # (published and retired only under the write lock)
             self.proc = p
             self.desktop_agents = None
@@ -8264,6 +8268,9 @@ class Bridge:
                     p.desktop_agents_supported = desktop_agents is not None
                     self.refresh_desktop_agents(p, desktop_agents)
                     self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
+                    p.caps = {name: o.get(name) is True for name in READY_CAPS}
+                    p.reader = threading.Thread(target=self._read, args=(p,), daemon=True)
+                    p.reader.start()                     # from here on the reader alone owns p.stdout
                     return p
                 if isinstance(o, dict) and o.get("type") == "fatal":
                     self.close()
@@ -8272,6 +8279,66 @@ class Bridge:
             timer.cancel()
         self.close()
         raise OSError("the nixi bridge did not start (no \"ready\" within 30 seconds)")
+
+    def _read(self, p):
+        """The one reader of p.stdout from "ready" to EOF (#253). It never blocks, never starts a bridge, never takes ST.lock;
+        it logs only types, part names and exception class names."""
+        try:
+            for line in p.stdout:
+                try:                                 # one bad line (not JSON, unhashable keys, a raising handler) is skipped
+                    o = json.loads(line)
+                    if not isinstance(o, dict):
+                        continue
+                    ty = o.get("type")
+                    if ty == "fatal":
+                        p.q.put(o)
+                        self._wake(p, o)
+                        self._gone(p)
+                    elif ty == "ack":
+                        of = o.get("of")
+                        with p.wlock:
+                            w = p.waiters.pop((of, o.get("id")), None) or p.waiters.pop((of, None), None)
+                        if w is not None:
+                            w.put(o)
+                        elif of == "stop":               # a late stop ack must never reach a turn
+                            print("[bridge] dropped a stop ack with no waiter", file=sys.stderr)
+                        else:
+                            p.q.put(o)                   # (the steer ack stays a turn event)
+                    elif ty in BRIDGE_EVENTS:
+                        BRIDGE_EVENTS[ty](p, o)
+                    else:
+                        p.q.put(o)
+                except Exception as e:
+                    print(f"[bridge] skipped a line ({type(e).__name__})", file=sys.stderr)
+        except Exception as e:
+            print(f"[bridge] the reader stopped ({type(e).__name__})", file=sys.stderr)
+        finally:
+            for step in (lambda: (self._wake(p, None), p.q.put(None)), lambda: self._gone(p), lambda: self.close(only=p)):
+                try:
+                    step()
+                except Exception as e:
+                    print(f"[bridge] the reader's cleanup failed ({type(e).__name__})", file=sys.stderr)
+
+    @staticmethod
+    def _wake(p, o):
+        """Hand `o` (a fatal, or None at EOF) to every waiting ask."""
+        with p.wlock:
+            waiters, p.waiters = list(p.waiters.values()), {}
+        for w in waiters:
+            w.put(o)
+
+    @staticmethod
+    def _gone(p):
+        """Run the BRIDGE_GONE callbacks once per proc, never under BRIDGE.lock."""
+        with p.wlock:
+            if p.gone:
+                return
+            p.gone = True
+        for fn in list(BRIDGE_GONE):
+            try:
+                fn(p)
+            except Exception as e:
+                print(f"[bridge] a bridge-gone callback failed ({type(e).__name__})", file=sys.stderr)
 
     def refresh_desktop_agents(self, p, state):
         with self.lock:
@@ -8293,27 +8360,40 @@ class Bridge:
             except (AttributeError, OSError, ValueError):
                 return False
 
-    def close(self):
-        APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered
+    def close(self, only=None):
+        """Retire the live bridge; with `only`, only if `only` is still the live one (a stale reader never touches a newer
+        bridge). A call that finds `only` already retired waits for it to be reaped and does nothing else."""
+        if only is not None and self.proc is not only:
+            return self._reap(only)
+        stale = False
         with self.lock:                              # retired under the write lock: a prompt is written whole before, or never
-            p, self.proc, self.images = self.proc, None, None
-            self.desktop_agents = None
-            self.steering = False
-            if not p:
-                return
-            try:
-                if p.poll() is None:
-                    p.stdin.write('{"type":"close"}\n')
-                    p.stdin.flush()
-            except (OSError, ValueError):
-                pass
-            finally:
-                try:
-                    p.stdin.close()                      # in every case: a failed write must not stay buffered for a later flush (#227)
-                except (OSError, ValueError):
-                    pass
-            if p.poll() is not None:
-                return
+            if only is not None and self.proc is not only:
+                stale = True                         # (a newer bridge was published since the check above)
+            else:
+                p, self.proc, self.images = self.proc, None, None
+                self.desktop_agents = None
+                self.steering = False
+                if p:
+                    try:
+                        if p.poll() is None:
+                            p.stdin.write('{"type":"close"}\n')
+                            p.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+                    finally:
+                        try:
+                            p.stdin.close()                      # in every case: a failed write must not stay buffered for a later flush (#227)
+                        except (OSError, ValueError):
+                            pass
+        if stale:
+            return self._reap(only)
+        APPROVALS.cancel_all()                       # a card for a bridge that's gone can't be answered (after the lock, never under it)
+        if not p:
+            return
+        if hasattr(p, "wlock"):
+            self._gone(p)
+        if p.poll() is not None:
+            return
         try:
             p.wait(2)
         except subprocess.TimeoutExpired:
@@ -8323,8 +8403,17 @@ class Bridge:
             except (ProcessLookupError, subprocess.TimeoutExpired):
                 pass
 
+    @staticmethod
+    def _reap(p):
+        try:
+            p.wait(4)                                # the retiring call's own budget: 2 s, then SIGTERM and 2 s
+        except subprocess.TimeoutExpired:
+            pass
+
 
 BRIDGE = Bridge()
+BRIDGE_EVENTS = {}                                       # bridge event type -> fn(p, o), called by the reader, never blocking (#253)
+BRIDGE_GONE = []                                         # fn(p), once per bridge process when it is gone
 STEER_LOCK = threading.Lock()
 
 
@@ -8689,12 +8778,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             with STEER_LOCK:
                 ST.steer_turn = turn
         mid = None
-        for line in p.stdout:
-            try:
-                o = json.loads(line)
-            except ValueError:
-                continue
-            ty = o.get("type") if isinstance(o, dict) else None
+        while (o := p.q.get()) is not None:              # the reader's queue; None = the bridge's stdout ended (#253)
+            ty = o.get("type")
             if ty == "ack" and o.get("of") == "steer":
                 steer_id = o.get("id")
                 with STEER_LOCK:
@@ -8745,7 +8830,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
                 return "done"
             elif ty == "fatal":
                 emit(t="error", text=str(o.get("message") or "the nixi bridge stopped"))
-                BRIDGE.close()
+                BRIDGE.close(only=p)
                 return "done"
             elif ty == "diagnostic":
                 print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
@@ -8753,7 +8838,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             emit(t="stopped")
         else:
             emit(t="error", text="The nixi bridge exited.")
-        BRIDGE.close()
+        BRIDGE.close(only=p)
         return "done"
     finally:
         with STEER_LOCK:

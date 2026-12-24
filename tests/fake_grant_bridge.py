@@ -10,6 +10,8 @@ Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, a
   log           file each stdin line is appended to
   grandchild    file the pid of a child left running in our process group is written to
   read_stdin    false: never read stdin (the pipe fills up); default true
+  transcript    a recorded bridge's lines: its first line replaces "ready"; each message read then emits the next
+                lines up to and including a done, ack, error or fatal
 """
 
 import json
@@ -36,8 +38,9 @@ def ack(msg):
 if conf.get("grandchild"):
     child = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)   # same group as us
     Path(conf["grandchild"]).write_text(str(child.pid))
+script = [json.loads(line) for line in Path(conf["transcript"]).read_text().splitlines()] if conf.get("transcript") else []
 time.sleep(conf.get("ready_delay", 0))
-emit({"type": "ready", **({"grants": conf["grants"]} if "grants" in conf else {})})
+emit(script.pop(0) if script else {"type": "ready", **({"grants": conf["grants"]} if "grants" in conf else {})})
 for event in conf.get("idle", []):
     emit(event)
 if conf.get("read_stdin", True) is False:
@@ -52,7 +55,13 @@ for line in sys.stdin:
     msg = json.loads(line)
     if msg.get("type") == "close":
         break
-    if msg.get("type") == "prompt":
+    if script:
+        while script:
+            event = script.pop(0)
+            emit(event)
+            if event.get("type") in ("done", "ack", "error", "fatal"):
+                break
+    elif msg.get("type") == "prompt":
         for event in conf.get("turn", [{"type": "done"}]):
             emit(event)
     elif conf.get("ack") and ("id" in msg or msg.get("type") == "stop"):

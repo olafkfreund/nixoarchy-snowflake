@@ -4,6 +4,7 @@ may leave: computed receivers, consent.json, covered() and withdraw()."""
 import io
 import json
 import os
+import queue
 import re
 import stat
 import subprocess
@@ -606,6 +607,10 @@ class FakeProc:
         self.stdin, self.stdout, self.stderr = FakeIn(hold, when), iter(lines), iter(())
         self.nixi_agent, self.pid, self.returncode, self.dead = agent, 4194000, 0, False
         self.on_poll = None
+        self.q = queue.Queue()                   # what the bridge reader hands run_bridge (#253): the lines, then the end
+        for line in lines:
+            self.q.put(json.loads(line))
+        self.q.put(None)
 
     def poll(self):
         if self.on_poll:
@@ -1127,6 +1132,11 @@ class DirectWriteTest(_GateBase):
 
 class BridgeWriteTest(_GateBase):
     """run_bridge's own write and the bridge's live process, with fake processes."""
+
+    def setUp(self):
+        super().setUp()
+        # these fakes are live bridges whose stdout ends after their lines: the reader (#253) would retire them at that end
+        self.enterContext(mock.patch.object(self.server.Bridge, "_read"))
 
     def run_turn(self, proc, hold=None, images=None):
         """One run_bridge turn on another thread; `hold` stops it in location(), between its entry check and its send."""
