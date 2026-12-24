@@ -21,7 +21,7 @@ await send("Page.navigate", { url }); await sleep(4500);
 await ev("setInterval(()=>{ nextFidAt=1e15; },50); await post('/api/settings',{idle_mode:'off'}).then(r=>r.json()).then(j=>{info=j;}); if(window.setIdle) setIdle('full'); return 1");
 // the revoke is stubbed: window.__rev = {ok, calls}
 await ev(`window.__rev={ok:true,fail:false,calls:[]}; const f0=window.fetch.bind(window);
-  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); if(__rev.fail) return Promise.reject(new TypeError('Failed to fetch'));
+  window.fetch=(u,o)=>{ if(String(u).includes('/api/mirror/off')){ __rev.calls.push(String(u)); if(__rev.fail) return Promise.reject(new TypeError('Failed to fetch')); if(__rev.ok) window.__mir={owner:'off',watching:false};
       const r=__rev.ok?{ok:true,say:'Control is back with you.',failed:[]}:{ok:false,say:"I couldn't stop everything: ai-mirror. Press Super, Shift and Escape.",failed:['ai-mirror']};
       onEvent({t:'stop_all',...r}); return Promise.resolve(new Response(JSON.stringify({...r,forced:0}),{status:200})); } if(String(u).includes('/api/state')) return f0(u,o).then(async r=>{ const j=await r.json(); j.mirror=window.__mir; return new Response(JSON.stringify(j),{status:200}); });
     return f0(u,o); };
@@ -164,7 +164,7 @@ await run("tip: AM and #cue yield while a mirror mark shows, and return after", 
   return [c0,c1,c2,a0,a1,still,ptr,a2]`);
 
 // the server's state endpoint feeds the same function
-check(await ev("mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
+check(await ev("window.__mir=null; mirSet(null); await new Promise(r=>setTimeout(r,500)); return MIR.owner===null&&mirKind()===''&&opa(MX.mk)===0"), "no ai-mirror: nothing shows");
 check(await ev("mirSet({owner:'weird'}); return MIR.owner===null"), "an unknown owner shows nothing");
 
 check(exc.size === 0, "no page exceptions", [...exc].join(" ;; "));

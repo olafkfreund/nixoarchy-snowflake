@@ -6,6 +6,7 @@ import threading
 import urllib.request
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from test_speakable import REPO_ROOT, _ServerEnv
@@ -458,6 +459,178 @@ class QuipFilesTest(_ServerEnv):
             self.assertEqual(S.Quips.lines("done"), ["en done"])              # event missing in pl
             S.lang.active = "nb"
             self.assertEqual(S.Quips.lines("snow"), ["en snow"])              # no nb file at all
+
+
+class StateSnapshotTest(_ServerEnv):
+    """#255: state_info's language, lang_active and lang_status come from one published snapshot, read with no lock."""
+
+    def setUp(self):
+        s = self.server
+        saved = dict(s.CFG)
+        old = (s.lang.active, s.lang_status, s._stt, s._whisper, s._whisper_err)
+        self.addCleanup(lambda: (s.CFG.clear(), s.CFG.update(saved)))
+        self.addCleanup(lambda: (setattr(s.lang, "active", old[0]), setattr(s, "lang_status", old[1]), setattr(s, "_stt", old[2]),
+                                 setattr(s, "_whisper", old[3]), setattr(s, "_whisper_err", old[4])))
+        if hasattr(s, "_lang_snap"):
+            self.addCleanup(setattr, s, "_lang_snap", s._lang_snap)
+        for name, kw in (("projects", {"return_value": {}}),):
+            self.enterContext(mock.patch.object(s.quick, name, **kw))
+        self.enterContext(mock.patch.object(s.Updates, "status", return_value={}))
+        self.enterContext(mock.patch.object(s.BUS, "pub"))
+        s.CFG["language"] = "en"
+        s.lang.active = "en"
+        s.lang_status = ""
+        if hasattr(s, "_publish_lang"):
+            s._publish_lang()
+        self.threads = []
+
+    def capture(self, target, daemon=None):
+        t = threading.Thread(target=target, daemon=True, name="language switch")
+        self.threads.append(t)
+        return t
+
+    def switch(self, code, **kw):
+        with mock.patch.object(self.server, "threading", SimpleNamespace(Thread=self.capture)):
+            self.server.request_language(code, **kw)
+
+    def join_all(self):
+        for t in self.threads:
+            t.join(10)
+            self.assertFalse(t.is_alive(), f"{t.name} still running")
+
+    def assertWhole(self, reply):
+        lg, la, ls = reply["language"], reply["lang_active"], reply["lang_status"]
+        moving = "Switching" in ls or "downloading voice" in ls
+        error = bool(ls) and not moving and not ls.startswith("Loading speech model")
+        self.assertFalse(moving and lg == la, f"torn: {lg} {la} {ls!r}")
+        self.assertFalse(error and lg != la, f"torn: {lg} {la} {ls!r}")
+        self.assertEqual(reply["date_locale"], self.server.lang.LANGS[la]["date"])
+        self.assertEqual(reply["lines"], self.server.lang.lines(la))
+
+    def revert_stubs(self):
+        s = self.server
+        return [mock.patch.object(s, "tts_mode", return_value="piper"), mock.patch.object(s, "_gpu_ok", return_value=False),
+                mock.patch.object(s, "_load", return_value=object()), mock.patch.object(s, "lang_voice_name", return_value="pl_PL-test-voice"),
+                mock.patch.object(s, "fetch_voice_sync", return_value=(False, "download failed"))]
+
+    def test_a_failed_switch_never_shows_a_torn_reply(self):
+        s = self.server
+        self.assertFalse(s.voice_file("pl_PL-test-voice").exists())
+        reverted, go = threading.Event(), threading.Event()
+        real = s.save_config
+
+        def save(**kw):
+            real(**kw)
+            if kw.get("language") == "en" and threading.current_thread().name == "language switch":
+                reverted.set()
+                go.wait()
+        self.addCleanup(self.join_all)
+        self.addCleanup(go.set)
+        for p in self.revert_stubs() + [mock.patch.object(s, "save_config", save), mock.patch.dict(s.SHARED, clear=True)]:
+            self.enterContext(p)
+        s.save_config(language="pl")
+        self.switch("pl")
+        self.assertTrue(reverted.wait(10), "prepare never reached the revert")
+        out = {}
+        reader = threading.Thread(target=lambda: out.update(r=s.state_info()), daemon=True)
+        reader.start()
+        reader.join(10)
+        self.assertFalse(reader.is_alive(), "state_info waited for the switch")
+        self.assertWhole(out["r"])
+        self.assertEqual((out["r"]["language"], out["r"]["lang_active"], out["r"]["lang_status"]),
+                         ("pl", "en", "Switching to Polski: downloading voice…"))      # the last whole state before the revert
+        go.set()
+        self.join_all()
+        settled = s.state_info()
+        self.assertWhole(settled)
+        self.assertEqual((settled["language"], settled["lang_active"], settled["lang_status"]), ("en", "en", "download failed"))
+
+    def test_state_info_never_waits_for_the_switch_lock(self):
+        s = self.server
+        held, release = threading.Event(), threading.Event()
+
+        def hold():
+            with s._switch_lock:
+                held.set()
+                release.wait()
+        self.addCleanup(release.set)
+        threading.Thread(target=hold, daemon=True).start()
+        self.assertTrue(held.wait(5))
+        out = {}
+        reader = threading.Thread(target=lambda: out.update(r=s.state_info()), daemon=True)
+        reader.start()
+        reader.join(10)
+        self.assertFalse(reader.is_alive(), "state_info waited for _switch_lock")
+        self.assertIn("language", out["r"])
+
+    def test_every_published_snapshot_is_whole(self):
+        s = self.server
+        self.assertTrue(hasattr(s, "_publish_lang"), "no _publish_lang")
+        seen = []
+        real = s._publish_lang
+
+        def record():
+            real()
+            seen.append(s._lang_snap)
+        self.enterContext(mock.patch.object(s, "_publish_lang", record))
+        self.enterContext(mock.patch.dict(s.SHARED, clear=True))
+        ok = [mock.patch.object(s, "tts_mode", return_value="piper"), mock.patch.object(s, "_gpu_ok", return_value=False),
+              mock.patch.object(s, "_load", return_value=object()), mock.patch.object(s, "lang_voice_name", return_value=""),
+              mock.patch.object(s, "voice_ready_for", return_value=True)]
+        for p in ok:
+            self.enterContext(p)
+        s.save_config(language="pl")
+        self.switch("pl")                       # success
+        self.join_all()
+        self.switch("pl", force=True)           # the whisper_model case
+        self.join_all()
+        srv = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.enterContext(mock.patch.object(s.subprocess, "Popen"))
+
+        def post(path, body):
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}{path}", json.dumps(body).encode(),
+                                         headers={"X-Nixi-Token": s.TOKEN, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req) as r:
+                return json.load(r)
+        self.enterContext(mock.patch.object(s.Wake, "ensure"))             # the POST ends in Wake.ensure(): never a real wake loop
+        with mock.patch.object(s, "threading", SimpleNamespace(Thread=self.capture)):
+            self.assertWhole(post("/api/settings", {"language": "en"}))     # site 6, then the switch back
+        self.join_all()
+        s.lang_status = "download failed"                                    # a stale error before a shared reset (site 8)
+        with mock.patch.dict(s.SHARED, {"language": "pl"}):
+            post("/api/settings/reset", {"key": "language"})
+        for snap in seen:
+            self.assertWhole({"language": snap[0], "lang_active": snap[1], "lang_status": snap[2],
+                              "date_locale": s.lang.LANGS[snap[1]]["date"], "lines": s.lang.lines(snap[1])})
+        self.assertEqual(seen[-1], ("pl", "en", ""))
+        self.assertGreaterEqual(len(seen), 5)
+
+    def test_every_language_write_is_followed_by_a_publish(self):
+        import ast
+        tree = ast.parse((REPO_ROOT / "app" / "server.py").read_text(encoding="utf-8"))
+        missing = []
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            body = list(ast.walk(fn))
+            publishes = [n.lineno for n in body if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("_publish_lang", "_publish_lang_request")]
+            for n in body:
+                write = None
+                if isinstance(n, ast.Assign):
+                    for t in n.targets:
+                        if isinstance(t, ast.Name) and t.id == "lang_status" or \
+                           isinstance(t, ast.Attribute) and t.attr == "active" and getattr(t.value, "id", "") == "lang" or \
+                           isinstance(t, ast.Subscript) and getattr(t.value, "id", "") == "CFG" and getattr(t.slice, "value", None) == "language":
+                            write = n.lineno
+                elif isinstance(n, ast.Call) and getattr(n.func, "id", "") == "save_config" and \
+                        any(k.arg == "language" or k.arg is None for k in n.keywords):
+                    write = n.lineno
+                if write and not any(p > write for p in publishes):
+                    missing.append(f"{fn.name}:{write}")
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ import argparse
 import array
 import base64
 import collections
+import contextlib
 import contextvars
 import datetime
 import email.utils
@@ -5054,6 +5055,22 @@ _stt = None                         # (model, language, device); one immutable s
 _switch_lock = threading.RLock()
 sg = 0
 lang_status = ""
+
+
+def _publish_lang():
+    """(#255) Publish (language, active, status) as one tuple for state_info. Call it under _switch_lock, after the last write."""
+    global _lang_snap
+    _lang_snap = (lang.norm(CFG.get("language")), lang.active, lang_status)
+
+
+def _publish_lang_request():
+    """(#255) A saved language whose switch has not started: no old status (an error from an earlier switch) goes with it."""
+    global lang_status
+    lang_status = ""
+    _publish_lang()
+
+
+_publish_lang()
 _cpu_stt_ms = None
 
 
@@ -5671,12 +5688,14 @@ def request_language(code, force=False):
         if code == lang.active and not force:
             sg += 1
             lang_status = ""
+            _publish_lang()
             return
         sg += 1
         generation = sg
         changed = code != lang.active
         lang_status = (f"Loading speech model for {lang.LANGS[code]['name']}…" if force and not changed
                        else f"Switching to {lang.LANGS[code]['name']}…")
+        _publish_lang()
     if changed:
         BUS.pub(t="remind", text=lang_status)
 
@@ -5700,6 +5719,7 @@ def request_language(code, force=False):
                 with _switch_lock:
                     if generation == sg and not voice_file(name).exists():
                         lang_status = f"Switching to {lang.LANGS[code]['name']}: downloading voice…"
+                        _publish_lang()
                 ok, reason = fetch_voice_sync(name)
                 if not ok:
                     raise RuntimeError(reason)
@@ -5719,6 +5739,7 @@ def request_language(code, force=False):
                         restore_voice(code)
                         save_config(lang_good=code)
                 lang_status = ""
+                _publish_lang()
         except Exception as e:  # noqa: BLE001
             with _switch_lock:
                 if generation == sg:
@@ -5728,6 +5749,7 @@ def request_language(code, force=False):
                         else:
                             save_config(language=lang.active)
                     lang_status = str(e)[:200]
+                    _publish_lang()
 
     threading.Thread(target=prepare, daemon=True).start()
 
@@ -13139,8 +13161,9 @@ def voice_ready(v):
 
 
 def state_info():
+    lg, la, ls = _lang_snap              # (#255) one published snapshot, no lock: never torn, never waits
     evoices, eerr = eleven_voices()
-    wl = lang.LANGS[lang.active]["whisper"]
+    wl = lang.LANGS[la]["whisper"]
     evoices = sorted(evoices, key=lambda v: not any(str(c).lower().split("-")[0] == wl for c in v.get("languages") or []))   # (voices speaking the language first)
     eng = tts_engine(True)
     by_character = CFG.get("voice_by_character")
@@ -13195,7 +13218,7 @@ def state_info():
         "agent_voice_mute": CFG.get("agent_voice_mute") or [],
         "workout": CFG.get("workout") or [], "water_every": CFG.get("water_every") or 0,
         "quick_actions": CFG.get("quick_actions") or [], "memory_count": 0 if BRIDGED else len(mem_load()),
-        "language": lang.norm(CFG.get("language")), "lang_active": lang.active, "lang_status": lang_status, "date_locale": lang.LANGS[lang.active]["date"], "lines": lang.lines(),
+        "language": lg, "lang_active": la, "lang_status": ls, "date_locale": lang.LANGS[la]["date"], "lines": lang.lines(la),
         "mic_device": CFG.get("mic_device") or "", "whisper_model": CFG.get("whisper_model") or "auto",
         "can_shoot": any(shutil.which(t) for t in ("grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import")),
         "eye_color": CFG.get("eye_color") or "#3e5993", "eye_white": CFG.get("eye_white") or "#ffffff",
@@ -13655,7 +13678,7 @@ class Handler(BaseHTTPRequestHandler):
                 key = b.get("key") if isinstance(b, dict) else None
                 if not isinstance(key, str) or key not in SHARED:
                     return self._json({"error": "not a shared setting"}, 400)
-                with _config_lock:
+                with _switch_lock if key == "language" else contextlib.nullcontext(), _config_lock:   # (#255) language writers hold _switch_lock
                     try:
                         cur = json.loads(CONF_PATH.read_text(encoding="utf-8-sig"))
                     except (OSError, ValueError):
@@ -13677,6 +13700,8 @@ class Handler(BaseHTTPRequestHandler):
                     if key == "voice":
                         CFG["voice_by_lang"] = {**(SHARED.get("voice_by_lang") or {}), **(by_lang or {})} if isinstance(by_lang, dict) else dict(SHARED.get("voice_by_lang") or {})
                     CFG[key] = SHARED[key]
+                    if key == "language":
+                        _publish_lang_request()
                     if key == "notify_details" and SHARED[key] is False:
                         NImage.clear()
                     if key == "trust":
@@ -13884,6 +13909,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if tts_mode() in ("auto", "piper") and VOICES[upd["voice"]].get("piper"):
                                     fetch_voice(localize(VOICES[upd["voice"]], key=upd["voice"])["piper"])
                             save_config(**upd)
+                        if "language" in upd:
+                            _publish_lang_request()      # (#255) the saved language, before the switch starts
                         if mail_changed:
                             mail_reset()
                         if "phone_on" in upd and upd["phone_on"] != was_phone:
