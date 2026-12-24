@@ -7,6 +7,7 @@ Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, a
   turn          events emitted for each "prompt" (default [{"type": "done"}])
   ack           true: answer every message that has an "id" (and "stop") with {type:"ack", of, id, ok:true}
   ack_delay     {id: seconds} delay before that id's ack, each on its own thread (so acks can arrive out of order)
+  reply         {message type: event}: the event emitted when a message of that type is read (an ack, a fatal, ...)
   log           file each stdin line is appended to
   grandchild    file the pid of a child left running in our process group is written to
   read_stdin    false: never read stdin (the pipe fills up); default true
@@ -64,5 +65,7 @@ for line in sys.stdin:
     elif msg.get("type") == "prompt":
         for event in conf.get("turn", [{"type": "done"}]):
             emit(event)
+    elif msg.get("type") in conf.get("reply", {}):
+        emit(conf["reply"][msg["type"]])
     elif conf.get("ack") and ("id" in msg or msg.get("type") == "stop"):
         threading.Thread(target=ack, args=(msg,), daemon=True).start()

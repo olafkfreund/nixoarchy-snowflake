@@ -616,6 +616,22 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   `stdout`; it now also carries `q` (its lines, then `None`) because `run_bridge` reads `p.q`, and `BridgeWriteTest.setUp`
   patches `Bridge._read` because its fakes are live bridges whose `stdout` ends after one line, and the reader retires a bridge at
   that end. No assertion changed.
+- Step 2 (manager's miss): the step-2 commit c878c4d ran only the plan's listed check and broke `tests/test_desktop_agents.py`
+  and `tests/test_offer_mechanic.py` (the latter hung). Step 3 repairs both; from step 3 on, every step runs the files its
+  change touches, not only the listed check.
+- Step 3: both group kills (`Bridge.kill_group`, and `close()`'s fallback) send one `killpg` SIGKILL, per the A4 diff
+  review's F6 directive; `close()`'s fallback was SIGTERM then SIGKILL. `tests/test_desktop_agents.py` expects `-SIGKILL`.
+- Step 3: `tests/test_memory_bridge.py` and `tests/test_offer_mechanic.py` (not in `files:`) get changed expectations only:
+  their helpers now answer through `Bridge.ask_ack`. `send_bounded` and `STOP_ACK_TIMEOUT` stay for step 6.
+- Step 4: `tests/test_call.py` (not in `files:`), changed expectation only: the SSE connect list gains `grants` after `mirror`
+  (decision (g)'s re-emit).
+- Step 4: `Grants.answer` and `close_cards` land in step 4, not step 5: they are in decision (g) and step 4's tests (answer
+  while `BRIDGE.lock` is held; `gone` closing cards) need them. Step 5 adds only the route and its tests.
+- Step 4: `Grants.on_end` pops a card only when it belongs to the ending process, and `Grants.gone` closes only the gone
+  process's cards (`close_cards(proc=p)`), so a retired bridge cannot close a newer bridge's card with the same id. Same
+  effect as the plan's wording while one bridge runs.
+- Step 4: "a raising `Grants.gone` does not stop the sentinel" has no separate test: `BRIDGE_GONE` holds the bound method, and
+  step 2's `test_raising_gone_callback_does_not_stop_the_sentinel` covers any raising callback.
 
 ## Evidence
 
@@ -627,6 +643,11 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 2 red: the same test_grant_reader.py against c2ffc1e's app/server.py → FAILED (errors=12): no reader, no `p.caps`, no `close(only=)`
 - 2: tests/fixtures/old_bridge_transcript.jsonl (6 lines; no path, id, token or user text)
 - 1: GRANT_ANSWERS matches A4's stdin handler on feat/251-grant-broker (bridge/bridge.js, committed a98437c): string id, answer "allow" or "deny"; no contract request needed
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py test_desktop_agents.py test_bridge.py test_memory_bridge.py test_offer_mechanic.py test_steer_bridge.py test_consent.py` → 7/7 files passed (run with step 4 in the same tree)
+- 3 red: test_grant_reader.py against c878c4d's app/server.py (step 3's AckTest only) → FAILED (errors=18): no `ACK_TIMEOUT`, `ask_ack` or `kill_group`
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py test_desktop_agents.py test_bridge.py test_memory_bridge.py test_offer_mechanic.py test_steer_bridge.py test_consent.py test_call.py test_meeting_quiet.py` → 9/9 files passed (test_grant_reader run=50)
+- 4 red: the same test_grant_reader.py against c878c4d's app/server.py, in a scratch copy → FAILED (errors=33), 0/1 files passed
+- 4 red: `Grants._live` without the caps check (scratch copy) → FAILED (failures=1), test_old_bridge_opens_no_card
 
 ## Review triage
 
