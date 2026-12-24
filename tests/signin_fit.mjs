@@ -87,7 +87,7 @@ check((await calls()).length === 0, "an untrusted click on Not now posts nothing
 // 4. signin_lent (a second signin event with phase lent) turns it: Done and Put it away
 await card({ phase: "lent" }); await sleep(200);
 await run("lent: Done and Put it away; the same card, redrawn", `return [pendingAppr&&pendingAppr.id==='s1'&&pendingAppr.phase==='lent', ${vis(["saway", "sdone"])},
-  $('#apQ').textContent==='Sign in, then click Done', $('#apHint').textContent==='Nixi does not see what you type', apprQ.length===0]`);
+  $('#apQ').textContent==='Sign in, then click Done', $('#apHint').textContent==='Nixi does not see your password or codes', apprQ.length===0]`);
 await mouse(B("sdone")); await sleep(300);
 { const c = await calls(); check(c.length === 1 && c[0].path === "signin" && c[0].body.action === "done" && !!c[0].click, "Done posts done", JSON.stringify(c)); }
 await mouse(B("saway")); await sleep(300);
@@ -106,10 +106,10 @@ check(await ev("return apprQ.length===0&&sgItems().length===1"), "a replay of th
 // 6. the mark: waiting words, the order screen > signin > agentdesk > pending > watch, flat and steady
 await reset();
 await run("mirKind order and words", `
-  const k=(o,g,s)=>{ MIR={owner:o.owner??null,watching:!!o.watching}; Object.assign(GR,{agentDesktop:false,foreground:false,pending:null,cards:0},g); SG.on=s; return mirKind(); };
+  const k=(o,g,s)=>{ MIR={owner:o.owner??null,watching:!!o.watching}; Object.assign(GR,{agentDesktop:false,foreground:false,pending:null,cards:0},g); if(s) grantHeld.set('z',{id:'z',signin:true}); else grantHeld.delete('z'); return mirKind(); };
   const r=[k({owner:'agent'},{},true)==='screen', k({},{foreground:true},true)==='screen', k({},{agentDesktop:true,pending:'foreground'},true)==='signin',
     k({owner:'pending'},{cards:1},true)==='signin', k({owner:'off',watching:true},{},true)==='signin', k({},{agentDesktop:true},false)==='agentdesk', k({},{},false)===''];
-  SG.on=false; mirSet({owner:'off',watching:false}); return [...r, MIR_TXT.signin==='An agent is waiting for you to sign in']`);
+  grantHeld.delete('z'); mirSet({owner:'off',watching:false}); return [...r, MIR_TXT.signin==='An agent is waiting for you to sign in']`);
 await card({ id: "m1" }); await armed();
 await run("the sign-in mark: words, amber ring and dot, steady, amber pill class, clickable", `
   await new Promise(r=>setTimeout(r,900)); const rs=[]; for(let i=0;i<8;i++){ rs.push(MX.ring.getAttribute('r')+'/'+MX.ring.getAttribute('opacity')); await new Promise(z=>setTimeout(z,90)); }
@@ -143,9 +143,28 @@ await ev("onEvent({t:'signin_end',id:'q2',outcome:'stopped'}); return 1"); await
 check(await ev("return !pendingAppr&&!grantHeld.has('q2')&&!SG.on"), "a held card whose sign-in ends is dropped and never appears");
 await reset(); await ev("hiddenNow=true; return 1"); await card({ id: "w1" }); await sleep(300);
 check(await ev("return pendingAppr&&pendingAppr.id==='w1'&&__native.includes('show')"), "a card that is not held raises a hidden window");
+await reset(); await ev("hiddenNow=true; SIT.meeting=true; return 1"); await card({ id: "w2" }); await sleep(600);
+check(await ev("return !pendingAppr&&grantHeld.has('w2')&&!__native.includes('show')"), "hidden and in a meeting: the card is held, nothing raised");
+await ev("SIT.meeting=false; return 1");
+check(await waitFor("pendingAppr&&pendingAppr.id==='w2'&&__native.includes('show')", 2000), "the hold ends while hidden: the sign-in card shows and raises the window");
+await reset(); await ev("hiddenNow=true; SIT.meeting=true; onEvent({t:'grant',id:'gw',scope:'foreground',agent:'Codex',life:'task',allow:true}); return 1"); await sleep(300);
+await ev("SIT.meeting=false; return 1"); await sleep(900);
+check(await ev("return grantHeld.has('gw')&&!__native.includes('show')"), "a held grant card still waits while hidden");
+
+// a turn's stream ends: the sign-in card and its mark stay together (only Nixi's own cards go with the turn)
+await reset(); await card({ id: "t1" }); await armed();
+await ev(`const f1=window.fetch; window.fetch=(u,o)=>String(u).includes('/api/ask')?Promise.resolve(new Response('data: {"t":"done"}\\n\\n',{status:200})):f1(u,o);
+  try{ await send('hello there'); } finally { window.fetch=f1; } return 1`); await sleep(300);
+check(await ev("return pendingAppr&&pendingAppr.id==='t1'&&apEl.classList.contains('on')&&SG.on&&mirKind()==='signin'"), "the end of a turn leaves the sign-in card and its mark");
+await ev("signinEnd(null); return 1");
+check(await ev("return !SG.on&&mirKind()===''"), "the mark follows the card, not a flag");
+await reset(); await card({ id: "t2" }); await armed(); await ev("__sg.reply={ok:false,gone:true}; return 1"); await mouse(B("sgo")); await sleep(300); await calls();
+check(await ev("return !pendingAppr&&!SG.on&&mirKind()===''"), "a gone reply clears the card and the mark together");
 
 // 9. the menu: show / put away the agent desktop, only with deskhand; the mirror entry during a sign-in
 await reset();
+await ev(`const f2=window.fetch; window.fetch=async (u,o)=>{ const r=await f2(u,o); if(!String(u).includes('/api/state')) return r;   // (a refresh keeps the test's deskhand and deskshown)
+  const j=await r.json(); return Response.json({...j,deskhand:info.deskhand,deskshown:info.deskshown}); }; return 1`);
 const entry = `document.querySelector('#menu .mb[data-a="desk"]')`;
 await run("deskhand false: no menu entry", `info.deskhand=false; menu(true); await new Promise(r=>setTimeout(r,200)); const off=${entry}.classList.contains('off'); menu(false); return [off]`);
 await run("deskhand true: show the agent desktop; desk_state shown: put the agent desktop away; never 'hide it'", `

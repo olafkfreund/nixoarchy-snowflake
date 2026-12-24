@@ -2755,7 +2755,7 @@ const val=(v,i)=>Array.isArray(v)?v[i]:v;
 let MIR={owner:null,watching:false}, mirV=0, mirLast='', ctlLast='';
 const GR={agentDesktop:false,foreground:false,pending:null,cards:0};   // #253: the grants Nixi brokers (the server's grants event and the grant cards)     // ai-mirror (#145): who holds the desktop; mirV = how visible the mark is
 const MX={mk:$('#mirMk'),ring:$('#mmRing'),ptr:$('#mmPtr'),dot:$('#mmDot'),eye:$('#mmEye'),hov:$('#mirHov'),ttl:$('#mirMk title')};
-const SG={on:false};   // #195: a sign-in card is open (set by its signin event, cleared by signin_end and stop_all)
+const SG={get on(){ return sgItems().length>0; }};   // #195: a sign-in card is open, shown, queued or held: read from the cards, never a flag of its own
 const mirScreen=()=>MIR.owner==='agent'||GR.foreground;
 const mirKind=()=>mirScreen()?'screen':SG.on?'signin':GR.agentDesktop?'agentdesk':(MIR.owner==='pending'||GR.pending||GR.cards)?'pending':MIR.owner==='off'&&MIR.watching?'watch':'';
 const MIR_TXT={screen:"An agent is controlling your screen through Nixi's tools: click to stop",agentdesk:'An agent is working in its own desktop',pending:'An agent is asking to use the desktop',signin:'An agent is waiting for you to sign in',watch:'ai-mirror read your screen recently'};
@@ -5031,17 +5031,17 @@ function grantEvent(ev){ if(typeof ev.id!=='string'||grantIds().has(ev.id)) retu
     allow:ev.allow!==false&&(ev.scope==='agent-desktop'||ev.scope==='foreground')};   // the name is who, never agent: a.agent means an agent's own card
   if(ev.quiet||quietNow()||hiddenNow) grantHeld.set(a.id,a); else { restore(20000,true); queueApproval(a); }
   grSet(); }
-function grantPump(){ if(!grantHeld.size||quietNow()||hiddenNow) return;
-  const q=[...grantHeld.values()]; grantHeld.clear(); restore(20000,true); for(const a of q) queueApproval(a); grSet(); }
+function grantPump(){ if(!grantHeld.size||quietNow()) return;
+  const q=[...grantHeld.values()].filter(a=>!hiddenNow||a.signin); if(!q.length) return;   // (hidden: grant cards wait; a sign-in card raises the window, nextApproval)
+  for(const a of q) grantHeld.delete(a.id); restore(20000,true); for(const a of q) queueApproval(a); grSet(); }
 function grantsStopped(ev){ for(const id of grantIds()){ grantHeld.delete(id); approvalGone(id); } grSet();
   if(ev.ok===true){ mirSet({owner:'off',watching:MIR.watching}); poke('happy',2000); say(pageLine('page.control_back','Control is back with you.')); }
   else{ poke('sad',1800); capShow(); himSet(String(ev.say||"I couldn't stop everything. Press Super, Shift and Escape.").slice(0,300),true); } }
 // #195: an agent asks the owner to sign in. A click-only card, never spoken and never the microphone; held as grant cards
 // are (grantHeld). Every field is page or model text: written with textContent only.
-const sgItems=()=>[...(pendingAppr&&pendingAppr.signin?[pendingAppr]:[]),...apprQ.filter(x=>x.signin),...[...grantHeld.values()].filter(x=>x.signin)];
+function sgItems(){ return [...(pendingAppr&&pendingAppr.signin?[pendingAppr]:[]),...apprQ.filter(x=>x.signin),...[...grantHeld.values()].filter(x=>x.signin)]; }
 function signinEvent(ev){ if(typeof ev.id!=='string') return;
   const phase=ev.phase==='lent'?'lent':'ask', old=sgItems().find(x=>x.id===ev.id);
-  SG.on=true;
   if(old){ old.phase=phase; if(old===pendingAppr) drawSignin(old); mirPaint(); return; }   // (signin_lent, or a reconnect's replay)
   for(const x of sgItems()) signinGone(x.id);     // (one sign-in at a time)
   const a={id:ev.id,signin:true,phase,tool:'signin',confirm:'click',always:false,say:'',
@@ -5049,14 +5049,14 @@ function signinEvent(ev){ if(typeof ev.id!=='string') return;
     host:typeof ev.host==='string'&&/^[a-z0-9.-]{1,80}$/.test(ev.host)?ev.host:'unknown'};
   if(ev.quiet||quietNow()) grantHeld.set(a.id,a); else { restore(20000,true); queueApproval(a); }   // (not held: nextApproval raises a hidden window)
   mirPaint(); ctlEdge(); }
-function signinGone(id){ grantHeld.delete(id); approvalGone(id); }
+function signinGone(id){ grantHeld.delete(id); approvalGone(id); mirPaint(); }
 function signinEnd(ev){ for(const x of sgItems()) if(!ev||x.id===ev.id) signinGone(x.id);
-  if(!sgItems().length) SG.on=false; grSet(); }
+  grSet(); }
 function drawSignin(a){ const lent=a.phase==='lent';
   for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(lent?['saway','sdone']:['snot','sgo']).includes(b.dataset.ans);
   $('#apQ').textContent=lent?'Sign in, then click Done':'Please sign in';
   $('#apWho').textContent=a.app+': '+a.title; $('#apCmd').textContent='Site: '+a.host+(a.reason?'\n'+a.reason:'');
-  $('#apTerm').hidden=true; $('#apHint').textContent=lent?'Nixi does not see what you type':'click Show me or Not now'; fitCard(); }
+  $('#apTerm').hidden=true; $('#apHint').textContent=lent?'Nixi does not see your password or codes':'click Show me or Not now'; fitCard(); }
 async function signinAnswer(a,ans,trusted,viaPointer){
   const act={sgo:'go',snot:'notnow',sdone:'done',saway:'away'}[ans]; if(!act||a.sent) return;   // yes, no, keys and voice never answer it
   if(trusted!==true||(act==='go'&&viaPointer!==true)){ tick(act==='go'?'Show me needs a click':'That needs a click',true); return; }
@@ -5509,8 +5509,8 @@ async function send(text,opts={}){
     if(m&&[...m.values()].some(s=>s.resp&&!s.answered)) tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it.")); }
   camLooking=false; camTag(); screenTag(false);
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
-  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
-  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant){ pendingAppr=null; nextApproval(); }
+  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant&&!apprQ[i].signin) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
+  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant&&!pendingAppr.signin){ pendingAppr=null; nextApproval(); }
   if(declined){ sfx('pop'); poke('sad',1100); return; }
   if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing

@@ -38,6 +38,14 @@ class SigninSource(unittest.TestCase):
         for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment"):
             self.assertNotIn(bad, code)
 
+    def test_the_lent_hint_claims_only_passwords_and_codes(self):
+        src = PAGE.read_text()
+        self.assertIn("Nixi does not see your password or codes", _signin_code())
+        self.assertNotIn("does not see what you type", src.lower())     # (the check can read ordinary field text, 1ab48c6)
+
+    def test_the_mark_reads_the_cards_not_a_flag(self):
+        self.assertNotRegex(PAGE.read_text(), r"SG\.on\s*=[^=]")
+
     def test_no_filter_or_animation_for_the_sign_in_mark(self):
         src = PAGE.read_text()
         css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", src, re.S))
