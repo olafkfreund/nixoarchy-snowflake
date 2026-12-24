@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
+import test_stop_all as stop_tests                     # (a module, so its test classes are not collected here)
 from test_grant_reader import ABSENT, FakeBridgeTest   # a real fake bridge behind a fresh Bridge, temp HOME and runtime
 from test_speakable import _ServerEnv
 
@@ -704,7 +705,7 @@ class CardTest(SigninFakeBridgeTest):
                 self.held.return_value = why
                 with mock.patch.object(s.Wake, "asleep", asleep):
                     p = self.start5(idle=[self.req(id=f"h{want}")])
-                    [ev] = self.events(until=bool)
+                    [ev] = [e for e in self.events(until=lambda o: o[-1]["t"] == "signin") if e["t"] == "signin"]   # (a bridge's exit ends its card)
                 self.assertEqual((ev["quiet"], ev["hold"]), (True, want))
                 self.bridge.close()
         self.say.assert_not_called()
@@ -734,3 +735,165 @@ class CardTest(SigninFakeBridgeTest):
         for marker in ("MARK", "markhost"):
             self.assertNotIn(marker, err.getvalue())
         self.say.assert_not_called()
+
+
+class FlagTest(stop_tests.StopBase):
+    """Step 5: the mark's flag, Stop, parts.desk and the bridge's exit."""
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        s.SIGNIN.__init__()
+        self.addCleanup(s.SIGNIN.__init__)
+
+    def a5(self, parts=None, **conf):
+        parts = {**stop_tests.PARTS, "desk": True} if parts is None else parts
+        return self.start(grants=True, ready={"signin": True}, ack=True, log=str(self.log),
+                          ack_fields={"stop": {"parts": parts, "forced": 0}}, **conf)
+
+    def until(self, cond, limit=1.0):
+        """Seconds until cond() is true; fails past `limit` (the plan's 1 s bound)."""
+        t0 = time.monotonic()
+        while not cond():
+            self.assertLess(time.monotonic() - t0, limit, "not within the bound")
+            time.sleep(0.005)
+        return time.monotonic() - t0
+
+    def ends(self):
+        return [e for e in self.drain() if e.get("t") == "signin_end"]
+
+    def drain(self):
+        import queue
+        out = []
+        while True:
+            try:
+                out.append(self.q.get(timeout=0.2))
+            except queue.Empty:
+                return out
+
+    def test_flag_set_and_cleared_by_end_within_a_second(self):
+        s = self.server
+        p = self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        self.assertIs(s.state_info()["signin"], True)
+        s.SIGNIN.on_end(p, B2C["signin_end"])
+        self.until(lambda: not s.SIGNIN.waiting())
+        self.assertIs(s.state_info()["signin"], False)
+
+    def test_bridge_exit_clears_within_a_second_and_says_super_u(self):
+        s = self.server
+        p = self.a5(idle=[B2C["desk_state"], B2C["signin_request"]])
+        self.until(lambda: s.SIGNIN.waiting() and s.SIGNIN.shown)
+        self.drain()
+        os.kill(p.pid, 9)
+        self.until(lambda: not s.SIGNIN.waiting())
+        evs = self.drain()
+        self.assertIn({"t": "signin_end", "id": "s1", "outcome": "the Nixi bridge stopped"}, evs)
+        self.assertIn({"t": "note", "text": "The agent desktop may still be on your screen: press Super+U."}, evs)
+
+    def test_exit_with_the_desktop_away_says_no_super_u(self):
+        s = self.server
+        p = self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        os.kill(p.pid, 9)
+        self.until(lambda: not s.SIGNIN.waiting())
+        self.assertNotIn("note", [e["t"] for e in self.drain()])
+
+    def test_fatal_clears_within_a_second(self):
+        s = self.server
+        p = self.a5(idle=[B2C["signin_request"]], on={"x_go": [{"type": "fatal", "message": "boom"}]})
+        self.until(s.SIGNIN.waiting)
+        s.BRIDGE.send({"type": "x_go"})
+        self.until(lambda: not s.SIGNIN.waiting())
+        self.assertIn("the Nixi bridge stopped", [e["outcome"] for e in self.ends()])
+
+    def test_grants_events_leave_the_flag_alone(self):
+        s = self.server
+        p = self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        self.drain()
+        for o in ({"type": "grants", "agentDesktop": False, "foreground": False, "pending": None},
+                  {"type": "grants", "agentDesktop": True, "foreground": False, "pending": None},
+                  {"type": "grants", "agentDesktop": False, "foreground": False, "pending": None}):
+            s.BRIDGE_EVENTS["grants"](p, o)
+        self.assertTrue(s.SIGNIN.waiting())
+        self.assertEqual([e for e in self.drain() if e["t"].startswith("signin")], [])
+
+    def test_stop_all_closes_the_card_before_the_bridge_answers(self):
+        s = self.server
+        self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        seen, real = [], s.BRIDGE.ask_ack
+
+        def ask(p, of, msg, **kw):
+            seen.append((of, s.SIGNIN.waiting(), [e for e in self.drain() if e["t"] == "signin_end"]))
+            return real(p, of, msg, **kw)
+        with mock.patch.object(s.BRIDGE, "ask_ack", ask):
+            r = s.stop_all(announce=False)
+        self.assertEqual(r["ok"], True)
+        [(of, waiting, ends)] = seen
+        self.assertEqual((of, waiting), ("stop", False))
+        self.assertEqual(ends, [{"t": "signin_end", "id": "s1", "outcome": "stopped"}])
+        s.SIGNIN.on_request(s.BRIDGE.proc, B2C["signin_request"])           # a late request for the stopped card
+        s.SIGNIN.on_lent(s.BRIDGE.proc, B2C["signin_lent"])
+        self.assertFalse(s.SIGNIN.waiting())
+        self.assertEqual([e for e in self.drain() if e["t"] == "signin"], [])
+
+    def test_stop_hook_runs_even_with_no_bridge(self):
+        s = self.server
+        s.SIGNIN.card = {"id": "s1", "phase": "lent", "proc": None, "app": "", "title": "", "host": "unknown", "reason": ""}
+        s.stop_all(announce=False)
+        self.assertFalse(s.SIGNIN.waiting())
+
+    def test_parts_desk_is_required_when_the_bridge_said_signin(self):
+        s, word = self.server, self.server.STOP_WORDS["desk"]
+        self.assertEqual(word, "the agent's desktop window")
+        for parts, want in (({**stop_tests.PARTS, "desk": True}, []), ({**stop_tests.PARTS, "desk": False}, [word]),
+                            (dict(stop_tests.PARTS), [word]), ({**stop_tests.PARTS, "desk": "yes"}, [word])):
+            for shown in (False, True):
+                with self.subTest(parts=parts, shown=shown):
+                    self.a5(parts=parts, idle=[B2C["desk_state"]] if shown else [])
+                    self.assertEqual(s.stop_all(announce=False)["failed"], want)
+                    self.bridge.close()
+
+    def test_missing_desk_is_fine_without_signin(self):
+        s = self.server
+        self.start(grants=True, ack=True, log=str(self.log), ack_fields={"stop": {"parts": stop_tests.PARTS, "forced": 0}})
+        self.assertEqual(s.stop_all(announce=False)["failed"], [])
+        self.assertEqual(s.stop_failed({"parts": {**stop_tests.PARTS, "desk": False}}, s.BRIDGE.proc), [s.STOP_WORDS["desk"]])
+
+    def test_one_caller_of_the_bridge_stop_message(self):
+        src = Path(self.server.__file__).read_text()
+        self.assertEqual(src.count('"type": "stop"'), 1)
+        start = src.index("def stop_all(")
+        self.assertTrue(start < src.index('"type": "stop"') < src.index("\ndef ", start + 1))
+
+    def test_a_retired_bridge_gone_leaves_the_newer_card(self):
+        s = self.server
+        a = self.a5()
+        with self.bridge.lock:
+            self.bridge.proc = None
+        b = self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        self.drain()
+        s.SIGNIN.gone(a)
+        self.assertTrue(s.SIGNIN.waiting())
+        self.assertEqual(self.ends(), [])
+        s.SIGNIN.gone(b)
+        self.assertFalse(s.SIGNIN.waiting())
+        self.assertEqual(self.ends(), [{"t": "signin_end", "id": "s1", "outcome": "the Nixi bridge stopped"}])
+
+    def test_reconnect_replays_the_card_in_its_phase(self):
+        s = self.server
+        p = self.a5(idle=[B2C["signin_request"]])
+        self.until(s.SIGNIN.waiting)
+        self.assertEqual([e["phase"] for e in s.SIGNIN.card_events()], ["ask"])
+        s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        [ev] = s.SIGNIN.card_events()
+        self.assertEqual((ev["t"], ev["id"], ev["phase"], ev["host"]), ("signin", "s1", "lent", "accounts.example.com"))
+        with mock.patch.object(s, "held_reason", return_value="meeting"):
+            self.assertEqual(s.SIGNIN.card_events()[0]["hold"], "meeting")
+        src = Path(s.__file__).read_text()
+        self.assertIn("for ev in SIGNIN.card_events():", src)
+        s.SIGNIN.on_end(p, B2C["signin_end"])
+        self.assertEqual(s.SIGNIN.card_events(), [])

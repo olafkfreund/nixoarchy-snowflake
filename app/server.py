@@ -1637,7 +1637,28 @@ class Signin:
         with self.lock:                        # the check and the publish are one step: nothing after its signin_end
             c = self.card
             if c is not None and c["id"] == sid:
-                BUS.pub(t="signin", **{k: c[k] for k in ("id", "phase", "app", "title", "host", "reason")}, **hold)
+                BUS.pub(**self._event(c, hold))
+
+    @staticmethod
+    def _event(c, hold):
+        return dict(t="signin", **{k: c[k] for k in ("id", "phase", "app", "title", "host", "reason")}, **hold)
+
+    def card_events(self):
+        """The open card, in its current phase, for a page that (re)connects; the hold is evaluated now."""
+        with self.lock:
+            c = dict(self.card) if self.card is not None else None
+        return [self._event(c, card_hold())] if c else []
+
+    def waiting(self):
+        """The mark's flag: a sign-in is open. Set by signin_request; cleared by its signin_end, Stop, a bridge exit or a fatal."""
+        with self.lock:
+            return self.card is not None
+
+    def stop(self):
+        """A STOP_HOOKS entry: close the card and clear the flag at once, without waiting for the bridge."""
+        with self.lock:
+            if self.card is not None:
+                self._end(self.card["id"], "stopped")
 
     def _end(self, sid, outcome):
         """Under self.lock: close `sid` and tell the page."""
@@ -1672,9 +1693,11 @@ class Signin:
         with self.lock:
             if self.owner is not p:
                 return
-            self.owner, self.shown = None, False
+            shown, self.owner, self.shown = self.shown, None, False
             if self.card is not None and self.card["proc"] is p:
-                self.card = None
+                self._end(self.card["id"], "the Nixi bridge stopped")      # (companion-only: the bridge is gone)
+        if shown:                              # no ack will ever come: say what the owner can do
+            BUS.pub(t="note", text="The agent desktop may still be on your screen: press Super+U.")
 
     def close(self, sid, outcome):
         """Close the open request `sid` on the companion's side (a refused signin_go)."""
@@ -8815,8 +8838,8 @@ BRIDGE_EVENTS = {                                        # bridge event type -> 
 BRIDGE_GONE = [GRANTS.gone, SIGNIN.gone]                 # fn(p), once per bridge process when it is gone
 ACK_TIMEOUT = 10                                         # seconds Bridge.ask_ack waits (a queue timeout: tests patch this)
 STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack
-STOP_HOOKS = []                                          # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
-PARTS_REQUIRED = {}                                      # stop part name -> fn(p): when true, that part fails unless exactly True
+STOP_HOOKS = [SIGNIN.stop]                               # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
+PARTS_REQUIRED = {"desk": lambda p: p.caps.get("signin") is True}   # stop part name -> fn(p): when true, that part fails unless exactly True (#195: desk, fail closed)
 STEER_LOCK = threading.Lock()
 
 
@@ -13377,6 +13400,7 @@ def state_info():
         "deskhand": (hand := BRIDGED and p is not None and p.poll() is None
                      and p.caps.get("grants") is True and p.caps.get("signin") is True),           # (#195, the same read)
         "deskshown": hand and SIGNIN.shown_by(p),
+        "signin": SIGNIN.waiting(),                                                              # the mark's flag (#195)
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
@@ -14587,6 +14611,8 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="mirror", **Mirror.snapshot())
             emit(t="grants", **GRANTS.snapshot())
             for ev in GRANTS.card_events():                  # (a reload still sees an open grant card)
+                emit(**ev)
+            for ev in SIGNIN.card_events():                  # (... and an open sign-in card, in its phase: #195)
                 emit(**ev)
             current = Call.current_event()
             emit(**(current or {"t": "call", "phase": "gone"}))   # (a reconnect also drops a handset whose call ended meanwhile)
