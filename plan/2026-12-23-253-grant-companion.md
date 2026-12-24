@@ -717,6 +717,10 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 9 red: test_grant_fit.py and test_mirror_fit.py against aa426c1's index.html (scratch copy) → both FAILED: no Stop button (TypeError reading textContent of null); "pending: mark drawn inside the window" and "agent: mark drawn inside the window" fail
 - 10: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_mirror_fit.py test_offer_mechanic_fit.py test_offer_mechanic.py` → 4/4 files passed
 - 10 red: test_grant_fit.py against b7d561a's index.html (scratch copy) → FAILED (failures=1): test_trust_text, "'a later' unexpectedly found"
+- 11: `nix develop .#ci -c python3 -B .github/ci/run_tests.py` at 31d5467 → 151/154 files passed, no new skip-list entries; the three failures are TIMEOUT 300 s in test_accessories_fit.py, test_character_fit.py and test_new_character_fit.py
+- 11: the same three files on the branch base fe8c36e (`git archive`, scratch copy) → 0/3 files passed, the same TIMEOUT 300 s: they predate this work
+- 11: `NIXI_SRC=<nixi-nixarchy checkout at 8c120ed, the pre-A4 bridge> nix develop .#ci -c python3 -B .github/ci/run_tests.py test_bridge.py` → 1/1 files passed (run=4, skips=0)
+- 11: review fixes: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_all.py test_grant_route.py test_grant_reader.py test_window_cancel.py` → 4/4 files passed; the new F1, F2 and F3 tests against cad9be0's app/server.py (scratch copy) → FAILED, 0/2 files passed
 
 ## Review triage
 
@@ -759,3 +763,12 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - claude-plan r2 F14 (L9) `state_info` reads `BRIDGE.proc` twice => fixed (2b5a08d): one local `p`, decision (g)
 - claude-plan r2 F15 (L10) `Mirror.revoke` line => fixed (2b5a08d): `server.py:916` (checked)
 - claude-plan r2 F16 (L11) old-bridge transcript fixture could leak => fixed (2b5a08d): synthetic prompt, temp HOME, reviewed and scrubbed before commit, step 2
+- codex-diff r1: not obtained (codex quota exhausted, run 8da970a7 quota_exhausted, 2026-12-24; a fresh Opus reviewer stood in)
+- claude-diff r1: 7 findings
+- claude-diff r1 F1 ask_ack returns None at once for a bridge gone by a fatal but still live, so Stop says control is back while its group lives; its later grant events are stored => fixed (31d5467)
+- claude-diff r1 F2 stop_all skips a bridge whose leader is dead but not retired, leaving a grandchild acting => fixed (31d5467)
+- claude-diff r1 F3 the server forwards Allow for an unknown scope; only the page hides the button => fixed (31d5467)
+- claude-diff r1 F4 step 11's whole-suite run and the NIXI_SRC cases are missing from Evidence => fixed (EVIDENCE_SHA)
+- claude-diff r1 F5 no tests for a fatal in place of the stop ack, a Stop after a fatal, or a dead leader with a live grandchild => fixed (31d5467)
+- claude-diff r1 F6 a turn started between stop_proc(cancel=False) and the bridge acting on stop is cancelled and may end as an empty result => rejected: decision (i) keeps stop_all off ST.lock on purpose; run_bridge drains stale lines before each prompt, and a turn begun inside Stop's 3 s ack window being stopped is what Stop means; unverified by the reviewer
+- claude-diff r1 F7 the window's stop posts the token to self.url's host, not the 127.0.0.1 origin the token code pins => fixed (31d5467)
