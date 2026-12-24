@@ -267,16 +267,17 @@ class HttpTest(SigninFakeBridgeTest):
         self.enterContext(mock.patch.object(s.Wake, "asleep", False))
         self.enterContext(mock.patch.object(s, "stages_on", return_value=False))
         self.enterContext(mock.patch.object(s.Speaker, "say"))
+        self.enterContext(mock.patch.dict(s.CLICK, claimed=False, spoiled=False))   # one click key per server: claimed by key()
         self.http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
         self.log = self.dir / "stdin.log"
 
-    def post(self, path, body, click=None):
+    def post(self, path, body, click=None, token=None):
         import urllib.error
         import urllib.request
-        headers = {"Content-Type": "application/json", "X-Nixi-Token": self.server.TOKEN}
+        headers = {"Content-Type": "application/json", "X-Nixi-Token": self.server.TOKEN if token is None else token}
         if click is not None:
             headers["X-Nixi-Click"] = click
         req = urllib.request.Request(f"http://127.0.0.1:{self.http.server_port}{path}", data=json.dumps(body).encode(), headers=headers)
@@ -285,6 +286,13 @@ class HttpTest(SigninFakeBridgeTest):
                 return r.status, json.loads(r.read())
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
+
+    def key(self):
+        if not hasattr(self, "_key"):
+            code, body = self.post("/api/click-key", {})
+            self.assertEqual(code, 200)
+            self._key = body["key"]
+        return self._key
 
     def quick(self, text):
         code, body = self.post("/api/quick", {"text": text})
@@ -418,3 +426,147 @@ class PhraseTest(HttpTest):
         for o, say in ((None, "The nixi bridge stopped before it confirmed that."), ({"type": "fatal", "message": "x" * 300}, "x" * 200)):
             with mock.patch.object(self.server.BRIDGE, "ask_ack", return_value=o):
                 self.assertEqual(self.quick("show me the agent desktop")["say"], say)
+
+
+class RouteTest(HttpTest):
+    def desk(self, action, click=True, **kw):
+        return self.post("/api/desk", {"action": action}, click=self.key() if click is True else click, **kw)
+
+    def signin(self, action, sid="s1", click=True):
+        return self.post("/api/signin", {"id": sid, "action": action}, click=self.key() if click is True else click)
+
+    def test_desk_sends_show_and_hide_with_no_grant_and_no_turn(self):
+        s = self.server
+        q = self.bus()
+        self.bridge5()
+        self.assertEqual(self.desk("show"), (200, {"ok": True, "say": "Here's the agent desktop.", "mood": "happy"}))
+        self.assertEqual(self.desk("hide")[1]["ok"], True)
+        self.assertEqual([(o["type"], set(o)) for o in self.written()], [("desk_show", {"type", "id"}), ("desk_hide", {"type", "id"})])
+        self.assertEqual([e for e in self.wait_bus(q, ["grant"], timeout=0.2) if e.startswith("grant")], [])
+        self.assertEqual(s.GRANTS.cards, {})
+        self.assertFalse(s.ST.lock.locked())
+
+    def test_routes_need_the_real_click(self):
+        s = self.server
+        self.bridge5(phase="ask")
+        self.key()
+        for click in (None, "", "not-the-key"):
+            with self.subTest(click=click):
+                self.assertEqual(self.desk("show", click=click), (403, {"ok": False}))
+                for action in ("go", "notnow"):
+                    self.assertEqual(self.signin(action, click=click), (403, {"ok": False}))
+        for path, body in (("/api/desk", {"action": "show"}), ("/api/signin", {"id": "s1", "action": "go"})):
+            self.assertEqual(self.post(path, body, click=self.key(), token=s.TOOL_TOKEN)[0], 403)
+            self.assertNotIn(path, s.TOOL_PATHS)
+        self.assertEqual(self.written(), [])
+
+    def test_bad_bodies_are_400(self):
+        self.bridge5(phase="ask")
+        for path, body in (("/api/desk", {"action": "borrow"}), ("/api/desk", []), ("/api/signin", {"id": 1, "action": "go"}),
+                           ("/api/signin", {"id": "s1", "action": "allow"}), ("/api/signin", {"id": "s1"})):
+            self.assertEqual(self.post(path, body, click=self.key())[0], 400, body)
+        self.assertEqual(self.written(), [])
+
+    def test_unknown_or_closed_id_is_refused(self):
+        s = self.server
+        p = self.bridge5(phase="ask")
+        self.assertEqual(self.signin("go", sid="s9")[1], {"ok": False, "gone": True, "say": "That sign-in is over."})
+        s.SIGNIN.on_end(p, B2C["signin_end"])
+        self.assertEqual(self.signin("notnow")[1]["gone"], True)
+        self.assertEqual(self.written(), [])
+
+    def test_phases(self):
+        s = self.server
+        p = self.bridge5(phase="ask")
+        self.assertEqual(self.signin("done")[1], {"ok": False, "say": "Press Show me first."})          # done before go
+        self.assertEqual(self.written(), [])
+        self.assertEqual(self.signin("go")[1]["ok"], True)
+        self.assertEqual(s.SIGNIN.card["phase"], "ask")                                                 # the click turns nothing
+        s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        self.assertEqual(self.signin("go")[1]["ok"], False)                                             # go in lent
+        self.assertEqual(self.signin("done")[1]["ok"], True)
+        self.assertEqual(self.signin("notnow")[1]["ok"], True)                                          # notnow in lent
+        self.assertEqual([o for o in self.written()], [C2B["signin_go"], C2B["signin_done"], C2B["signin_notnow"]])
+        self.assertEqual(s.SIGNIN.card["phase"], "lent")
+
+    def test_notnow_in_ask(self):
+        self.bridge5(phase="ask")
+        self.assertEqual(self.signin("notnow")[1]["ok"], True)
+        self.assertEqual(self.written(), [C2B["signin_notnow"]])
+
+    def test_a_refused_go_closes_the_card(self):
+        s = self.server
+        self.bridge5(phase="ask", reply={"signin_go": {"type": "ack", "of": "signin_go", "id": "s1", "ok": False,
+                                                         "message": "The window is gone"}})
+        self.assertEqual(self.signin("go")[1], {"ok": False, "say": "The window is gone", "mood": "sad"})
+        self.assertIsNone(s.SIGNIN.card)
+
+    def test_ack_none_and_fatal_words(self):
+        s = self.server
+        self.bridge5(phase="ask")
+        for o, say in ((None, "The nixi bridge stopped before it confirmed that."),
+                       ({"type": "fatal", "message": "f" * 300}, "f" * 200),
+                       ({"type": "ack", "of": "desk_show", "id": "x", "ok": False, "message": "busy, try again", "reason": "NO"}, "busy, try again")):
+            with self.subTest(o=o), mock.patch.object(s.BRIDGE, "ask_ack", return_value=o):
+                self.assertEqual(self.desk("show")[1]["say"], say)
+                if o is None or o["type"] == "fatal":
+                    self.assertEqual(self.signin("notnow")[1]["say"], say)
+
+    def test_a_second_click_while_one_waits_is_refused(self):
+        s = self.server
+        self.bridge5(phase="ask", ack_delay={"s1": 0.6})
+        first = []
+        t = threading.Thread(target=lambda: first.append(self.signin("go")))
+        t.start()
+        self.assertTrue(self.wait(lambda: s.SIGNIN.asking))
+        self.assertEqual(self.signin("go")[1], {"ok": False, "say": "Still waiting for the bridge to answer that."})
+        t.join(5)
+        self.assertEqual(first[0][1]["ok"], True)
+        self.assertEqual([o["type"] for o in self.written()], ["signin_go"])
+        self.assertEqual(s.SIGNIN.asking, set())
+
+    def test_hide_while_lent_is_one_desk_hide(self):
+        self.bridge5(phase="lent", shown=True)
+        self.assertEqual(self.desk("hide")[1]["ok"], True)
+        self.assertEqual(self.quick("hide it")["ok"], True)
+        self.assertEqual([o["type"] for o in self.written()], ["desk_hide", "desk_hide"])
+
+    def test_no_bridge_starts_none(self):
+        s = self.server
+        with mock.patch.object(s.BRIDGE, "start", side_effect=AssertionError("a route started a bridge")):
+            self.assertEqual(self.desk("show")[1], {"ok": False, "say": "No agent is running."})
+            self.assertEqual(self.signin("go")[1], {"ok": False, "say": "No agent is running."})
+        self.assertIsNone(s.BRIDGE.proc)
+
+    def test_a_bridge_without_signin_refuses_the_routes(self):
+        self.start(grants=True, ack=True, log=str(self.log))
+        self.assertEqual(self.desk("show")[1], {"ok": False, "say": "Please update Nixi to show the agent desktop."})
+        self.server.SIGNIN.card = {"id": "s1", "phase": "ask", "proc": self.server.BRIDGE.proc}
+        self.assertEqual(self.signin("go")[1]["ok"], False)
+        self.assertEqual(self.written(), [])
+
+    def test_held_reasons_on_the_route(self):
+        self.bridge5(shown=True)
+        for why in ("dnd", "locked", "fullscreen"):
+            with self.subTest(why=why):
+                self.held.return_value = why
+                r = self.desk("show")[1]
+                self.assertEqual((r["ok"], r["say"], r["hold"]), (False, self.server.DESK_HELD[why], why))
+                self.assertEqual(self.desk("hide")[1]["ok"], True)
+        self.assertEqual(self.server.DESK_HELD, {
+            "meeting": "Not while you're in a meeting", "call": "Not while you're in a call",
+            "dnd": "Not while Do Not Disturb is on", "locked": "Not while your screen is locked",
+            "fullscreen": "Not while something is full screen"})
+        self.assertEqual([o["type"] for o in self.written()], ["desk_hide"] * 3)
+
+    def test_no_voice_or_script_path_reaches_go_notnow_or_grant(self):
+        s = self.server
+        self.bridge5(phase="ask", shown=True)
+        quick_src = Path(s.quick.__file__).read_text()
+        for word in ("signin_go", "signin_notnow", "grant", "X-Nixi-Click"):
+            self.assertNotIn(word, quick_src)
+        with mock.patch.object(s.GRANTS, "answer", side_effect=AssertionError("grant")):
+            for t in SHOW + HIDE + DONE + ("show me", "not now", "yes"):
+                self.quick(t)
+                self.post("/api/say", {"text": t})
+        self.assertLessEqual({o["type"] for o in self.written()}, {"desk_show", "desk_hide", "signin_done"})

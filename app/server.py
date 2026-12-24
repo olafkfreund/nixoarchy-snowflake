@@ -1586,6 +1586,7 @@ class Signin:
         self.shown = False                     # the bridge's last desk_state
         self.lock = threading.Lock()
         self.owner = None                      # the bridge process the state came from
+        self.asking = set()                    # (of, id) of a sign-in answer waiting for its ack: a second click is refused
 
     @staticmethod
     def _live(p):
@@ -1626,6 +1627,12 @@ class Signin:
                 return
             self.owner, self.shown = None, False
             if self.card is not None and self.card["proc"] is p:
+                self.card = None
+
+    def close(self, sid):
+        """Close the open request `sid` on the companion's side (a refused signin_go)."""
+        with self.lock:
+            if self.card is not None and self.card["id"] == sid:
                 self.card = None
 
     def shown_by(self, p):
@@ -1671,16 +1678,44 @@ def desk_request(action):
     return a5_reply(o, "Here's the agent desktop." if action == "show" else "I put the agent desktop away.")
 
 
+SIGNIN_PHASES = {"go": ("ask",), "done": ("lent",), "notnow": ("ask", "lent")}     # the card phases each answer is valid in
+SIGNIN_SAID = {"go": "Showing you the agent desktop.", "done": "Thanks. I'll put the agent desktop away and check.",
+               "notnow": "Okay, not now."}
+
+
+def signin_answer(sid, action):
+    """A sign-in card's answer to its own bridge (#195): only for the open id, only in the phases SIGNIN_PHASES allows,
+    one at a time per (of, id). Called by /api/signin after its click check, and by signin_done for "I'm done"."""
+    p, of = desk_proc(), f"signin_{action}"
+    if p is None:
+        return {"ok": False, "say": "No agent is running."}
+    with SIGNIN.lock:
+        c = SIGNIN.card
+        if c is None or c["id"] != sid or c["proc"] is not p:
+            return {"ok": False, "gone": True, "say": "That sign-in is over."}
+        if c["phase"] not in SIGNIN_PHASES[action]:
+            return {"ok": False, "say": "Press Show me first." if action == "done" else "The agent desktop is already yours for this sign-in."}
+        if (of, sid) in SIGNIN.asking:
+            return {"ok": False, "say": "Still waiting for the bridge to answer that."}
+        SIGNIN.asking.add((of, sid))
+    try:
+        o = BRIDGE.ask_ack(p, of, {"type": of, "id": sid}, timeout=8, id=sid)    # (the bridge acks these at once)
+    finally:
+        with SIGNIN.lock:
+            SIGNIN.asking.discard((of, sid))
+    r = a5_reply(o, SIGNIN_SAID[action])
+    if action == "go" and isinstance(o, dict) and o.get("type") == "ack" and o.get("ok") is not True:
+        SIGNIN.close(sid)                                   # a refused Show me ends the card; only signin_lent turns it
+    return r
+
+
 def signin_done():
     """The owner's "I'm done" for a lent sign-in; None when no card is in the lent phase (the words go on to Claude)."""
     p = desk_proc()
     with SIGNIN.lock:
         c = SIGNIN.card
         sid = c["id"] if p is not None and c is not None and c["phase"] == "lent" and c["proc"] is p else None
-    if sid is None:
-        return None
-    o = BRIDGE.ask_ack(p, "signin_done", {"type": "signin_done", "id": sid}, timeout=8, id=sid)
-    return a5_reply(o, "Thanks. I'll put the agent desktop away and check.")
+    return None if sid is None else signin_answer(sid, "done")
 
 
 class AgentApprovals:
@@ -14226,6 +14261,26 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 pw = b.get("pw")
                 return self._json({"ok": AskPass.answer(str(b.get("id")), pw if isinstance(pw, str) else None)})
+            if p == "/api/desk":                     # the owner's show or put-away: a real click only, no grant and no card (#195)
+                b = json.loads(self._body() or b"{}")
+                action = b.get("action") if isinstance(b, dict) else None
+                if action not in ("show", "hide"):
+                    return self._json({"ok": False}, 400)
+                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                r = desk_request(action)                 # (never starts a bridge)
+                if r is None:
+                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.alive()
+                         else "No agent is running."}
+                return self._json(r)
+            if p == "/api/signin":                   # a sign-in card's button: a real click only; never /api/grant (#195)
+                b = json.loads(self._body() or b"{}")
+                sid, action = (b.get("id"), b.get("action")) if isinstance(b, dict) else (None, None)
+                if not isinstance(sid, str) or not isinstance(action, str) or action not in SIGNIN_PHASES:
+                    return self._json({"ok": False}, 400)
+                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                return self._json(signin_answer(sid, action))
             if p == "/api/grant":                    # a grant card's answer: the window's token only (not in TOOL_PATHS), Allow only with a real click (#253)
                 b = json.loads(self._body() or b"{}")
                 gid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
