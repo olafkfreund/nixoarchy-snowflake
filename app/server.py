@@ -1634,6 +1634,53 @@ class Signin:
 
 
 SIGNIN = Signin()
+DESK_HELD = {"meeting": "Not while you're in a meeting", "call": "Not while you're in a call",
+             "dnd": "Not while Do Not Disturb is on", "locked": "Not while your screen is locked",
+             "fullscreen": "Not while something is full screen"}
+
+
+def desk_proc():
+    """The live bridge when it said both grants and signin (#195), else None. One read of BRIDGE.proc; never starts one."""
+    p = BRIDGE.proc
+    ok = BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True and p.caps.get("signin") is True
+    return p if ok else None
+
+
+def a5_reply(o, done):
+    """A reply for an A5 Bridge.ask_ack result: the ack, the fatal dict, or None (EOF, a refused send, a timeout)."""
+    if o is None:
+        return {"ok": False, "say": "The nixi bridge stopped before it confirmed that.", "mood": "sad"}
+    if o.get("type") == "fatal":
+        return {"ok": False, "say": str(o.get("message") or "The nixi bridge stopped.")[:200], "mood": "sad"}
+    if o.get("ok") is True:
+        return {"ok": True, "say": done, "mood": "happy"}
+    return {"ok": False, "say": str(o.get("message") or "The nixi bridge refused that.")[:200], "mood": "sad"}   # (`message`, never `reason`)
+
+
+def desk_request(action):
+    """The owner's show or hide of the agent desktop (a phrase, or /api/desk after its click check). No grant, no card.
+    None when the bridge can't do it (no bridge, or not both grants and signin); a held show sends nothing."""
+    p = desk_proc()
+    if p is None or action not in ("show", "hide"):
+        return None
+    why = held_reason() if action == "show" else None       # (hide is never held)
+    if why:
+        return {"ok": False, "say": DESK_HELD[why], "mood": "shy", "quiet": True, "hold": why}
+    of, did = f"desk_{action}", "d" + secrets.token_hex(8)
+    o = BRIDGE.ask_ack(p, of, {"type": of, "id": did}, timeout=8, id=did)   # (8 s: above the bridge's 5 s cap on show or hide)
+    return a5_reply(o, "Here's the agent desktop." if action == "show" else "I put the agent desktop away.")
+
+
+def signin_done():
+    """The owner's "I'm done" for a lent sign-in; None when no card is in the lent phase (the words go on to Claude)."""
+    p = desk_proc()
+    with SIGNIN.lock:
+        c = SIGNIN.card
+        sid = c["id"] if p is not None and c is not None and c["phase"] == "lent" and c["proc"] is p else None
+    if sid is None:
+        return None
+    o = BRIDGE.ask_ack(p, "signin_done", {"type": "signin_done", "id": sid}, timeout=8, id=sid)
+    return a5_reply(o, "Thanks. I'll put the agent desktop away and check.")
 
 
 class AgentApprovals:
@@ -14034,7 +14081,7 @@ class Handler(BaseHTTPRequestHandler):
                 if fp and ((fp[0] == "close" and STAGES.current()) or (fp[0] in ("back", "show") and (STAGES.current() or STAGES.has_prev()))):
                     return self._json({"handled": False})
                 # (#208) the six media phrases are the player's before they are his memory's: a stored answer must not stand in for the control
-                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES else recall.answer(said)   # answered from his quick memory: no Claude call, no usage
+                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES or quick.desk_phrase(said) else recall.answer(said)   # answered from his quick memory: no Claude call, no usage (#195: nor the desk phrases)
                 if mem:
                     return self._json({"handled": True, "say": mem, "mood": "happy", "state": state_info()})
                 r = r or quick.handle(said)
@@ -14065,6 +14112,10 @@ class Handler(BaseHTTPRequestHandler):
                     r = {"say": open_in_nixi(r["nixi_ask"]), "mood": "happy"} if BRIDGED else None
                 elif r and "session_show" in r:
                     r = {"say": session_show(r["session_show"]), "mood": "happy"}
+                elif r and "desk" in r:                  # show or put away the agent desktop: no grant, no card (#195)
+                    r = desk_request(r["desk"]) if r["desk"] == "show" or SIGNIN.shown_by(BRIDGE.proc) else None   # ("hide it" is ordinary speech otherwise)
+                elif r and "signin" in r:                # "I'm done" only while a sign-in is lent; else it is Claude's
+                    r = signin_done()
                 if r and r.get("cd") and BRIDGED:        # nixi picks where its agent works; Nixi's folders don't apply
                     r = {"say": "Folders are nixi's job here — I always work from nixi's own place.", "mood": "shy"}
                 elif r and r.get("cd"):

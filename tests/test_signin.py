@@ -255,3 +255,166 @@ class GuardTest(FakeBridgeTest):
         lines = [json.loads(l) for l in log.read_text().splitlines()]
         self.assertEqual(sorted(o["id"] for o in lines), [f"d{i}" for i in range(8)])
         self.assertTrue(all(o["pad"] == pad for o in lines))
+
+
+class HttpTest(SigninFakeBridgeTest):
+    """A real HTTP server on the in-process Handler (temp HOME and runtime folder, port 0) and the fake bridge."""
+
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        self.held = self.enterContext(mock.patch.object(s, "held_reason", return_value=None))
+        self.enterContext(mock.patch.object(s.Wake, "asleep", False))
+        self.enterContext(mock.patch.object(s, "stages_on", return_value=False))
+        self.enterContext(mock.patch.object(s.Speaker, "say"))
+        self.http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.log = self.dir / "stdin.log"
+
+    def post(self, path, body, click=None):
+        import urllib.error
+        import urllib.request
+        headers = {"Content-Type": "application/json", "X-Nixi-Token": self.server.TOKEN}
+        if click is not None:
+            headers["X-Nixi-Click"] = click
+        req = urllib.request.Request(f"http://127.0.0.1:{self.http.server_port}{path}", data=json.dumps(body).encode(), headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def quick(self, text):
+        code, body = self.post("/api/quick", {"text": text})
+        self.assertEqual(code, 200)
+        return body
+
+    def written(self, settle=0.3):
+        time.sleep(settle)
+        return [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def bridge5(self, phase=None, shown=False, **conf):
+        """An A5 bridge that acks everything, its card in `phase` (None: no card) and its desktop `shown`."""
+        s = self.server
+        p = self.start5(ack=True, log=str(self.log), **conf)
+        if shown:
+            s.SIGNIN.on_desk(p, B2C["desk_state"])
+        if phase:
+            s.SIGNIN.on_request(p, B2C["signin_request"])
+            if phase == "lent":
+                s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        return p
+
+
+SHOW = ("show me what you're doing", "Show me what you’re doing.", "show me the agent desktop", "nixi, show me the agent desktop please")
+HIDE = ("hide it", "Hide it.", "hide the agent desktop")
+DONE = ("I'm done", "i’m done", "im done", "I am done.")
+
+
+class PhraseTest(HttpTest):
+    def test_phrases_parse(self):
+        q = self.server.quick
+        for t in SHOW:
+            self.assertEqual(q.handle(t), {"desk": "show"}, t)
+        for t in HIDE:
+            self.assertEqual(q.handle(t), {"desk": "hide"}, t)
+        for t in DONE:
+            self.assertEqual(q.handle(t), {"signin": "done"}, t)
+            self.assertEqual(q.desk_phrase(t), {"signin": "done"}, t)
+        self.assertEqual(q.handle("show me the build session"), {"session_show": "build"})     # (the session regex still works)
+        self.assertIsNone(q.desk_phrase("I'm done with the report"))
+
+    def test_without_deskhand_every_phrase_falls_through(self):
+        self.start(grants=True, ack=True, log=str(self.log))                 # a bridge without signin
+        for t in SHOW + HIDE + DONE:
+            self.assertFalse(self.quick(t)["handled"], t)
+        self.assertEqual(self.written(), [])
+
+    def test_no_bridge_every_phrase_falls_through(self):
+        for t in SHOW + HIDE + DONE:
+            self.assertFalse(self.quick(t)["handled"], t)
+
+    def test_im_done_only_while_lent(self):
+        s = self.server
+        self.bridge5()
+        self.assertFalse(self.quick("I'm done")["handled"])                   # no sign-in
+        s.SIGNIN.on_request(s.BRIDGE.proc, B2C["signin_request"])
+        self.assertFalse(self.quick("I'm done")["handled"])                   # still in the ask phase
+        self.assertEqual(self.written(), [])
+        s.SIGNIN.on_lent(s.BRIDGE.proc, B2C["signin_lent"])
+        r = self.quick("i’m done")
+        self.assertTrue(r["handled"])
+        self.assertTrue(r["ok"])
+        self.assertEqual([o for o in self.written()], [C2B["signin_done"]])
+
+    def test_hide_it_needs_a_shown_desktop(self):
+        s = self.server
+        p = self.bridge5()
+        self.assertFalse(self.quick("hide it")["handled"])
+        self.assertEqual(self.written(), [])
+        s.SIGNIN.on_desk(p, B2C["desk_state"])
+        r = self.quick("hide it")
+        self.assertTrue(r["handled"] and r["ok"])
+        [o] = self.written()
+        self.assertEqual((o["type"], set(o)), ("desk_hide", {"type", "id"}))
+
+    def test_show_sends_one_desk_show_and_no_grant(self):
+        s = self.server
+        q = self.bus()
+        self.bridge5()
+        r = self.quick("show me what you're doing")
+        self.assertEqual((r["handled"], r["ok"], r["say"]), (True, True, "Here's the agent desktop."))
+        [o] = self.written()
+        self.assertEqual((o["type"], set(o)), ("desk_show", {"type", "id"}))
+        self.assertNotIn("grant", [e.get("t") for e in self.wait_bus(q, ["grant"], timeout=0.2)])
+        self.assertEqual(s.GRANTS.cards, {})
+
+    def test_held_show_sends_nothing_and_says_why(self):
+        self.bridge5(shown=True)
+        for why, words in self.server.DESK_HELD.items():
+            with self.subTest(why=why):
+                self.held.return_value = why
+                r = self.quick("show me the agent desktop")
+                self.assertEqual((r["handled"], r["say"], r["hold"], r["quiet"]), (True, words, why, True))
+        self.assertEqual(self.written(), [])
+        self.held.return_value = "meeting"
+        self.assertTrue(self.quick("hide it")["ok"])                         # hide is never held
+        self.assertEqual([o["type"] for o in self.written()], ["desk_hide"])
+
+    def test_a_stored_answer_does_not_stand_in(self):
+        s = self.server
+        self.bridge5()
+        with mock.patch.object(s.recall, "answer", return_value="STORED") as answer:
+            for t in ("I'm done", "hide it", "show me the agent desktop"):
+                self.assertNotEqual(self.quick(t).get("say"), "STORED", t)
+            self.assertEqual(self.quick("what's my dog called")["say"], "STORED")
+        answer.assert_called_once_with("what's my dog called")
+
+    def test_no_phrase_sends_go_notnow_or_grant(self):
+        family = SHOW + HIDE + DONE + ("not now", "show me", "put it away", "yes", "go ahead", "done")
+        for phase in ("ask", "lent"):
+            with self.subTest(phase=phase):
+                self.log.unlink(missing_ok=True)
+                self.bridge5(phase=phase, shown=True)
+                for t in family:
+                    self.quick(t)
+                types = {o["type"] for o in self.written()}
+                self.assertLessEqual(types, {"desk_show", "desk_hide", "signin_done"})
+                self.assertTrue(types)
+                self.bridge.close()
+
+    def test_hide_it_while_lent_sends_one_desk_hide(self):
+        self.bridge5(phase="lent", shown=True)
+        self.assertTrue(self.quick("hide it")["ok"])
+        self.assertEqual([o["type"] for o in self.written()], ["desk_hide"])
+
+    def test_a_refused_ack_says_its_message(self):
+        self.bridge5()
+        with mock.patch.object(self.server.BRIDGE, "ask_ack", return_value=B2C["ack_refused"]):
+            r = self.quick("show me the agent desktop")
+        self.assertEqual((r["ok"], r["say"]), (False, "busy, try again"))
+        for o, say in ((None, "The nixi bridge stopped before it confirmed that."), ({"type": "fatal", "message": "x" * 300}, "x" * 200)):
+            with mock.patch.object(self.server.BRIDGE, "ask_ack", return_value=o):
+                self.assertEqual(self.quick("show me the agent desktop")["say"], say)
