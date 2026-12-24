@@ -198,6 +198,54 @@ class StopTest(StopBase):
         self.assertEqual(s.GRANTS.cards, {})
         self.assertIsNot(self.start(grants=True), p)            # the next start is a fresh process
 
+    def _wait_gone(self, p):
+        end = time.monotonic() + 2
+        while not p.gone and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertTrue(p.gone)
+
+    def test_stop_after_a_fatal_ends_the_live_group(self):
+        """Review F1: a fatal bridge that is still the live one gets its group killed, and its later events are not stored."""
+        s = self.server
+        path = self.dir / "child.pid"
+        p = self.start(grants=True, grandchild=str(path), idle=[{"type": "fatal", "message": "stalled"},
+                                                                  {"type": "grants", "agentDesktop": True},
+                                                                  {"type": "grant_request", "id": "g9", "scope": "foreground"}])
+        pid = int(path.read_text())
+        self.addCleanup(gr.AckTest.kill_pid, pid)
+        self._wait_gone(p)
+        time.sleep(0.2)                                          # (the two events after the fatal are read)
+        self.assertEqual(s.GRANTS.snapshot(), s.GRANTS_OFF)
+        self.assertEqual(s.GRANTS.cards, {})
+        self.assertIs(self.bridge.proc, p)
+        r = s.stop_all()
+        self.assertEqual(r["failed"], [s.STOP_BRIDGE])
+        self.assertTrue(gr.AckTest.gone_pid(self, pid))
+        self.assertIsNone(self.bridge.proc)
+
+    def test_fatal_in_place_of_the_ack_ends_the_group(self):
+        s = self.server
+        path = self.dir / "child.pid"
+        p = self.start(grants=True, grandchild=str(path), on={"stop": [{"type": "fatal", "message": "x"}]})
+        pid = int(path.read_text())
+        self.addCleanup(gr.AckTest.kill_pid, pid)
+        r = s.stop_all()
+        self.assertEqual(r["failed"], [s.STOP_BRIDGE])
+        self.assertIsNotNone(p.poll())
+        self.assertTrue(gr.AckTest.gone_pid(self, pid))
+
+    def test_dead_leader_still_live_gets_its_group_killed(self):
+        """Review F2: a leader that died before it was retired may leave a grandchild acting; Stop ends the group."""
+        s = self.server
+        path = self.dir / "child.pid"
+        p = self.start(grants=True, grandchild=str(path))
+        pid = int(path.read_text())
+        self.addCleanup(gr.AckTest.kill_pid, pid)
+        with mock.patch.object(p, "poll", return_value=0):       # (the leader reads as dead; still BRIDGE.proc)
+            s.stop_all()
+        self.assertTrue(gr.AckTest.gone_pid(self, pid))
+        self.assertIsNone(self.bridge.proc)
+
     def test_no_session_starts_nothing(self):
         s = self.server
         with mock.patch.object(self.bridge, "start", side_effect=AssertionError("started")) as start, \

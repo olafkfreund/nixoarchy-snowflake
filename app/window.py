@@ -1708,7 +1708,7 @@ class NixiWindow:
                 return
             u = urlparse(self.url)
             try:
-                req = urllib.request.Request(f"{u.scheme}://{u.netloc}/api/mirror/off", data=b"{}",
+                req = urllib.request.Request(f"http://127.0.0.1:{u.port}/api/mirror/off", data=b"{}",   # (the token's own origin)
                                              headers={"Content-Type": "application/json", "X-Nixi-Token": tok})
                 urllib.request.urlopen(req, timeout=20).close()        # (stop_all can take the bridge's 3 s and a 10 s revoke)
             except Exception as e:  # noqa: BLE001

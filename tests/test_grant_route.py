@@ -80,6 +80,16 @@ class GrantRouteTest(gr.FakeBridgeTest):
         self.assertEqual(self.post("/api/grant", {"id": "g1", "answer": "deny"}), (200, {"ok": True}))
         self.assertEqual(self.written(), [{"type": "grant", "id": "g1", "answer": "deny"}])
 
+    def test_allow_for_an_unknown_scope_is_refused_by_the_server(self):
+        _, ev = self.card(scope="weird")                        # (review F3: not only the page hides Allow)
+        self.assertFalse(ev["allow"])
+        key = self.key()
+        self.assertEqual(self.post("/api/grant", {"id": "g1", "answer": "allow"}, click=key), (403, {"ok": False}))
+        self.assertEqual(self.written(0.3), [])
+        self.assertIn("g1", self.server.GRANTS.cards)            # the card stays, for Deny
+        self.assertEqual(self.post("/api/grant", {"id": "g1", "answer": "deny"}), (200, {"ok": True}))
+        self.assertEqual(self.written(), [{"type": "grant", "id": "g1", "answer": "deny"}])
+
     def test_tool_token_is_refused(self):
         self.card()
         for answer in ("allow", "deny"):

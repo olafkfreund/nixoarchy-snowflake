@@ -679,6 +679,14 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   mirror_fit's, because the spoken line comes from that event.
 - Step 10: `tests/offer_mechanic_fit.mjs` (not in `files:`) pinned the old trust words; its expectations now check the new
   copy's parts.
+- Diff review fixes (claude-diff r1 F1, F2, F3, F7), beyond the plan's wording:
+  - `ask_ack` on a bridge already marked gone by a `fatal`: if it is still `BRIDGE.proc`, its group is killed (it may never
+    answer); `Grants._live` also ignores events from a gone bridge.
+  - `stop_all` kills the group of a bridge whose leader is dead but not yet retired (decision (e)'s reaped-leader case).
+  - `Grants.answer` refuses Allow for an `unknown` scope (route 403, card kept for Deny); decision (g) had it page-only.
+  - `NixiWindow._stop_all` posts to `http://127.0.0.1:<port>`, the token's own origin, like `_hand_token`.
+- Step 11: no expectation changed beyond steps 1 to 10's; `graphify update .` not run, because the checkout has no
+  `graphify-out/` (the plan runs it only if a graph exists).
 
 ## Evidence
 

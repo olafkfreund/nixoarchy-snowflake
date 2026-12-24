@@ -1481,7 +1481,7 @@ class Grants:
 
     @staticmethod
     def _live(p):
-        return p.caps.get("grants") is True and p is BRIDGE.proc
+        return p.caps.get("grants") is True and p is BRIDGE.proc and not p.gone     # (gone: after its fatal, nothing new is stored)
 
     def on_grants(self, p, o):
         if not self._live(p):
@@ -1532,7 +1532,11 @@ class Grants:
     def answer(self, gid, ans):
         """Send the user's answer for card `gid` to its own bridge: "sent", "lost" (nothing was granted) or "gone"."""
         with self.lock:
-            c = self.cards.pop(gid, None) if isinstance(gid, str) else None
+            c = self.cards.get(gid) if isinstance(gid, str) else None
+            if c is not None and ans == "allow" and c["scope"] == "unknown":
+                return "refused"                     # (no Allow for a scope the card cannot describe; the card stays for Deny)
+            if c is not None:
+                del self.cards[gid]
         if c is None:
             return "gone"
         msg = ForProc({"type": "grant", "id": gid, "answer": GRANT_ANSWERS[ans]})
@@ -8531,9 +8535,13 @@ class Bridge:
         msg = self._for(p, msg)
         w, key = queue.Queue(), (of, id)
         with p.wlock:
-            if p.gone:
-                return None
-            p.waiters[key] = w
+            gone = p.gone
+            if not gone:
+                p.waiters[key] = w
+        if gone:                                     # after a fatal: a bridge still live may never answer, so end its group
+            if p is self.proc:
+                self.kill_group(p)
+            return None
 
         def write():
             if not self.send(msg):
@@ -12728,6 +12736,8 @@ def stop_all(announce=True):
                 failed.append(STOP_BRIDGE)
             elif getattr(p, "group_killed", False):      # no ack in time: ask_ack ended it (a retired p is not a failure)
                 failed.append(STOP_BRIDGE)
+    elif p is not None and p is BRIDGE.proc:             # the leader died but is not retired yet: a grandchild may still act
+        BRIDGE.kill_group(p)
     t.join()
     if not rev.get("r", {}).get("ok"):
         failed.append("ai-mirror")
@@ -14080,7 +14090,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 400)
                 if ans == "allow" and not click_ok(self.headers.get("X-Nixi-Click") or ""):
                     return self._json({"ok": False}, 403)
-                return self._json({"ok": True} if GRANTS.answer(gid, ans) == "sent" else {"ok": False, "gone": True})
+                r = GRANTS.answer(gid, ans)
+                if r == "refused":
+                    return self._json({"ok": False}, 403)
+                return self._json({"ok": True} if r == "sent" else {"ok": False, "gone": True})
             if p == "/api/approve/answer":
                 b = json.loads(self._body() or b"{}")
                 raw_ans = b.get("ans")
