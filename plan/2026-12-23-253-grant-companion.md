@@ -677,6 +677,8 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   test_grant_fit loads `?native=1` so the region can be read.
 - Step 9: `tests/voice_fit.mjs` (not in `files:`): its `/api/mirror/off` stub now delivers the `stop_all` event, like
   mirror_fit's, because the spoken line comes from that event.
+- Step 10: `tests/offer_mechanic_fit.mjs` (not in `files:`) pinned the old trust words; its expectations now check the new
+  copy's parts.
 
 ## Evidence
 
@@ -705,6 +707,8 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 8 red: grantAnswer's Allow without `viaPointer===true` (scratch copy) → test_grant_fit FAILED (failures=1): "Enter on the focused Allow posts nothing", "Space on the focused Allow posts nothing", "answer('yes') ... post nothing on a grant card", "a real pointer press and click posts Allow" fail
 - 9: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_mirror_fit.py test_cancel_fit.py test_desktop_agents_fit.py test_voice_fit.py test_approve_e2e_fit.py test_agent_approve_fit.py` → 7/7 files passed
 - 9 red: test_grant_fit.py and test_mirror_fit.py against aa426c1's index.html (scratch copy) → both FAILED: no Stop button (TypeError reading textContent of null); "pending: mark drawn inside the window" and "agent: mark drawn inside the window" fail
+- 10: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_mirror_fit.py test_offer_mechanic_fit.py test_offer_mechanic.py` → 4/4 files passed
+- 10 red: test_grant_fit.py against b7d561a's index.html (scratch copy) → FAILED (failures=1): test_trust_text, "'a later' unexpectedly found"
 
 ## Review triage
 

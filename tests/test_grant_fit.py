@@ -79,5 +79,50 @@ class GrantFit(unittest.TestCase):
             shutil.rmtree(home, ignore_errors=True)
 
 
+FORBIDDEN = ("your screen is safe", "no agent can", "nothing can", "guaranteed", "always protected")
+
+
+def _trust_text():
+    """The trust card's text (the Guide offer, #253): the one string in index.html that opens "You decide who controls"."""
+    src = (REPO / "app/static/index.html").read_text()
+    i = src.index("You decide who controls the desktop")
+    q = src[i - 1]                                   # the quote that opened the string
+    return src[i:src.index(q, i)].replace("\\'", "'")
+
+
+def _strings(path):
+    """String literals that mention control or grant: tokenized for Python, quoted runs per line for the page."""
+    text = path.read_text()
+    if path.suffix == ".py":
+        import io
+        import tokenize
+        found = [t.string for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type == tokenize.STRING]
+    else:
+        import re
+        found = re.findall(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`", text)
+    return [x for x in found if "control" in x.lower() or "grant" in x.lower()]
+
+
+class GrantWording(unittest.TestCase):
+    """The trust text claims no more than brokered tools (#253 step 10). No browser."""
+
+    def test_trust_text(self):
+        t = _trust_text()
+        self.assertNotIn("a later", t)
+        self.assertIn("A shell command you approve can still act as you", t)
+        self.assertIn("only a click grants", t)
+        self.assertIn("Stop ends what Nixi brokered", t)
+        for bad in FORBIDDEN:
+            self.assertNotIn(bad, t.lower())
+
+    def test_no_forbidden_claim_in_control_or_grant_strings(self):
+        for rel in ("app/static/index.html", "app/quick.py", "app/server.py"):
+            strings = _strings(REPO / rel)
+            self.assertTrue(strings, rel)                # (the scan found something to check)
+            for x in strings:
+                for bad in FORBIDDEN:
+                    self.assertNotIn(bad, x.lower(), f"{rel}: {x[:120]}")
+
+
 if __name__ == "__main__":
     unittest.main()
