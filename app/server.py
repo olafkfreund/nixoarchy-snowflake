@@ -13964,6 +13964,14 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 pw = b.get("pw")
                 return self._json({"ok": AskPass.answer(str(b.get("id")), pw if isinstance(pw, str) else None)})
+            if p == "/api/grant":                    # a grant card's answer: the window's token only (not in TOOL_PATHS), Allow only with a real click (#253)
+                b = json.loads(self._body() or b"{}")
+                gid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
+                if not isinstance(gid, str) or not isinstance(ans, str) or ans not in GRANT_ANSWERS:
+                    return self._json({"ok": False}, 400)
+                if ans == "allow" and not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                return self._json({"ok": True} if GRANTS.answer(gid, ans) == "sent" else {"ok": False, "gone": True})
             if p == "/api/approve/answer":
                 b = json.loads(self._body() or b"{}")
                 raw_ans = b.get("ans")

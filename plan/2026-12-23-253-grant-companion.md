@@ -632,6 +632,11 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   effect as the plan's wording while one bridge runs.
 - Step 4: "a raising `Grants.gone` does not stop the sentinel" has no separate test: `BRIDGE_GONE` holds the bound method, and
   step 2's `test_raising_gone_callback_does_not_stop_the_sentinel` covers any raising callback.
+- Step 5: the end-to-end route tests run a real `ThreadingHTTPServer` on the in-process `Handler` (temp HOME via
+  `nixi_env`, real HTTP, the real `/api/click-key` flow), not the subprocess server: the subprocess takes its bridge from
+  the build-time `NIXI_BRIDGE` constant, so it cannot run the fake bridge.
+- Step 5: the voice-phrase test posts to `/api/quick` as well as `/api/say`: the voice "mirror off" branch lives in
+  `/api/quick` (`/api/say` is text to speech). Step 6's `/api/say` mention means `/api/quick`.
 
 ## Evidence
 
@@ -648,6 +653,9 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_reader.py test_desktop_agents.py test_bridge.py test_memory_bridge.py test_offer_mechanic.py test_steer_bridge.py test_consent.py test_call.py test_meeting_quiet.py` → 9/9 files passed (test_grant_reader run=50)
 - 4 red: the same test_grant_reader.py against c878c4d's app/server.py, in a scratch copy → FAILED (errors=33), 0/1 files passed
 - 4 red: `Grants._live` without the caps check (scratch copy) → FAILED (failures=1), test_old_bridge_opens_no_card
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_route.py test_grant_reader.py test_agent_approvals.py test_approvals.py test_consent.py test_mail.py test_phone_flux_more.py` → 7/7 files passed (test_grant_route run=10)
+- 5 red: test_grant_route.py against e5258db's app/server.py, in a scratch copy → FAILED (failures=16)
+- 5 red: Allow without the `click_ok` check (scratch copy) → FAILED (failures=6)
 
 ## Review triage
 
