@@ -154,7 +154,8 @@ class GrantRouteTest(gr.FakeBridgeTest):
         s = self.server
         self.card()
         self.assertNotIn("grant", Path(s.quick.__file__).read_text().lower())
-        phrases = ("yes", "allow it", "grant", "let it", "go ahead", "approve", "allow", "grant it")
+        phrases = ("yes", "allow it", "grant", "let it", "go ahead", "approve", "allow", "grant it",
+                   "show me what you're doing", "show me the agent desktop", "hide it", "hide the agent desktop", "i'm done")   # (#195)
         with mock.patch.object(s.GRANTS, "answer", side_effect=AssertionError("a voice path reached the grant")) as answer, \
                 mock.patch.object(s.Speaker, "say"), mock.patch.object(s, "stages_on", return_value=False):
             for phrase in phrases:

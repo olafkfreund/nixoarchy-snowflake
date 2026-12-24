@@ -105,7 +105,7 @@ class ReaderTest(FakeBridgeTest):
         for value, want in ((True, True), ("yes", False), (ABSENT, False)):
             with self.subTest(value=value):
                 p = self.start(**({} if value is ABSENT else {"grants": value}))
-                self.assertEqual(p.caps, {"grants": want})
+                self.assertEqual(p.caps, {"grants": want, "signin": False})
                 self.assertIs(p.caps["grants"], want)
                 self.bridge.close()
 
@@ -213,7 +213,7 @@ class ReaderTest(FakeBridgeTest):
         p = self.bridge.proc
         self.assertIsNotNone(p)
         self.procs.append(p)
-        self.assertEqual(p.caps, {"grants": False})
+        self.assertEqual(p.caps, {"grants": False, "signin": False})
         self.assertIsInstance(p.q, queue.Queue)
         self.assertEqual(p.waiters, {})
         self.assertTrue(hasattr(p.wlock, "acquire"))

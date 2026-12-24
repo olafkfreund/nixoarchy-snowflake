@@ -464,3 +464,30 @@ class MeetingQuietTest(_ServerEnv):
                     n.tick(mono=31)
                     self.publish.assert_any_call(t="nudge", kind=kind, text=line, speak=False,
                                                  wait=None, keep=True, held=True)   # (a meeting lifted their deadlines, #216)
+
+    def test_desk_show_is_held_in_a_meeting_a_call_and_a_recording(self):
+        """#195: /api/desk's show sends nothing while held, in that reason's words; hide still goes."""
+        s = self.server
+        ack = {"type": "ack", "of": "desk_hide", "id": "d", "ok": True}
+        mock.patch.object(s, "desk_proc", return_value=object()).start()
+        mock.patch.multiple(s.Desk, locked=mock.Mock(return_value=False), fullscreen_now=mock.Mock(return_value=False)).start()
+        mock.patch.object(s.Ambient, "dnd", False, create=True).start()
+        ask = mock.patch.object(s.BRIDGE, "ask_ack", return_value=ack).start()
+
+        def recording():
+            self.reply(True)
+            s.Quiet.poll_recording_once()
+            s.Quiet.poll_once()                                  # (as assert_quiet: a recording counts as a meeting)
+            self.assertEqual(s.Ambient.situation()["quiet"], "recording")
+        for name, setup, words in (("meeting", lambda: setattr(s.Ambient, "meeting", True), "Not while you're in a meeting"),
+                                   ("call", lambda: setattr(s.Ambient, "phone_call", True), "Not while you're in a call"),
+                                   ("recording", recording, "Not while you're in a meeting")):
+            with self.subTest(name=name):
+                s.Ambient.meeting = s.Ambient.phone_call = False
+                setup()
+                r = s.desk_request("show")
+                self.assertEqual((r["ok"], r["say"], r["quiet"]), (False, words, True))
+                ask.assert_not_called()
+                self.assertTrue(s.desk_request("hide")["ok"])
+                self.assertEqual(ask.call_args.args[1], "desk_hide")
+                ask.reset_mock()

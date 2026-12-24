@@ -259,6 +259,8 @@ nixi-companion restart
 
 In Nixi mode, **Desktop agent** in settings has a switch per installed desktop agent (`ai-mirror`, Omarchy). It appears after your first message. Switching one on applies to your next conversation; switching Omarchy off takes effect as soon as it is saved (while Nixi is answering, the save is refused: switch it off again when the reply ends).
 
+**Sign-ins.** When an agent reaches a sign-in page in its own desktop, a card asks you to sign in. Click **Show me**, type your password or code yourself, then click **Done**. You type secrets yourself, and Nixi does not see them: the check after **Done** skips password and other secret fields, and keeps nothing it reads. Your own show and hide (the card, the menu, "show me what you're doing") need no grant and give the agent nothing. The agent's own show and hide need your `foreground` grant. Each sign-in asks once. What this covers, and what it does not, is in [SECURITY.md](SECURITY.md#sign-ins-and-the-agent-desktop).
+
 ## What stays on your machine, and what doesn't
 
 **Stays on your machine**

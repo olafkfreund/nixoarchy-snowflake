@@ -506,11 +506,27 @@ def _whatsapp(t):
     return None
 
 
-def handle(text, device_templates=True):
+def _norm(text):
     t = " ".join((text or "").lower().replace("’", "'").split()).strip(" .!?")
     t = re.sub(r"^((?:hey|hi|okay|ok|yo|oi|hei|hallo|hej|cześć) nixi|nixi)[,\s]+", "", t)
     t = re.sub(r"^(please|can you|could you|would you|will you)\s+", "", t)
-    t = re.sub(r"\s+please$", "", t)
+    return re.sub(r"\s+please$", "", t)
+
+
+# the agent desktop and the sign-in hand-back (#195): exact whole phrases; the server drops each when it doesn't apply
+DESK_PHRASES = {"show me what you're doing": {"desk": "show"}, "show me the agent desktop": {"desk": "show"},
+                "hide it": {"desk": "hide"}, "hide the agent desktop": {"desk": "hide"},
+                "i'm done": {"signin": "done"}, "im done": {"signin": "done"}, "i am done": {"signin": "done"}}
+
+
+def desk_phrase(text):
+    """The DESK_PHRASES result for `text`, or None (the server keeps its quick memory from standing in for these)."""
+    r = DESK_PHRASES.get(_norm(text))
+    return dict(r) if r else None
+
+
+def handle(text, device_templates=True):
+    t = _norm(text)
     # a send keeps its case and its punctuation (it is typed into another session) and may be longer than other phrases (#95)
     m = re.match(r"^\s*(?:(?:hey )?nixi,?\s+)?tell (?:the |my )?(.+?) session[:,]\s*(.+)$", (text or "").strip()[:600], re.I)
     if m and len(m.group(2)) <= 500:
@@ -571,6 +587,8 @@ def handle(text, device_templates=True):
 
     if t in ("take control back", "stop the agent", "revoke control", "give me my desktop back"):
         return {"mirror": "off"}
+    if t in DESK_PHRASES:                   # (before "show me the X session")
+        return dict(DESK_PHRASES[t])
 
     # running agent sessions (#95): the server resolves the name and talks to herdr
     m = re.match(r"^(?:how is|how's|hows) (?:the |my )?(.+?) session (?:doing|going)$", t)

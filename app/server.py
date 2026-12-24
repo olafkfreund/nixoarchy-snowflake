@@ -100,7 +100,7 @@ def click_ok(header):
 
 TOOL_PATHS = {"/api/approve", "/api/capture", "/api/askpass", "/api/theme", "/api/agent-say/ready", "/api/agent-say"}   # /api/theme: the omarchy theme hook
 
-READY_CAPS = ("grants",)                                 # read from the bridge's "ready" line, strictly `is True` (#253)
+READY_CAPS = ("grants", "signin")                       # read from the bridge's "ready" line, strictly `is True` (#253, #195)
 SCOPES = ("agent-desktop", "foreground")                 # the grant scopes A4's broker asks for
 GRANT_ANSWERS = {"allow": "allow", "deny": "deny"}       # the `answer` strings A4's bridge.js stdin handler takes
 
@@ -1575,6 +1575,221 @@ class Grants:
 
 
 GRANTS = Grants()
+
+
+SIGNIN_OUTCOMES = ("signed in", "still on the sign-in page", "could not tell", "the owner did not sign in",
+                   "the owner said not now", "stopped", "cancelled", "could not show")
+CARD_HOST = re.compile(r"(?=[a-z0-9.-]{1,80}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\Z")
+
+
+def card_text(v, cap):
+    """Untrusted card text (#195): control characters become a space; format characters (bidi overrides, zero-width) and
+    lone surrogates go; whitespace collapses, so a newline cannot build a second line; then the cap."""
+    if not isinstance(v, str):
+        return ""
+    cat = unicodedata.category
+    return " ".join("".join(" " if cat(c) == "Cc" else "" if cat(c) in ("Cf", "Cs") else c for c in v).split())[:cap]
+
+
+def card_host(v):
+    """The Site line (#195): an ASCII hostname, lower-cased, dot-separated labels of a-z0-9- (no leading or trailing
+    hyphen), at most 80 characters; anything else, or none, is "unknown"."""
+    h = v.lower() if isinstance(v, str) and v.isascii() else ""
+    return h if CARD_HOST.match(h) else "unknown"
+
+
+class Signin:
+    """A5's sign-in request and the agent desktop's shown state (#195). The reader calls on_*: they only store and
+    publish (BUS.pub does not block), under self.lock; the hold check runs on a worker thread, as Grants does. Only a
+    bridge that said both `grants` and `signin` in its "ready" is listened to. Card text is never logged or spoken."""
+
+    def __init__(self):
+        self.card = None                       # the open request: {id, phase: "ask" | "lent", proc, app, title, host, reason}
+        self.closed = collections.deque(maxlen=32)   # the last closed ids: a late signin_request for one opens nothing
+        self.shown = False                     # the bridge's last desk_state
+        self.lock = threading.Lock()
+        self.owner = None                      # the bridge process the state came from
+        self.asking = set()                    # (of, id) of a sign-in answer waiting for its ack: a second click is refused
+
+    @staticmethod
+    def _live(p):
+        return p.caps.get("grants") is True and p.caps.get("signin") is True and p is BRIDGE.proc and not p.gone
+
+    def on_request(self, p, o):
+        sid = o.get("id")
+        if not self._live(p) or not isinstance(sid, str) or not GRANT_ID.fullmatch(sid):
+            return
+        app = card_text(o.get("app"), 58) or "A window"
+        card = {"id": sid, "phase": "ask", "proc": p, "app": app, "title": card_text(o.get("title"), max(0, 58 - len(app))),
+                "host": card_host(o.get("host")), "reason": card_text(o.get("reason"), 120)}     # ("<app>: <title>" in 60)
+        with self.lock:
+            self.owner = p
+            c = self.card
+            if sid in self.closed or (c is not None and c["id"] == sid):
+                return
+            if c is not None:                  # (one sign-in at a time: a newer request ends an older one we missed)
+                self._end(c["id"], "cancelled")
+            self.card = card
+        threading.Thread(target=self._show, args=(sid,), daemon=True).start()
+
+    def _show(self, sid):
+        hold = card_hold()                     # (may ask Hyprland: never on the reader)
+        with self.lock:                        # the check and the publish are one step: nothing after its signin_end
+            c = self.card
+            if c is not None and c["id"] == sid:
+                BUS.pub(**self._event(c, hold))
+
+    @staticmethod
+    def _event(c, hold):
+        return dict(t="signin", **{k: c[k] for k in ("id", "phase", "app", "title", "host", "reason")}, **hold)
+
+    def card_events(self):
+        """The open card, in its current phase, for a page that (re)connects; the hold is evaluated now."""
+        with self.lock:
+            c = dict(self.card) if self.card is not None else None
+        return [self._event(c, card_hold())] if c else []
+
+    def waiting(self):
+        """The mark's flag: a sign-in is open. Set by signin_request; cleared by its signin_end, Stop, a bridge exit or a fatal."""
+        with self.lock:
+            return self.card is not None
+
+    def stop(self):
+        """A STOP_HOOKS entry: close the card and clear the flag at once, without waiting for the bridge."""
+        with self.lock:
+            if self.card is not None:
+                self._end(self.card["id"], "stopped")
+
+    def _end(self, sid, outcome):
+        """Under self.lock: close `sid` and tell the page."""
+        self.card = None
+        self.closed.append(sid)
+        BUS.pub(t="signin_end", id=sid, outcome=outcome)
+
+    def on_lent(self, p, o):
+        with self.lock:
+            c = self.card
+            if c is None or c["id"] != o.get("id") or c["proc"] is not p or c["phase"] != "ask":
+                return
+            c["phase"] = "lent"                # (only the bridge's signin_lent turns the card, never the click)
+        threading.Thread(target=self._show, args=(c["id"],), daemon=True).start()
+
+    def on_end(self, p, o):
+        outcome = o.get("outcome")
+        with self.lock:
+            c = self.card
+            if c is not None and c["id"] == o.get("id") and c["proc"] is p:
+                self._end(c["id"], outcome if isinstance(outcome, str) and outcome in SIGNIN_OUTCOMES else "ended")
+
+    def on_desk(self, p, o):
+        if not self._live(p):
+            return
+        with self.lock:
+            self.owner = p
+            if self.shown != (o.get("shown") is True):
+                self.shown = not self.shown
+                BUS.pub(t="desk_state", shown=self.shown)      # (the menu's word: show, or put away)
+
+    def gone(self, p):
+        """A BRIDGE_GONE callback: a bridge that's gone has no open request and no shown desktop. A retired one changes nothing."""
+        with self.lock:
+            if self.owner is not p:
+                return
+            shown, self.owner, self.shown = self.shown, None, False
+            if shown:
+                BUS.pub(t="desk_state", shown=False)
+            if self.card is not None and self.card["proc"] is p:
+                self._end(self.card["id"], "the Nixi bridge stopped")      # (companion-only: the bridge is gone)
+        if shown:                              # no ack will ever come: say what the owner can do
+            BUS.pub(t="note", text="The agent desktop may still be on your screen: press Super+U.")
+
+    def close(self, sid, outcome):
+        """Close the open request `sid` on the companion's side (a refused signin_go)."""
+        with self.lock:
+            if self.card is not None and self.card["id"] == sid:
+                self._end(sid, outcome)
+
+    def shown_by(self, p):
+        with self.lock:
+            return self.shown and self.owner is p
+
+
+SIGNIN = Signin()
+DESK_HELD = {"meeting": "Not while you're in a meeting", "call": "Not while you're in a call",
+             "dnd": "Not while Do Not Disturb is on", "locked": "Not while your screen is locked",
+             "fullscreen": "Not while something is full screen"}
+
+
+def desk_proc():
+    """The live bridge when it said both grants and signin (#195), else None. One read of BRIDGE.proc; never starts one."""
+    p = BRIDGE.proc
+    ok = BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True and p.caps.get("signin") is True
+    return p if ok else None
+
+
+def a5_reply(o, done):
+    """A reply for an A5 Bridge.ask_ack result: the ack, the fatal dict, or None (EOF, a refused send, a timeout)."""
+    if o is None:
+        return {"ok": False, "say": "The nixi bridge stopped before it confirmed that.", "mood": "sad"}
+    if o.get("type") == "fatal":
+        return {"ok": False, "say": str(o.get("message") or "The nixi bridge stopped.")[:200], "mood": "sad"}
+    if o.get("ok") is True:
+        return {"ok": True, "say": done, "mood": "happy"}
+    return {"ok": False, "say": str(o.get("message") or "The nixi bridge refused that.")[:200], "mood": "sad"}   # (`message`, never `reason`)
+
+
+def desk_request(action):
+    """The owner's show or hide of the agent desktop (a phrase, or /api/desk after its click check). No grant, no card.
+    None when the bridge can't do it (no bridge, or not both grants and signin); a held show sends nothing."""
+    p = desk_proc()
+    if p is None or action not in ("show", "hide"):
+        return None
+    why = held_reason() if action == "show" else None       # (hide is never held)
+    if why:
+        return {"ok": False, "say": DESK_HELD[why], "mood": "shy", "quiet": True, "hold": why}
+    of, did = f"desk_{action}", "d" + secrets.token_hex(8)
+    o = BRIDGE.ask_ack(p, of, {"type": of, "id": did}, timeout=8, id=did)   # (8 s: above the bridge's 5 s cap on show or hide)
+    return a5_reply(o, "Here's the agent desktop." if action == "show" else "I put the agent desktop away.")
+
+
+SIGNIN_PHASES = {"go": ("ask",), "done": ("lent",), "notnow": ("ask", "lent")}     # the card phases each answer is valid in
+SIGNIN_SAID = {"go": "Showing you the agent desktop.", "done": "Thanks. I'll put the agent desktop away and check.",
+               "notnow": "Okay, not now."}
+
+
+def signin_answer(sid, action):
+    """A sign-in card's answer to its own bridge (#195): only for the open id, only in the phases SIGNIN_PHASES allows,
+    one at a time per (of, id). Called by /api/signin after its click check, and by signin_done for "I'm done"."""
+    p, of = desk_proc(), f"signin_{action}"
+    if p is None:
+        return {"ok": False, "say": "No agent is running."}
+    with SIGNIN.lock:
+        c = SIGNIN.card
+        if c is None or c["id"] != sid or c["proc"] is not p:
+            return {"ok": False, "gone": True, "say": "That sign-in is over."}
+        if c["phase"] not in SIGNIN_PHASES[action]:
+            return {"ok": False, "say": "Press Show me first." if action == "done" else "The agent desktop is already yours for this sign-in."}
+        if (of, sid) in SIGNIN.asking:
+            return {"ok": False, "say": "Still waiting for the bridge to answer that."}
+        SIGNIN.asking.add((of, sid))
+    try:
+        o = BRIDGE.ask_ack(p, of, {"type": of, "id": sid}, timeout=8, id=sid)    # (the bridge acks these at once)
+    finally:
+        with SIGNIN.lock:
+            SIGNIN.asking.discard((of, sid))
+    r = a5_reply(o, SIGNIN_SAID[action])
+    if action == "go" and isinstance(o, dict) and o.get("type") == "ack" and o.get("ok") is not True:
+        SIGNIN.close(sid, "could not show")                 # a refused Show me ends the card; only signin_lent turns it
+    return r
+
+
+def signin_done():
+    """The owner's "I'm done" for a lent sign-in; None when no card is in the lent phase (the words go on to Claude)."""
+    p = desk_proc()
+    with SIGNIN.lock:
+        c = SIGNIN.card
+        sid = c["id"] if p is not None and c is not None and c["phase"] == "lent" and c["proc"] is p else None
+    return None if sid is None else signin_answer(sid, "done")
 
 
 class AgentApprovals:
@@ -8369,6 +8584,7 @@ class Bridge:
             e.pop(name, None)                                    # never a stale value from our own environment
         e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
         e["NIXI_GRANT_CARD"] = "1"                               # the bridge asks for grants on a Nixi card (#253)
+        e["NIXI_SIGNIN_CARD"] = "1"                              # ... and for a sign-in on a Nixi card (#195)
         return e
 
     def alive(self):
@@ -8620,12 +8836,14 @@ class Bridge:
 
 BRIDGE = Bridge()
 BRIDGE_EVENTS = {                                        # bridge event type -> fn(p, o), called by the reader, never blocking (#253)
-    "grant_request": GRANTS.on_request, "grant_request_end": GRANTS.on_end, "grants": GRANTS.on_grants}
-BRIDGE_GONE = [GRANTS.gone]                              # fn(p), once per bridge process when it is gone
+    "grant_request": GRANTS.on_request, "grant_request_end": GRANTS.on_end, "grants": GRANTS.on_grants,
+    "signin_request": SIGNIN.on_request, "signin_lent": SIGNIN.on_lent, "signin_end": SIGNIN.on_end,    # (#195)
+    "desk_state": SIGNIN.on_desk}
+BRIDGE_GONE = [GRANTS.gone, SIGNIN.gone]                 # fn(p), once per bridge process when it is gone
 ACK_TIMEOUT = 10                                         # seconds Bridge.ask_ack waits (a queue timeout: tests patch this)
 STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack
-STOP_HOOKS = []                                          # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
-PARTS_REQUIRED = {}                                      # stop part name -> fn(p): when true, that part fails unless exactly True
+STOP_HOOKS = [SIGNIN.stop]                               # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
+PARTS_REQUIRED = {"desk": lambda p: p.caps.get("signin") is True}   # stop part name -> fn(p): when true, that part fails unless exactly True (#195: desk, fail closed)
 STEER_LOCK = threading.Lock()
 
 
@@ -13183,6 +13401,10 @@ def state_info():
         "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
         "desktop_agents": BRIDGE.desktop_agents if BRIDGED and BRIDGE.alive() else None,
         "grants": BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True,   # (one read of BRIDGE.proc)
+        "deskhand": (hand := BRIDGED and p is not None and p.poll() is None
+                     and p.caps.get("grants") is True and p.caps.get("signin") is True),           # (#195, the same read)
+        "deskshown": hand and SIGNIN.shown_by(p),
+        "signin": SIGNIN.waiting(),                                                              # the mark's flag (#195)
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",
@@ -13969,7 +14191,7 @@ class Handler(BaseHTTPRequestHandler):
                 if fp and ((fp[0] == "close" and STAGES.current()) or (fp[0] in ("back", "show") and (STAGES.current() or STAGES.has_prev()))):
                     return self._json({"handled": False})
                 # (#208) the six media phrases are the player's before they are his memory's: a stored answer must not stand in for the control
-                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES else recall.answer(said)   # answered from his quick memory: no Claude call, no usage
+                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES or quick.desk_phrase(said) else recall.answer(said)   # answered from his quick memory: no Claude call, no usage (#195: nor the desk phrases)
                 if mem:
                     return self._json({"handled": True, "say": mem, "mood": "happy", "state": state_info()})
                 r = r or quick.handle(said)
@@ -14000,6 +14222,10 @@ class Handler(BaseHTTPRequestHandler):
                     r = {"say": open_in_nixi(r["nixi_ask"]), "mood": "happy"} if BRIDGED else None
                 elif r and "session_show" in r:
                     r = {"say": session_show(r["session_show"]), "mood": "happy"}
+                elif r and "desk" in r:                  # show or put away the agent desktop: no grant, no card (#195)
+                    r = desk_request(r["desk"]) if r["desk"] == "show" or SIGNIN.shown_by(BRIDGE.proc) else None   # ("hide it" is ordinary speech otherwise)
+                elif r and "signin" in r:                # "I'm done" only while a sign-in is lent; else it is Claude's
+                    r = signin_done()
                 if r and r.get("cd") and BRIDGED:        # nixi picks where its agent works; Nixi's folders don't apply
                     r = {"say": "Folders are nixi's job here — I always work from nixi's own place.", "mood": "shy"}
                 elif r and r.get("cd"):
@@ -14110,6 +14336,26 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 pw = b.get("pw")
                 return self._json({"ok": AskPass.answer(str(b.get("id")), pw if isinstance(pw, str) else None)})
+            if p == "/api/desk":                     # the owner's show or put-away: a real click only, no grant and no card (#195)
+                b = json.loads(self._body() or b"{}")
+                action = b.get("action") if isinstance(b, dict) else None
+                if action not in ("show", "hide"):
+                    return self._json({"ok": False}, 400)
+                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                r = desk_request(action)                 # (never starts a bridge)
+                if r is None:
+                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.alive()
+                         else "No agent is running."}
+                return self._json(r)
+            if p == "/api/signin":                   # a sign-in card's button: a real click only; never /api/grant (#195)
+                b = json.loads(self._body() or b"{}")
+                sid, action = (b.get("id"), b.get("action")) if isinstance(b, dict) else (None, None)
+                if not isinstance(sid, str) or not isinstance(action, str) or action not in SIGNIN_PHASES:
+                    return self._json({"ok": False}, 400)
+                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                    return self._json({"ok": False}, 403)
+                return self._json(signin_answer(sid, action))
             if p == "/api/grant":                    # a grant card's answer: the window's token only (not in TOOL_PATHS), Allow only with a real click (#253)
                 b = json.loads(self._body() or b"{}")
                 gid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
@@ -14369,6 +14615,8 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="mirror", **Mirror.snapshot())
             emit(t="grants", **GRANTS.snapshot())
             for ev in GRANTS.card_events():                  # (a reload still sees an open grant card)
+                emit(**ev)
+            for ev in SIGNIN.card_events():                  # (... and an open sign-in card, in its phase: #195)
                 emit(**ev)
             current = Call.current_event()
             emit(**(current or {"t": "call", "phase": "gone"}))   # (a reconnect also drops a handset whose call ended meanwhile)
