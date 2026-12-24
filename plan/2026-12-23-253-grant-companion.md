@@ -768,7 +768,7 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - claude-diff r1 F1 ask_ack returns None at once for a bridge gone by a fatal but still live, so Stop says control is back while its group lives; its later grant events are stored => fixed (31d5467)
 - claude-diff r1 F2 stop_all skips a bridge whose leader is dead but not retired, leaving a grandchild acting => fixed (31d5467)
 - claude-diff r1 F3 the server forwards Allow for an unknown scope; only the page hides the button => fixed (31d5467)
-- claude-diff r1 F4 step 11's whole-suite run and the NIXI_SRC cases are missing from Evidence => fixed (EVIDENCE_SHA)
+- claude-diff r1 F4 step 11's whole-suite run and the NIXI_SRC cases are missing from Evidence => fixed (ec5e37e)
 - claude-diff r1 F5 no tests for a fatal in place of the stop ack, a Stop after a fatal, or a dead leader with a live grandchild => fixed (31d5467)
 - claude-diff r1 F6 a turn started between stop_proc(cancel=False) and the bridge acting on stop is cancelled and may end as an empty result => rejected: decision (i) keeps stop_all off ST.lock on purpose; run_bridge drains stale lines before each prompt, and a turn begun inside Stop's 3 s ack window being stopped is what Stop means; unverified by the reviewer
 - claude-diff r1 F7 the window's stop posts the token to self.url's host, not the 127.0.0.1 origin the token code pins => fixed (31d5467)
