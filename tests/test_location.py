@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import nixi_env
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOME = {"name": "Lisbon", "latitude": 38.72, "longitude": -9.14}
@@ -113,7 +114,7 @@ class LocationTest(unittest.TestCase):
     # ---- the agent note
     def note(self):
         sent = []
-        p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines([json.dumps({"type": "done"}) + "\n"]))
         with mock.patch.object(self.server.BRIDGE, "start", return_value=p), mock.patch.object(self.server.BRIDGE, "send", lambda m: sent.append(m)), \
                 mock.patch.object(self.server.BRIDGE, "close"):
             self.server.run_bridge("directions to Oxford station", lambda **kw: None)

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from test_speakable import REPO_ROOT, _ServerEnv
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 sys.path.insert(0, str(REPO_ROOT / "app"))
 
@@ -129,7 +130,7 @@ class LangServerTest(_ServerEnv):
     def _fake_bridge(self, emit):
         s = self.server
         sent = []
-        proc = mock.Mock(stdout=iter([]))
+        proc = mock.Mock(q=TurnLines([]))
         with mock.patch.object(s.BRIDGE, "start", return_value=proc), mock.patch.object(s.BRIDGE, "send", side_effect=sent.append), \
                 mock.patch.object(s, "location", return_value={"chosen": False}):
             try:

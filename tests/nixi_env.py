@@ -2,6 +2,8 @@
 
 import atexit
 import functools
+import json
+import queue
 import shutil
 import tempfile
 from pathlib import Path
@@ -25,3 +27,18 @@ def server_env(env, home):
 def check_floor_path(path):
     if not Path(path).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()):
         raise RuntimeError(f"voice floor is outside a throwaway runtime folder: {path}")
+
+
+class TurnLines:
+    """A fake bridge's reader queue for one turn (#253): its lines answer the prompt, read lazily, then None (stdout ended).
+    Nothing is left over from before the prompt, so run_bridge's drain finds it empty."""
+
+    def __init__(self, lines=()):
+        self.lines = iter(lines)
+
+    def get(self, *a, **kw):
+        line = next(self.lines, None)
+        return None if line is None else json.loads(line)
+
+    def get_nowait(self):
+        raise queue.Empty

@@ -168,9 +168,9 @@ await ev(`
   check(a.btns.includes("Switch to Mechanic") && a.btns.includes("Stay at Guide"), "(a) card shows Switch to Mechanic and Stay at Guide buttons", a.btns);
   check(/blocked/i.test(a.fullText) && /mechanic/i.test(a.fullText) && /approval/i.test(a.fullText) && /remember/i.test(a.fullText),
     "(a) card copy explains action was blocked and Mechanic runs commands with approval including remembered approvals", a.fullText);
-  check(a.discBeforeButtons && /who controls the desktop/i.test(a.discText) && /ai-mirror/i.test(a.discText) && /grant dialog/i.test(a.discText)
-    && /omarchy/i.test(a.discText) && /--foreground/i.test(a.discText) && /nixi grant/i.test(a.discText)
-    && /neither grant/i.test(a.discText) && /take control back/i.test(a.discText),
+  check(a.discBeforeButtons && /who controls the desktop/i.test(a.discText) && /ai-mirror asks in its own dialog/i.test(a.discText)   // (#253 wording)
+    && /omarchy tools ask on a nixi card/i.test(a.discText) && /only a click grants/i.test(a.discText)
+    && /switching trust gives neither/i.test(a.discText) && /stop ends what nixi brokered/i.test(a.discText) && /a shell command you approve can still act as you/i.test(a.discText),
     "(a) desktop-control disclosure is visible before either button with all required details", { discBeforeButtons: a.discBeforeButtons, discText: a.discText });
   check(a.postMech === 0 && a.postGrant === 0, "(a) zero trust or grant requests before any button is clicked", { postMech: a.postMech, postGrant: a.postGrant });
   check(a.swCovered && a.stayCovered, "(a) both button centres fall inside a registered sendRegion() input region in click-through mode",

@@ -5,6 +5,7 @@ import json
 from unittest import mock
 
 from test_speakable import _ServerEnv
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 RID = "00000000-0000-4000-8000-000000000000:7"
 
@@ -15,7 +16,7 @@ class DesktopTimingTest(_ServerEnv):
         s = self.server
         events = []
         lines = [json.dumps(e) + "\n" for e in (*bridge_events, {"type": "done"})]
-        with mock.patch.object(s.BRIDGE, "start", return_value=mock.Mock(stdout=iter(lines))), \
+        with mock.patch.object(s.BRIDGE, "start", return_value=mock.Mock(q=TurnLines(lines))), \
                 mock.patch.object(s.BRIDGE, "send"):
             s.run_bridge("x", lambda **kw: events.append(kw))
         return [e for e in events if e["t"] == "tool"]

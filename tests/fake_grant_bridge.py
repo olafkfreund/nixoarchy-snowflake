@@ -1,0 +1,75 @@
+"""A fake nixi bridge with real pipes for #253 (not collected: no test_ prefix).
+
+Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, all optional:
+  grants        value of ready.grants: true, "yes", ...; the key absent means ready has no grants field
+  ready_delay   seconds to wait before "ready"
+  idle          events emitted right after "ready", before any stdin is read
+  turn          events emitted for each "prompt" (default [{"type": "done"}])
+  ack           true: answer every message that has an "id" (and "stop") with {type:"ack", of, id, ok:true}
+  ack_delay     {id: seconds} delay before that id's ack, each on its own thread (so acks can arrive out of order)
+  reply         {message type: event}: the event emitted when a message of that type is read (an ack, a fatal, ...)
+  ack_fields    {message type: fields} merged into that type's ack (a stop's parts, forced, ...)
+  on            {message type: [events]} emitted as soon as a message of that type is read, before anything else
+  log           file each stdin line is appended to
+  grandchild    file the pid of a child left running in our process group is written to
+  read_stdin    false: never read stdin (the pipe fills up); default true
+  transcript    a recorded bridge's lines: its first line replaces "ready"; each message read then emits the next
+                lines up to and including a done, ack, error or fatal
+"""
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+conf = json.loads(Path(sys.argv[1]).read_text())
+out_lock = threading.Lock()
+
+
+def emit(event):
+    with out_lock:
+        print(json.dumps(event), flush=True)
+
+
+def ack(msg):
+    time.sleep(conf.get("ack_delay", {}).get(str(msg.get("id")), 0))
+    emit({"type": "ack", "of": msg["type"], "id": msg.get("id"), "ok": True, **conf.get("ack_fields", {}).get(msg["type"], {})})
+
+
+if conf.get("grandchild"):
+    child = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)   # same group as us
+    Path(conf["grandchild"]).write_text(str(child.pid))
+script = [json.loads(line) for line in Path(conf["transcript"]).read_text().splitlines()] if conf.get("transcript") else []
+time.sleep(conf.get("ready_delay", 0))
+emit(script.pop(0) if script else {"type": "ready", **({"grants": conf["grants"]} if "grants" in conf else {})})
+for event in conf.get("idle", []):
+    emit(event)
+if conf.get("read_stdin", True) is False:
+    while True:
+        time.sleep(60)
+for line in sys.stdin:
+    if conf.get("log"):
+        with open(conf["log"], "a") as f:
+            f.write(line)
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg.get("type") == "close":
+        break
+    for event in conf.get("on", {}).get(msg.get("type"), []):
+        emit(event)
+    if script:
+        while script:
+            event = script.pop(0)
+            emit(event)
+            if event.get("type") in ("done", "ack", "error", "fatal"):
+                break
+    elif msg.get("type") == "prompt":
+        for event in conf.get("turn", [{"type": "done"}]):
+            emit(event)
+    elif msg.get("type") in conf.get("reply", {}):
+        emit(conf["reply"][msg["type"]])
+    elif conf.get("ack") and ("id" in msg or msg.get("type") == "stop"):
+        threading.Thread(target=ack, args=(msg,), daemon=True).start()

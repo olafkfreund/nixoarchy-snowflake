@@ -3,7 +3,6 @@
 import json
 import signal
 import sys
-import threading
 from pathlib import Path
 from unittest import mock
 
@@ -38,7 +37,7 @@ for line in sys.stdin:
         if enabled == ["ai-mirror"]:
             emit(type="ack", of="desktopAgents", ok=False, message="fixture refused")
         elif enabled == ["omarchy"]:
-            os.close(0); os.close(1); time.sleep(30)   # pipes gone, still alive until Bridge.close() sends SIGTERM (#227)
+            os.close(0); os.close(1); time.sleep(30)   # pipes gone, still alive until Bridge.close() sends SIGKILL (#227, #253)
         elif enabled == ["omarchy", "ai-mirror"]:
             emit(type="fatal", message="fixture fatal")
         elif enabled == ["ai-mirror", "omarchy"]:
@@ -202,8 +201,8 @@ class DesktopAgentsTest(_ServerEnv):
                 self.assertGreaterEqual(code, 400, body)
                 self.assertIsNone(self.state())
                 self.assertTrue(p.stdin.closed, "the retired bridge's stdin is closed (#227)")
-                if enabled == ["omarchy"]:              # retired by close()'s SIGTERM, not the 10 s watchdog's kill
-                    self.assertEqual(p.returncode, -signal.SIGTERM)
+                if enabled == ["omarchy"]:              # retired by close()'s SIGKILL fallback (SIGKILL only, #253)
+                    self.assertEqual(p.returncode, -signal.SIGKILL)
                 else:
                     self.assertIn("fixture fatal", json.dumps(body))
                 self.assertIn("Nixi isn't running", self.change([])[1]["error"])
@@ -211,7 +210,8 @@ class DesktopAgentsTest(_ServerEnv):
     def test_close_after_the_child_exited_closes_stdin(self):
         """#227: a write that failed on a dead child leaves its line buffered; close() still closes stdin."""
         s = self.server
-        p = self.start()
+        with mock.patch.object(s.Bridge, "_read", lambda self, p: None):     # no reader: it would retire p at EOF first (#253)
+            p = self.start()
         p.kill()
         p.wait(5)
         with self.assertRaises(BrokenPipeError):         # the failed write leaves its line buffered
@@ -224,23 +224,14 @@ class DesktopAgentsTest(_ServerEnv):
     def test_timeout_is_armed_before_send_and_releases_lock(self):
         s = self.server
         p = self.start()
-        timer = threading.Timer
-        timers = []
         send = s.BRIDGE.send
         armed = []
 
-        def short_timer(seconds, callback):
-            self.assertEqual(seconds, 10)
-            deadline = timer(0.2, callback)
-            timers.append(deadline)
-            return deadline
-
-        def check_send(message):
-            armed.append(bool(timers) and timers[0].is_alive())
+        def check_send(message):                         # the ack's waiter is registered before the write (#253)
+            armed.append(("desktopAgents", None) in p.waiters)
             return send(message)
 
-        with mock.patch.object(s.threading, "Timer", side_effect=short_timer), \
-             mock.patch.object(s.BRIDGE, "send", side_effect=check_send):
+        with mock.patch.object(s, "ACK_TIMEOUT", 0.2), mock.patch.object(s.BRIDGE, "send", side_effect=check_send):
             code, body = self.change(["ai-mirror", "omarchy"])
         self.assertEqual(armed, [True])
         self.assertGreaterEqual(code, 400, body)

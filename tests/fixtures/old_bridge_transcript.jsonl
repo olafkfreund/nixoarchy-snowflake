@@ -1,0 +1,6 @@
+{"type":"ready","steeringSupported":false,"permissionMode":"permission","trust":"mechanic"}
+{"type":"status","text":"Thinking…"}
+{"type":"diagnostic","text":"nixi-context unavailable: ENOENT"}
+{"type":"text","text":"ok","messageId":""}
+{"type":"done","stopReason":"end_turn"}
+{"type":"ack","of":"trust","ok":true,"trust":"mechanic"}

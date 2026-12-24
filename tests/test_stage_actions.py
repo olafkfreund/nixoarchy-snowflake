@@ -5,6 +5,7 @@ import unittest
 import urllib.error
 from unittest import mock
 from test_speakable import _ServerEnv
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 CMD = "nix profile install nixpkgs#firefox"
 OPTS = [{"id": "a1", "kind": "allow_once"}, {"id": "r1", "kind": "reject_once"}, {"id": "r2", "kind": "reject_always"}]
@@ -33,7 +34,7 @@ class StageActionsTest(_ServerEnv):
     def permission(self, perm, stage_run):
         sent, events = [], []
         lines = [json.dumps({"type": "permission", "id": 7, "title": "Bash", "options": OPTS, **perm}) + "\n"]
-        p = mock.Mock(stdout=iter(lines + [json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines(lines + [json.dumps({"type": "done"}) + "\n"]))
         ask = mock.Mock(return_value="a1")
         self.s.ST.stage_run, self.s.ST.stage_run_tok = stage_run, "tk"
         with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True), \
@@ -486,7 +487,7 @@ class StageActionsTest(_ServerEnv):
         self.assertNotIn("<<stage", json.dumps(evs))
         self.assertEqual(self.s.STAGES.current(), before)
         sent = []
-        p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines([json.dumps({"type": "done"}) + "\n"]))
         for run, want in ((CMD, False), (None, True)):
             self.s.ST.stage_run = run
             with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True):
@@ -580,7 +581,7 @@ class StageActionsTest(_ServerEnv):
 
     def prompt_sent(self):
         sent = []
-        p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines([json.dumps({"type": "done"}) + "\n"]))
         with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True):
             self.s.run_bridge("any other question", lambda **kw: None)
         return sent[-1]["text"]
@@ -725,7 +726,7 @@ class StageActionsTest(_ServerEnv):
 
     def test_run_bridge_passes_the_tool_status_on(self):
         events = []
-        p = mock.Mock(stdout=iter([json.dumps({"type": "tool", "title": "Bash", "status": "failed"}) + "\n", json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines([json.dumps({"type": "tool", "title": "Bash", "status": "failed"}) + "\n", json.dumps({"type": "done"}) + "\n"]))
         with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send"):
             self.s.run_bridge("x", lambda **kw: events.append(kw))
         self.assertEqual([e["status"] for e in events if e["t"] == "tool"], ["failed"])

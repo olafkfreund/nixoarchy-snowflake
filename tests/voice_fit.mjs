@@ -520,7 +520,8 @@ const langTest = await ev(`
   };
   window.say = (t, follow) => { spokenFromState.push(t); };
   window.fetch = async (u, opts = {}) => {
-    if (u === '/api/mirror/off') return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u === '/api/mirror/off') { onEvent({ t: 'stop_all', ok: true, say: 'Control is back with you.', failed: [] });   // (#253: the server's stop_all event carries the line)
+      return new Response(JSON.stringify({ ok: true, say: 'Control is back with you.', failed: [], forced: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
     if (u === '/api/compact') return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u === '/api/state') return new Response(JSON.stringify({ ...info, lines: curLines }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u === '/api/settings') {
