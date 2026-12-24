@@ -100,7 +100,7 @@ def click_ok(header):
 
 TOOL_PATHS = {"/api/approve", "/api/capture", "/api/askpass", "/api/theme", "/api/agent-say/ready", "/api/agent-say"}   # /api/theme: the omarchy theme hook
 
-READY_CAPS = ("grants",)                                 # read from the bridge's "ready" line, strictly `is True` (#253)
+READY_CAPS = ("grants", "signin")                       # read from the bridge's "ready" line, strictly `is True` (#253, #195)
 SCOPES = ("agent-desktop", "foreground")                 # the grant scopes A4's broker asks for
 GRANT_ANSWERS = {"allow": "allow", "deny": "deny"}       # the `answer` strings A4's bridge.js stdin handler takes
 
@@ -1575,6 +1575,65 @@ class Grants:
 
 
 GRANTS = Grants()
+
+
+class Signin:
+    """A5's sign-in request and the agent desktop's shown state (#195). The reader calls on_*: they only store, under
+    self.lock, and never block. Only a bridge that said both `grants` and `signin` in its "ready" is listened to."""
+
+    def __init__(self):
+        self.card = None                       # the open request: {id, phase: "ask" | "lent", proc}
+        self.shown = False                     # the bridge's last desk_state
+        self.lock = threading.Lock()
+        self.owner = None                      # the bridge process the state came from
+
+    @staticmethod
+    def _live(p):
+        return p.caps.get("grants") is True and p.caps.get("signin") is True and p is BRIDGE.proc and not p.gone
+
+    def on_request(self, p, o):
+        sid = o.get("id")
+        if not self._live(p) or not isinstance(sid, str) or not GRANT_ID.fullmatch(sid):
+            return
+        with self.lock:
+            self.owner = p
+            if self.card is None or self.card["id"] != sid:
+                self.card = {"id": sid, "phase": "ask", "proc": p}
+
+    def on_lent(self, p, o):
+        with self.lock:
+            c = self.card
+            if c is not None and c["id"] == o.get("id") and c["proc"] is p and c["phase"] == "ask":
+                c["phase"] = "lent"            # (only the bridge's signin_lent turns the card, never the click)
+
+    def on_end(self, p, o):
+        with self.lock:
+            c = self.card
+            if c is not None and c["id"] == o.get("id") and c["proc"] is p:
+                self.card = None
+
+    def on_desk(self, p, o):
+        if not self._live(p):
+            return
+        with self.lock:
+            self.owner = p
+            self.shown = o.get("shown") is True
+
+    def gone(self, p):
+        """A BRIDGE_GONE callback: a bridge that's gone has no open request and no shown desktop. A retired one changes nothing."""
+        with self.lock:
+            if self.owner is not p:
+                return
+            self.owner, self.shown = None, False
+            if self.card is not None and self.card["proc"] is p:
+                self.card = None
+
+    def shown_by(self, p):
+        with self.lock:
+            return self.shown and self.owner is p
+
+
+SIGNIN = Signin()
 
 
 class AgentApprovals:
@@ -8369,6 +8428,7 @@ class Bridge:
             e.pop(name, None)                                    # never a stale value from our own environment
         e.update(nixi_lean_env(c))                               # (the same reading as NIXI_AGENT above)
         e["NIXI_GRANT_CARD"] = "1"                               # the bridge asks for grants on a Nixi card (#253)
+        e["NIXI_SIGNIN_CARD"] = "1"                              # ... and for a sign-in on a Nixi card (#195)
         return e
 
     def alive(self):
@@ -8620,8 +8680,10 @@ class Bridge:
 
 BRIDGE = Bridge()
 BRIDGE_EVENTS = {                                        # bridge event type -> fn(p, o), called by the reader, never blocking (#253)
-    "grant_request": GRANTS.on_request, "grant_request_end": GRANTS.on_end, "grants": GRANTS.on_grants}
-BRIDGE_GONE = [GRANTS.gone]                              # fn(p), once per bridge process when it is gone
+    "grant_request": GRANTS.on_request, "grant_request_end": GRANTS.on_end, "grants": GRANTS.on_grants,
+    "signin_request": SIGNIN.on_request, "signin_lent": SIGNIN.on_lent, "signin_end": SIGNIN.on_end,    # (#195)
+    "desk_state": SIGNIN.on_desk}
+BRIDGE_GONE = [GRANTS.gone, SIGNIN.gone]                 # fn(p), once per bridge process when it is gone
 ACK_TIMEOUT = 10                                         # seconds Bridge.ask_ack waits (a queue timeout: tests patch this)
 STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack
 STOP_HOOKS = []                                          # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
@@ -13183,6 +13245,9 @@ def state_info():
         "bridge": BRIDGED, "steering": BRIDGED and BRIDGE.steering, "theme": THEME,
         "desktop_agents": BRIDGE.desktop_agents if BRIDGED and BRIDGE.alive() else None,
         "grants": BRIDGED and p is not None and p.poll() is None and p.caps.get("grants") is True,   # (one read of BRIDGE.proc)
+        "deskhand": (hand := BRIDGED and p is not None and p.poll() is None
+                     and p.caps.get("grants") is True and p.caps.get("signin") is True),           # (#195, the same read)
+        "deskshown": hand and SIGNIN.shown_by(p),
         "version": VERSION, "update": Updates.status(), "update_check": bool(CFG.get("update_check", True)),
         "platform": "linux", "ptt_hotkey": CFG.get("ptt_hotkey", "") or "",
         "presence": "bar" if CFG.get("presence") == "bar" else "orb",

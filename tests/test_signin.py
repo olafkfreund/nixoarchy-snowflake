@@ -1,0 +1,257 @@
+"""#195: A5, "show me what you're doing" and the sign-in handoff: the companion half."""
+
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from unittest import mock
+
+from test_grant_reader import ABSENT, FakeBridgeTest   # a real fake bridge behind a fresh Bridge, temp HOME and runtime
+from test_speakable import _ServerEnv
+
+CONTRACT = json.loads((Path(__file__).resolve().parents[1] / "contract" / "signin-messages.json").read_text())
+B2C, C2B = CONTRACT["bridge_to_companion"], CONTRACT["companion_to_bridge"]
+A5_EVENTS = ("signin_request", "signin_lent", "signin_end", "desk_state")
+A5_OF = ("desk_show", "desk_hide", "signin_go", "signin_done", "signin_notnow")
+
+
+class ContractTest(_ServerEnv):
+    """The shared fixture is the contract table, field for field (the bridge repo tests its copy the same way)."""
+
+    def fields(self, side, name):
+        return set(CONTRACT[side][name])
+
+    def test_bridge_messages_have_the_table_fields(self):
+        f = lambda n: self.fields("bridge_to_companion", n)
+        self.assertEqual(f("ready"), {"type", "grants", "signin"})
+        self.assertEqual(f("signin_request"), {"type", "id", "app", "title", "host", "reason", "timeoutMs"})
+        self.assertEqual(f("signin_request_no_host"), f("signin_request"))
+        self.assertIsNone(B2C["signin_request_no_host"]["host"])
+        self.assertEqual(B2C["signin_request"]["timeoutMs"], 300000)
+        self.assertEqual(f("signin_lent"), {"type", "id"})
+        self.assertEqual(f("signin_end"), {"type", "id", "outcome"})
+        self.assertEqual(f("desk_state"), {"type", "shown"})
+        self.assertEqual(f("ack"), {"type", "of", "id", "ok"})
+        self.assertEqual(f("ack_refused"), {"type", "of", "id", "ok", "message"})     # `message`, never `reason`
+        self.assertEqual(set(B2C["ack_stop"]["parts"]), {"grants", "calls", "browser", "turn", "desk"})
+        for name, msg in B2C.items():
+            self.assertEqual(msg["type"], name.split("_no_host")[0] if name.startswith("signin_request") else
+                             "ack" if name.startswith("ack") else name)
+
+    def test_companion_messages_carry_only_an_id(self):
+        self.assertEqual(set(C2B), set(A5_OF))
+        for name, msg in C2B.items():
+            self.assertEqual(msg, {"type": name, "id": msg["id"]})                      # no `hold` ever crosses
+
+    def test_outcomes_and_acks(self):
+        self.assertEqual(CONTRACT["signin_end_outcomes"], [
+            "signed in", "still on the sign-in page", "could not tell", "the owner did not sign in",
+            "the owner said not now", "stopped", "cancelled", "could not show"])
+        self.assertEqual(CONTRACT["ack_of"], [*A5_OF, "stop"])
+        self.assertIn(B2C["signin_end"]["outcome"], CONTRACT["signin_end_outcomes"])
+
+    def test_bridge_gets_the_signin_switch_exactly(self):
+        s = self.server
+        self.assertEqual(CONTRACT["env"], {"NIXI_SIGNIN_CARD": "1"})
+        self.assertNotIn("NIXI_SIGNIN_CARD", s.Bridge.NOT_PASSED)
+        for outer in (ABSENT, "0", "yes", ""):
+            with self.subTest(outer=outer), mock.patch.dict(os.environ, {} if outer is ABSENT else {"NIXI_SIGNIN_CARD": outer}):
+                self.assertEqual(s.Bridge().env()["NIXI_SIGNIN_CARD"], "1")
+
+    def test_ready_caps(self):
+        self.assertEqual(self.server.READY_CAPS, ("grants", "signin"))
+
+
+class SigninFakeBridgeTest(FakeBridgeTest):
+    def setUp(self):
+        super().setUp()
+        s = self.server
+        s.SIGNIN.__init__()                                    # (the module's one Signin: BRIDGE_EVENTS holds its methods)
+        self.addCleanup(s.SIGNIN.__init__)
+
+    def start5(self, **conf):
+        """A bridge that said both grants and signin."""
+        return self.start(grants=True, ready={"signin": True}, **conf)
+
+    def wait(self, cond, timeout=1.0):
+        end = time.monotonic() + timeout
+        while not cond():
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.01)
+        return True
+
+
+class CapsTest(SigninFakeBridgeTest):
+    def test_ready_signin_is_a_strict_bool(self):
+        for value, want in ((True, True), ("yes", False), (1, False), (ABSENT, False)):
+            with self.subTest(value=value):
+                p = self.start(grants=True, ready={} if value is ABSENT else {"signin": value})
+                self.assertIs(p.caps["signin"], want)
+                self.bridge.close()
+
+    def test_deskhand_needs_both_grants_and_signin(self):
+        s = self.server
+        for grants, signin, want in ((True, True, True), (True, ABSENT, False), (ABSENT, True, False),
+                                     ("yes", True, False), (True, "true", False), (True, False, False)):
+            with self.subTest(grants=grants, signin=signin):
+                self.start(**({} if grants is ABSENT else {"grants": grants}), ready={} if signin is ABSENT else {"signin": signin})
+                self.assertIs(s.state_info()["deskhand"], want)
+                self.assertIs(s.state_info()["deskshown"], False)
+                self.bridge.close()
+                self.assertIs(s.state_info()["deskhand"], False)
+
+
+class EventsTest(SigninFakeBridgeTest):
+    def test_a5_events_reach_their_entries_on_the_reader_and_never_the_queue(self):
+        s, seen, done = self.server, [], threading.Event()
+        rec = {n: (lambda n: lambda p, o: seen.append((n, threading.current_thread(), o)))(n) for n in A5_EVENTS}
+        self.handlers(**rec, x_done=lambda p, o: done.set())
+        p = self.start5(idle=[B2C["desk_state"], B2C["signin_request"], B2C["signin_lent"], B2C["signin_end"], {"type": "x_done"}])
+        self.assertTrue(done.wait(2))
+        self.assertEqual([n for n, _, _ in seen], list(A5_EVENTS[3:] + A5_EVENTS[:3]))
+        self.assertTrue(all(t is p.reader for _, t, _ in seen))
+        self.assertEqual([o for _, _, o in seen], [B2C["desk_state"], B2C["signin_request"], B2C["signin_lent"], B2C["signin_end"]])
+        self.assertTrue(p.q.empty())
+
+    def test_entries_and_gone_callback_are_registered(self):
+        s = self.server
+        self.assertEqual({n: s.BRIDGE_EVENTS[n] for n in A5_EVENTS}, {
+            "signin_request": s.SIGNIN.on_request, "signin_lent": s.SIGNIN.on_lent, "signin_end": s.SIGNIN.on_end,
+            "desk_state": s.SIGNIN.on_desk})
+        self.assertIn(s.SIGNIN.gone, s.BRIDGE_GONE)
+
+    def test_mid_turn_a5_events_and_unwaited_acks_leave_the_turn_alone(self):
+        s = self.server
+        turn = [{"type": "text", "text": "hi"}, B2C["desk_state"], B2C["signin_request"], B2C["signin_lent"],
+                *({"type": "ack", "of": of, "id": "z9", "ok": True} for of in A5_OF), B2C["signin_end"], {"type": "done"}]
+        self.start5(turn=turn)
+        self.assertEqual(self.run_turn(), [{"t": "steering", "on": False}, {"t": "delta", "text": "hi"},
+                                           {"t": "result", "text": "", "is_error": False}])
+        self.assertIsNone(s.SIGNIN.card)                       # (request, lent and end were all handled, in order)
+        self.assertIs(s.state_info()["deskshown"], True)
+
+    def test_signin_state_follows_the_bridge(self):
+        s = self.server
+        p = self.start5(idle=[B2C["signin_request"], {"type": "signin_lent", "id": "other"}])
+        self.assertTrue(self.wait(lambda: s.SIGNIN.card is not None))
+        time.sleep(0.1)
+        self.assertEqual(s.SIGNIN.card, {"id": "s1", "phase": "ask", "proc": p})    # an unknown id's signin_lent is ignored
+        s.SIGNIN.on_lent(p, B2C["signin_lent"])
+        self.assertEqual(s.SIGNIN.card["phase"], "lent")
+        s.SIGNIN.on_end(p, {"type": "signin_end", "id": "other", "outcome": "stopped"})
+        self.assertIsNotNone(s.SIGNIN.card)
+        s.SIGNIN.on_end(p, B2C["signin_end"])
+        self.assertIsNone(s.SIGNIN.card)
+
+    def test_desk_state_is_shown_until_hidden_or_the_bridge_exits(self):
+        s = self.server
+        p = self.start5(idle=[B2C["desk_state"], B2C["signin_request"]])
+        self.assertTrue(self.wait(lambda: s.state_info()["deskshown"] is True and s.SIGNIN.card is not None))
+        s.SIGNIN.on_desk(p, {"type": "desk_state", "shown": False})
+        self.assertIs(s.state_info()["deskshown"], False)
+        s.SIGNIN.on_desk(p, {"type": "desk_state", "shown": "yes"})
+        self.assertIs(s.state_info()["deskshown"], False)
+        s.SIGNIN.on_desk(p, B2C["desk_state"])
+        self.bridge.close()
+        self.assertTrue(self.wait(lambda: s.SIGNIN.owner is None))
+        self.assertIs(s.SIGNIN.shown, False)
+        self.assertIsNone(s.SIGNIN.card)
+
+    def test_a_bridge_without_signin_is_not_listened_to(self):
+        s, done = self.server, threading.Event()
+        self.handlers(x_done=lambda p, o: done.set())
+        self.start(grants=True, idle=[B2C["desk_state"], B2C["signin_request"], {"type": "x_done"}])
+        self.assertTrue(done.wait(2))
+        self.assertIsNone(s.SIGNIN.card)
+        self.assertIs(s.SIGNIN.shown, False)
+
+    def test_a_retired_bridge_leaves_the_newer_state_alone(self):
+        s = self.server
+        a = self.start5()
+        with self.bridge.lock:
+            self.bridge.proc = None
+        b = self.start5(idle=[B2C["desk_state"], B2C["signin_request"]])
+        self.assertTrue(self.wait(lambda: s.SIGNIN.card is not None and s.SIGNIN.shown))
+        s.SIGNIN.gone(a)
+        self.assertEqual((s.SIGNIN.owner, s.SIGNIN.shown, s.SIGNIN.card["proc"]), (b, True, b))
+
+
+class GuardTest(FakeBridgeTest):
+    """Regression guards on #253: green from the start, failing only if its waiter rule, its one reader or its send lock
+    broke. (They use no A5 code, so they pass before step 1 too.)"""
+
+    def test_each_a5_ask_gets_its_own_ack_by_of_and_id(self):
+        s = self.server
+        p = self.start(grants=True, ready={"signin": True}, ack=True, ack_delay={"d1": 0.3})              # d1's ack arrives after the others
+        out, threads = {}, []
+        for of in A5_OF:
+            msg = dict(C2B[of], id="d1" if of == "desk_show" else f"x-{of}")
+            t = threading.Thread(target=lambda of=of, msg=msg: out.__setitem__(of, self.bridge.ask_ack(p, of, msg, timeout=8, id=msg["id"])))
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join(5)
+        for of in A5_OF:
+            self.assertEqual((out[of]["of"], out[of]["id"], out[of]["ok"]), (of, "d1" if of == "desk_show" else f"x-{of}", True))
+        self.assertTrue(p.q.empty())
+        self.assertIs(s.BRIDGE.proc, p)
+
+    def test_one_thread_reads_the_bridge_stdout(self):
+        s, readers = self.server, set()
+        real = s.subprocess.Popen
+
+        class Counted:
+            def __init__(self, f):
+                self.f = f
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                readers.add(threading.get_ident())
+                line = self.f.readline()
+                if not line:
+                    raise StopIteration
+                return line
+
+            def __getattr__(self, name):
+                return getattr(self.f, name)
+
+        def popen(*a, **kw):
+            p = real(*a, **kw)
+            if p.stdout is not None:
+                p.stdout = Counted(p.stdout)
+            return p
+        idle, mid = threading.Event(), threading.Event()
+        self.handlers(x_idle=lambda p, o: idle.set(), x_mid=lambda p, o: mid.set())
+        with mock.patch.object(s.subprocess, "Popen", popen):
+            p = self.start(grants=True, ready={"signin": True}, idle=[{"type": "x_idle"}],
+                           turn=[{"type": "x_mid"}, {"type": "text", "text": "hi"}, {"type": "done"}])
+        self.assertTrue(idle.wait(2))                             # read by the reader, before the turn
+        readers.clear()                                           # (start() reads up to "ready" on its caller's thread)
+        self.run_turn()
+        self.assertTrue(mid.wait(2))
+        self.assertEqual(readers, {p.reader.ident})
+
+    def test_eight_senders_give_eight_whole_lines(self):
+        log = self.dir / "stdin.log"
+        self.start(grants=True, ready={"signin": True}, log=str(log))
+        pad = "x" * 100_000                                       # far over a pipe write: interleaving would show
+        go = threading.Barrier(8)
+
+        def send(i):
+            go.wait()
+            self.assertIs(self.bridge.send({"type": "desk_show", "id": f"d{i}", "pad": pad}), True)
+        threads = [threading.Thread(target=send, args=(i,)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        end = time.monotonic() + 5
+        while not (log.exists() and log.read_text().count("\n") >= 8) and time.monotonic() < end:
+            time.sleep(0.01)
+        lines = [json.loads(l) for l in log.read_text().splitlines()]
+        self.assertEqual(sorted(o["id"] for o in lines), [f"d{i}" for i in range(8)])
+        self.assertTrue(all(o["pad"] == pad for o in lines))
