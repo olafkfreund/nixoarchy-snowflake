@@ -721,6 +721,14 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 11: the same three files on the branch base fe8c36e (`git archive`, scratch copy) → 0/3 files passed, the same TIMEOUT 300 s: they predate this work
 - 11: `NIXI_SRC=<nixi-nixarchy checkout at 8c120ed, the pre-A4 bridge> nix develop .#ci -c python3 -B .github/ci/run_tests.py test_bridge.py` → 1/1 files passed (run=4, skips=0)
 - 11: review fixes: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_all.py test_grant_route.py test_grant_reader.py test_window_cancel.py` → 4/4 files passed; the new F1, F2 and F3 tests against cad9be0's app/server.py (scratch copy) → FAILED, 0/2 files passed
+- O1: tests/test_grant_reader.py (NIXI_GRANT_CARD=1, ready.grants and caps, old-bridge transcript: no card, Stop sends cancel) and tests/test_stop_all.py `test_old_bridge_gets_one_cancel`; 151/154 full suite at 31d5467 (step 11)
+- O2: tests/test_grant_reader.py (one reader, BRIDGE_EVENTS, acks by id, EOF, fatal and close clear the grants) → 50 tests passed (step 4)
+- O3: tests/grant_fit.mjs with tests/test_grant_fit.py (card wording, never spoken, held cards, closed by grant_request_end and Stop) → passed (steps 8 and 9)
+- O4: tests/test_grant_route.py (click key, Deny, unknown and retired ids, TOOL_PATHS, voice phrases, unknown-scope Allow) → 11 tests passed (step 5 and the review fixes)
+- O5: tests/test_stop_all.py (35 tests: report from parts, parallel revoke, 3 s ack, group kill, entry points) → passed (step 6 and the review fixes)
+- O6: tests/grant_fit.mjs mark states and screenshots, tests/mirror_fit.mjs → passed (step 9)
+- O7: tests/test_grant_fit.py `GrantWording` → passed; `git diff --stat fe8c36e..HEAD -- README.md SECURITY.md flake.nix` → empty (step 10)
+- O8: every step's `- n red:` line above, the grandchild proof in `test_no_ack_kills_the_group_and_clears_the_grants`, the wording tests and the headless (--disable-gpu) page fits
 
 ## Review triage
 
