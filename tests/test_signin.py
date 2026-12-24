@@ -940,7 +940,8 @@ class DocsWordingTest(unittest.TestCase):
             self.assertIn("Each sign-in asks once", t, rel)
         t = (self.ROOT / "SECURITY.md").read_text()
         for claim in ("cover only Nixi's brokered tools", "can still run `omarchy agent` outside this flow",
-                      "screenshot and accessibility tools", "never field values, at most 2000 characters, and keeps none",
+                      "screenshot and accessibility tools", "at most 2000 characters, and keeps none", "skips password and other secret fields",
+                      "typed into an ordinary field",
                       "hostname for your eyes only"):
             self.assertIn(claim, t)
 
