@@ -657,6 +657,14 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   `/api/mirror/off` reached the live companion on 127.0.0.1:47777 with the fake token "tok" and got an HTTPError back (the
   token check refuses an unknown token before routing). The test now patches `window`'s own `urllib.request` and uses
   port 9 (discard), so an unpatched post reaches no companion.
+- Step 7: the tests drive the window's real command-socket loop (the cancel entry exists only inside it), the page-JS stub
+  returns None as the real one does, and the post waits up to 20 s (`stop_all` can take the 3 s ack plus the 10 s
+  revoke); the plan names no limit.
+- Step 8: the page handles the `stop_all` event now, while `mirRevoke` keeps its own line until step 9 changes it: between
+  steps 8 and 9 a mark click says "Control is back with you." twice. Step 9 removes the second line.
+- Step 8: `GR` and `grSet` are added as state only (step 9 draws from them); a turn's end keeps open grant cards; Space and
+  Enter on a focused grant-card button press that button and do not start push-to-talk (so "Space on Deny posts deny"
+  holds); the 403 line reads "on Allow"; `grantPump` rides the existing 400 ms tick.
 
 ## Evidence
 
@@ -681,6 +689,8 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 6 red: `stop_failed` returning no failures when the top-level `ok` is true (scratch copy) → FAILED (failures=10)
 - 7: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_window_cancel.py test_cancel_launcher.py test_cancel_fit.py test_window_token.py` → 4/4 files passed
 - 7 red: the cancel entry without `and None` (scratch copy) → FAILED (failures=2)
+- 8: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_approve_e2e_fit.py test_agent_approve_fit.py test_cancel_fit.py test_mirror_fit.py test_desktop_agents_fit.py` → 6/6 files passed (headless Chromium, its own server on a free port)
+- 8 red: grantAnswer's Allow without `viaPointer===true` (scratch copy) → test_grant_fit FAILED (failures=1): "Enter on the focused Allow posts nothing", "Space on the focused Allow posts nothing", "answer('yes') ... post nothing on a grant card", "a real pointer press and click posts Allow" fail
 
 ## Review triage
 
