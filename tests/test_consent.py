@@ -586,12 +586,16 @@ class Held:
 class FakeIn:
     def __init__(self, hold=None, when=lambda s: True):
         self.data, self.closed, self.hold, self.when = "", False, hold, when
+        self.on_prompt = None
 
     def write(self, s):
         if self.hold and self.when(s):
             hold, self.hold = self.hold, None
             hold()
         self.data += s
+        if self.on_prompt and is_prompt(s):
+            answer, self.on_prompt = self.on_prompt, None
+            answer()
 
     def flush(self):
         pass
@@ -607,10 +611,8 @@ class FakeProc:
         self.stdin, self.stdout, self.stderr = FakeIn(hold, when), iter(lines), iter(())
         self.nixi_agent, self.pid, self.returncode, self.dead = agent, 4194000, 0, False
         self.on_poll = None
-        self.q = queue.Queue()                   # what the bridge reader hands run_bridge (#253): the lines, then the end
-        for line in lines:
-            self.q.put(json.loads(line))
-        self.q.put(None)
+        self.q = queue.Queue()                   # what the bridge reader hands run_bridge (#253): the lines, then the end,
+        self.stdin.on_prompt = lambda: [self.q.put(o) for o in [*map(json.loads, lines), None]]   # once the prompt is written
 
     def poll(self):
         if self.on_poll:

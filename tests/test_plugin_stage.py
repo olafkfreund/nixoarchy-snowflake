@@ -18,6 +18,7 @@ from test_speakable import _ServerEnv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import plugins  # noqa: E402
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 FACTS = {"v": 1, "kind": "facts", "title": "Disk", "points": ["SECRET-POINT is 42"], "source": "df"}
 
@@ -634,7 +635,7 @@ class StageServerTest(_ServerEnv):
         self.assertTrue(all(len(x) < 80 for x in lines))
         self.assertTrue(lines[0].startswith("- disk-00: "))
         sent = []
-        p = mock.Mock(stdout=iter([json.dumps({"type": "done"}) + "\n"]))
+        p = mock.Mock(q=TurnLines([json.dumps({"type": "done"}) + "\n"]))
         with mock.patch.object(S.BRIDGE, "start", return_value=p), mock.patch.object(S.BRIDGE, "send", lambda m: sent.append(m)):
             S.run_bridge("hello there", lambda **kw: None)
         self.assertIn('"kind":"plugin"', sent[-1]["text"])

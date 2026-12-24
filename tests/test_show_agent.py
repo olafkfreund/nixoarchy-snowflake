@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_speakable import _ServerEnv
+from nixi_env import TurnLines  # (#253: run_bridge reads the reader queue)
 
 CMD = "herdr --session Dev-A agent prompt p1 hi"
 OPTS = [{"id": "a1", "kind": "allow_once"}, {"id": "r1", "kind": "reject_once"}]
@@ -153,7 +154,7 @@ class ShowAgentTest(_ServerEnv):
                     arg()
             yield json.dumps({"type": "done"}) + "\n"
 
-        p = mock.Mock(stdout=lines())
+        p = mock.Mock(q=TurnLines(lines()))
         s.ST.send_watch = self.watch() if watch == "default" else watch
         self.w = s.ST.send_watch
         with mock.patch.object(s.BRIDGE, "start", return_value=p), mock.patch.object(s.BRIDGE, "send", send), mock.patch.object(s.BRIDGE, "proc", p), \

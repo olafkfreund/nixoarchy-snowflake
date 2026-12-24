@@ -18,9 +18,13 @@ class OfferMechanicTest(_ServerEnv):
 
     def bridge_output(self, *messages):
         q = queue.Queue()                                    # run_bridge reads the reader's queue; None = stdout ended (#253)
-        for message in (*messages, None):
-            q.put(message)
-        self.bridge.start.return_value.q = q
+        self.bridge.start.return_value.q = q                 # the answer arrives once the prompt is sent (stale lines are drained first)
+
+        def send(msg):
+            for m in (*messages, None):
+                q.put(m)
+            return True
+        self.bridge.send.side_effect = send
 
     def run_turn(self, *messages):
         self.bridge_output(*messages, {"type": "done"})

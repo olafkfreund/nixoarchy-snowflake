@@ -637,6 +637,21 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
   the build-time `NIXI_BRIDGE` constant, so it cannot run the fake bridge.
 - Step 5: the voice-phrase test posts to `/api/quick` as well as `/api/say`: the voice "mirror off" branch lives in
   `/api/quick` (`/api/say` is text to speech). Step 6's `/api/say` mention means `/api/quick`.
+- Steps 2 to 5 (manager's miss, repaired in step 6): since step 2, `tests/test_show_agent.py`, `test_stage_actions.py` and
+  `test_timing_desktop.py` hung on `run_bridge`'s `p.q` (their fake procs are bare `mock.Mock(stdout=...)`), and step 6's
+  drain made `test_lang.py`, `test_location.py` and `test_plugin_stage.py` hang too. The step checks did not run them.
+  Step 6 adds `nixi_env.TurnLines` (a fake one-turn reader queue) and moves all six to `mock.Mock(q=TurnLines(...))`.
+- Step 6: "no bridge turn is running" (the voice shortcut) is read as `ST.lock.locked()` being false.
+- Step 6: `Bridge.send_bounded` returns the send's own result (True, or False when refused or failed) and None while the
+  write is still blocked; the plan says "False when the write has not returned". `stop_all` needs the three apart, so a
+  refused write to a retired old bridge is neither failed nor killed.
+- Step 6: a `fatal` in place of the stop ack gets `kill_group` and names the bridge part; the plan does not cover it.
+- Step 6: a `PARTS_REQUIRED` predicate that raises counts as required (fail closed), logged by class name only.
+- Step 6: tests outside `files:`, changed expectations only: `test_consent.py`, `test_offer_mechanic.py`,
+  `test_steer_bridge.py`, the six files above, and `tests/nixi_env.py` (`TurnLines`). All model the reader queue that
+  `run_bridge` now drains.
+- Step 6: the plan's "per-process caps" red (a retired grants:true bridge and a grants:false successor) has no separate test:
+  `stop_all` reads `p = BRIDGE.proc` once and uses only that `p.caps`.
 
 ## Evidence
 
@@ -656,6 +671,9 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_route.py test_grant_reader.py test_agent_approvals.py test_approvals.py test_consent.py test_mail.py test_phone_flux_more.py` → 7/7 files passed (test_grant_route run=10)
 - 5 red: test_grant_route.py against e5258db's app/server.py, in a scratch copy → FAILED (failures=16)
 - 5 red: Allow without the `click_ok` check (scratch copy) → FAILED (failures=6)
+- 6: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_all.py test_mirror_http.py test_mirror.py test_cancel_fit.py test_grant_reader.py test_grant_route.py test_consent.py test_offer_mechanic.py test_show_agent.py test_timing_desktop.py test_lang.py test_location.py test_plugin_stage.py test_stage_actions.py test_steer_bridge.py test_desktop_agents.py test_memory_bridge.py test_call.py test_bridge.py` → 19/19 files passed (test_stop_all run=32)
+- 6 red: ask_ack's timeout closing with `close(only=p)` instead of `kill_group(p)` (scratch copy) → FAILED (failures=2): test_no_ack_kills_the_group_and_clears_the_grants, test_second_stop_with_a_retired_bridge_returns_at_once
+- 6 red: `stop_failed` returning no failures when the top-level `ok` is true (scratch copy) → FAILED (failures=10)
 
 ## Review triage
 

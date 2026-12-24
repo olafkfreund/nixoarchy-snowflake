@@ -1,4 +1,5 @@
 import json
+import queue
 import unittest
 from unittest import mock
 
@@ -32,6 +33,9 @@ class LineQueue:
     def get(self):
         line = next(self.lines, None)
         return None if line is None else json.loads(line)
+
+    def get_nowait(self):
+        raise queue.Empty                        # nothing left over from before the prompt: its lines are this turn's
 
 
 class SteerBridgeTest(_ServerEnv):

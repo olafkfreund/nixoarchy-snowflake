@@ -8,6 +8,8 @@ Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, a
   ack           true: answer every message that has an "id" (and "stop") with {type:"ack", of, id, ok:true}
   ack_delay     {id: seconds} delay before that id's ack, each on its own thread (so acks can arrive out of order)
   reply         {message type: event}: the event emitted when a message of that type is read (an ack, a fatal, ...)
+  ack_fields    {message type: fields} merged into that type's ack (a stop's parts, forced, ...)
+  on            {message type: [events]} emitted as soon as a message of that type is read, before anything else
   log           file each stdin line is appended to
   grandchild    file the pid of a child left running in our process group is written to
   read_stdin    false: never read stdin (the pipe fills up); default true
@@ -33,7 +35,7 @@ def emit(event):
 
 def ack(msg):
     time.sleep(conf.get("ack_delay", {}).get(str(msg.get("id")), 0))
-    emit({"type": "ack", "of": msg["type"], "id": msg.get("id"), "ok": True})
+    emit({"type": "ack", "of": msg["type"], "id": msg.get("id"), "ok": True, **conf.get("ack_fields", {}).get(msg["type"], {})})
 
 
 if conf.get("grandchild"):
@@ -56,6 +58,8 @@ for line in sys.stdin:
     msg = json.loads(line)
     if msg.get("type") == "close":
         break
+    for event in conf.get("on", {}).get(msg.get("type"), []):
+        emit(event)
     if script:
         while script:
             event = script.pop(0)
