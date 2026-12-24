@@ -63,8 +63,10 @@ class GrantFit(unittest.TestCase):
                     break
                 time.sleep(0.25)
             token = json.loads(rt.read_text())["token"]
+            shots = home / "shots"                           # the mark previews stay in this throwaway home
+            shots.mkdir()
             r = subprocess.run(["node", str(REPO / "tests/grant_fit.mjs"), str(cdp),
-                                f"http://127.0.0.1:{port}/#t={token}"], capture_output=True, text=True, timeout=300)
+                                f"http://127.0.0.1:{port}/?native=1#t={token}", str(shots)], capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         finally:
             for p in procs:

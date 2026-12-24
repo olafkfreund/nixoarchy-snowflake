@@ -665,6 +665,18 @@ A4's bridge half stays merged, and the reverse also holds (the bridge ignores a 
 - Step 8: `GR` and `grSet` are added as state only (step 9 draws from them); a turn's end keeps open grant cards; Space and
   Enter on a focused grant-card button press that button and do not start push-to-talk (so "Space on Deny posts deny"
   holds); the 403 line reads "on Allow"; `grantPump` rides the existing 400 ms tick.
+- Step 9: the agentdesk ring is steady (no expanding pulse). The plan says both "steady" and "agentdesk and pending keep the
+  pending pulse rules"; with the pulse, agentdesk and pending draw identically and the plan's preview diff check cannot
+  pass. No new animation was added.
+- Step 9: `mirRevoke` speaks only when the request fails, and a reply without `say` counts as failed (a 403 never reaches
+  `stop_all`, so no event follows). This removes step 8's doubled "Control is back with you."; a check asserts each of the
+  four Stop entries says it once.
+- Step 9: `ctlEdge` gives no caption, restore or poke while a held grant (quiet or hidden) is the only reason for pending,
+  so a held card stays "the mark only"; `#mirBar`'s region reads the `mir-agent` class (what the CSS shows), not
+  `mirScreen()`; the "reload re-emits state" check reads a fresh `/api/events` stream instead of reloading the page;
+  test_grant_fit loads `?native=1` so the region can be read.
+- Step 9: `tests/voice_fit.mjs` (not in `files:`): its `/api/mirror/off` stub now delivers the `stop_all` event, like
+  mirror_fit's, because the spoken line comes from that event.
 
 ## Evidence
 
@@ -691,6 +703,8 @@ Filled while implementing: one line per hand-run red and per hand-run `NIXI_SRC`
 - 7 red: the cancel entry without `and None` (scratch copy) → FAILED (failures=2)
 - 8: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_approve_e2e_fit.py test_agent_approve_fit.py test_cancel_fit.py test_mirror_fit.py test_desktop_agents_fit.py` → 6/6 files passed (headless Chromium, its own server on a free port)
 - 8 red: grantAnswer's Allow without `viaPointer===true` (scratch copy) → test_grant_fit FAILED (failures=1): "Enter on the focused Allow posts nothing", "Space on the focused Allow posts nothing", "answer('yes') ... post nothing on a grant card", "a real pointer press and click posts Allow" fail
+- 9: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_grant_fit.py test_mirror_fit.py test_cancel_fit.py test_desktop_agents_fit.py test_voice_fit.py test_approve_e2e_fit.py test_agent_approve_fit.py` → 7/7 files passed
+- 9 red: test_grant_fit.py and test_mirror_fit.py against aa426c1's index.html (scratch copy) → both FAILED: no Stop button (TypeError reading textContent of null); "pending: mark drawn inside the window" and "agent: mark drawn inside the window" fail
 
 ## Review triage
 
