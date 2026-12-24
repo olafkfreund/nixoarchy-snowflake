@@ -1584,7 +1584,7 @@ CARD_HOST = re.compile(r"(?=[a-z0-9.-]{1,80}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9
 
 def card_text(v, cap):
     """Untrusted card text (#195): control characters become a space; format characters (bidi overrides, zero-width) and
-    lone surrogates go; whitespace collapses, so nothing can build a second line; then the cap."""
+    lone surrogates go; whitespace collapses, so a newline cannot build a second line; then the cap."""
     if not isinstance(v, str):
         return ""
     cat = unicodedata.category
@@ -1686,7 +1686,9 @@ class Signin:
             return
         with self.lock:
             self.owner = p
-            self.shown = o.get("shown") is True
+            if self.shown != (o.get("shown") is True):
+                self.shown = not self.shown
+                BUS.pub(t="desk_state", shown=self.shown)      # (the menu's word: show, or put away)
 
     def gone(self, p):
         """A BRIDGE_GONE callback: a bridge that's gone has no open request and no shown desktop. A retired one changes nothing."""
@@ -1694,6 +1696,8 @@ class Signin:
             if self.owner is not p:
                 return
             shown, self.owner, self.shown = self.shown, None, False
+            if shown:
+                BUS.pub(t="desk_state", shown=False)
             if self.card is not None and self.card["proc"] is p:
                 self._end(self.card["id"], "the Nixi bridge stopped")      # (companion-only: the bridge is gone)
         if shown:                              # no ack will ever come: say what the owner can do

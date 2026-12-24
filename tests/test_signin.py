@@ -627,6 +627,31 @@ class CardTest(SigninFakeBridgeTest):
     def req(self, **kw):
         return dict(B2C["signin_request"], **kw)
 
+    def test_desk_state_tells_the_page_on_each_change_and_when_the_bridge_exits(self):
+        import queue
+        s = self.server
+        p = self.start5(idle=[B2C["desk_state"], {"type": "x_done"}])
+
+        def desk(timeout=1.0):
+            out, end = [], time.monotonic() + timeout
+            while time.monotonic() < end:
+                try:
+                    ev = self.q.get(timeout=max(0.01, end - time.monotonic()))
+                except queue.Empty:
+                    break
+                if ev.get("t") == "desk_state":
+                    out.append(ev["shown"])
+            return out
+        self.assertTrue(self.wait(lambda: s.SIGNIN.shown is True))
+        s.SIGNIN.on_desk(p, B2C["desk_state"])                        # (no change: no event)
+        s.SIGNIN.on_desk(p, {"type": "desk_state", "shown": False})
+        s.SIGNIN.on_desk(p, {"type": "desk_state", "shown": "yes"})   # (not True: still hidden, no event)
+        s.SIGNIN.on_desk(p, B2C["desk_state"])
+        self.assertEqual(desk(), [True, False, True])
+        self.bridge.close()
+        self.assertTrue(self.wait(lambda: s.SIGNIN.owner is None))
+        self.assertEqual(desk(), [False])
+
     def test_card_event_carries_the_cleaned_fields(self):
         self.start5(idle=[self.req()])
         [ev] = self.events(until=bool)

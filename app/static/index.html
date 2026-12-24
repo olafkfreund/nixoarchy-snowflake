@@ -1343,7 +1343,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <div class="pn" id="panel"><div class="hd"><b id="pTitle"></b><span id="pTools"></span><button class="x" data-close title="Close (Esc)">✕</button></div><div class="bd" id="pBody"></div></div>
 
 <div id="appr"><div class="q">✋ <span id="apQ">Can I run this?</span></div><div class="who" id="apWho"></div><pre id="apCmd"></pre>
-  <div class="bar"><span class="hint" id="apHint">say “yes” or “no”</span><button class="btn sm" data-ans="always" title="don't ask again for this exact command in this chat">always</button><button class="btn sm" data-ans="no">no</button><button class="btn sm yes" data-ans="yes">yes</button><button class="btn sm" data-ans="deny" hidden>Deny</button><button class="btn sm yes" data-ans="allow" hidden>Allow</button></div>
+  <div class="bar"><span class="hint" id="apHint">say “yes” or “no”</span><button class="btn sm" data-ans="always" title="don't ask again for this exact command in this chat">always</button><button class="btn sm" data-ans="no">no</button><button class="btn sm yes" data-ans="yes">yes</button><button class="btn sm" data-ans="deny" hidden>Deny</button><button class="btn sm yes" data-ans="allow" hidden>Allow</button><button class="btn sm" data-ans="snot" hidden>Not now</button><button class="btn sm yes" data-ans="sgo" hidden>Show me</button><button class="btn sm" data-ans="saway" hidden>Put it away</button><button class="btn sm yes" data-ans="sdone" hidden>Done</button></div>
   <div class="bar" id="apTerm" hidden style="margin-top:6px"><button class="btn sm" data-term>Answer in the terminal</button></div></div>
 <div id="consentCard" role="dialog" aria-labelledby="consentQ" aria-hidden="true" inert>
   <div class="q"><span id="consentQ">Who will receive this picture</span><button type="button" class="cx" data-consent="close" aria-label="Close">✕</button></div>
@@ -2755,9 +2755,10 @@ const val=(v,i)=>Array.isArray(v)?v[i]:v;
 let MIR={owner:null,watching:false}, mirV=0, mirLast='', ctlLast='';
 const GR={agentDesktop:false,foreground:false,pending:null,cards:0};   // #253: the grants Nixi brokers (the server's grants event and the grant cards)     // ai-mirror (#145): who holds the desktop; mirV = how visible the mark is
 const MX={mk:$('#mirMk'),ring:$('#mmRing'),ptr:$('#mmPtr'),dot:$('#mmDot'),eye:$('#mmEye'),hov:$('#mirHov'),ttl:$('#mirMk title')};
+const SG={on:false};   // #195: a sign-in card is open (set by its signin event, cleared by signin_end and stop_all)
 const mirScreen=()=>MIR.owner==='agent'||GR.foreground;
-const mirKind=()=>mirScreen()?'screen':GR.agentDesktop?'agentdesk':(MIR.owner==='pending'||GR.pending||GR.cards)?'pending':MIR.owner==='off'&&MIR.watching?'watch':'';
-const MIR_TXT={screen:"An agent is controlling your screen through Nixi's tools: click to stop",agentdesk:'An agent is working in its own desktop',pending:'An agent is asking to use the desktop',watch:'ai-mirror read your screen recently'};
+const mirKind=()=>mirScreen()?'screen':SG.on?'signin':GR.agentDesktop?'agentdesk':(MIR.owner==='pending'||GR.pending||GR.cards)?'pending':MIR.owner==='off'&&MIR.watching?'watch':'';
+const MIR_TXT={screen:"An agent is controlling your screen through Nixi's tools: click to stop",agentdesk:'An agent is working in its own desktop',pending:'An agent is asking to use the desktop',signin:'An agent is waiting for you to sign in',watch:'ai-mirror read your screen recently'};
 
 class Spring{   // f = natural frequency (Hz), z = damping ratio (1 = no overshoot)
   constructor(x,f=2,z=.8){ this.x=x; this.v=0; this.f=f; this.z=z; }
@@ -3249,8 +3250,8 @@ function frame(ts){
   placeCue();
   wxStep(t,dt);
   { const k=mirKind(), bar=document.body.classList.contains('bar');       // the ai-mirror mark (nothing to write while it is gone)
-    if(k||mirV>0){ if(k&&k!==mirLast){ mirLast=k; MX.ring.setAttribute('r','12'); MX.ring.setAttribute('opacity','1'); MX.ring.setAttribute('stroke',k==='screen'?'#ff3b3b':k==='pending'||k==='agentdesk'?'#ffb02a':'#9ecbff'); MX.ring.setAttribute('display',k==='watch'?'none':'');
-        MX.ptr.setAttribute('display',k==='screen'?'':'none'); MX.dot.setAttribute('display',k==='pending'||k==='agentdesk'?'':'none'); MX.eye.setAttribute('display',k==='watch'?'':'none'); MX.mk.setAttribute('pointer-events',k==='watch'?'none':'all'); }   // (the click is Stop for screen, agentdesk and pending)
+    if(k||mirV>0){ if(k&&k!==mirLast){ mirLast=k; MX.ring.setAttribute('r','12'); MX.ring.setAttribute('opacity','1'); MX.ring.setAttribute('stroke',k==='screen'?'#ff3b3b':k==='pending'||k==='agentdesk'||k==='signin'?'#ffb02a':'#9ecbff'); MX.ring.setAttribute('display',k==='watch'?'none':'');
+        MX.ptr.setAttribute('display',k==='screen'?'':'none'); MX.dot.setAttribute('display',k==='pending'||k==='agentdesk'||k==='signin'?'':'none'); MX.eye.setAttribute('display',k==='watch'?'':'none'); MX.mk.setAttribute('pointer-events',k==='watch'?'none':'all'); }   // (the click is Stop for screen, agentdesk and pending)
       mirV=approach(mirV,k&&!bar?1:0,dt,k?12:9);        // gone in about 0.4 s
       const pu=.55+.45*Math.sin(t*Math.PI), r=(t*.9)%1;
       MX.mk.setAttribute('opacity',(clamp(mirV,0,1)*(mirLast==='watch'?.85:1)).toFixed(2)); MX.mk.setAttribute('transform',`translate(8 -90) scale(${(1.35*(.6+.4*mirV)).toFixed(3)})`);
@@ -3550,7 +3551,7 @@ function attnJump(){ const p=attnPend; attnPend=null; if(!p||performance.now()-p
   post('/api/attention/focus',{from:p.from}).catch(()=>{}); chip.classList.remove('on','act'); quietIndicator(); renderCue(); sendRegion(); return true; }
 function mirSet(m){ MIR={owner:m&&['off','pending','agent'].includes(m.owner)?m.owner:null,watching:!!(m&&m.watching)}; mirPaint(); ctlEdge(); }
 // classes, title and regions key off mirKind(), never MIR.owner: a grant (GR) can change it too (#253)
-function mirPaint(){ const B=document.body.classList, k=mirKind(); B.toggle('mir-agent',k==='screen'||k==='agentdesk'); B.toggle('mir-pending',k==='pending');
+function mirPaint(){ const B=document.body.classList, k=mirKind(); B.toggle('mir-agent',k==='screen'||k==='agentdesk'); B.toggle('mir-pending',k==='pending'||k==='signin');
   if(k){ MX.ttl.textContent=MIR_TXT[k]; MX.mk.setAttribute('aria-label',MIR_TXT[k]); }
   renderCue(); if(menuOn) layoutMenu(); sendRegion(true); }
 function ctlEdge(){ const k=mirKind(); if(k===ctlLast) return; ctlLast=k;   // only when the kind changes
@@ -3655,7 +3656,10 @@ function onEvent(ev){
   if(ev.t==='grant'){ grantEvent(ev); return; }
   if(ev.t==='grant_done'){ grantHeld.delete(ev.id); approvalGone(ev.id); grSet(); return; }
   if(ev.t==='grants'){ grSet(ev); return; }
-  if(ev.t==='stop_all'){ grantsStopped(ev); return; }
+  if(ev.t==='stop_all'){ grantsStopped(ev); signinEnd(null); return; }
+  if(ev.t==='signin'){ signinEvent(ev); return; }
+  if(ev.t==='signin_end'){ signinEnd(ev); return; }
+  if(ev.t==='desk_state'){ info.deskshown=ev.shown===true; if(menuOn) layoutMenu(); return; }
   if(ev.t==='call'){ HS.set(ev); return; }
   if(ev.t==='phone'){ info.phone_status=ev.status; info.phone_devices=ev.devices||[]; renderPhone(); workChip(); return; }
   if(ev.t==='phone_presence'){ tick(pageLine(ev.online?'phone.presence_on':'phone.presence_off',ev.online?'{name} is online':'{name} went away').replace('{name}',ev.name||'')); return; }
@@ -5032,6 +5036,41 @@ function grantPump(){ if(!grantHeld.size||quietNow()||hiddenNow) return;
 function grantsStopped(ev){ for(const id of grantIds()){ grantHeld.delete(id); approvalGone(id); } grSet();
   if(ev.ok===true){ mirSet({owner:'off',watching:MIR.watching}); poke('happy',2000); say(pageLine('page.control_back','Control is back with you.')); }
   else{ poke('sad',1800); capShow(); himSet(String(ev.say||"I couldn't stop everything. Press Super, Shift and Escape.").slice(0,300),true); } }
+// #195: an agent asks the owner to sign in. A click-only card, never spoken and never the microphone; held as grant cards
+// are (grantHeld). Every field is page or model text: written with textContent only.
+const sgItems=()=>[...(pendingAppr&&pendingAppr.signin?[pendingAppr]:[]),...apprQ.filter(x=>x.signin),...[...grantHeld.values()].filter(x=>x.signin)];
+function signinEvent(ev){ if(typeof ev.id!=='string') return;
+  const phase=ev.phase==='lent'?'lent':'ask', old=sgItems().find(x=>x.id===ev.id);
+  SG.on=true;
+  if(old){ old.phase=phase; if(old===pendingAppr) drawSignin(old); mirPaint(); return; }   // (signin_lent, or a reconnect's replay)
+  for(const x of sgItems()) signinGone(x.id);     // (one sign-in at a time)
+  const a={id:ev.id,signin:true,phase,tool:'signin',confirm:'click',always:false,say:'',
+    app:String(ev.app||'').slice(0,60),title:String(ev.title||'').slice(0,60),reason:String(ev.reason||'').slice(0,120),
+    host:typeof ev.host==='string'&&/^[a-z0-9.-]{1,80}$/.test(ev.host)?ev.host:'unknown'};
+  if(ev.quiet||quietNow()) grantHeld.set(a.id,a); else { restore(20000,true); queueApproval(a); }   // (not held: nextApproval raises a hidden window)
+  mirPaint(); ctlEdge(); }
+function signinGone(id){ grantHeld.delete(id); approvalGone(id); }
+function signinEnd(ev){ for(const x of sgItems()) if(!ev||x.id===ev.id) signinGone(x.id);
+  if(!sgItems().length) SG.on=false; grSet(); }
+function drawSignin(a){ const lent=a.phase==='lent';
+  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(lent?['saway','sdone']:['snot','sgo']).includes(b.dataset.ans);
+  $('#apQ').textContent=lent?'Sign in, then click Done':'Please sign in';
+  $('#apWho').textContent=a.app+': '+a.title; $('#apCmd').textContent='Site: '+a.host+(a.reason?'\n'+a.reason:'');
+  $('#apTerm').hidden=true; $('#apHint').textContent=lent?'Nixi does not see what you type':'click Show me or Not now'; fitCard(); }
+async function signinAnswer(a,ans,trusted,viaPointer){
+  const act={sgo:'go',snot:'notnow',sdone:'done',saway:'away'}[ans]; if(!act||a.sent) return;   // yes, no, keys and voice never answer it
+  if(trusted!==true||(act==='go'&&viaPointer!==true)){ tick(act==='go'?'Show me needs a click':'That needs a click',true); return; }
+  a.sent=true;
+  const o={headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))};
+  const r=await (act==='away'?post('/api/desk',{action:'hide'},o):post('/api/signin',{id:a.id,action:act},o)).catch(()=>null);
+  let j=null; try{ j=await r.json(); }catch(e){}
+  a.sent=false;                                   // (the card follows the bridge: signin_lent and signin_end)
+  if(j&&j.gone){ signinGone(a.id); grSet(); tick('That sign-in is over',true); return; }
+  if(!j||j.ok!==true){ tick(String((j&&j.say)||"Couldn't send that — try again").slice(0,200),true); return; }
+  tick(String(j.say||'okay').slice(0,200)); }
+async function deskToggle(){ let j=null;
+  try{ j=await (await post('/api/desk',{action:info.deskshown?'hide':'show'},{headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))})).json(); }catch(e){}
+  tick(String((j&&j.say)||"Couldn't reach Nixi — try again").slice(0,200),!(j&&j.ok)); }
 function fitCard(){   // the card grows with the command (wider up to 640px, then taller), and the window grows to hold it
   const longest=Math.max(0,...String(pendingAppr.detail||'').split('\n').map(x=>x.length)), w=Math.min(640,Math.max(312,Math.ceil(longest*6.9)+50));
   apEl.style.width=w+'px'; cardW=w; apEl.style.setProperty('--apprMax',Math.round((screen.height/ZOOM.page)*.6)+'px');
@@ -5051,7 +5090,8 @@ function nextApproval(){
   const a=pendingAppr;
   armCard();
   if(hiddenNow) native('show');
-  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!!a.grant!==(b.dataset.ans==='allow'||b.dataset.ans==='deny');
+  if(a.signin){ drawSignin(a); return; }   // never askAloud: not spoken, no microphone (#195)
+  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(a.grant?['allow','deny']:['always','no','yes']).includes(b.dataset.ans);
   if(a.grant){ const known=a.scope==='agent-desktop'||a.scope==='foreground';
     $('#apQ').textContent=a.scope==='agent-desktop'?'Let the agent use its own desktop?':a.scope==='foreground'?'Let the agent control your screen?':"An agent asked for something Nixi doesn't know.";
     $('#apWho').textContent=(String(a.who||'').slice(0,40)||'An agent')+(a.life==='task'?' · until this task ends':' · this conversation');
@@ -5084,6 +5124,7 @@ async function askAloud(a,spoken){
   }
 }
 async function answer(ans,trusted,viaPointer){ const a=pendingAppr; if(!a||a.sent) return;
+  if(a.signin) return signinAnswer(a,ans,trusted,viaPointer);
   if(a.grant) return grantAnswer(a,ans,trusted,viaPointer);
   if(ans==='always'&&a.always===false) ans='yes';      // commands that run other commands: only ever this once
   if(rec&&rec.mode==='approve') stopRec(true);
@@ -5115,7 +5156,7 @@ apEl.addEventListener('keydown',e=>{ if(!e.repeat&&(e.key==='Enter'||e.code==='S
 addEventListener('keyup',e=>{ if(e.key==='Enter'||e.code==='Space') setTimeout(()=>{ apKey=null; }); },true);   // only its own release ends the record (its click, if any, comes first)
 addEventListener('blur',()=>{ apKey=null; apPointers.clear(); });
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
-for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&pendingAppr.grant&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
+for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&(pendingAppr.grant||pendingAppr.signin)&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
 apEl.addEventListener('click',e=>{ let p=null;
   if(e.detail>0){ p=apPointers.get(apPid(e))||null; apPointers.delete(apPid(e)); } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
   if(apHeld(e.timeStamp)||(p&&(p.card!==pendingAppr||apHeld(p.at)))) return;   // too soon, or the press began too soon or on a card that has gone (#224)
@@ -5642,10 +5683,11 @@ const ICON={
   notme:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
   mirror:'<circle cx="12" cy="12" r="9"/><path d="M9 9h6v6H9z"/>',
   mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  desk:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
 };
 // (no top bar / blob button: you dock him by dragging him into a screen edge, and pull him out to get the blob back)
 const NX_MENU=['cd','history','look','plugins'];
-const MENU=[['talk','talk'],['cd','folder'],['history','history'],['mail','mail'],['look','show my screen'],['hover','hover mode'],['plugins','Claude Code plug-ins'],['mirror','take control back'],['notme',"that wasn't me"],['set','settings'],['hide','hide']];
+const MENU=[['talk','talk'],['cd','folder'],['history','history'],['mail','mail'],['look','show my screen'],['hover','hover mode'],['plugins','Claude Code plug-ins'],['mirror','take control back'],['desk','show the agent desktop'],['notme',"that wasn't me"],['set','settings'],['hide','hide']];
 const MENU_XY=[];
 menuEl.innerHTML=MENU.map(([a,l],i)=>{ const ang=(-168+i*(156/(MENU.length-1)))*Math.PI/180, r=122;
   MENU_XY[i]=[Math.cos(ang)*r/1.1, Math.sin(ang)*r/1.1];                 // same spot in the face's SVG units (330px = 300 units)
@@ -5656,7 +5698,9 @@ async function heardGet(){ try{ await tokenReady; return await (await fetch('/ap
 const NOTCH_MENU={top:[170,26,15,165], bottom:[170,434,-165,-15], left:[34,230,-75,75], right:[306,230,105,255]};   // eye centre x,y + arc from/to (deg)
 function layoutMenu(){
   const edge=barEdge(), all=$$('#menu .mb');
-  all.forEach(b=>b.classList.toggle('off',(b.dataset.a==='mirror'&&!['screen','agentdesk','pending'].includes(mirKind()))||(b.dataset.a==='notme'&&!markOpen)||(b.dataset.a==='mail'&&!(info.mail_on&&info.bridge))));     // (only while it applies)
+  all.forEach(b=>b.classList.toggle('off',(b.dataset.a==='mirror'&&!['screen','agentdesk','pending','signin'].includes(mirKind()))||(b.dataset.a==='desk'&&info.deskhand!==true)||(b.dataset.a==='notme'&&!markOpen)||(b.dataset.a==='mail'&&!(info.mail_on&&info.bridge))));     // (only while it applies)
+  { const d=$('#menu .mb[data-a="desk"]'); d.querySelector('span').textContent=info.deskshown===true?'put the agent desktop away':'show the agent desktop';   // (never "hide it": "hide" hides Nixi)
+    d.title=SG.on?MIR_TXT.signin:d.querySelector('span').textContent; }
   const bs=all.filter(b=>getComputedStyle(b).display!=='none'), n=bs.length;
   MENU_XY.length=0;
   if(!edge){ menuEl.style.left=''; menuEl.style.top='';
@@ -5675,7 +5719,7 @@ function menu(on){ if(on){ layoutMenu(); heardGet().then(j=>{ if(!!j.mark_open!=
 menuEl.addEventListener('click',e=>{ const b=e.target.closest('.mb'); if(!b) return; menu(false);
   ({talk:()=>startRec('auto'), bar:()=>toggleBar(), cd:()=>showAsk('/cd '), history:()=>openPanel('history'), plugins:()=>openPanel('plugins'),
     mail:()=>post('/api/mail/open').then(r=>r.json()).then(j=>{ if(j&&j.say) say(j.say); }).catch(()=>{}),
-    look:()=>{ endListening(); return shoot('screen').then(j=>{ if(j) showAsk(''); }); }, hover:toggleHover, mirror:mirRevoke, notme:notMe, hide:dismiss, set:()=>settings(true)})[b.dataset.a](); });
+    look:()=>{ endListening(); return shoot('screen').then(j=>{ if(j) showAsk(''); }); }, hover:toggleHover, mirror:mirRevoke, desk:()=>e.isTrusted&&deskToggle(), notme:notMe, hide:dismiss, set:()=>settings(true)})[b.dataset.a](); });
 async function notMe(){ try{ const j=await (await post('/api/heard/not-me')).json(); markOpen=false; tick(j.ok?"noted — that one wasn't for me":"too late to mark that one"); }catch(e){} }
 function dismiss(){ menu(false); hideAsk(); const held=stgHeld; stgHeld=null; closePanels(); if(held){ if(stgState!=='closed') stageHide(false); if(stageText(held)) himSet(((himEl.textContent||'').trim()+'\n'+stageText(held)).trim()); }   // (he's going away: a held board follows the rule for a board arriving while hidden)
   endListening(); if(!native('hide')) poke('sleepy',1200); }
@@ -7132,7 +7176,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
   if(pendingAppr && !askOn && !typing && (e.key==='Enter'||e.key==='Escape'||k==='y'||k==='n')){
     if(e.repeat||apHeld(e.timeStamp)){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
-    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant)) return; }   // Enter on a focused button does what it says (a grant's Allow then says it needs a click)
+    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant||pendingAppr.signin)) return; }   // Enter on a focused button does what it says (a grant's Allow or a sign-in's Show me then says it needs a click)
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
     if(menuOn) return menu(false);
