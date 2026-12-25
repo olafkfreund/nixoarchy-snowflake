@@ -664,26 +664,29 @@ def plugin_set(pid, enabled):
     return True
 
 
-def mem_add(text):
+def mem_add(text, app=None, label=None):
     text = " ".join(str(text).split())[:400]
     if not text or whatsapp.mentions(text, lang.active):
         return None
     with _mem_lock:
         items = mem_load()
-        if any(i["text"].lower() == text.lower() for i in items):
+        if any(i["text"].lower() == text.lower() and i.get("app") == app for i in items):
             return None
         it = {"id": secrets.token_hex(4), "text": text, "ts": int(time.time())}
+        if app:
+            it.update(app=app, label=label or app)
         items.append(it)
         mem_save(items[-200:])
         return it
 
 
-def mem_del(ident=None, match=None):
-    """Remove by id, or every note containing `match` (case-insensitive). Returns how many went."""
+def mem_del(ident=None, match=None, app_only=False):
+    """Remove by id, or every note containing `match` (case-insensitive). Returns how many went.
+    `app_only`: global notes stay."""
     with _mem_lock:
         items = mem_load()
-        keep = [i for i in items if not (i["id"] == ident or
-                                         (match and match.lower().strip(" .") in i["text"].lower()))]
+        keep = [i for i in items if (app_only and not i.get("app")) or
+                not (i["id"] == ident or (match and match.lower().strip(" .") in i["text"].lower()))]
         mem_save(keep)
         return len(items) - len(keep)
 
@@ -714,7 +717,7 @@ def hist_load(limit=60):
 
 def memory_prompt(fresh):
     parts = []
-    notes = mem_load()
+    notes = [n for n in mem_load() if not n.get("app")]       # (app notes join a turn only through app_notes)
     if notes:
         parts.append("Things the user asked you to remember (keep using them):\n" +
                      "\n".join(f"- {n['text']}" for n in notes[-60:]))
@@ -4204,6 +4207,104 @@ def _focused_addr():
         return window.get("address", "") if isinstance(window, dict) else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def focused_app(any_app=False):
+    """(class, initialClass) of the most recently focused window that isn't Nixi, or None. Never reads titles.
+    A WhatsApp window counts as no app unless `any_app` (saving a note needs it, to refuse it)."""
+    for n, cls, initial in _windows():
+        if n >= 0 and cls != "Nixi" and (cls or initial):
+            if not any_app and any(whatsapp.mentions(c, lang.active) for c in (cls, initial)):
+                return None
+            return cls, initial
+    return None
+
+
+def _windows():
+    """Mapped Hyprland windows as (focusHistoryID, class, initialClass), most recently focused first."""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or not shutil.which("hyprctl"):
+        return []
+    try:
+        r = _run(["hyprctl", "clients", "-j"], timeout=3)
+        if r.returncode or not r.stdout:
+            return []
+        wins = [(w.get("focusHistoryID", -1), str(w.get("class") or ""), str(w.get("initialClass") or ""))
+                for w in json.loads(r.stdout) if isinstance(w, dict) and w.get("mapped", True)]
+        return sorted(wins, key=lambda w: w[0] if w[0] >= 0 else float("inf"))
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return []
+
+
+def _short_app(name):
+    """org.gnome.Nautilus -> Nautilus. A web app's URL-like class stays whole."""
+    return name.rsplit(".", 1)[1] if name.count(".") >= 2 and "__" not in name else name
+
+
+def app_keys(name):
+    """Every name one app goes by: the class or id, its last segment, and its desktop entry's id and WM class."""
+    n = name.strip().lower()
+    keys = {n, _short_app(n)}
+    entry = Icons.desktop_for(n, n)
+    if entry:
+        keys |= {entry["id"].lower(), entry["wmclass"].lower()}
+    return keys - {""}
+
+
+APP_THIS = re.compile(r"^(?:in|for) (?P<name>this app)\b[\s,:]*(?P<fact>.*)$", re.I)
+APP_IN = re.compile(r"^(?:in|for) (?:the )?(?P<name>[^,]+?)(?:\s*,\s*|\s+(?=(?:I|we)\b))(?P<fact>.+)$", re.I)
+
+
+def app_scope(text, app=None):
+    """Is this a note for one app? `app` is the explicit form ("in X, remember Y"); without it, "in X, I ..." in `text`.
+    None = a global fact · {"unresolved"} = X isn't an app · {"error"} · {"text", "app", "label"}."""
+    raw = text if app is None else f"{app} {text}"
+    if app is None:
+        m = APP_THIS.match(text) or APP_IN.match(text)
+        if not m:
+            return None
+        name, fact = m["name"], m["fact"]
+    else:
+        name, fact = app, text
+    name, fact = re.sub(r"^the ", "", " ".join(name.split()), flags=re.I), fact.strip()
+    refused = {"error": "I don't keep notes about your WhatsApp contacts."}
+    if whatsapp.mentions(raw, lang.active):
+        return refused
+    if name.lower() == "this app":
+        win = focused_app(any_app=True)
+        if not win:
+            return {"error": "I can't tell which app you're using."}
+        cls = win[0] or win[1]
+        ident, label = cls.lower(), _short_app(cls)
+    else:
+        entry = Icons.desktop_for(name, name) if name else None
+        ident = entry["id"].lower() if entry else next(
+            ((cls or initial).lower() for _, cls, initial in _windows()
+             if any(c and name.lower() in app_keys(c) for c in (cls, initial))), None)
+        label = name
+        if not ident:
+            return None if app is None else {"unresolved": True}
+    if any(whatsapp.mentions(k, lang.active) for k in (label, *app_keys(ident))):
+        return refused
+    if not fact or fact.rstrip(".!").lower() in {"", "that", "this", "it"}:
+        return {"error": "What should I remember?"}
+    return {"text": fact, "app": ident, "label": label}
+
+
+def app_notes(said):
+    """The notes for the focused app, or for one the user's own words name, as a prompt block ("" = none)."""
+    # shortcut: an app the agent opens itself, neither named nor focused, gets no note; inject on app launch if that matters
+    notes = [n for n in mem_load() if n.get("app")]
+    if not notes:
+        return ""                                             # (no notes: no hyprctl)
+    focus = set().union(*(app_keys(c) for c in focused_app() or () if c))
+    picked = {}
+    for n in [n for n in reversed(notes)
+              if app_keys(n["app"]) & focus
+              or any(w and re.search(rf"(?<!\w){re.escape(w)}(?!\w)", said, re.I)
+                     for w in (n.get("label"), _short_app(n["app"])))][:10]:
+        picked.setdefault(n.get("label") or n["app"], []).append(f"- {n['text']}")
+    return "\n\n".join(f"Notes the user saved for {label} (only for that app):\n" + "\n".join(lines)
+                       for label, lines in picked.items())
 
 
 def _window_for(entry, app, source):
@@ -13439,7 +13540,7 @@ def state_info():
         "mail_on": CFG.get("mail_on") is True, "mail_accounts": CFG.get("mail_accounts") or [], "mail_model": CFG.get("mail_model") or "",
         "agent_voice_mute": CFG.get("agent_voice_mute") or [],
         "workout": CFG.get("workout") or [], "water_every": CFG.get("water_every") or 0,
-        "quick_actions": CFG.get("quick_actions") or [], "memory_count": 0 if BRIDGED else len(mem_load()),
+        "quick_actions": CFG.get("quick_actions") or [], "memory_count": sum(bool(i.get("app")) for i in mem_load()) if BRIDGED else len(mem_load()),
         "language": lg, "lang_active": la, "lang_status": ls, "date_locale": lang.LANGS[la]["date"], "lines": lang.lines(la),
         "mic_device": CFG.get("mic_device") or "", "whisper_model": CFG.get("whisper_model") or "auto",
         "can_shoot": any(shutil.which(t) for t in ("grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import")),
@@ -14473,7 +14574,24 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/memory":
                 b = json.loads(self._body() or b"{}")
                 op = b.get("op", "list")
+                shown = lambda: [i for i in mem_load() if not BRIDGED or i.get("app")]   # (nixi mode: app notes only)
+                if op == "add":                             # (#261) a note for one app is the companion's, in both modes
+                    scope = app_scope(" ".join(str(b.get("text", "")).split()),
+                                      None if b.get("app") is None else str(b["app"]))
+                    if scope and scope.get("unresolved"):
+                        return self._json({"added": False, "unresolved": True})
+                    if scope and scope.get("error"):
+                        return self._json({"added": False, "error": scope["error"]}, 400)
+                    if scope:
+                        it = mem_add(scope["text"], scope["app"], scope["label"])
+                        return self._json({"added": it, "items": shown()} if it
+                                          else {"added": False, "error": "I already had that one."})
                 if BRIDGED:
+                    if op == "list":
+                        return self._json({"items": shown()})
+                    if op == "del":
+                        n = mem_del(ident=b.get("id"), app_only=True)
+                        return self._json({"removed": n, "items": shown()})
                     if op != "add":
                         return self._json({"error": "off in nixi mode"}, 403)
                     text = " ".join(str(b.get("text", "")).split())
@@ -14723,6 +14841,10 @@ class Handler(BaseHTTPRequestHandler):
         here = presence_line() if run_cmd is None else ""
         if here:                                                # (after routing and the model choice: context only, #187)
             prompt = prompt + "\n\n" + here
+        if run_cmd is None and not follow:                      # (#261) matched on his own words: a session summary's `said` is output
+            mine = app_notes(body["you"] if isinstance(body.get("you"), str) else "")
+            if mine:
+                prompt = prompt + "\n\n" + mine
         if not ST.lock.acquire(timeout=180 if ST.compacting else 0):    # (tidying its notes: wait, don't refuse)
             return self._json({"error": "still working on the last one"}, 409)
         ST.auto_pick = pick                                     # (only once the turn is ours: a refused ask must not change it)
