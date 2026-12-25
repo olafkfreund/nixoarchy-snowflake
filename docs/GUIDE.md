@@ -9,8 +9,9 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 
 > **Nixi mode.** This build talks to the agent only through nixi's bridge. Features that would bypass nixi's rules are
 > off: trust/root modes, model picker, updates, history, projects, whole-screen screenshots and live view. They are left out
-> of this guide. In Nixi mode "remember that …" and the Memory panel's add box save to Nixi's learned facts; listing
-> and forgetting are not available there yet. Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
+> of this guide. In Nixi mode "remember that …" and the Memory panel's add box save to Nixi's learned facts, which
+> the panel cannot list or forget yet. Notes for one app are the exception: the panel lists and forgets them in both
+> modes (see [Notes for one app](#notes-for-one-app)). Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
 > Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
@@ -83,6 +84,25 @@ nix develop .#ci -c python3 -B tests/bench_turns.py --set turn_wait=quick --set 
 ```
 
 Settings → Look → "Click through around him" lets clicks on the see-through space go to the window behind (off by default).
+
+### Notes for one app
+
+Say a fact for one app and he keeps it for that app only:
+
+- "in GIMP, remember I export with Ctrl+Shift+E"
+- "remember that in GIMP, I export …" or "remember that in GIMP I export …"
+- "for this app, remember …" (the app is the window you last used)
+
+He answers with the app's name. If the name is not an app he knows ("in five minutes, remember to …"), nothing is saved
+and he treats it as an ordinary request. A plain "remember that …" stays a general fact, as before. A short app name can
+still catch a general fact: "remember that for code I use 2 spaces" becomes a note for VS Code, and the answer says so.
+
+A note is added to what he is told only when that app is the window you last used (not Nixi), or when your own words
+name it. It is never added from an attachment, a session summary, a stage Run or the general system prompt. He reads the
+window's class to know the app, never its title. Notes that mention WhatsApp are refused.
+
+The notes live in `~/.local/share/nixi-companion/memory.json`, and Settings → More → Memory & history lists them with a delete
+button, in Nixi mode too. They apply to the companion's own turns, not to nixi's card.
 
 ## Things it does instantly
 
