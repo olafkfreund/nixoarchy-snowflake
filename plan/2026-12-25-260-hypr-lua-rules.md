@@ -57,8 +57,10 @@ The Lua field for each rule goes into the existing `r` list as a third `|` part:
 | norounding | `rounding = 0` |
 | noanim | `no_anim = true` |
 
-The existing `${try%%|*}` / `${try#*|}` split passes `eval` as the hyprctl command and the Lua as its one
-argument. The Lua argument contains `|` nowhere, so the split stays correct. Each rule gets a fixed `name`
+The call at line 357 always runs `hyprctl keyword`, so it gets one branch: a `try` whose first part is `eval`
+runs `hyprctl eval "<lua>"`; any other runs `hyprctl keyword` as today. This follows `quitwin`'s keyword-then-eval
+fallback at line 306. The Lua argument contains `|` nowhere, so the existing `${try%%|*}` / `${try#*|}` split stays
+correct. Each rule gets a fixed `name`
 (`nixi-<old>`). A second `eval` with the same name answered `ok` on p620. Whether Hyprland replaces the named
 rule or keeps both was not checked. Both give the same window, since the fields are identical, and a
 Hyprland restart clears runtime rules.
@@ -75,6 +77,9 @@ Rejected:
   of config format, not a version.
 - Writing a `.lua` file into `~/.config/hypr`: it changes the owner's config, and a runtime rule is enough.
 
+The "not accepted" log line keeps the first refused answer, not the last. Otherwise, on older Hyprland, an
+`eval` refusal would hide the more useful `keyword` error.
+
 Risks: an Omarchy or Hyprland build that renames a Lua field would refuse that one rule and log it. That is
 the same as today, and O3 covers it.
 
@@ -88,18 +93,29 @@ the same as today, and O3 covers it.
 
 ## Steps
 
-1. `bin/nixi-companion:354-358`, the `for r in …` list and the `for try in …` loop: add the Lua field as a
-   third `|` part of each `r` entry. Split it out (`old="${r%%|*}"; rest="${r#*|}"; new="${rest%%|*}"; lua="${rest#*|}"`)
-   and append `"eval|hl.window_rule({ name = \"nixi-$old\", match = { class = \"^($cls)\$\" }, $lua })"`
-   to the `try` list. New `tests/test_hypr_rules_launcher.py`:
+1. `bin/nixi-companion:352-360`, `hypr_rules`:
+   - Add `rest lua first` to the `local` line (352).
+   - Add the Lua field as a third `|` part of each `r` entry (354), and split it out:
+     `old="${r%%|*}"; rest="${r#*|}"; new="${rest%%|*}"; lua="${rest#*|}"`.
+   - Append `"eval|hl.window_rule({ name = \"nixi-$old\", match = { class = \"^($cls)\$\" }, $lua })"` to the
+     `try` list (356).
+   - Branch the call (357): when `${try%%|*}` is `eval`, run `hyprctl eval "${try#*|}"`; otherwise run
+     `hyprctl keyword` as today.
+   - Keep the first refused output in `first` and log that (360). New `tests/test_hypr_rules_launcher.py`:
    - It pulls the `hypr_rules(){ … }` function out of the launcher text and runs it in `bash` with
      `HYPRLAND_INSTANCE_SIGNATURE=test`, a temp `LOG`, a temp `HOME`, and a fake `hyprctl` first on `PATH`.
-     The fake records each call's arguments (one per line, NUL-free) and answers according to a mode variable.
-   - Lua case: `ok` only for `eval` with an argument starting `hl.window_rule(`. Assert seven `eval` calls, one
-     per rule name with its field, and an empty LOG.
+     The test also sets `XDG_RUNTIME_DIR` to a temp folder. The fake records each call's arguments (one per
+     line, NUL-free) and answers according to a mode variable. Every case asserts the fake was called, so a run
+     that reached a real `hyprctl` cannot pass.
+   - The launcher path comes from one variable (default `bin/nixi-companion`), so the red run can point it at
+     origin/main's copy.
+   - Lua case: `ok` only for `eval` with an argument starting `hl.window_rule(`. Assert the seven exact `eval`
+     arguments, for example `hl.window_rule({ name = "nixi-float", match = { class = "^(Nixi)$" }, float = true })`,
+     in rule order, and an empty LOG.
    - Keyword case: `ok` for `keyword windowrulev2`. Assert no `eval` call, and the calls equal the old sequence
      (`windowrule` then `windowrulev2` per rule).
-   - Refuse-all case: assert seven "not accepted" lines in LOG and exit status 0.
+   - Refuse-all case: assert seven "not accepted" lines in LOG, each with the first refusal's text, and exit
+     status 0.
 
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_hypr_rules_launcher.py`, and
    `bash -n bin/nixi-companion`.
@@ -129,3 +145,12 @@ None yet.
 ## Evidence
 
 ## Review triage
+- codex-plan r1: not obtained (agent-mcp run ab17173f: quota_exhausted)
+- claude-plan r1: 7 findings
+- claude-plan r1 F1 [blocker] line 357 always runs `hyprctl keyword`, so an `eval` entry in the try list is never called => fixed (Design and Step 1 branch the call on `eval`)
+- claude-plan r1 F2 the Lua test accepted any `hl.window_rule(` argument and would miss a lost `$` in the class regex => fixed (Step 1 asserts the seven exact arguments)
+- claude-plan r1 F3 new variables would leak as globals => fixed (Step 1 extends the `local` line)
+- claude-plan r1 F4 the test should also isolate `XDG_RUNTIME_DIR` and prove the fake was called => fixed (Step 1)
+- claude-plan r1 F5 the log line would record the eval refusal instead of the more useful keyword one => fixed (Design and Step 1 keep the first refusal)
+- claude-plan r1 F6 replace-or-duplicate of a same-named rule is unchecked => rejected: already a stated, harmless risk (identical fields; runtime rules clear on a Hyprland restart; one eval per window start)
+- claude-plan r1 F7 the red run needs the launcher path in one variable => fixed (Step 1)
