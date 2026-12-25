@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 260
 tiers:
   1: "standard — about 10 changed lines in one launcher function plus a new test file; no existing check covers hypr_rules"
