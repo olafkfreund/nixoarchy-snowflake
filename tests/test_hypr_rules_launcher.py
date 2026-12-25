@@ -44,7 +44,7 @@ class HyprRulesTest(unittest.TestCase):
             env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "HOME": str(root / "home"),
                    "XDG_RUNTIME_DIR": str(root / "run"), "HYPRLAND_INSTANCE_SIGNATURE": "test",
                    "LOG": str(log), "FAKE_CALLS": str(calls), "FAKE_MODE": mode}
-            r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=20)
+            r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env, capture_output=True, text=True, timeout=20)
             got = [tuple(l.split("\x1f")) for l in calls.read_text().splitlines()] if calls.exists() else []
             return r, got, (log.read_text() if log.exists() else "")
 
@@ -55,6 +55,8 @@ class HyprRulesTest(unittest.TestCase):
         evals = [c[1] for c in calls if c[0] == "eval"]
         want = [f'hl.window_rule({{ name = "nixi-{old}", match = {{ class = "^(Nixi)$" }}, {lua} }})' for old, lua in RULES]
         self.assertEqual(evals, want)
+        per_rule = [c[0] for c in calls]
+        self.assertEqual(per_rule, ["keyword", "keyword", "keyword", "eval"] * len(RULES))   # keyword spellings first (O2)
         self.assertEqual(log, "")
 
     def test_older_hyprland_keeps_the_keyword_calls_and_never_evals(self):
@@ -72,6 +74,7 @@ class HyprRulesTest(unittest.TestCase):
         r, calls, log = self.run_rules("none")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(calls, "the fake hyprctl was never called")
+        self.assertEqual([c[0] for c in calls].count("eval"), len(RULES))   # the Lua spelling was tried too
         lines = log.splitlines()
         self.assertEqual(len(lines), len(RULES))
         for (old, _), line in zip(RULES, lines):

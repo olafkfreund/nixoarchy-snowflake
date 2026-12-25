@@ -163,3 +163,7 @@ None yet.
 - claude-plan r1 F5 the log line would record the eval refusal instead of the more useful keyword one => fixed (Design and Step 1 keep the first refusal)
 - claude-plan r1 F6 replace-or-duplicate of a same-named rule is unchecked => rejected: already a stated, harmless risk (identical fields; runtime rules clear on a Hyprland restart; one eval per window start)
 - claude-plan r1 F7 the red run needs the launcher path in one variable => fixed (Step 1)
+- claude-diff r1: 3 findings
+- claude-diff r1 F1 the test ran the function without the launcher's `set -euo pipefail` => fixed (the test runs `bash -euo pipefail`)
+- claude-diff r1 F2 the refuse-all case did not prove the eval spelling was tried, and the Lua case did not pin keyword-first order => fixed (both asserted)
+- claude-diff r1 F3 `try` leaked as a global (pre-existing) => fixed (added to the `local` line)
