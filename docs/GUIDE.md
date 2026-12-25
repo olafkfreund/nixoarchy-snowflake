@@ -98,11 +98,13 @@ and he treats it as an ordinary request. A plain "remember that …" stays a gen
 still catch a general fact: "remember that for code I use 2 spaces" becomes a note for VS Code, and the answer says so.
 
 A note is added to what he is told only when that app is the window you last used (not Nixi), or when your own words
-name it. It is never added from an attachment, a session summary, a stage Run or the general system prompt. He reads the
-window's class to know the app, never its title. Notes that mention WhatsApp are refused.
+name it. Text in an attachment or a session summary never brings a note in, and stage Runs, follow-up turns and the
+general system prompt get none. He reads the window's class to know the app, never its title. Notes that mention
+WhatsApp are refused.
 
-The notes live in `~/.local/share/nixi-companion/memory.json`, and Settings → More → Memory & history lists them with a delete
-button, in Nixi mode too. They apply to the companion's own turns, not to nixi's card.
+The notes live in `~/.local/share/nixi-companion/memory.json`. The Memory panel lists them with a delete button: open it
+from Settings → More → Memory & history, or in Nixi mode (where that button is hidden) say "what do you remember". They
+apply to the companion's own turns, not to nixi's card.
 
 ## Things it does instantly
 

@@ -56,6 +56,12 @@ class AppNotesTest(_ServerEnv):
         self.save()
         self.assertEqual(self.server.app_notes(""), "")
 
+    def test_focused_native_whatsapp_client_gives_nothing(self):
+        cls = "com.github.eneshecan.WhatsAppForLinux"   # the word runs on: \bwhatsapp\b would miss it
+        self.save("x", cls.lower(), "WhatsAppForLinux")
+        self.windows = [win(cls, 0), win("Gimp", 1)]
+        self.assertEqual(self.server.app_notes(""), "")
+
     def test_named_in_own_words(self):
         self.save()
         self.windows = [win("foot", 0)]

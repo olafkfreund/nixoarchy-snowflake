@@ -4214,7 +4214,7 @@ def focused_app(any_app=False):
     A WhatsApp window counts as no app unless `any_app` (saving a note needs it, to refuse it)."""
     for n, cls, initial in _windows():
         if n >= 0 and cls != "Nixi" and (cls or initial):
-            if not any_app and any(whatsapp.mentions(c, lang.active) for c in (cls, initial)):
+            if not any_app and any("whatsapp" in (c or "").lower() for c in (cls, initial)):   # substring: classes run words on (WhatsAppForLinux)
                 return None
             return cls, initial
     return None
@@ -4251,7 +4251,7 @@ def app_keys(name):
 
 
 APP_THIS = re.compile(r"^(?:in|for) (?P<name>this app)\b[\s,:]*(?P<fact>.*)$", re.I)
-APP_IN = re.compile(r"^(?:in|for) (?:the )?(?P<name>[^,]+?)(?:\s*,\s*|\s+(?=(?:I|we)\b))(?P<fact>.+)$", re.I)
+APP_IN = re.compile(r"^(?:in|for) (?:the )?(?P<name>[^,]+?)(?:\s*,\s*|\s+(?=(?-i:I)\b|we\b))(?P<fact>.+)$", re.I)
 
 
 def app_scope(text, app=None):
@@ -4283,7 +4283,7 @@ def app_scope(text, app=None):
         label = name
         if not ident:
             return None if app is None else {"unresolved": True}
-    if any(whatsapp.mentions(k, lang.active) for k in (label, *app_keys(ident))):
+    if whatsapp.mentions(label, lang.active) or any("whatsapp" in (k or "").lower() for k in (label, *app_keys(ident))):
         return refused
     if not fact or fact.rstrip(".!").lower() in {"", "that", "this", "it"}:
         return {"error": "What should I remember?"}
