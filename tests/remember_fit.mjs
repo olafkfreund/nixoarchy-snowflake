@@ -20,16 +20,16 @@ const check = (ok, what, got) => { if (!ok) { fails.push(what); console.log(`CUT
 const eq = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), what, got);
 
 await ev(`
-  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true}; window.__memStatus=200; window.__memDelay=0; window.__memThrow=false; window.__memRaw=null;
+  window.__ask=[]; window.__mem=[]; window.__said=[]; window.__pokes=[]; window.__memReply={added:true}; window.__memStatus=200; window.__memDelay=0; window.__memThrow=false; window.__memRaw=null; window.__memOps=null;
   sfx=n=>{}; enqueue=()=>{}; say=m=>{ __said.push(String(m)); }; poke=(m,ms)=>{ __pokes.push([m,ms]); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
     if(/\\/api\\/quick/.test(s)) return new Response('{}');
-    if(/\\/api\\/memory/.test(s)){ __mem.push(body); if(__memDelay) await new Promise(r=>setTimeout(r,__memDelay)); if(__memThrow) throw new TypeError('network'); return new Response(__memRaw??JSON.stringify(__memReply), {status:__memStatus}); }
+    if(/\\/api\\/memory/.test(s)){ __mem.push(body); if(__memDelay) await new Promise(r=>setTimeout(r,__memDelay)); if(__memThrow) throw new TypeError('network'); return new Response(__memRaw??JSON.stringify(__memOps?.[body.op]??__memReply), {status:__memStatus}); }
     if(/\\/api\\/ask/.test(s)){ __ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;      // the page re-reads its state: keep flags under test
     const j=await r.json(); return {json:async()=>({...j,bridge:info.bridge,memory_count:info.memory_count})}; };   // (read at use: a reset between reply and use must win)
-  window.reset=(bridge,reply,count,status=200)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false;
+  window.reset=(bridge,reply,count,status=200)=>{ __ask.length=0; __mem.length=0; __said.length=0; __pokes.length=0; atts=[]; busy=false; __memOps=null;
     info.bridge=bridge; __memReply=reply; __memStatus=status; if(count!==undefined) info.memory_count=count; };
   return 1;`);
 
@@ -80,9 +80,10 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
      'not bridged: duplicate says "I already had that one!" with poke(\'wink\', 1300)');
 }
 
-// 7. bridged: "what do you remember?" explains learned facts, opens panel with add box, makes no list request
+// 7. bridged: "what do you remember?" explains where facts live, opens panel with add box, lists app notes
 {
-  const r = await ev(`reset(true, {added:true}, 3); await send("what do you remember?"); await new Promise(r=>setTimeout(r,50));
+  const r = await ev(`reset(true, {added:true}, 3); __memOps={list:{items:[{id:"a", text:"I export", app:"gimp", label:"GIMP"}]}};
+    await send("what do you remember?"); await new Promise(r=>setTimeout(r,50));
     return {
       said: __said,
       lists: __mem.filter(b=>b.op==='list').length,
@@ -91,12 +92,12 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
       hasBox: !!(document.querySelector('#memNew') && document.querySelector('#memAdd')),
       body: document.querySelector('#pBody')?.textContent || ""
     };`);
-  eq(r.said, ["In Nixi mode what I remember lives in Nixi's learned facts. Say “remember that …” to add one."],
-     'bridged: "what do you remember?" explains learned facts');
-  eq(r.lists, 0, 'bridged: "what do you remember?" makes no list request');
-  eq(r.count, 3, 'bridged: "what do you remember?" keeps memory_count untouched');
-  check(r.open && r.hasBox && r.body.includes("In Nixi mode what I remember lives in Nixi's learned facts."),
-        'bridged: memory panel shows explanation and add box', r);
+  eq(r.said, ["In Nixi mode general facts live in Nixi's learned facts; notes for one app are listed here. Say “remember that …” or “for this app, remember …” to add one."],
+     'bridged: "what do you remember?" explains where facts live');
+  eq(r.lists, 1, 'bridged: "what do you remember?" lists app notes once');
+  eq(r.count, 1, 'bridged: "what do you remember?" counts app notes');
+  check(r.open && r.hasBox && r.body.includes("notes for one app are listed here") && r.body.includes("I export") && r.body.includes("GIMP"),
+        'bridged: memory panel shows explanation, add box and the app note', r);
 }
 
 // 8. bridged: add box shows 400 and 409 errors and 200 confirmation without list requests
@@ -159,6 +160,39 @@ for (const said of ["Remember what I use?", "Remember that I use Thunderbird?"])
   r = await run("__memDelay=150;", "I use Thunderbird", "document.querySelector('#memNew').value='and Firefox';");
   eq(r.draft, "and Firefox", "bridged add: a late success keeps a newer draft");
   check(r.status.includes("Saved."), "bridged add: the late success still confirms", r);
+}
+
+// 11. both app phrasings post app + text, and the reply names the app (#261)
+for (const [said, app, text] of [["In GIMP, remember I export with Ctrl+Shift+E.", "GIMP", "I export with Ctrl+Shift+E"],
+                                 ["For this app, remember that I sort by date", "this app", "I sort by date"]]) {
+  const r = await ev(`reset(true, {added:{id:"a", label:"GIMP"}, items:[1]}, 0); await send(${JSON.stringify(said)});
+    return {mem:__mem, ask:__ask.length, said:__said, count:info.memory_count};`);
+  eq(r, { mem: [{ op: "add", app, text }], ask: 0, said: ["Got it — I'll remember that for GIMP."], count: 1 }, `"${said}" saves an app note`);
+}
+
+// 12. an unresolved app goes to the agent as said; a plain "remember" is unchanged; questions never save
+{
+  let r = await ev(`reset(true, {added:false, unresolved:true}); await send("In five minutes, remember to call mum");
+    return {mem:__mem, ask:__ask.length, prompt:__ask[0]&&__ask[0].prompt, said:__said.filter(s=>/remember|Got it/.test(s))};`);
+  eq(r, { mem: [{ op: "add", app: "five minutes", text: "to call mum" }], ask: 1, prompt: "In five minutes, remember to call mum", said: [] },
+     "an unresolved app is the agent's turn");
+  r = await ev(`reset(true, {added:true}); await send("Remember that in the evening I read"); return {mem:__mem, said:__said};`);
+  eq(r, { mem: [{ op: "add", text: "in the evening I read" }], said: ["Got it — I'll remember that."] }, "a plain remember is unchanged");
+  for (const said of ["In GIMP do you remember the shortcut", "In GIMP, remember what I said", "In GIMP, do you remember this?"]) {
+    r = await ev(`reset(true, {added:true}); await send(${JSON.stringify(said)}); return {adds:__mem.filter(b=>b.op==='add').length, ask:__ask.length};`);
+    eq(r, { adds: 0, ask: 1 }, `"${said}" saves nothing`);
+  }
+}
+
+// 13. Nixi mode: the panel lists app notes as text and deletes one by id
+{
+  const r = await ev(`reset(true, {added:true}, 0); __memOps={list:{items:[{id:"a", text:"<img src=x> note", app:"gimp", label:"GIMP"}]}, del:{removed:1, items:[]}};
+    await openPanel('memory'); await new Promise(r=>setTimeout(r,50));
+    const shown={text:document.querySelector('#memList .note span')?.textContent, img:!!document.querySelector('#memList img')};
+    __memOps.list={items:[]}; __mem.length=0; document.querySelector('#memList [data-del]').click(); for(let i=0;i<60&&(__mem.length<2||document.querySelector('#memList .note'));i++) await new Promise(r=>setTimeout(r,50));
+    return {shown, mem:__mem, rows:document.querySelectorAll('#memList .note').length};`);
+  eq(r, { shown: { text: "<img src=x> note", img: false }, mem: [{ op: "del", id: "a" }, { op: "list" }], rows: 0 },
+     "bridged: panel lists an app note as text and deletes it");
 }
 
 ws.close();
