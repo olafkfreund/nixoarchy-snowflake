@@ -144,6 +144,15 @@ None yet.
 
 ## Evidence
 
+- 1: bin/nixi-companion
+- 1: tests/test_hypr_rules_launcher.py
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_hypr_rules_launcher.py test_cancel_launcher.py test_action_launcher.py` → 3/3 files passed
+- 1: `bash -n bin/nixi-companion` → syntax ok
+- 1 red: `NIXI_TEST_LAUNCHER=<origin/main bin/nixi-companion> python3 -B -m unittest tests.test_hypr_rules_launcher` → FAILED (failures=1): test_lua_config_hyprland_takes_every_rule_through_eval
+- O1: `python3 -B -m unittest tests.test_hypr_rules_launcher` → the Lua case passes: seven exact eval arguments, empty log
+- O2: `python3 -B -m unittest tests.test_hypr_rules_launcher` → the keyword case passes: the old call sequence, no eval
+- O3: `python3 -B -m unittest tests.test_hypr_rules_launcher` → the refuse-all case passes: seven lines with the first refusal, exit 0
+
 ## Review triage
 - codex-plan r1: not obtained (agent-mcp run ab17173f: quota_exhausted)
 - claude-plan r1: 7 findings
