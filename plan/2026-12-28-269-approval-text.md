@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 269
 tiers:
   1: "light — one sentence in one page file, checked by grep and the existing approvals test"
@@ -140,7 +140,7 @@ Not checked: the Home Manager module and docs in the `nixi-nixarchy` repository.
 
 1. After the next deploy, open Settings → Agents and read the sentence under "Approve other agents' commands
    here".
-2. Ask the owner whether the two films are rendered again or the Reddit post is edited; open an issue if yes.
+2. The two films stay as they are (owner, 2026-12-28).
 
 ## Tests
 
