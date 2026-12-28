@@ -168,6 +168,7 @@
     "phone.nothing": "Nie ma nic do wysłania.",
     "phone.too_long": "To jest za długie, żeby wysłać.",
     "phone.failed": "Nie udało się.",
+    "phone.refused": "Nie wysłałem tego: {why}.",
     "phone.opened": "Udało się otworzyć {app} na twoim telefonie.",
     "phone.done": "Gotowe.",
     "phone.screen_ready": "Oto ekran twojego telefonu.",

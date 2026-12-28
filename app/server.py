@@ -11834,14 +11834,17 @@ class _PhoneFirst:
         BUS.pub(t="note", text=line)
 
 
-def phone_follow(dev, dst, tids, first):
-    """Follow a sent file's transfer; delete the file at its end or after 10 minutes, and forget it."""
+def phone_follow(dev, dst, tids, first, src=None):
+    """Follow a sent file's transfer; delete the file at its end or after 10 minutes, and forget it. `src`, Nixi's own
+    screenshot, goes only when the phone has it: until then it is the only copy (#265)."""
     name, end, last = dev["name"], time.monotonic() + 600, None
     try:
         while time.monotonic() < end and CFG.get("phone_on"):
             states = {t["id"]: t["state"] for t in Phone.transfers()}
             cur = [states.get(i) for i in tids]
             if all(c == "done" for c in cur):
+                if src:
+                    Path(src).unlink(missing_ok=True)
                 first.emit(lang.t("phone.file_done", name=name))
                 return
             if any(c in ("failed", "canceled") for c in cur):
@@ -11860,8 +11863,9 @@ def phone_follow(dev, dst, tids, first):
             pass
 
 
-def phone_send_file(dev, src):
-    """Copy a picture into Nixi's own 0600 folder, register it, send it with share.files and follow the transfer."""
+def phone_send_file(dev, src, drop=False):
+    """Copy a picture into Nixi's own 0600 folder, register it, send it with share.files and follow the transfer.
+    `drop`: delete `src` once the phone has it."""
     run = os.path.realpath(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "nixi-companion", "phone"))
     os.makedirs(run, mode=0o700, exist_ok=True)
     os.chmod(run, 0o700)
@@ -11890,7 +11894,7 @@ def phone_send_file(dev, src):
         os.unlink(dst)
         raise
     first = _PhoneFirst()
-    threading.Thread(target=phone_follow, args=(dev, dst, tids, first), daemon=True).start()
+    threading.Thread(target=phone_follow, args=(dev, dst, tids, first, src if drop else None), daemon=True).start()
     first.ev.wait(PHONE_FIRST_WAIT)
     with first.lock:
         first.gone = True
@@ -11901,9 +11905,11 @@ def phone_share(dev, what):
     """Send the screenshot ("shot") or the clipboard ("clip") to one device -> what he says."""
     name = dev["name"]
     try:
-        cap = capture("window" if what == "shot" else "clipboard")
+        cap = capture("window" if what == "shot" else "clipboard", by="user")
         if cap["kind"] in ("window", "screen", "clipimg"):
-            line = phone_send_file(dev, cap["path"])
+            line = phone_send_file(dev, cap["path"], drop=cap["kind"] != "clipimg")
+            if cap.get("note"):
+                line += f" Note: {cap['note']}."
         else:
             text = cap["text"]
             if len(text) >= 12000:                    # (capture() cuts there: never send half of it)
@@ -11915,6 +11921,8 @@ def phone_share(dev, what):
             line = lang.t("phone.sent", name=name)
     except ConnectionError:
         return {"say": lang.t("phone.not_running"), "mood": "sad"}
+    except ScreenRefused as e:
+        return {"say": lang.t("phone.refused", why=str(e).partition(", so ")[0]), "mood": "sad"}
     except RuntimeError as e:
         return {"say": lang.t("phone.cant_share", name=name) if "not_supported" in str(e) else lang.t("phone.nothing") if "empty" in str(e) else lang.t("phone.failed"), "mood": "sad"}
     except Exception as e:  # noqa: BLE001  (a missing tool, a full disk: the type only, never the content)

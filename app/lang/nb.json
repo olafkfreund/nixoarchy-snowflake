@@ -107,6 +107,7 @@
     "phone.nothing": "Det er ingenting å sende.",
     "phone.too_long": "Det er for langt til å sendes.",
     "phone.failed": "Det klarte jeg ikke.",
+    "phone.refused": "Jeg sendte det ikke: {why}.",
     "phone.opened": "Åpnet {app} på telefonen din.",
     "phone.done": "Ferdig.",
     "phone.screen_ready": "Her er telefonskjermen din.",
