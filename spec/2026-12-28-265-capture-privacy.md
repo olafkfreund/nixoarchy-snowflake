@@ -64,6 +64,10 @@ Hyprland means: `HYPRLAND_INSTANCE_SIGNATURE` is set, or `Desk.instance()` (5237
   layout. No per-monitor maths, so scale and rotation cannot be got wrong: `grim` without `-g` takes every
   monitor, and `privacy.visible()` already keeps only windows on a visible workspace.
 
+The plan adds one rule, accepted by the owner on 2026-12-28: the signature, the instance `Desk` uses and that
+instance's `wl_socket` against `WAYLAND_DISPLAY` must agree, or the picture is refused with "screen capture
+unavailable". The lock state is read strictly from `hyprctl monitors`.
+
 ### 5. Order
 
 1. Fix the area (`slurp` can wait up to 120 seconds, so nothing is checked before it).
@@ -116,7 +120,7 @@ inside `_capture()`, and the second check runs before `_shrink()`, so a refused 
 screenshot folder. No new cleanup code.
 
 A picture that was sent to the phone leaves its original in the screenshot folder today
-(the folder keeps the newest 30, 2217-2218). `phone_share()` now deletes it after the copy (Decisions, 2).
+(the folder keeps the newest 30, 2217-2218). It is now deleted once the phone reports the transfer done; on any failure it stays, and a clipboard picture is never deleted (owner, 2026-12-28).
 
 ### 10. Docs
 

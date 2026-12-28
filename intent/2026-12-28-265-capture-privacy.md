@@ -28,7 +28,8 @@ Found by reading the code during the Hyprfall review; not reproduced on a runnin
 
 - **O1.** In direct mode, a window, area or full-screen picture that would show a private window is refused, whether you or
   Claude asked for it.
-- **O2.** A private window that appears while the picture is being taken also leads to a refusal, and no picture file is left.
+- **O2.** A private window that appears while the picture is being taken and is still visible right after it
+  also leads to a refusal, and no picture file is left. (Changed by the owner, 2026-12-28.)
 - **O3.** The refusal says what kind of window is in the way, never its title or app name.
 - **O4.** When Nixi cannot tell what is on screen under Hyprland, it refuses.
 - **O5.** With nothing private on screen, direct-mode pictures work as they do today.
