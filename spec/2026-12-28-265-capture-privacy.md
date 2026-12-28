@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 265
 intent: intent/2026-12-28-265-capture-privacy.md
 ---
@@ -115,8 +115,8 @@ Reasons name the kind only. `privacy.refuse()` (`app/privacy.py` 106-114) never 
 inside `_capture()`, and the second check runs before `_shrink()`, so a refused picture leaves nothing in the
 screenshot folder. No new cleanup code.
 
-Not changed: a picture that was sent to the phone leaves its original in the screenshot folder, as today
-(the folder keeps the newest 30, 2217-2218). See the open points.
+A picture that was sent to the phone leaves its original in the screenshot folder today
+(the folder keeps the newest 30, 2217-2218). `phone_share()` now deletes it after the copy (Decisions, 2).
 
 ### 10. Docs
 
@@ -126,17 +126,19 @@ title, so it misses things.
 
 ## Intent corrections
 
-These need the owner's word; the spec does not change the intent quietly.
+Accepted by the owner on 2026-12-28.
 
 1. The intent says "Nixi mode refuses `/api/capture`, so it is not affected there." That is true for the
    route, but "send a screenshot to my phone" calls `capture()` directly and works in Nixi mode. With Decision
    2 the phone picture is checked in both modes. O1 to O5 say "in direct mode"; read them as "pictures taken by
    `capture()`".
 2. Decision 3 names the lock, meetings and calls. It does not name notifications and overlays. The spec treats
-   them like meetings: Claude is refused, you are not. See the open points.
+   them like meetings: Claude is refused, you are not.
 3. The intent lists `app/privacy.py` as affected. This design does not change it.
 
-## Open points for the owner
+## Decisions
+
+The owner accepted all three recommendations on 2026-12-28.
 
 1. **A notification or overlay on screen when you ask.** Recommendation: do not refuse. Nixi's allow-list knows
    only the Omarchy shell and waybar (`app/privacy.py` 187-188), so on a Hyprland desktop with another bar every
