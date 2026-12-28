@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 265
 author: olafkfreund
 ---
@@ -48,12 +48,12 @@ Found by reading the code during the Hyprfall review; not reproduced on a runnin
 - Blacking out private windows instead of refusing is a separate, later item (H9 in #199).
 - The repository is public: this branch is pushed only together with the fix.
 
-## Open questions
+## Decisions
 
-1. **Other desktops:** direct mode also supports KDE, GNOME, Sway and X11, where Nixi cannot list the windows. Refusing
-   there would remove screenshots altogether. Recommended: allow them when *you* ask, with a note that private windows are
-   not checked, and refuse them when Claude asks.
-2. **Your own phone:** should sending a screenshot to your own phone get the same check? Recommended: yes, for one
-   simple rule.
-3. **Locked screen, meetings and calls:** should direct mode refuse in these cases too, as the screen look does?
-   Recommended: yes when Claude asks; when you ask, refuse only on a locked screen.
+Settled by the owner on 2026-12-28:
+
+1. **Other desktops** (KDE, GNOME, Sway, X11), where Nixi cannot list the windows: allowed when you ask, with a note that
+   private windows are not checked; refused when Claude asks.
+2. **Your own phone:** a screenshot sent to your own phone gets the same check.
+3. **Locked screen, meetings and calls:** when Claude asks, refuse in all of them; when you ask, refuse only on a locked
+   screen.
