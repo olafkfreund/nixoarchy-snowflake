@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 268
 intent: intent/2026-12-28-268-crash-lockout.md
 ---
@@ -107,7 +107,9 @@ Home Manager module in `nixi-nixarchy` starts; and the browser fallback path (43
 `docs/GUIDE.md`: what the notice means, that a page reload causes it, and that Restart Nixi ends a running
 task.
 
-## Open points for the owner
+## Decisions
+
+The owner accepted both recommendations on 2026-12-28.
 
 1. **Stale Hyprland signature.** The launcher gets a copy of the server's environment (14041), so a stale
    `HYPRLAND_INSTANCE_SIGNATURE` survives the restart. Recommendation: set it from `Desk.instance()` in the
