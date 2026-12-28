@@ -14397,6 +14397,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(mail_cancel(b.get("draft")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/mail/send":
                 b = json.loads(self._body() or b"{}")
+                if not click_ok(self.headers.get("X-Nixi-Click") or ""):     # (never "forbidden": the page reloads on that, and a reload locks the key)
+                    return self._json({"ok": False, "need_click": True}, 403)
                 return self._json(mail_send(b.get("draft"), b.get("text")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/nixi-ask":
                 if not BRIDGED:

@@ -81,7 +81,8 @@ class MailBoardTest(_ServerEnv):
         self.gog = Gog()
         for p in (mock.patch.object(s, "BRIDGED", True), mock.patch.object(s.BUS, "pub", side_effect=lambda **e: self.events.append(e)),
                   mock.patch.object(s.subprocess, "run", self.gog), mock.patch.object(s.quick, "projects", return_value={}),
-                  mock.patch.object(s.Speaker, "available", return_value=True)):
+                  mock.patch.object(s.Speaker, "available", return_value=True),
+                  mock.patch.dict(s.CLICK, claimed=True, spoiled=False)):
             p.start()
             self.addCleanup(p.stop)
         s.STAGES.clear()
@@ -654,6 +655,22 @@ class MailBoardTest(_ServerEnv):
             self.assertFalse(answers[0].get("draft"))
         self.assertEqual(self.post("/api/mail/draft", {"token": row["hear"], "text": "x", "all": False})[1], {"ok": False})
 
+    def test_send_needs_the_click_key(self):
+        s = self.server
+        draft = self.review("Only a click sends this")
+        body, kept, log = {"draft": draft["draft"], "text": draft["body"]}, s.MAIL_DRAFT, s.DATA_DIR / "sends.log"
+        before = log.read_text() if log.exists() else ""
+        self.gog.calls.clear()
+        refused = (403, {"ok": False, "need_click": True})
+        self.assertEqual(self.post("/api/mail/send", body, click=None), refused)
+        self.assertEqual(self.post("/api/mail/send", body, click="wrong"), refused)
+        with mock.patch.dict(s.CLICK, spoiled=True):
+            self.assertEqual(self.post("/api/mail/send", body), refused)
+        self.assertIs(s.MAIL_DRAFT, kept)
+        self.assertFalse([c for c in self.gog.calls if "send" in c])
+        self.assertEqual(log.read_text() if log.exists() else "", before)
+        self.assertTrue(self.post("/api/mail/send", body)[1]["sent"], "the draft is still there for a real click")
+
     def test_send_argv_audit_and_one_use(self):
         s = self.server
         draft = self.review("Body stays on stdin")
@@ -910,18 +927,22 @@ class MailBoardTest(_ServerEnv):
         self.assertEqual(send_lists, ["mail_send"])
 
     # ---- the real handler
-    def _handler(self, path, body, token):
+    def _handler(self, path, body, token, click=...):
         s = self.server
         h = object.__new__(s.Handler)
         h.path = path
         h.headers = {"X-Nixi-Token": token or s.TOKEN}
+        if click is ...:                                   # the page's real click on Send (#266)
+            click = s.CLICK_KEY if path == "/api/mail/send" else None
+        if click is not None:
+            h.headers["X-Nixi-Click"] = click
         h._host_ok = lambda: True
         h._body = lambda: json.dumps(body).encode()
         h._json = mock.Mock()
         return h
 
-    def post(self, path, body, token=None):
-        h = self._handler(path, body, token)
+    def post(self, path, body, token=None, click=...):
+        h = self._handler(path, body, token, click)
         h.do_POST()
         args = h._json.call_args
         return (args.args[1] if len(args.args) > 1 else 200), args.args[0]

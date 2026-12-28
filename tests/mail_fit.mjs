@@ -14,6 +14,9 @@ const ev = async js => { const r = await send("Runtime.evaluate", { expression: 
   if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+// the page asks for its click key once: hold the answer back until the first Send (#266)
+await send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{ const f=window.fetch.bind(window), held=new Promise(r=>{ window.__releaseKey=r; });
+  window.fetch=async(u,o)=>{ const r=await f(u,o); if(String(u).includes('/api/click-key')) await held; return r; }; })();` });
 await send("Page.navigate", { url }); await sleep(4500);
 
 const fails = [];
@@ -34,7 +37,7 @@ const DRAFT = { draft: "d1", account: "you@example.com", to: ["reply@example.com
 
 // stub the mail routes and /api/settings in the page; record every POST to /api/mail/*
 await ev(`
-  window.__posts=[]; window.__q={draft:[],hear:null};
+  window.__posts=[]; window.__clicks=[]; window.__q={draft:[],hear:null,send:[]};
   const f0=window.fetch.bind(window), R=o=>Promise.resolve(new Response(JSON.stringify(o)));
   window.fetch=(u,o)=>{ u=String(u);
     if(u.includes('/api/say/stop')){ window.__posts.push({u:'/api/say/stop'}); return R({ok:true}); }
@@ -44,7 +47,8 @@ await ev(`
     if(m&&o&&o.method==='POST'){ const b=JSON.parse(o.body||'{}'); window.__posts.push({u:m[0],b});
       if(m[1]==='draft'){ const q=window.__q.draft.shift()||{d:${JSON.stringify(DRAFT)},delay:0}; return new Promise(r=>setTimeout(()=>r(new Response(JSON.stringify(q.d))),q.delay)); }
       if(m[1]==='hear') return R(window.__q.hear||{from:'x',subject:'s',summary:'A short summary.'});
-      if(m[1]==='send') return R({sent:true,thread:'t'});
+      if(m[1]==='send'){ window.__clicks.push((o.headers||{})['X-Nixi-Click']||null); const q=window.__q.send.shift()||{status:200,d:{sent:true,thread:'t'}};
+        return Promise.resolve(new Response(JSON.stringify(q.d),{status:q.status})); }
       return R({ok:true}); }
     return f0(u,o); };
   setInterval(()=>{ nextFidAt=1e15; },50);
@@ -88,10 +92,24 @@ await ev(`await openCard(0); await review(); window.__posts.length=0; const s=bt
 await sleep(200);
 const [sx, sy] = await ev(`const r=btn('Send').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];`);
 check(await ev(`const r=btn('Send').getBoundingClientRect(); return document.elementFromPoint(${sx},${sy})===btn('Send')`), "Send is under the pointer in the test view");
-await mouse(sx, sy);
+await mouse(sx, sy); await sleep(300);
+eq(await ev(`return [sendPosts(), !!btn('Send')?.disabled]`), [0, true], "a click before the page has its key waits for it");
+await ev(`window.__releaseKey(); return 1`); await sleep(300);
+check(await ev(`return window.__clicks.length===1&&typeof window.__clicks[0]==='string'&&window.__clicks[0].length>0`), "the Send post carries the click key");
 const s4 = await ev(`return {posts:window.__posts.filter(p=>p.u==='/api/mail/send'), msg:stgEl.querySelector('.mmsg').textContent, hasSend:!!btn('Send')};`);
 eq(s4.posts, [{ u: "/api/mail/send", b: { draft: "d1", text: DRAFT.body } }], "a real mouse click on Send posts /api/mail/send once, with the draft id and the served body");
 eq([s4.msg, s4.hasSend], ["Sent", false], "then it says Sent and Send is gone (no retry)");
+
+// 4b. refused for the click key: the card says so, and Send stays for a real click
+await ev(`window.__mark=1; await openCard(0); await review(); window.__posts.length=0; window.__q.send=[{status:403,d:{ok:false,need_click:true}}]; btn('Send').scrollIntoView({block:'center'}); return 1`);
+await sleep(200);
+const [rx, ry] = await ev(`const r=btn('Send').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];`);
+await mouse(rx, ry); await sleep(300);
+eq(await ev(`return [stgEl.querySelector('.mmsg').textContent, !!btn('Send')&&!btn('Send').disabled, sendPosts(), window.__mark]`),
+  ["That needs a click on Send here.", true, 1, 1], "a refused send says it needs a click, keeps Send, and the page does not reload");
+const [ax, ay] = await ev(`const b=btn('Send'); if(!b) return [0,0]; const r=b.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];`);
+await mouse(ax, ay); await sleep(300);
+eq(await ev(`return [stgEl.querySelector('.mmsg').textContent, !!btn('Send')]`), ["Sent", false], "the next real click sends it");
 
 // 5. nothing else sends
 await ev(`await openCard(0); await review(); window.__posts.length=0; return 1`);
