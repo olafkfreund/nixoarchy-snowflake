@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 266
 author: olafkfreund
 ---
@@ -48,7 +48,9 @@ Found by reading the code; not reproduced on a running Nixi.
 - The key stays out of `info`, local storage and the URL, as today.
 - The tool token must still not reach `/api/mail/send`.
 
-## Open questions
+## Decisions
+
+The owner accepted every recommendation below on 2026-12-28.
 
 1. **Refuse at the route, or inside `mail_send()`?** Recommendation: at the route. The twelve direct
    `mail_send()` tests stay as they are, and the boundary that matters is the HTTP one.
