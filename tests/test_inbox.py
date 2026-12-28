@@ -321,6 +321,7 @@ class InboxTest(_ServerEnv):
             return mock.Mock(returncode=0)
         with mock.patch.object(S, "SHOTS", __import__("pathlib").Path(self.rt)), mock.patch.object(S, "_active_window", return_value=(1, 2, 3, 4)) as active, \
              mock.patch.object(S, "_focused_addr") as focused, mock.patch.object(S.shutil, "which", side_effect=lambda x: x if x == "grim" else None), \
+             mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": ""}), mock.patch.object(S.Desk, "instance", return_value=None), \
              mock.patch.object(S, "_run", side_effect=shot) as run, mock.patch.object(S, "_shrink", side_effect=lambda p: p):
             self.assertEqual(S.capture("window")["kind"], "window")
             self.assertEqual(run.call_args.args[0][:3], ["grim", "-g", "1,2 3x4"])

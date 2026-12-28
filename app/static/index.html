@@ -4928,7 +4928,7 @@ async function shoot(kind,quiet){
       consentSettleGated(tok);
       if(!r.ok) throw new Error(j.error||'capture failed');
       atts=atts.filter(a=>!(a.kind===j.kind)); atts.push(j); renderAtts();
-      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:'got it — I can see your screen'); }
+      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:j.note?`got it — ${j.note}`:'got it — I can see your screen'); }
       return j;
     }
   }catch(e){ if(hideMe) native('peek:show'); if(e.message!=='cancelled') tick(e.message,true); return null; }

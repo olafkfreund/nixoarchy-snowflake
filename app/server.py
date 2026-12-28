@@ -2211,22 +2211,87 @@ def _shrink(path, *, strict=False):
         return path
 
 
-def capture(kind):
-    """kind: window | screen | region | clipboard → dict describing the attachment. A capture that fails leaves no file (#210)."""
+def capture(kind, by="user"):
+    """kind: window | screen | region | clipboard → dict describing the attachment. A capture that fails leaves no file (#210).
+    `by`: "claude" gets the stricter screen check (#265)."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     for old in sorted(SHOTS.glob("nixi-*.*"))[:-30]:        # keep the folder small
         old.unlink(missing_ok=True)
     out = SHOTS / f"nixi-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(8)}.png"    # (8 bytes: two in one second never share a file)
     try:
-        return _capture(kind, out)
+        return _capture(kind, out, by)
     except BaseException:
         out.unlink(missing_ok=True)                           # (its command may have written it before failing)
         out.with_suffix(".jpg").unlink(missing_ok=True)
         raise
 
 
-def _capture(kind, out):
+NO_CHECK = "private windows can't be checked on this desktop"
+NO_TOOL = ("no screenshot tool — install grim + slurp (Wayland), spectacle (KDE), "
+           "gnome-screenshot (GNOME) or maim (X11)")
+CANT_LOOK = (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, KeyError, AttributeError)
+
+
+def _one_session():
+    """hyprctl, Desk (the lock) and grim must all look at one live Hyprland: with two, or a stale signature, the check
+    would be about another screen than the picture (#265)."""
+    sig, live = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"), Desk.dir or Desk.instance()
+    folder, display = os.path.split(os.environ.get("WAYLAND_DISPLAY") or "")
+    return bool(sig and display and live and live.name == sig and folder in ("", os.environ.get("XDG_RUNTIME_DIR"))
+                and any(i["instance"] == sig and i["wl_socket"] == display for i in _hypr("instances")))
+
+
+def _hypr_shot(kind, out, by):
+    """A picture under Hyprland, checked on both sides of grim → the kind it became."""
+    try:
+        if not _one_session():
+            raise ScreenRefused("screen capture unavailable")
+    except CANT_LOOK:
+        raise ScreenRefused("screen capture unavailable") from None
+    rect = (-(1 << 30), -(1 << 30), 1 << 31, 1 << 31)         # the whole screen: every monitor, whatever its scale
+    if kind == "window":
+        geo = _active_window()
+        kind, rect = ("window", geo) if geo else ("screen", rect)
+    if not shutil.which("grim") or kind == "region" and not shutil.which("slurp"):
+        raise RuntimeError(NO_TOOL)
+    if kind == "region":
+        g = _run(["slurp"], timeout=120)
+        if g.returncode != 0:
+            raise RuntimeError("cancelled")
+        match = re.fullmatch(rb"(-?[0-9]+),(-?[0-9]+) ([0-9]+)x([0-9]+)", g.stdout.strip())
+        rect = tuple(map(int, match.groups())) if match else ()
+    if len(rect) != 4 or any(type(n) is not int for n in rect) or min(rect[2:]) <= 0:
+        raise ScreenRefused("unknown screen area")
+    x, y, w, h = rect
+    try:
+        before = _screen_check(rect, by, strict=True)
+        r = _run(["grim"] + ([] if kind == "screen" else ["-g", f"{x},{y} {w}x{h}"]) + [str(out)])
+        if r.returncode != 0 or not out.exists():
+            raise RuntimeError("screenshot failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+        # shortcut: a window that comes and goes between the two checks is missed, as in capture_screen()
+        if _screen_check(rect, by, strict=True) != before:
+            raise ScreenRefused("screen contents changed")
+    except CANT_LOOK:
+        raise ScreenRefused("screen capture unavailable") from None
+    return kind
+
+
+def _shot(kind, out, **more):
+    small = _shrink(out)
+    if phone_on_screen():
+        small.unlink(missing_ok=True)
+        raise RuntimeError("phone messages are on screen")
+    return {"kind": kind, "path": str(small),
+            "label": {"screen": "screenshot", "window": "your window", "region": "screen area"}[kind], **more}
+
+
+def _capture(kind, out, by):
     wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+    if kind in ("window", "screen", "region"):
+        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or Desk.instance():
+            return _shot(_hypr_shot(kind, out, by), out)
+        if by == "claude":
+            raise ScreenRefused(NO_CHECK)
     geo = _active_window() if kind == "window" else None
     if kind == "window" and not geo and not (wayland and (shutil.which("spectacle") or shutil.which("gnome-screenshot"))):
         kind = "screen"                                       # can't tell which window: the whole screen it is
@@ -2242,8 +2307,7 @@ def _capture(kind, out):
         else:
             tries += [t for t in ("maim", "scrot", "import") if shutil.which(t)]
         if not tries:
-            raise RuntimeError("no screenshot tool — install grim + slurp (Wayland), spectacle (KDE), "
-                               "gnome-screenshot (GNOME) or maim (X11)")
+            raise RuntimeError(NO_TOOL)
         r = None
         for tool in tries:
             out.unlink(missing_ok=True)
@@ -2274,12 +2338,7 @@ def _capture(kind, out):
                 break
         if r is None or r.returncode != 0 or not out.exists():
             raise RuntimeError("screenshot failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
-        small = _shrink(out)
-        if phone_on_screen():
-            small.unlink(missing_ok=True)
-            raise RuntimeError("phone messages are on screen")
-        return {"kind": kind, "path": str(small),
-                "label": {"screen": "screenshot", "window": "your window", "region": "screen area"}[kind]}
+        return _shot(kind, out, note=NO_CHECK)
     if kind == "clipboard":
         if wayland and shutil.which("wl-paste"):
             types = _run(["wl-paste", "--list-types"]).stdout.decode(errors="replace").split()
@@ -2381,35 +2440,51 @@ def privacy_env_block():
     return None
 
 
+class ScreenRefused(RuntimeError):
+    """The screen may not be photographed now. The text names the kind of thing in the way, never a title or an app."""
+
+
+def _hypr(name):
+    result = _run(["hyprctl", name, "-j"], timeout=3)
+    result.check_returncode()
+    return json.loads(result.stdout)
+
+
+def _screen_check(rect, by="claude", strict=False):
+    """Refuse a private rectangle, else what is in it: (window addresses, layer names). Claude is also refused in a
+    meeting, on a call and under an unknown overlay. `strict`: a missing lock state in Hyprland's answer refuses (#265)."""
+    reason = privacy_block() if by == "claude" else "phone messages are on screen" if phone_on_screen() else None
+    if reason:
+        raise ScreenRefused(reason)
+    if mail_on_screen():
+        raise ScreenRefused("mail is visible")
+    monitors = _hypr("monitors")
+    if strict:
+        blocked = [m.get("solitaryBlockedBy", "") for m in monitors]
+        if not blocked or any(b is not None and not isinstance(b, list) for b in blocked):
+            raise ScreenRefused("I can't tell if the screen is locked")
+        if any("LOCK" in (b or []) for b in blocked):
+            raise ScreenRefused("the screen is locked")
+    rows, names = privacy.visible(_hypr("clients"), monitors)
+    reason = privacy.refuse(rect, rows, names)
+    if reason:
+        raise ScreenRefused(reason)
+    addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
+    if by != "claude":
+        return addresses, set()
+    try:
+        shell = json.loads(Inbox.call("probe") or "null")
+        clear = shell["toasts"] == 0 and shell["expanded"] is False
+    except (ValueError, TypeError, KeyError):
+        clear = False                                         # (no answer: a toast may be showing)
+    return addresses, privacy.visible_layers(rect, _hypr("layers"), monitors, clear)
+
+
 def capture_screen(area):
     """Return one private JPEG of the same global rectangle checked on both sides of capture."""
-    def query(name):
-        result = _run(["hyprctl", name, "-j"], timeout=3)
-        result.check_returncode()
-        return json.loads(result.stdout)
-
-    def check(rect):
-        reason = privacy_block()
-        if reason:
-            raise RuntimeError(reason)
-        if mail_on_screen():
-            raise RuntimeError("mail is visible")
-        monitors = query("monitors")
-        rows, names = privacy.visible(query("clients"), monitors)
-        reason = privacy.refuse(rect, rows, names)
-        if reason:
-            raise RuntimeError(reason)
-        addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
-        try:
-            shell = json.loads(Inbox.call("probe") or "null")
-            clear = shell["toasts"] == 0 and shell["expanded"] is False
-        except (ValueError, TypeError, KeyError):
-            clear = False                                     # (no answer: a toast may be showing)
-        return addresses, privacy.visible_layers(rect, query("layers"), monitors, clear)
-
     try:
         if area == "window":
-            window = query("activewindow")
+            window = _hypr("activewindow")
             x, y = window["at"]
             width, height = window["size"]
             rect = (x, y, width, height) if window["class"] != "Nixi" else None
@@ -2421,7 +2496,7 @@ def capture_screen(area):
             rect = None
         if not rect or len(rect) != 4 or any(type(n) is not int for n in rect) or min(rect[2:]) <= 0:
             raise RuntimeError("unknown screen area")
-        before = check(rect)
+        before = _screen_check(rect)
         directory = _cams_dir()
         if directory is None:
             raise RuntimeError("private folder unavailable")
@@ -2434,7 +2509,7 @@ def capture_screen(area):
             _run(["grim", "-g", f"{x},{y} {w}x{h}", str(png)]).check_returncode()
             # shortcut: a window or toast that comes and goes between the two checks is missed;
             # checking right after grim keeps that gap to milliseconds
-            if check(rect) != before:
+            if _screen_check(rect) != before:
                 raise RuntimeError("screen contents changed")
             if _shrink(png, strict=True) != jpg or not 0 < jpg.stat().st_size <= CAM_MAX_BYTES:
                 raise RuntimeError("unusable picture")
@@ -2442,7 +2517,7 @@ def capture_screen(area):
         finally:
             png.unlink(missing_ok=True)
             jpg.unlink(missing_ok=True)
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, KeyError, AttributeError):
+    except CANT_LOOK:
         raise RuntimeError("screen capture unavailable") from None
 
 
@@ -11759,14 +11834,17 @@ class _PhoneFirst:
         BUS.pub(t="note", text=line)
 
 
-def phone_follow(dev, dst, tids, first):
-    """Follow a sent file's transfer; delete the file at its end or after 10 minutes, and forget it."""
+def phone_follow(dev, dst, tids, first, src=None):
+    """Follow a sent file's transfer; delete the file at its end or after 10 minutes, and forget it. `src`, Nixi's own
+    screenshot, goes only when the phone has it: until then it is the only copy (#265)."""
     name, end, last = dev["name"], time.monotonic() + 600, None
     try:
         while time.monotonic() < end and CFG.get("phone_on"):
             states = {t["id"]: t["state"] for t in Phone.transfers()}
             cur = [states.get(i) for i in tids]
             if all(c == "done" for c in cur):
+                if src:
+                    Path(src).unlink(missing_ok=True)
                 first.emit(lang.t("phone.file_done", name=name))
                 return
             if any(c in ("failed", "canceled") for c in cur):
@@ -11785,8 +11863,9 @@ def phone_follow(dev, dst, tids, first):
             pass
 
 
-def phone_send_file(dev, src):
-    """Copy a picture into Nixi's own 0600 folder, register it, send it with share.files and follow the transfer."""
+def phone_send_file(dev, src, drop=False):
+    """Copy a picture into Nixi's own 0600 folder, register it, send it with share.files and follow the transfer.
+    `drop`: delete `src` once the phone has it."""
     run = os.path.realpath(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "nixi-companion", "phone"))
     os.makedirs(run, mode=0o700, exist_ok=True)
     os.chmod(run, 0o700)
@@ -11815,7 +11894,7 @@ def phone_send_file(dev, src):
         os.unlink(dst)
         raise
     first = _PhoneFirst()
-    threading.Thread(target=phone_follow, args=(dev, dst, tids, first), daemon=True).start()
+    threading.Thread(target=phone_follow, args=(dev, dst, tids, first, src if drop else None), daemon=True).start()
     first.ev.wait(PHONE_FIRST_WAIT)
     with first.lock:
         first.gone = True
@@ -11826,9 +11905,11 @@ def phone_share(dev, what):
     """Send the screenshot ("shot") or the clipboard ("clip") to one device -> what he says."""
     name = dev["name"]
     try:
-        cap = capture("window" if what == "shot" else "clipboard")
+        cap = capture("window" if what == "shot" else "clipboard", by="user")
         if cap["kind"] in ("window", "screen", "clipimg"):
-            line = phone_send_file(dev, cap["path"])
+            line = phone_send_file(dev, cap["path"], drop=cap["kind"] != "clipimg")
+            if cap.get("note"):
+                line += f" Note: {cap['note']}."
         else:
             text = cap["text"]
             if len(text) >= 12000:                    # (capture() cuts there: never send half of it)
@@ -11840,6 +11921,8 @@ def phone_share(dev, what):
             line = lang.t("phone.sent", name=name)
     except ConnectionError:
         return {"say": lang.t("phone.not_running"), "mood": "sad"}
+    except ScreenRefused as e:
+        return {"say": lang.t("phone.refused", why=str(e).partition(", so ")[0]), "mood": "sad"}
     except RuntimeError as e:
         return {"say": lang.t("phone.cant_share", name=name) if "not_supported" in str(e) else lang.t("phone.nothing") if "empty" in str(e) else lang.t("phone.failed"), "mood": "sad"}
     except Exception as e:  # noqa: BLE001  (a missing tool, a full disk: the type only, never the content)
@@ -14517,7 +14600,7 @@ class Handler(BaseHTTPRequestHandler):
                 shot = err = None
                 if not q:
                     try:
-                        shot = capture(kind)
+                        shot = capture(kind, by="claude" if b.get("by") == "claude" else "user")
                     except Exception as e:  # noqa: BLE001
                         err = e
                     if not consent_still(mark):       # taken back while it ran: its picture goes, and the answer is the card
