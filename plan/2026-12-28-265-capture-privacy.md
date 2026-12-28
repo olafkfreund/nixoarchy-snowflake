@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 265
 spec: spec/2026-12-28-265-capture-privacy.md
 tiers:
