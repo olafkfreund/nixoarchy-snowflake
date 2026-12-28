@@ -340,7 +340,17 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
 
 ## Evidence
 
-None yet.
+- 1 red: `python3 -B .github/ci/run_tests.py test_click_lock.py` → 404 for /api/restart, no click_locked event, no refusal event
+- 1: `python3 -B .github/ci/run_tests.py test_click_lock.py test_agent_approvals.py test_approvals.py test_grant_route.py test_shared_settings.py test_stop_all.py` → all passed
+- 2 red: `python3 -B .github/ci/run_tests.py test_click_lock_fit.py` → FAIL the notice is there after a reload
+- 2: `python3 -B .github/ci/run_tests.py test_click_lock_fit.py test_agent_approve_fit.py test_mail_fit.py test_consent_fit.py` → all passed
+- 3: `python3 -B .github/ci/run_tests.py test_docs_names.py` → ok
+- O1: `python3 -B .github/ci/run_tests.py test_click_lock.py test_agent_approvals.py` → ok
+- O2: `python3 -B .github/ci/run_tests.py test_click_lock_fit.py` → ok
+- O3: `grep -c "Agent approvals are off" app/server.py` → 0
+- O5: `python3 -B .github/ci/run_tests.py test_click_lock.py test_click_lock_fit.py` → ok
+- Full run without the three slow character page tests: 157 of 157 files passed. An earlier run failed `test_weather_fit.py`:
+  the notice covered the calendar note above his head, so it was moved over his lower body.
 
 ## Review triage
 
@@ -362,3 +372,9 @@ All nine were checked in origin/main and hold. Runs:
 `~/.local/state/agent-mcp/runs/68084581-69d1-40a3-99e8-de01ca24b597/final.md`. No test was run for this
 revision. Not settled by reading: whether a real native click reaches the button (post-merge 1), and the
 systemd-unit case (not supported, by decision).
+
+- agy-diff r1: 4 findings
+- agy-diff r1 F1 the diff takes back lines of the #266 plan => fixed (the branch was rebased on the newer #266)
+- agy-diff r1 F2 an older failed restart wipes the "Stop the task and restart" question => fixed (tests/click_lock_fit.mjs)
+- agy-diff r1 F3 an old token's 403 also shows the notice => fixed (tests/click_lock_fit.mjs)
+- agy-diff r1 F4 the hover case does not look at the click region => fixed (tests/click_lock_fit.mjs)
