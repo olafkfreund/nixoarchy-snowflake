@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 266
 spec: spec/2026-12-28-266-mail-send-click.md
 tiers:
