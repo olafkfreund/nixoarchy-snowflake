@@ -321,11 +321,26 @@ Run `graphify update .` after the code steps.
 
 ## Deviations
 
-None yet.
+- Step 2: the tail of `_capture()` and the checked Hyprland path became two small functions, `_shot()` and
+  `_hypr_shot()`, in place of one longer branch. The behaviour is as planned.
+- Step 3: the note for another desktop is spoken as "Note: …" in English, like the reason itself.
 
 ## Evidence
 
-None yet.
+- 1: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_capture_privacy.py test_screen_look.py test_privacy.py test_camera.py test_desk.py` → 5/5 files passed
+- 1 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_capture_privacy.py` → AttributeError: module 'server' has no attribute '_screen_check'
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_capture_privacy.py test_consent.py test_inbox.py test_whatsapp.py test_mail.py test_capture_nixi.py test_screen_look.py` → 7/7 files passed
+- 2 red: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_capture_privacy.py` → AssertionError: RuntimeError not raised (a picture was taken with a private window on screen); FAILED (failures=1, errors=26)
+- 3: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_phone.py test_phone_flux_more.py test_lang.py` → 108, 54 and 34 tests passed; one existing timing test failed once under load and then passed 4 of 4
+- 4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_consent_fit.py` → 1/1 files passed
+- 5: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_docs_names.py` → 1/1 files passed
+- O1: tests/test_capture_privacy.py
+- O2: tests/test_capture_privacy.py
+- O3: tests/test_capture_privacy.py
+- O3: tests/test_phone.py
+- O4: tests/test_capture_privacy.py
+- O5: tests/test_screen_look.py
+- O5: `run_tests.py` on every test file but the three named under Tests → 156/156 files passed
 
 ## Review triage
 
@@ -335,3 +350,5 @@ None yet.
 - codex-plan r1 F3 unlinking the phone original in finally can delete the only copy, and clipimg reaches that branch too => fixed (plan/2026-12-28-265-capture-privacy.md)
 - codex-plan r1 F4 moving query into the check breaks capture_screen's activewindow call, and the overlay error type contradicts itself => fixed (plan/2026-12-28-265-capture-privacy.md)
 - codex-plan r1 F5 the unknown-lock test bypasses the parser: Desk.locked() answers False for an empty list or a missing field => fixed (plan/2026-12-28-265-capture-privacy.md)
+- agy-diff r1: 1 findings
+- agy-diff r1 F1 a slurp timeout leaves _hypr_shot as TimeoutExpired, not ScreenRefused => rejected: it is today's behaviour, both callers handle it, and no picture exists yet
