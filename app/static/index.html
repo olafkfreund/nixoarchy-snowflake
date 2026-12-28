@@ -593,10 +593,11 @@ input[type=range]{accent-color:var(--acc)}
   background:color-mix(in srgb,var(--panel) 87%,transparent);border:1px solid var(--edge);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:9;
   opacity:0;transform:translate(-50%,-6px) scale(.94);transition:opacity .5s var(--ease),transform .7s var(--ease)}
 #chip.on{opacity:1;transform:translate(-50%,0)}
-#lock{position:absolute;top:38px;left:50%;transform:translateX(-50%);z-index:18;width:min(92%,400px);box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+#lock{position:absolute;bottom:166px;left:50%;transform:translateX(-50%);z-index:18;width:min(92%,400px);box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 #lock.flash{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 #lock .sb{border:1.5px solid var(--acc);background:transparent;color:var(--text);border-radius:8px;padding:4px 10px;font:600 11.5px/1.25 "Inter",system-ui,sans-serif;cursor:pointer}
 #lock .sb:hover:not(:disabled){background:var(--acc);color:#fff} #lock .sb:disabled{opacity:.5;cursor:default} #lock .lm:empty{display:none}
+/* over his lower body: the calendar note above his head and the captions below him stay free */
 body.bar #lock,body.hover #lock,body.peek #lock,body.calm #lock{display:none}   /* as the guide offer: no dead buttons */
 #phoneDone{position:absolute;top:10px;right:10px;z-index:10;pointer-events:auto;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:999px;cursor:pointer}
 #phoneDone[hidden]{display:none} body.bar #phoneDone,body.peek #phoneDone,body.hover #phoneDone{display:none}   /* (where the chip hides, so does its button) */
