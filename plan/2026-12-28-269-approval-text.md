@@ -159,7 +159,15 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1: `grep -c "Codex asks in Nixi's card; only a click on yes runs it. Claude Code and agy keep asking in their own terminal." app/static/index.html` → 1
+- 2: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_approvals.py test_agent_hooks.py test_docs_names.py` → 3/3 files passed
+- 3: `grep -rnI "Claude Code and Codex" app docs README.md bin` → no output
+- 4: `grep -rnI "Claude Code and Codex" app docs README.md bin` → no output
+- O1: `grep -c "Codex asks in Nixi's card; only a click on yes runs it. Claude Code and agy keep asking in their own terminal." app/static/index.html` → 1
+- O2: `grep -c -e "approve --from claude" -e "result --from claude" docs/GUIDE.md` → 0
+- O2: `grep -c "attention --from claude --hook" docs/GUIDE.md` → 2
+- O3: `grep -rnI "Claude Code and Codex" app docs README.md bin` → no output
+- O4: `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_agent_approvals.py test_agent_hooks.py test_docs_names.py` → 3/3 files passed
 
 ## Review triage
 

@@ -10,7 +10,7 @@
 | 22–30 | in control: "open the terminal" opens it; Settings → Look → Character set to the skull | **Part of your desktop.** Opens apps, follows your theme, moves between screens. | On it. |
 | 30–42 | full control: amber ring, then red ring and pointer; the agent opens an app, switches the theme (the desktop and Nixi recolour), flips a setting. A small label in the corner throughout: "Staged demo: scripted desktop actions, real Nixi indicators" | **Full control, when you allow it.** nixi's agent drives your desktop through ai-mirror. | Switching your theme now. |
 | 42–50 | stop: "give me my desktop back", then Super+Shift+Esc clears the mark | **Your desktop stays yours.** One key takes it back: Super+Shift+Esc. | (none) |
-| 50–59 | agents: ticked code trail, a Codex approval card | **Watches your agents.** Alerts from Claude Code, Codex and agy. Approve Claude Code and Codex in one click. | Your agents finished. One needs your OK. |
+| 50–59 | agents: ticked code trail, a Codex approval card | **Watches your agents.** Alerts from Claude Code, Codex and agy. Approve Codex in one click. | Your agents finished. One needs your OK. |
 | 59–68 | your day: notification, mail, WhatsApp, ringing handset | **Your day, in one place.** Notifications, mail, WhatsApp, calls. | Clara says she's on her way. |
 | 68–73 | quiet: tie on, the summary shown as text | **Knows when to be quiet.** Meetings, calls, do-not-disturb, a locked screen. | (none) |
 | 73–79 | look: consent card, the privacy refusal, the look | **Looks only when you ask.** And blocks the look when it spots a private window. | (none) |

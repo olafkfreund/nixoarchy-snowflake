@@ -511,16 +511,14 @@ sh -c 'command -v nixi-companion >/dev/null && nixi-companion attention --from a
 sh -c 'command -v nixi-companion >/dev/null && nixi-companion attention --from agy --hook; echo "{}"'
 ```
 
-### Approve or deny from Nixi (Claude Code and Codex)
+### Approve or deny from Nixi (Codex)
 
-Claude Code and Codex can ask in Nixi's card instead of their terminal, and show a decorative terminal while they work.
+Codex can ask in Nixi's card instead of its terminal. While Claude Code or Codex works, Nixi shows a decorative terminal.
 Add these hooks (each starts `sh -c 'command -v nixi-companion >/dev/null || exit 0; exec nixi-companion …'`, so they do
 nothing when Nixi is not running):
 
 ```sh
 # ~/.claude/settings.json
-PermissionRequest                     … approve --from claude          (timeout 75)
-PostToolUse, PostToolUseFailure       … result --from claude           (timeout 5)
 UserPromptSubmit                      … attention --from claude --hook (timeout 5)
 # Codex: managed requirements.toml, or a trusted hooks.json (same timeouts)
 PermissionRequest                     … approve --from codex           (timeout 75)
@@ -1018,7 +1016,7 @@ All subcommands handled by `bin/nixi-companion`:
 | `nixi-companion size up\|down\|reset` | change size by 10 percentage points or reset to 75%; bound to SUPER+CTRL+ALT+= → `up`, SUPER+CTRL+ALT+- → `down`, SUPER+CTRL+ALT+0 → `reset` in `nixos_config` (SUPER+ALT+-/= are Omarchy's window nudges) |
 | `nixi-companion text up\|down\|reset` | change the size of the card text by 10 percentage points or reset to 100% (Size is Nixi's own size; the window follows the cards). In the page, Ctrl+= / Ctrl+- / Ctrl+0 do the same while Nixi has the keyboard, with or without Shift. From anywhere: SUPER+CTRL+ALT+SHIFT+= / - / 0 (Hyprland binds in `nixos_config`) |
 | `nixi-companion attention` | receive a terminal agent alert (`--from claude\|codex\|agy --hook`) |
-| `nixi-companion approve` · `nixi-companion result` | agent hooks (`--from claude\|codex`): ask for a click and report the result; see "Approve or deny from Nixi" |
+| `nixi-companion approve` · `nixi-companion result` | agent hooks (`--from codex`): ask for a click and report the result; see "Approve or deny from Nixi" |
 | `nixi-companion doctor` | check the window, list your mics, record 3 seconds with a level meter and test the voice |
 | `nixi-companion diagnostics` | print a setup report to paste when asking for help |
 | `nixi-companion restart` | restart the background server and show him |
