@@ -331,7 +331,12 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
 
 ## Deviations
 
-None yet.
+- Step 1: the check that the launcher can stop this server comes before the question about a running task, so a task is
+  never stopped for a restart that can't happen.
+- Step 2: the page waits 21 seconds, not 15, before it says the restart failed. With 15 the button worked again while the
+  server still answered "already being tried" (`RESTART_WAIT` is 20).
+- Step 2: the notice is also hidden while Nixi peeks from the screen edge, as the guide offer is, and it lies under the
+  approval cards and menus, so it never covers their buttons.
 
 ## Evidence
 
