@@ -435,7 +435,13 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
 
 ## Deviations
 
-None yet.
+- Step 3: a turn that finds Stop was already pressed when it registers does not try to send its prompt. The table of orders
+  missed one: Stop before the registration, with an older write hanging. That Stop has no record to follow up, so the
+  prompt would have waited for the write lock for ever. Test: `test_a_stop_before_the_turn_is_known_beats_a_hung_write`.
+- Step 2: the reader does not put its own end marker on the queue when `kill_group()` has put one. The plan called the
+  second one harmless; `test_grant_reader.py` checks that there is exactly one.
+- Step 3: the kill itself runs after `p.wlock` and the record's lock are released, as before; only the look and the mark
+  are under them. A turn that ends in between is already marked killed, so the next prompt is refused.
 
 ## Evidence
 
