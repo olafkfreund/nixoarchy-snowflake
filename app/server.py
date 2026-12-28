@@ -2381,35 +2381,51 @@ def privacy_env_block():
     return None
 
 
+class ScreenRefused(RuntimeError):
+    """The screen may not be photographed now. The text names the kind of thing in the way, never a title or an app."""
+
+
+def _hypr(name):
+    result = _run(["hyprctl", name, "-j"], timeout=3)
+    result.check_returncode()
+    return json.loads(result.stdout)
+
+
+def _screen_check(rect, by="claude", strict=False):
+    """Refuse a private rectangle, else what is in it: (window addresses, layer names). Claude is also refused in a
+    meeting, on a call and under an unknown overlay. `strict`: a missing lock state in Hyprland's answer refuses (#265)."""
+    reason = privacy_block() if by == "claude" else "phone messages are on screen" if phone_on_screen() else None
+    if reason:
+        raise ScreenRefused(reason)
+    if mail_on_screen():
+        raise ScreenRefused("mail is visible")
+    monitors = _hypr("monitors")
+    if strict:
+        blocked = [m.get("solitaryBlockedBy", "") for m in monitors]
+        if not blocked or any(b is not None and not isinstance(b, list) for b in blocked):
+            raise ScreenRefused("I can't tell if the screen is locked")
+        if any("LOCK" in (b or []) for b in blocked):
+            raise ScreenRefused("the screen is locked")
+    rows, names = privacy.visible(_hypr("clients"), monitors)
+    reason = privacy.refuse(rect, rows, names)
+    if reason:
+        raise ScreenRefused(reason)
+    addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
+    if by != "claude":
+        return addresses, set()
+    try:
+        shell = json.loads(Inbox.call("probe") or "null")
+        clear = shell["toasts"] == 0 and shell["expanded"] is False
+    except (ValueError, TypeError, KeyError):
+        clear = False                                         # (no answer: a toast may be showing)
+    return addresses, privacy.visible_layers(rect, _hypr("layers"), monitors, clear)
+
+
 def capture_screen(area):
     """Return one private JPEG of the same global rectangle checked on both sides of capture."""
-    def query(name):
-        result = _run(["hyprctl", name, "-j"], timeout=3)
-        result.check_returncode()
-        return json.loads(result.stdout)
-
-    def check(rect):
-        reason = privacy_block()
-        if reason:
-            raise RuntimeError(reason)
-        if mail_on_screen():
-            raise RuntimeError("mail is visible")
-        monitors = query("monitors")
-        rows, names = privacy.visible(query("clients"), monitors)
-        reason = privacy.refuse(rect, rows, names)
-        if reason:
-            raise RuntimeError(reason)
-        addresses = {w["address"] for w in privacy.covering(rect, rows, names)}
-        try:
-            shell = json.loads(Inbox.call("probe") or "null")
-            clear = shell["toasts"] == 0 and shell["expanded"] is False
-        except (ValueError, TypeError, KeyError):
-            clear = False                                     # (no answer: a toast may be showing)
-        return addresses, privacy.visible_layers(rect, query("layers"), monitors, clear)
-
     try:
         if area == "window":
-            window = query("activewindow")
+            window = _hypr("activewindow")
             x, y = window["at"]
             width, height = window["size"]
             rect = (x, y, width, height) if window["class"] != "Nixi" else None
@@ -2421,7 +2437,7 @@ def capture_screen(area):
             rect = None
         if not rect or len(rect) != 4 or any(type(n) is not int for n in rect) or min(rect[2:]) <= 0:
             raise RuntimeError("unknown screen area")
-        before = check(rect)
+        before = _screen_check(rect)
         directory = _cams_dir()
         if directory is None:
             raise RuntimeError("private folder unavailable")
@@ -2434,7 +2450,7 @@ def capture_screen(area):
             _run(["grim", "-g", f"{x},{y} {w}x{h}", str(png)]).check_returncode()
             # shortcut: a window or toast that comes and goes between the two checks is missed;
             # checking right after grim keeps that gap to milliseconds
-            if check(rect) != before:
+            if _screen_check(rect) != before:
                 raise RuntimeError("screen contents changed")
             if _shrink(png, strict=True) != jpg or not 0 < jpg.stat().st_size <= CAM_MAX_BYTES:
                 raise RuntimeError("unusable picture")
