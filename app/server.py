@@ -13054,6 +13054,9 @@ def open_in_nixi(text=None):
 def _stop_bridge_turn(p, rec, deadline):
     """Stop's follow-up in Nixi mode, off its thread: the cancel, and when the turn has not ended by the deadline, the kill.
     `rec` None: no turn was running, so only the cancel."""
+    if rec and p.poll() is not None:             # the bridge is dead and a program outside its group holds its output: only
+        p.q.put(None)                            # the wait has to end, and its group's number may be someone else's by now
+        return
     msg = ForProc({"type": "cancel"})
     msg.proc = p
 
@@ -13077,17 +13080,19 @@ def stop_proc(cancel=True):
         if cam and cam.poll() is None:
             cam.kill()
     if BRIDGED:
-        p = BRIDGE.proc
-        if BRIDGE.alive():
-            with STOP_LOCK:
-                ST.stopped, rec = True, BRIDGE.turn
-                if not isinstance(rec, Turn) or rec.p is not p or rec.done.is_set():
-                    rec = None
-                follow = cancel and not (rec and rec.stopping)
-                if follow and rec:
-                    rec.stopping = True
-            if follow:
-                threading.Thread(target=_stop_bridge_turn, args=(p, rec, time.monotonic() + STOP_ACK_TIMEOUT), daemon=True).start()
+        with STOP_LOCK:
+            rec = BRIDGE.turn
+            if not isinstance(rec, Turn) or rec.done.is_set():
+                rec = None
+            if not rec and not BRIDGE.alive():
+                return
+            ST.stopped = True
+            p = rec.p if rec else BRIDGE.proc            # the turn's own process, whatever is live by now
+            follow = cancel and p and not (rec and rec.stopping)
+            if follow and rec:
+                rec.stopping = True
+        if follow:
+            threading.Thread(target=_stop_bridge_turn, args=(p, rec, time.monotonic() + STOP_ACK_TIMEOUT), daemon=True).start()
         return
     p = ST.proc
     if p and p.reap.acquire(blocking=False):     # (taken: it is being collected or killed right now)

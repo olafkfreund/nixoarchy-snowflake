@@ -199,8 +199,8 @@ class Bridged(stops.StopBase):
             if not s.ST.lock.acquire(timeout=5):
                 return events.append({"t": "no turn lock"})
             try:
-                s.ST.stopped = False
-                s.BRIDGE.turn = None
+                with s.STOP_LOCK:
+                    s.ST.stopped, s.BRIDGE.turn = False, None
                 s.run_bridge("hi", emit)
             finally:
                 s.ST.lock.release()
@@ -229,6 +229,7 @@ class Bridged(stops.StopBase):
         self.assertNotIn(FRESH, self.pub.call_args_list)
 
     def next_turn_works(self):
+        self.assertTrue(wait_for(lambda: self.bridge.proc is None), "the old bridge is retired")
         self.start()
         th, events = self.turn()
         self.ended(th)
@@ -259,6 +260,32 @@ class Bridged(stops.StopBase):
                 self.assertEqual(self.mirror_log(), [], "control of the desktop is left alone")
                 self.next_turn_works()
                 self.bridge.close()
+
+    def test_a_dead_bridge_whose_output_is_held(self):
+        p = self.start(turn=[TEXT], detached=str(self.dir / "detached"))
+        th, events = self.turn()
+        self.assertTrue(self.said(events, "delta"))
+        os.kill(p.pid, signal.SIGKILL)
+        self.assertTrue(wait_for(lambda: p.poll() is not None))
+        self.assertTrue(th.is_alive(), "the held output keeps the turn")
+        with mock.patch.object(self.server.os, "killpg") as killpg:
+            self.stop()
+            self.ended(th)
+            killpg.assert_not_called()                         # its number may belong to someone else by now
+        self.assertEqual(events[-1], {"t": "stopped"})
+        self.next_turn_works()
+
+    def test_stop_follows_the_turns_own_bridge(self):
+        s, p = self.server, self.start(turn=[TEXT])
+        th, events = self.turn()
+        self.assertTrue(self.said(events, "delta"))
+        with mock.patch.object(s, "_stop_bridge_turn") as follow, \
+                mock.patch.object(s.Bridge, "alive", side_effect=lambda: setattr(self.bridge, "proc", p) or True):
+            self.bridge.proc = None                            # Stop came while the bridge was being replaced
+            s.stop_proc()
+            self.bridge.proc = p
+            self.assertTrue(wait_for(lambda: follow.called))
+        self.assertEqual(follow.call_args.args[:2], (p, s.BRIDGE.turn))
 
     def test_a_turn_that_stops_in_time_keeps_its_bridge(self):
         p = self.start(turn=[TEXT], on={"cancel": [DONE]}, on_delay={"cancel": 1})

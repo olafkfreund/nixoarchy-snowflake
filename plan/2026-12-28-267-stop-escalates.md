@@ -440,6 +440,11 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
   prompt would have waited for the write lock for ever. Test: `test_a_stop_before_the_turn_is_known_beats_a_hung_write`.
 - Step 2: the reader does not put its own end marker on the queue when `kill_group()` has put one. The plan called the
   second one harmless; `test_grant_reader.py` checks that there is exactly one.
+- Step 3: Stop follows the process its turn remembers (`rec.p`), not a separate read of the live bridge. agy's diff review
+  showed an order where the two differ and the turn is never followed up.
+- Step 3: when the bridge is already dead and a program outside its group holds its output, Stop only ends the wait. It
+  signals nobody, because the group's number may belong to another program by then. Before, Stop did nothing there and the
+  turn hung.
 - Step 3: the kill itself runs after `p.wlock` and the record's lock are released, as before; only the look and the mark
   are under them. A turn that ends in between is already marked killed, so the next prompt is refused.
 
