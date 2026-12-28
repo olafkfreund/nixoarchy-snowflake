@@ -29,6 +29,8 @@ Found by reading the code; not reproduced on a running Nixi.
 
 ## Proposed outcome
 
+O1, O2 and O6: narrowed by the owner on 2026-12-28. The wording in the plan's "Changes" and "Done when" applies.
+
 - **O1.** In direct mode, a turn whose process ignores Stop is ended by force within a few seconds, and the
   next question is accepted.
 - **O2.** In Nixi mode, a turn whose bridge does not act on Stop is ended within a few seconds, and the next
