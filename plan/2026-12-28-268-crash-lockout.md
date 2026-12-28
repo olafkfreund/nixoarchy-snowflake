@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 268
 spec: spec/2026-12-28-268-crash-lockout.md
 tiers:
