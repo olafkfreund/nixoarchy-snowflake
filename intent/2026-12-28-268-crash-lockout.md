@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 268
 author: olafkfreund
 ---
@@ -65,7 +65,9 @@ Found by reading the code; the crash itself was not reproduced.
 - No automatic restart loop: a renderer that crashes again and again must not restart Nixi again and again.
 - Restart handling touches the deployment path and the trust boundary, so the plan needs a heavy tier.
 
-## Open questions
+## Decisions
+
+The owner accepted every recommendation below on 2026-12-28.
 
 1. **Restart by button only, or by itself after a crash?** Recommendation: button only. An automatic restart
    would end a running turn without asking and can loop.
