@@ -1401,7 +1401,7 @@ function staleToken(){                       // the server restarted with a new 
 // The click key: claimed once per page load (a reload in the same server run gets a 403 and approvals stay off until
 // Nixi restarts; the #lock notice says so, #268). Held in this closure only: never in info, localStorage or the URL.
 const CLICKKEY=(()=>{ let k='';
-  const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); if(r.ok) k=String((await r.json()).key||''); else lockShow(); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
+  const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); const j=await r.json(); if(r.ok) k=String(j.key||''); else if(j.locked) lockShow(); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
   return {ready:ready.catch(()=>{}),hdr:()=>k?{'X-Nixi-Click':k}:{}}; })();
 const native=msg=>{ try{ window.webkit.messageHandlers.nixiui.postMessage(msg); return true; }catch(e){ return false; } };
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -6968,7 +6968,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ camLiveOn(); if(info.click_locked) lockShow(); if(info.restart_failed&&!lockBtn?.disabled){ lockShow(); lockFail(); } if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ camLiveOn(); if(info.click_locked) lockShow(); if(info.restart_failed&&!lockBtn?.disabled&&!lockAsk){ lockShow(); lockFail(); } if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }

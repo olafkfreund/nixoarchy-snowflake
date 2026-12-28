@@ -13846,7 +13846,7 @@ class Handler(BaseHTTPRequestHandler):
                 if key is None:
                     AGENT_APPROVALS.release_all()
                     BUS.pub(t="click_locked")
-                    return self._json({"error": "forbidden"}, 403)
+                    return self._json({"error": "forbidden", "locked": True}, 403)     # (locked: an old token's 403 is not this)
                 return self._json({"key": key})
             if p == "/api/restart":                  # the page's Restart Nixi: the window's token only (not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")

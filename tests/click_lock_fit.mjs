@@ -24,6 +24,7 @@ const wrap = async cfg => {
     window.fetch=async(u,o)=>{ const p=new URL(String(u),location.href).pathname;
       if(p==='/api/restart'){ __restarts.push(JSON.parse(o.body)); const a=__answers.shift()||[{ok:true,restart:true},200]; return R(...a); }
       if(p==='/api/wa/open') return R({ok:true});
+      if(p==='/api/click-key'&&cfg.stale) return R({error:'forbidden'},403);
       if(p==='/api/click-key'&&cfg.key) return R({key:cfg.key});
       const r=await f(u,o);
       if(p==='/api/click-key') __keys.push(r.status);
@@ -74,6 +75,10 @@ check(region.n && region.holds, "the click region holds the button", region);
 for (const m of ["bar", "hover", "calm"])
   check(await ev(`document.body.classList.add('${m}'); const h=${BAR}.getBoundingClientRect().height; document.body.classList.remove('${m}'); return h===0`), `hidden in ${m}`);
 
+check(await ev(`const b=${BTN}.getBoundingClientRect(), x=b.left+b.width/2, y=b.top+b.height/2; document.body.classList.add('hover'); sendRegion(true);
+  const r=JSON.parse(__native.filter(m=>m.startsWith('region:')).at(-1).slice(7)); document.body.classList.remove('hover');
+  return !(r||[]).some(([l,t,w,h])=>x>=l&&x<=l+w&&y>=t&&y<=t+h)`), "in hover no click region covers its place");
+
 // 5. the button: a real click only; a running task is asked about first
 await reload({ name: "button", key: "made-up" }); await waitFor(shown);
 await ev(`${BTN}.click(); return 1`); await sleep(200);
@@ -81,6 +86,8 @@ check(await ev("return __restarts.length") === 0, "a scripted click posts nothin
 await ev("__answers.push([{busy:true},409],[{ok:true,restart:true},200]); return 1");
 await click();
 check(await ev(`return JSON.stringify(__restarts)==='[{}]'&&${BTN}.textContent==='Stop the task and restart'&&!${BTN}.disabled`), "a running task: the button asks", await ev(`return [__restarts,${BTN}.textContent]`));
+await ev("info.restart_failed=true; showInfo(); return 1");
+check(await ev(`return ${BTN}.textContent`) === "Stop the task and restart", "an older failed restart does not wipe the question");
 await click();
 check(await ev(`return JSON.stringify(__restarts[1])==='{"confirm":true}'&&${BTN}.disabled&&${BAR}.textContent.includes('Restarting Nixi…')`), "the second click confirms and restarts", await ev(`return [__restarts,${BAR}.textContent]`));
 await click();
@@ -96,7 +103,11 @@ check(await ev(`return ${BAR}.textContent.includes('${FAILED}')&&!${BTN}.disable
 await reload({ name: "still-here", key: "made-up", state: { restart_failed: true } });
 check(await waitFor(`${BAR}&&${BAR}.textContent.includes('${FAILED}')`), "a new page says the restart did not work");
 
-// 7. the event alone
+// 7. an old token's 403 is not a locked key
+await reload({ name: "old-token", stale: true, state: { click_locked: false } });
+check(!await ev(`return !!${BAR}`), "a refused token shows no notice");
+
+// 8. the event alone
 await reload({ name: "event", key: "made-up", state: { click_locked: false } });
 check(!await ev(`return !!${BAR}`), "no notice without a signal");
 await ev("chip.textContent=''; onEvent({t:'click_locked'}); return 1");

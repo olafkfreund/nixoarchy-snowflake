@@ -65,7 +65,7 @@ class ClickLock(_ServerEnv):
         self.assertIn(LOCKED, self.events)
         self.assertTrue(s.state_info().get("click_locked"))
         self.restart()
-        self.assertEqual(self.post("/api/click-key"), ({"error": "forbidden"}, 403))
+        self.assertEqual(self.post("/api/click-key"), ({"error": "forbidden", "locked": True}, 403))
         self.assertFalse(s.click_ok(s.CLICK_KEY), "a restart request gives no key back")
 
     # ---- the restart
