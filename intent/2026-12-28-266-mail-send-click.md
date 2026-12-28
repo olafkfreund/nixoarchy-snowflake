@@ -28,6 +28,8 @@ Found by reading the code; not reproduced on a running Nixi.
 
 ## Proposed outcome
 
+O2: narrowed by the owner on 2026-12-28. The wording in the plan's "Changes" and "Done when" applies.
+
 - **O1.** A mail send request without the click key is refused, the draft is kept, and nothing is sent.
 - **O2.** A real click on Send in the review card sends the reply as it does today.
 - **O3.** When a send is refused for the click key, the card says so and does not claim the reply is gone.
