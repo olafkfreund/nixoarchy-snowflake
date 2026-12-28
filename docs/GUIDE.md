@@ -532,7 +532,7 @@ UserPromptSubmit                      … attention --from codex --hook  (timeou
   work for Codex. Claude Code is left out: when two hooks disagree it takes whichever answers first, so it keeps
   asking in its own terminal.
 - **Click only.** A yes needs a real click on the card: Y, Enter and the voice never approve, and there is no "always".
-  No or Esc denies. Nixi's own send and herdr-write cards need the same click.
+  No or Esc denies. Nixi's own send and herdr-write cards need the same click. So does Send on a mail reply.
 - **Sends reach every herdr session.** By voice or typed, a send finds the agent in any running herdr session. After
   you click allow and the send succeeds, herdr switches to that agent's tab, and its window comes to the front when
   exactly one herdr window shows that session.
