@@ -174,7 +174,18 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1 red: `python3 -B .github/ci/run_tests.py test_mail.py` → FAIL test_send_needs_the_click_key: (200, sent) != (403, need_click)
+- 1 red: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → CUT "a click before the page has its key waits for it", "the Send post carries the click key", "a refused send says it needs a click"
+- 1: cb83904
+- 1: `python3 -B .github/ci/run_tests.py test_mail.py test_mail_fit.py test_grant_route.py test_agent_approvals.py` → all passed
+- 2: 43dcc42
+- 2: `python3 -B .github/ci/run_tests.py test_docs_names.py` → ok
+- O1: `python3 -B .github/ci/run_tests.py test_mail.py` → ok, 61 tests
+- O2: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
+- O3: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
+- O4: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
+- Full run without the three slow character page tests: 173 of 174 files passed. `test_mirror_fit.py` failed once
+  (a timing check, load average about 100) and then passed 3 of 3.
 
 ## Review triage
 
@@ -185,3 +196,4 @@ None yet.
 Both findings were checked in origin/main and hold. Run:
 `~/.local/state/agent-mcp/runs/68084581-69d1-40a3-99e8-de01ca24b597/final.md`. No test was run for this
 revision.
+- agy-diff r1: 0 findings
