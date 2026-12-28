@@ -52,7 +52,7 @@ reached outside `/api/ask`, and a number would need a second lookup to tell whet
 - A new optional `unless` event. Inside the `with p.wlock` block that already exists (8928-8929), it returns
   without killing when `unless` is set. So "this turn is not over" and "this bridge is marked killed" are one
   step under one lock.
-- After the kill it puts `None` on `p.q`. `run_bridge()` leaves its loop on `None` (9321). Today that `None`
+- Right after the kill, and before `close()` (which can wait for `BRIDGE.lock`), it puts `None` on `p.q`. `run_bridge()` leaves its loop on `None` (9321). Today that `None`
   comes only from the reader at end of output (8772), which never arrives if a program outside the bridge's
   group still holds the output pipe. `stop_all()` gains the same fix.
 
