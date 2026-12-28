@@ -439,7 +439,15 @@ None yet.
 
 ## Evidence
 
-None yet.
+Part A (direct mode). Steps 2 and 3 and the Nixi mode sentences of step 4 follow in their own pull request.
+
+- 1 red: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → failures=4, errors=2: every pid still alive five seconds after Stop, `Popen` has no `collected`
+- 1: aaa5061
+- 1: `python3 -B .github/ci/run_tests.py test_stop_escalates.py test_consent.py test_camera.py test_stop_all.py` → all passed
+- 1: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` twenty times, four at a time → 20 of 20 passed, no thread traceback
+- 4: 74029f0
+- 4: `python3 -B .github/ci/run_tests.py test_docs_names.py` → ok
+- O1: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok, 5 tests
 
 ## Review triage
 
@@ -462,3 +470,7 @@ All ten were checked in origin/main and hold. None is rejected. Runs:
 `~/.local/state/agent-mcp/runs/85f614cd-caf3-4f3d-bebf-c6e391383e0e/final.md`. No test was run for this
 revision. Checked in the CI shell (Python 3.14.8): `os.waitid` with `WNOWAIT` leaves an exited leader uncollected, and
 `killpg` then ends a child in its group that ignores SIGTERM. Not checked: the line numbers of the three test files that may need a wait.
+- agy-diff r1: 3 findings
+- agy-diff r1 F1 `ended()` can look for the note before the timer's thread has published it => fixed (tests/test_stop_escalates.py)
+- agy-diff r1 F2 an unhandled exception in `run_claude()` skips `_collect()`, and a dropped `Popen` could then be collected without the mark => rejected: the pending timer holds the `Popen` itself, so it is not dropped before the timer has run; the missing `finally` is older than this change
+- agy-diff r1 F3 the note can appear when the process ended by itself just before three seconds => rejected: cosmetic, and no signal reaches another process

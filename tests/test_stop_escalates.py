@@ -81,6 +81,7 @@ class Direct(_ServerEnv):
         th.join(2)
         self.assertFalse(th.is_alive(), "the turn has ended")
         self.assertIn({"t": "stopped"}, events)
+        self.assertTrue(wait_for(lambda: NOTE in self.pub.call_args_list))    # (published on the timer's thread, after the kill)
         self.assertEqual(self.pub.call_args_list.count(NOTE), 1)
         self.assertIsNone(self.server.ST.proc)
 
