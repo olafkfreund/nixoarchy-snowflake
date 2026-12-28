@@ -86,6 +86,8 @@ Points where this plan differs from what was approved. They need the owner's yes
    collects.
 8. **`kill_group()` now answers** whether this caller did the kill. Existing callers ignore the answer.
 9. **O5 stays at 0.2 seconds** as the spec says. The first draft of this plan said 0.5; that is withdrawn.
+10. **One new small lock, `STOP_LOCK` (new).** It answers "which turn does this Stop mean". The spec had no
+    such lock. Nothing slow happens under it: only flags and the record are read and set.
 
 ## Approved decisions
 
@@ -108,8 +110,16 @@ Points where this plan differs from what was approved. They need the owner's yes
      `os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)`, which leaves the process uncollected, then
      takes `proc.reap`, calls `proc.wait()` (which returns at once), sets `collected` and cancels the timer.
      For a stand-in that is not a real child `waitid` raises and the helper goes straight to `wait()`.
-   - Stop's `p.poll()` (13002) goes away. Stop and the timer take `proc.reap` without waiting
-     (`acquire(blocking=False)`); if they do not get it, or `collected` is true, they do nothing.
+   - Stop's `p.poll()` (13002) goes away. Stop takes `proc.reap` without waiting
+     (`acquire(blocking=False)`): if it does not get it, the process is being collected or another Stop or
+     the timer is acting, and this Stop does nothing. The timer runs on its own thread and waits for the
+     lock, so a Stop that holds it at that moment cannot make the kill disappear. Both do nothing when
+     `collected` is true.
+   - Every holder keeps `proc.reap` briefly: `_collect()` (the process has already exited, `wait()`
+     returns at once), Stop (a flag, one signal, starting a timer) and the timer (one signal).
+   - Stop sets `ST.stopped` while it holds `proc.reap` and has seen `collected` false. The turn cannot
+     finish and a next turn cannot reset the flag while that lock is held, so the flag always lands on the
+     turn Stop meant. Direct mode has no pause between "flag" and "which process".
    - **What this guarantees:** while the leader is not collected, its pid, and so its group id, cannot be
      given to another process. Every signal is sent in that state. No gap is left in direct mode.
 4. **Stop acts on the group, not on the leader.** When the leader has exited but a child in its group still
@@ -133,33 +143,65 @@ Points where this plan differs from what was approved. They need the owner's yes
    leader dies and is collected by some `alive()` call, every member of its group exits, a program outside
    the group still holds the bridge's output so the turn keeps waiting, and the system hands the same
    number to a new process group. `stop_all()` and `ask_ack()` have the same gap today. It is left as it is.
-9. **The turn record:** a small class `Turn` (the bridge process, an event `done`, a lock, a flag
-   `stopping`, a reason), kept in `BRIDGE.turn`. `Turn.finish()` sets `done` under the record's lock.
+9. **The turn record:** a small class `Turn` (the bridge process, an event `done`, a lock, the flags
+   `stopping` and `written`, a reason), kept in `BRIDGE.turn`. `Turn.finish()` sets `done` under the
+   record's lock.
 10. **`kill_group(p, turn=None)`** (8924): inside its `with p.wlock` block, and for a given `turn` also under
     the record's lock, it returns `False` without killing when the turn is finished; else it marks and kills
     as today. Right after the kill and before `close()` it puts `None` on `p.q`, so `run_bridge()` leaves its
     loop even when a program outside the group holds the output open. It returns `True` only to the caller
     that did the kill. Lock order: `p.wlock`, then the record's lock. Nothing is emitted or called back
     under either.
-11. **Registering the turn, inside the write lock.** The prompt's `ok()` hook runs in `send()` under
-    `BRIDGE.lock` just before the write (8810; consent uses it today, 9293-9294). It now always exists and
-    does, in this order: the consent check as today; `BRIDGE.turn = rec`; then it refuses the write when
-    `ST.stopped` is true (a Stop came first) or `p.group_killed is True` (the bridge is being killed).
-    `run_bridge()` reads the reason after `send()` has returned and only then emits: `stopped`, or "The nixi
-    bridge was stopped. Ask again.", or the consent refusal as today.
-12. **Stop, in this order:** `ST.stopped = True`; read `BRIDGE.proc` and `BRIDGE.turn` (plain reads); if the
-    record is a `Turn` for that process and not finished, claim `stopping` under the record's lock (a second
-    Stop finds it claimed and returns); start one daemon thread. Because Stop writes its flag before it reads
-    the record, and the prompt registers its record before it reads the flag, at least one side sees the
-    other: a Stop is never lost between them.
-13. **The follow-up thread** gets `(p, rec, deadline)`:
-    - it sends `cancel` with `BRIDGE.send_bounded()` (8915). The cancel's own `ok()` hook, under
-      `BRIDGE.lock`: with a record, write only while `BRIDGE.turn is rec` and `rec` is not finished; without
-      one, write only when no turn is running. So a late cancel can never enter a newer turn;
+11. **`STOP_LOCK`: which turn a Stop means.** Three things happen under it, each in one step:
+    - the request handler's reset for a new turn (14995-14999, inside `WATCH_LOCK`): `ST.stopped = False`
+      and `BRIDGE.turn = None`;
+    - `run_bridge()` registers its record, `BRIDGE.turn = rec`, **before** it calls `BRIDGE.send()` (9304),
+      so a prompt that is still waiting for the write lock already has one;
+    - Stop: `ST.stopped = True`, read `BRIDGE.turn`, and when it is a `Turn` for the live process and not
+      finished, claim `stopping` (a second Stop finds it claimed and starts nothing). The camera branch's
+      flag (12992) is set under the same lock.
+    Lock order: `WATCH_LOCK`, then `STOP_LOCK`; `STOP_LOCK`, then the record's lock. Stop takes no other.
+12. **The prompt's `ok()` hook only decides.** It runs in `send()` under `BRIDGE.lock` just before the write
+    (8810; consent uses it today, 9293-9294). It now always exists: the consent check as today; then no
+    write when `ST.stopped` is true (a Stop came first) or `p.group_killed is True` (the bridge is being
+    killed); else it marks `rec.written`. `run_bridge()` reads the reason after `send()` has returned and
+    only then emits: `stopped`, or "The nixi bridge was stopped. Ask again.", or the consent refusal as
+    today, and finishes the record.
+13. **The turn is finished when its last event is taken, not when it has been shown.** `run_bridge()` calls
+    `rec.finish()` as soon as it takes `done`, `error`, `fatal` or the end of output from the queue, before
+    it emits anything for it, and again before each `BRIDGE.close(only=p)` and in its `finally`. A slow
+    page cannot make a finished turn look stuck.
+13a. **The follow-up thread** gets `(p, rec, deadline)`:
+    - it sends `cancel` with `BRIDGE.send_bounded()` (8915), bounded by the deadline. The cancel's own
+      `ok()` hook, under `BRIDGE.lock`: with a record, write only while `BRIDGE.turn is rec` and `rec` is
+      written and not finished; without one, write only when no written, unfinished turn exists;
     - with a record it then waits for `rec.done` until the deadline (three seconds from Stop). Whether the
       write went out, was refused or hung does not matter: the only question is whether the turn ended;
-    - not ended: `BRIDGE.kill_group(p, turn=rec)`, and if that answers `True`, the note "Stop had to end it
-      by force. The conversation starts fresh."
+    - not ended: `BRIDGE.kill_group(p, turn=rec)`. That also frees an earlier write that hung on a deaf
+      bridge. If it answers `True`, the note "Stop had to end it by force. The conversation starts fresh."
+
+### The orders, traced
+
+R = the handler's reset, G = register, K = the prompt's `ok()`, S = Stop's one step, F = finish, C = the
+cancel's `ok()`, X = the kill block. A and B are two turns one after the other; a turn holds `ST.lock`, so
+F(A) always comes before R(B).
+
+| Order | What happens |
+|---|---|
+| R G K S | The normal case. S claims the record; C writes the cancel; the turn ends or X kills at the deadline |
+| R S G K | S finds no record and sets the flag. K sees the flag: the prompt is not written, the turn says stopped. C may write to the idle bridge, as today |
+| R G S K | S claims the record. K sees the flag: not written. F follows at once, so X does nothing and C refuses (not written) |
+| G, write lock held by an older hung write, S | S claims the record. C cannot get the lock. At the deadline X kills, the old write fails, K sees the flag, the turn says stopped |
+| S(A) F(A) R(B) G(B) K(B), then late C(A) | `BRIDGE.turn` is B's record, not A's: C refuses. B is not touched |
+| S(A) F(A), then late X(A) | A is finished: X returns without killing |
+| S(A), X(A) marks, F(A), R(B) G(B) K(B) | K sees `group_killed`: B's prompt is not written to the dying bridge; B says "Ask again." |
+| S paused before its step, F(A), R(B), then S | S is one step: it runs wholly before R(B) (the flag is reset, A's record is cleared) or wholly after (it means B, which is right: B is the running turn) |
+| S, S | The second S finds `stopping` claimed: one cancel, one follow-up |
+| K takes `done`, F, emit blocks 5 s | The follow-up's wait saw `done`: no kill |
+| Direct: S holds `proc.reap`, timer fires | The timer waits for the lock, then kills if not collected |
+| Direct: S while the process is being collected | S does not get the lock and does nothing: the turn has ended |
+| Direct: timer after collection | `collected` is true: no signal |
+
 14. **`stop_all()` (13040) is not changed.** It calls `stop_proc(cancel=False)`, which starts no follow-up
     in Nixi mode.
 15. **Grants die with a forced bridge; ai-mirror control is not revoked** by Stop. `/api/stop` does not
@@ -171,10 +213,10 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
 
 | Outcome | Proven by | When |
 |---|---|---|
-| O1 In direct mode, a turn whose process ignores Stop is ended by force within a few seconds, and the next question is accepted. The exception is a program that left the agent's process group and keeps its output open | `tests/test_stop_escalates.py` `Direct`: a real process that ignores SIGTERM, alone, with a child in its group, and gone itself while the child holds the output, is ended within 5 s of `stop_proc()`; `run_claude()` has returned and a second run starts | pre-merge |
+| O1 In direct mode, a turn whose process ignores Stop is ended by force within a few seconds, and the next question is accepted. The exception is a program that left the agent's process group and keeps its output open | `tests/test_stop_escalates.py` `Direct`: a real process that ignores SIGTERM, alone, with a child in its group, and gone itself while the child holds the output, is ended within 5 s of `stop_proc()`; `run_claude()` has returned and a second run starts; a second Stop that holds the lock when the timer fires does not prevent the kill | pre-merge |
 | O2 In Nixi mode, a turn whose bridge does not act on Stop is ended within a few seconds, and the next question is accepted. The exception is a program outside the bridge's process group that keeps the bridge's input open while the bridge has stopped reading | `Bridged`: a fake bridge that ignores `cancel`, a deaf one with a full pipe, and one with a detached child holding its output are killed within 5 s; the turn has returned and given back the turn lock; a second turn takes the lock and runs on a new bridge | pre-merge |
-| O3 A turn that stops by itself in time is not killed, and in Nixi mode the bridge and its conversation stay alive | `Bridged`: the turn ends 1 s after Stop, and 4 s later the bridge is the same live process; `Direct`: no SIGKILL is sent | pre-merge |
-| O4 A late forced stop or a late cancel never hits a newer turn or an unrelated process | `Bridged`: a cancel held back until the next turn runs is not written and that turn finishes; a Stop before the prompt, in both lock orders, stops that turn only; Stop twice starts one follow-up. `Direct`: a timer that fires after the process was collected sends no signal | pre-merge |
+| O3 A turn that stops by itself in time is not killed, and in Nixi mode the bridge and its conversation stay alive | `Bridged`: the turn ends 1 s after Stop, and 4 s later the bridge is the same live process, also when showing the last event blocks for 5 s; `Direct`: no SIGKILL is sent | pre-merge |
+| O4 A late forced stop or a late cancel never hits a newer turn or an unrelated process | `Bridged`: a cancel held back until the next turn runs is not written and that turn finishes; a Stop before the prompt, in both lock orders, stops that turn only; a Stop held inside its step while the next turn starts does not touch that turn; Stop twice starts one follow-up. `Direct`: a timer that fires after the process was collected sends no signal | pre-merge |
 | O5 Stop itself returns at once, also when the bridge has stopped reading | `Bridged`: with a deaf bridge, a full pipe and the turn lock held, `stop_proc()` returns in under 0.2 s; called from the turn's own `emit` it returns too | pre-merge |
 | O6 Stop still ends only the turn. When Stop has to end the bridge by force, the grants on that bridge end with it. ai-mirror control is left alone in both cases | `tests/test_stop_all.py` `test_api_stop_is_not_stop_all` passes unchanged. `Bridged`, a Stop obeyed in time: a recorder in `BRIDGE_GONE` is not called and `mirror.log` is empty. A forced stop: the recorder is called once and `mirror.log` is empty | pre-merge |
 
@@ -198,6 +240,9 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
        `stop_proc()` one second after the first: one timer, one note.
      - **stops in time:** the stand-in exits after one second. With `os.killpg` wrapped by a spy that calls
        the real one, only SIGTERM was sent, also four seconds later, and no note.
+     - **second Stop at expiry:** the `os.killpg` spy makes the second Stop's SIGTERM wait on an event, so
+       that Stop holds `proc.reap` when the timer fires. Release it half a second later: SIGKILL is still
+       sent and the turn ends within 5 s of the first Stop.
      - **collected before the timer:** let the process end and `run_claude()` return, then call the timer's
        function by hand with the old object: the spy saw no call.
    - Red run on origin/main, each for its own reason: "ignores Stop" fails because the process is alive
@@ -205,7 +250,8 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
      and sent nothing).
    - Code: decisions 3 to 5. `_collect(proc)` at 8539 and 8604. In `stop_proc()` the direct branch becomes:
      take `p.reap` without waiting; if `p.collected`, return; set `ST.stopped`; SIGTERM to the group as
-     today; start the timer if `p.stop_timer` is not set. The timer function publishes outside the lock.
+     today; start the timer if `p.stop_timer` is not set. The timer function takes the lock with a plain
+     `with`, and publishes after it released it.
 
    → verify by
    `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_escalates.py test_consent.py test_camera.py test_stop_all.py`.
@@ -213,7 +259,8 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
    Traps:
    - Never call `wait()` or `poll()` on the process outside `_collect()`. `grep -n "ST\.proc" app/server.py`
      must show only 8521, 8540, 8606 and Stop's read.
-   - Stop and the timer never wait for `proc.reap`: use `acquire(blocking=False)`. Stop must return at once.
+   - Stop never waits for `proc.reap` (`acquire(blocking=False)`): it must return at once. The timer does
+     wait. Nobody may hold `proc.reap` across anything slow.
    - `FakeProc` (`tests/test_consent.py` 607-624) says `wait()` is 0 while `poll()` is `None`, has
      `returncode = 0` from the start and a pid that is not a child. That is why the rule uses its own flag
      `collected`, set by `run_claude()` on whatever `Popen` returned, and no polling. `reap` and `collected`
@@ -279,6 +326,17 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
        `cancel` at a gate before the real `send`. Stop during A; A ends; start turn B, whose fake answers
        after 4 s; open the gate once B's prompt is in the fake's log. The log never gets a `cancel` line, B
        finishes with `result` on the same process, `kill_group` was not called.
+     - **Stop paused, next turn:** turn A with `turn_delay=1`; turn B's fake answers `done` to a cancel.
+       A barrier inside Stop: `STOP_LOCK` is replaced by a wrapper around a real lock whose `__enter__`
+       waits on an event on Stop's thread only. Call `stop_proc()` on a thread during A: it waits before
+       its step. A ends; start B; open the barrier once B's prompt is in the log. Stop then acts on one
+       turn only: A's events hold `result` and no `stopped`; B gets one `cancel` after its prompt and says
+       `stopped`; `kill_group` was not called and the bridge is the same live process.
+     - **older write hung:** a deaf bridge with a full pipe and a pad write blocked on a thread, holding
+       the write lock. Start a turn (its prompt waits for the lock), `stop_proc()`: within 5 s the turn
+       thread has ended with `stopped`, the fake's log has no `prompt` line, and a second `turn()` runs.
+     - **slow page:** `on={"cancel":[{"type":"done"}]}`, and an `emit` that blocks 5 s on the `stopped`
+       event. Stop: 5 s later the bridge is the same live process and `kill_group` was not called.
      - **Stop before the prompt, prompt first:** the spy holds the prompt and the cancel at the gate; start
        the turn, call `stop_proc()`, let the prompt in, then the cancel. The fake's log has no `prompt`
        line, the events hold `stopped`, the turn returned, the bridge is the same live process 4 s later.
@@ -297,17 +355,21 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
        builds it, a turn runs as today, and `stop_proc()` returns and raises nothing on its thread.
    - Red run on origin/main: "ignores Stop" fails because the bridge is alive after 5 s; "deaf bridge" fails
      because `stop_proc()` has not returned after 0.2 s; "Stop before the prompt" fails because the log has a
-     `prompt` line. No red case depends on a new argument or name, and each red run ends because of the
+     `prompt` line; "older write hung" fails because the turn thread is alive after 5 s. No red case depends on a new argument or name, and each red run ends because of the
      kill-first cleanup.
-   - Code: decisions 9 and 11 to 13.
-     - `class Turn` next to `ForProc`; `self.turn = None` in `Bridge.__init__` (8672).
-     - `run_bridge()`: make `rec = Turn(p)` before the prompt message; `msg.ok` is always set (9293-9294) to
-       the hook of decision 11. After `BRIDGE.send(msg)` (9304): when it answers `None` or `False`, call
-       `rec.finish()` and emit by `rec`'s reason. `rec.finish()` also goes right before both
-       `BRIDGE.close(only=p)` calls (9373, 9381) and into the `finally` (9383).
-     - `stop_proc()`, the `BRIDGED` branch: decision 12. Use `isinstance(BRIDGE.turn, Turn)`, so a mocked
-       `BRIDGE` gives no record.
-     - The follow-up function: decision 13.
+   - Code: decisions 9 and 11 to 13a.
+     - `class Turn` next to `ForProc`; `self.turn = None` in `Bridge.__init__` (8672); `STOP_LOCK` next to
+       `WATCH_LOCK`.
+     - The handler's reset (14995-14999): inside it, under `STOP_LOCK`, `ST.stopped = False` and
+       `BRIDGE.turn = None`.
+     - `run_bridge()`: make `rec = Turn(p)` and register it under `STOP_LOCK` before `BRIDGE.send(msg)`
+       (9304); `msg.ok` is always set (9293-9294) to the hook of decision 12. When `send()` answers `None` or
+       `False`: `rec.finish()`, then emit by `rec`'s reason. `rec.finish()` before every emit that is
+       followed by a `return` in the read loop (9321-9376: `done`, `error`, `fatal` and any other), right
+       after the loop, and in the `finally` (9383).
+     - `stop_proc()`: the camera flag (12992) and the `BRIDGED` branch as in decision 11. Use
+       `isinstance(BRIDGE.turn, Turn)`, so a mocked `BRIDGE` gives no record.
+     - The follow-up function: decision 13a.
 
    → verify by
    `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_stop_escalates.py test_stop_all.py test_grant_reader.py test_signin.py test_consent.py test_steer_bridge.py test_lang.py test_location.py test_plugin_stage.py test_show_agent.py test_stage_actions.py test_timing_desktop.py test_offer_mechanic.py test_camera.py`.
@@ -316,7 +378,11 @@ O1, O2 and O6 are written as proposed in "Changes", points 1 to 3.
    - `stop_proc()` has six callers (6506, 9250, 12983, 13062, 13949, 14992). One runs on the turn's own
      thread while it holds the turn lock (14992), and `emit` can lead there. Never join, never take
      `ST.lock`, never take `BRIDGE.lock` or `p.wlock` in `stop_proc()` itself.
-   - Never emit, publish or call back while holding `BRIDGE.lock`, `p.wlock` or the record's lock. The
+   - Read the whole loop (9321-9376) for returns; a return without `finish()` before its emit is the bug
+     of review round 2.
+   - The setters of `ST.stopped` are 12992, 12997, 13003 and the reset at 14999; `grep -n "ST\.stopped ="`
+     must show no other.
+   - Never emit, publish or call back while holding `STOP_LOCK`, `BRIDGE.lock`, `p.wlock` or the record's lock. The
      `ok()` hooks only read and set fields.
    - The only thing read from the bridge process is `getattr(p, "group_killed", False) is True`. A bare
      `Mock` invents attributes, so `is True` and `isinstance` are the honest tests; `hasattr` and a default
@@ -385,7 +451,14 @@ None yet.
 - codex-plan r1 F5 [high] the red runs do not end: inherited cleanup closes before it kills; direct Stop is not synchronised with the stand-in; the `stop_all()` case has no real `done`; a second bare turn needs the stopped reset and the turn lock (test_grant_reader.py 51-58, fake_grant_bridge.py 63-77, server.py 14999) => fixed (kill-first cleanup and `turn()` in step 2; "ready" file in step 1; `on={"stop":[done]}` in step 3)
 - codex-plan r1 F6 [high] O6 promises grants survive a forced stop; O5 went from 0.2 s to 0.5 s unrecorded; the force note can be lost when `done` is set during the kill's cleanup => fixed (Changes 3 and 9; O5 and O6 rows; `kill_group` answers who killed: decision 10 and 13)
 
-All six were checked in origin/main and hold. None is rejected. Run:
+- codex-plan r2: 4 findings
+- codex-plan r2 F1 [blocker] a second Stop that holds `proc.reap` when the timer fires makes the timer give up, and no other kill is scheduled => fixed (decision 3: the timer waits for the lock; step 1 "second Stop at expiry")
+- codex-plan r2 F2 [blocker] Stop sets the flag during turn A, pauses, and then reads and claims turn B's record (server.py 14995-14999) => fixed (decision 11 `STOP_LOCK`; direct mode checked, decision 3 last point; step 3 "Stop paused, next turn"; Changes 10)
+- codex-plan r2 F3 [high] a prompt waiting for the write lock has no record, so Stop has nothing to escalate (server.py 8807-8814) => fixed (decisions 11 and 12: register before `send()`; step 3 "older write hung")
+- codex-plan r2 F4 [high] the last event is emitted before the record is finished; a stalled page lets the follow-up kill a finished turn (server.py 9362-9367) => fixed (decision 13; step 3 "slow page")
+
+All ten were checked in origin/main and hold. None is rejected. Runs:
+`~/.local/state/agent-mcp/runs/2d4bdbd7-c999-43af-b4fd-abf227a80207/final.md` and
 `~/.local/state/agent-mcp/runs/85f614cd-caf3-4f3d-bebf-c6e391383e0e/final.md`. No test was run for this
 revision. Checked in the CI shell (Python 3.14.8): `os.waitid` with `WNOWAIT` leaves an exited leader uncollected, and
 `killpg` then ends a child in its group that ignores SIGTERM. Not checked: the line numbers of the three test files that may need a wait.
