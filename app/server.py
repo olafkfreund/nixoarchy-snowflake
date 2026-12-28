@@ -2211,22 +2211,87 @@ def _shrink(path, *, strict=False):
         return path
 
 
-def capture(kind):
-    """kind: window | screen | region | clipboard → dict describing the attachment. A capture that fails leaves no file (#210)."""
+def capture(kind, by="user"):
+    """kind: window | screen | region | clipboard → dict describing the attachment. A capture that fails leaves no file (#210).
+    `by`: "claude" gets the stricter screen check (#265)."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     for old in sorted(SHOTS.glob("nixi-*.*"))[:-30]:        # keep the folder small
         old.unlink(missing_ok=True)
     out = SHOTS / f"nixi-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(8)}.png"    # (8 bytes: two in one second never share a file)
     try:
-        return _capture(kind, out)
+        return _capture(kind, out, by)
     except BaseException:
         out.unlink(missing_ok=True)                           # (its command may have written it before failing)
         out.with_suffix(".jpg").unlink(missing_ok=True)
         raise
 
 
-def _capture(kind, out):
+NO_CHECK = "private windows can't be checked on this desktop"
+NO_TOOL = ("no screenshot tool — install grim + slurp (Wayland), spectacle (KDE), "
+           "gnome-screenshot (GNOME) or maim (X11)")
+CANT_LOOK = (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, KeyError, AttributeError)
+
+
+def _one_session():
+    """hyprctl, Desk (the lock) and grim must all look at one live Hyprland: with two, or a stale signature, the check
+    would be about another screen than the picture (#265)."""
+    sig, live = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"), Desk.dir or Desk.instance()
+    folder, display = os.path.split(os.environ.get("WAYLAND_DISPLAY") or "")
+    return bool(sig and display and live and live.name == sig and folder in ("", os.environ.get("XDG_RUNTIME_DIR"))
+                and any(i["instance"] == sig and i["wl_socket"] == display for i in _hypr("instances")))
+
+
+def _hypr_shot(kind, out, by):
+    """A picture under Hyprland, checked on both sides of grim → the kind it became."""
+    try:
+        if not _one_session():
+            raise ScreenRefused("screen capture unavailable")
+    except CANT_LOOK:
+        raise ScreenRefused("screen capture unavailable") from None
+    rect = (-(1 << 30), -(1 << 30), 1 << 31, 1 << 31)         # the whole screen: every monitor, whatever its scale
+    if kind == "window":
+        geo = _active_window()
+        kind, rect = ("window", geo) if geo else ("screen", rect)
+    if not shutil.which("grim") or kind == "region" and not shutil.which("slurp"):
+        raise RuntimeError(NO_TOOL)
+    if kind == "region":
+        g = _run(["slurp"], timeout=120)
+        if g.returncode != 0:
+            raise RuntimeError("cancelled")
+        match = re.fullmatch(rb"(-?[0-9]+),(-?[0-9]+) ([0-9]+)x([0-9]+)", g.stdout.strip())
+        rect = tuple(map(int, match.groups())) if match else ()
+    if len(rect) != 4 or any(type(n) is not int for n in rect) or min(rect[2:]) <= 0:
+        raise ScreenRefused("unknown screen area")
+    x, y, w, h = rect
+    try:
+        before = _screen_check(rect, by, strict=True)
+        r = _run(["grim"] + ([] if kind == "screen" else ["-g", f"{x},{y} {w}x{h}"]) + [str(out)])
+        if r.returncode != 0 or not out.exists():
+            raise RuntimeError("screenshot failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+        # shortcut: a window that comes and goes between the two checks is missed, as in capture_screen()
+        if _screen_check(rect, by, strict=True) != before:
+            raise ScreenRefused("screen contents changed")
+    except CANT_LOOK:
+        raise ScreenRefused("screen capture unavailable") from None
+    return kind
+
+
+def _shot(kind, out, **more):
+    small = _shrink(out)
+    if phone_on_screen():
+        small.unlink(missing_ok=True)
+        raise RuntimeError("phone messages are on screen")
+    return {"kind": kind, "path": str(small),
+            "label": {"screen": "screenshot", "window": "your window", "region": "screen area"}[kind], **more}
+
+
+def _capture(kind, out, by):
     wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+    if kind in ("window", "screen", "region"):
+        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or Desk.instance():
+            return _shot(_hypr_shot(kind, out, by), out)
+        if by == "claude":
+            raise ScreenRefused(NO_CHECK)
     geo = _active_window() if kind == "window" else None
     if kind == "window" and not geo and not (wayland and (shutil.which("spectacle") or shutil.which("gnome-screenshot"))):
         kind = "screen"                                       # can't tell which window: the whole screen it is
@@ -2242,8 +2307,7 @@ def _capture(kind, out):
         else:
             tries += [t for t in ("maim", "scrot", "import") if shutil.which(t)]
         if not tries:
-            raise RuntimeError("no screenshot tool — install grim + slurp (Wayland), spectacle (KDE), "
-                               "gnome-screenshot (GNOME) or maim (X11)")
+            raise RuntimeError(NO_TOOL)
         r = None
         for tool in tries:
             out.unlink(missing_ok=True)
@@ -2274,12 +2338,7 @@ def _capture(kind, out):
                 break
         if r is None or r.returncode != 0 or not out.exists():
             raise RuntimeError("screenshot failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
-        small = _shrink(out)
-        if phone_on_screen():
-            small.unlink(missing_ok=True)
-            raise RuntimeError("phone messages are on screen")
-        return {"kind": kind, "path": str(small),
-                "label": {"screen": "screenshot", "window": "your window", "region": "screen area"}[kind]}
+        return _shot(kind, out, note=NO_CHECK)
     if kind == "clipboard":
         if wayland and shutil.which("wl-paste"):
             types = _run(["wl-paste", "--list-types"]).stdout.decode(errors="replace").split()
@@ -2458,7 +2517,7 @@ def capture_screen(area):
         finally:
             png.unlink(missing_ok=True)
             jpg.unlink(missing_ok=True)
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, KeyError, AttributeError):
+    except CANT_LOOK:
         raise RuntimeError("screen capture unavailable") from None
 
 
@@ -14533,7 +14592,7 @@ class Handler(BaseHTTPRequestHandler):
                 shot = err = None
                 if not q:
                     try:
-                        shot = capture(kind)
+                        shot = capture(kind, by="claude" if b.get("by") == "claude" else "user")
                     except Exception as e:  # noqa: BLE001
                         err = e
                     if not consent_still(mark):       # taken back while it ran: its picture goes, and the answer is the card
