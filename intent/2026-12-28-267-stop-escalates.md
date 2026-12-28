@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 267
 author: olafkfreund
 ---
@@ -58,7 +58,9 @@ Found by reading the code; not reproduced on a running Nixi.
 - Tests use fake processes and never touch a live Nixi.
 - This is concurrency work, so the plan needs a heavy tier and the full intent, spec and plan path.
 
-## Open questions
+## Decisions
+
+The owner accepted every recommendation below on 2026-12-28.
 
 1. **How long to wait before forcing?** Recommendation: three seconds, the existing `STOP_ACK_TIMEOUT`, in both
    modes. One number to remember.
