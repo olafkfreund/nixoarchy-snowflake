@@ -162,7 +162,7 @@ class AgentApprovalsTest(unittest.TestCase):
         for th in threads: th.join()
         self.assertEqual(sum(c.args[0].get("key") == self.s.CLICK_KEY for c in calls), 1)
         self.assertTrue(self.s.CLICK["spoiled"])
-        self.assertTrue(any(e["t"] == "note" for e in self.events))
+        self.assertTrue(any(e["t"] == "click_locked" for e in self.events))
 
     def test_second_claim_releases_pending(self):
         t, out, _, item = self.start()

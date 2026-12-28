@@ -13557,6 +13557,7 @@ def state_info():
                    for k, v in VOICES.items()],
         "voice_engine": tts_engine() or "none",
         "claude": BRIDGED or bool(claude_bin()), "busy": ST.lock.locked(), "config": str(CONF_PATH),
+        "click_locked": CLICK["spoiled"], "restart_failed": time.monotonic() - CLICK.get("restart", math.inf) > RESTART_WAIT,
         "context": context_info(), "recall": recall.stats(), "auto_compact": bool(CFG.get("auto_compact", True)), "full_text": bool(CFG.get("full_text")),
     }
 
@@ -13567,7 +13568,65 @@ CTYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css":
           ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}   # fonts for the answer stages (#144)
 
 
+RESTART_WAIT = 20                                        # seconds: still here after that, the restart failed and may be tried again
+RESTART_LOCK = threading.Lock()                          # held from a restart request to its answer
+SERVER_RE = re.compile(r"python[^ ]* [^ ]*nixi-companion/app/server\.py")    # the same as SRV_RE in bin/nixi-companion
+
+
+def _launcher_stops(cmdline):
+    """Would `nixi-companion restart` stop the server with this command line? It wouldn't for `python app/server.py`."""
+    return bool(SERVER_RE.search(cmdline))
+
+
+def _restart_env():
+    """Our environment, with the live Hyprland session when there is exactly one (ours is stale after a Hyprland restart)."""
+    env = os.environ.copy()
+    base = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "hypr"
+    try:
+        live = [d.name for d in base.iterdir() if Desk._alive(d / ".socket2.sock")]
+    except OSError:
+        live = []
+    if len(live) == 1:
+        env["HYPRLAND_INSTANCE_SIGNATURE"] = live[0]
+    else:
+        print(f"[nixi] restart: {len(live)} live Hyprland sessions, keeping the one we have", file=sys.stderr)
+    return env
+
+
+def restart_nixi(confirm):
+    """The page's Restart Nixi, only while the click key is locked (#268) → (answer, status)."""
+    if not CLICK["spoiled"]:
+        return {"ok": False, "error": "nothing is locked"}, 409
+    if not RESTART_LOCK.acquire(blocking=False):
+        return {"pending": True}, 409
+    try:
+        if time.monotonic() - CLICK.get("restart", -math.inf) < RESTART_WAIT:
+            return {"pending": True}, 409
+        if not _launcher_stops(Path("/proc/self/cmdline").read_text(errors="replace").replace("\0", " ")):
+            return {"ok": True, "restart": False}, 200       # (before the question about the task: nothing would come of a yes)
+        if ST.lock.locked():
+            if not confirm:
+                return {"busy": True}, 409
+            stop_all(announce=False)
+        try:
+            subprocess.Popen([_launcher(), "restart"], start_new_session=True, env=_restart_env(),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return {"ok": True, "restart": False}, 200
+        CLICK["restart"] = time.monotonic()
+        return {"ok": True, "restart": True}, 200
+    finally:
+        RESTART_LOCK.release()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _click(self):
+        """The click key check of a route that always needs it. Refused because the key is locked: the page points to its notice."""
+        ok = click_ok(self.headers.get("X-Nixi-Click") or "")
+        if not ok and CLICK["spoiled"]:
+            BUS.pub(t="click_locked", refused=True)
+        return ok
+
     server_version = "Nixi"
 
     def log_message(self, *a):
@@ -13731,12 +13790,12 @@ class Handler(BaseHTTPRequestHandler):
                     size = int(self.headers.get("Content-Length") or "-1")
                 except ValueError:
                     size = -1
-                if not click_ok(self.headers.get("X-Nixi-Click") or "") or not wa_file_live(draft) or size < 0 or size > WA.max_file:
+                if not self._click() or not wa_file_live(draft) or size < 0 or size > WA.max_file:
                     return self._json({"ok": False}, 403)
                 name = unquote(self.headers.get("X-Nixi-File-Name") or "")
                 return self._json(wa_stage(draft, self.rfile, size, name))
             if p in ("/api/wa/send", "/api/wa/send-file", "/api/wa/download", "/api/wa/forget", "/api/wa/play", "/api/wa/stop"):
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
@@ -13769,7 +13828,7 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 return self._json(wa_draft(b.get("token"), "wa_file" if p.endswith("file") else "wa_draft") if isinstance(b, dict) else {"ok": False})
             if p == "/api/wa/summary":
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 b = json.loads(self._body() or b"{}")
                 return self._json(wa_summary(b.get("card"), b.get("mode")) if isinstance(b, dict) else {"ok": False})
@@ -13786,9 +13845,12 @@ class Handler(BaseHTTPRequestHandler):
                         key = None
                 if key is None:
                     AGENT_APPROVALS.release_all()
-                    BUS.pub(t="note", text="Agent approvals are off: something else asked for the click key. Restart Nixi to turn them back on.")
+                    BUS.pub(t="click_locked")
                     return self._json({"error": "forbidden"}, 403)
                 return self._json({"key": key})
+            if p == "/api/restart":                  # the page's Restart Nixi: the window's token only (not in TOOL_PATHS)
+                b = json.loads(self._body() or b"{}")
+                return self._json(*restart_nixi(isinstance(b, dict) and b.get("confirm") is True))
             if p == "/api/agent-approve":
                 return self._json(AGENT_APPROVALS.ask(json.loads(self._body() or b"{}"), self.connection))
             if p == "/api/agent-result":
@@ -14356,7 +14418,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(phone_note_draft(b.get("token")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/phone/note-reply":
                 b = json.loads(self._body() or b"{}")
-                r = phone_note_reply(b.get("draft"), b.get("text"), click_ok(self.headers.get("X-Nixi-Click") or "")) if isinstance(b, dict) else {"ok": False}
+                r = phone_note_reply(b.get("draft"), b.get("text"), self._click()) if isinstance(b, dict) else {"ok": False}
                 return self._json(r, 200 if r.get("ok") else 403)
             if p == "/api/phone/when-done":
                 self._body()
@@ -14367,11 +14429,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(phone_draft(b.get("token")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/phone/send":
                 b = json.loads(self._body() or b"{}")
-                r = phone_send(b.get("draft"), b.get("text"), click_ok(self.headers.get("X-Nixi-Click") or "")) if isinstance(b, dict) else {"ok": False}
+                r = phone_send(b.get("draft"), b.get("text"), self._click()) if isinstance(b, dict) else {"ok": False}
                 return self._json(r, 200 if r.get("ok") else 403)
             if p in ("/api/phone/call-gateway", "/api/phone/call-pick", "/api/phone/dial"):
                 b = json.loads(self._body() or b"{}")
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 token = b.get("token") if isinstance(b, dict) else None
                 act = {"/api/phone/call-gateway": phone_call_gateway_act,
@@ -14380,7 +14442,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(act(token))
             if p == "/api/call":
                 b = json.loads(self._body() or b"{}")
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 r = Call.act(b.get("id"), b.get("gen"), b.get("act")) if isinstance(b, dict) else {"ok": False, "stale": True}
                 return self._json(r)
@@ -14397,7 +14459,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(mail_cancel(b.get("draft")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/mail/send":
                 b = json.loads(self._body() or b"{}")
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):     # (never "forbidden": the page reloads on that, and a reload locks the key)
+                if not self._click():     # (never "forbidden": the page reloads on that, and a reload locks the key)
                     return self._json({"ok": False, "need_click": True}, 403)
                 return self._json(mail_send(b.get("draft"), b.get("text")) if isinstance(b, dict) else {"ok": False})
             if p == "/api/nixi-ask":
@@ -14444,7 +14506,7 @@ class Handler(BaseHTTPRequestHandler):
                 action = b.get("action") if isinstance(b, dict) else None
                 if action not in ("show", "hide"):
                     return self._json({"ok": False}, 400)
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 r = desk_request(action)                 # (never starts a bridge)
                 if r is None:
@@ -14456,7 +14518,7 @@ class Handler(BaseHTTPRequestHandler):
                 sid, action = (b.get("id"), b.get("action")) if isinstance(b, dict) else (None, None)
                 if not isinstance(sid, str) or not isinstance(action, str) or action not in SIGNIN_PHASES:
                     return self._json({"ok": False}, 400)
-                if not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if not self._click():
                     return self._json({"ok": False}, 403)
                 return self._json(signin_answer(sid, action))
             if p == "/api/grant":                    # a grant card's answer: the window's token only (not in TOOL_PATHS), Allow only with a real click (#253)
@@ -14464,7 +14526,7 @@ class Handler(BaseHTTPRequestHandler):
                 gid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
                 if not isinstance(gid, str) or not isinstance(ans, str) or ans not in GRANT_ANSWERS:
                     return self._json({"ok": False}, 400)
-                if ans == "allow" and not click_ok(self.headers.get("X-Nixi-Click") or ""):
+                if ans == "allow" and not self._click():
                     return self._json({"ok": False}, 403)
                 r = GRANTS.answer(gid, ans)
                 if r == "refused":
@@ -14475,12 +14537,13 @@ class Handler(BaseHTTPRequestHandler):
                 raw_ans = b.get("ans")
                 ans = raw_ans if raw_ans in ("yes", "no", "always") else "no"
                 aid = str(b.get("id"))
-                keyed = click_ok(self.headers.get("X-Nixi-Click") or "")
+                keyed = click_ok(self.headers.get("X-Nixi-Click") or "")     # (not _click(): a No needs no key)
                 with AGENT_APPROVALS.lock:
                     agent_id = aid in AGENT_APPROVALS.pending or aid in AGENT_APPROVALS.finished
-                if agent_id:
-                    return self._json({"ok": AGENT_APPROVALS.answer(aid, raw_ans, keyed)})
-                return self._json({"ok": APPROVALS.answer(str(b.get("id")), ans, keyed)})
+                ok = AGENT_APPROVALS.answer(aid, raw_ans, keyed) if agent_id else APPROVALS.answer(aid, ans, keyed)
+                if raw_ans == "yes" and not ok and not keyed and CLICK["spoiled"]:
+                    BUS.pub(t="click_locked", refused=True)
+                return self._json({"ok": ok})
             if p == "/api/speaking":                 # the page tells us while he talks (so "hey Nixi" can't wake himself)
                 b = json.loads(self._body() or b"{}")
                 Wake.talking_until(time.monotonic() + (60 if b.get("on") else 0.8), b.get("follow", True) is not False)
