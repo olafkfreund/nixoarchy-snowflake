@@ -37,6 +37,8 @@ Found by reading the code; the crash itself was not reproduced.
 
 ## Proposed outcome
 
+O2 and O4: narrowed by the owner on 2026-12-28. The wording in the plan's "Changes" and "Done when" applies.
+
 - **O1.** After a page crash the click-only actions stay locked until Nixi restarts, and the click key is never
   given out a second time.
 - **O2.** While the key is locked, the page shows a notice that stays until Nixi restarts. A page that loads
