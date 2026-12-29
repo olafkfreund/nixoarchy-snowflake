@@ -593,6 +593,12 @@ input[type=range]{accent-color:var(--acc)}
   background:color-mix(in srgb,var(--panel) 87%,transparent);border:1px solid var(--edge);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:9;
   opacity:0;transform:translate(-50%,-6px) scale(.94);transition:opacity .5s var(--ease),transform .7s var(--ease)}
 #chip.on{opacity:1;transform:translate(-50%,0)}
+#lock{position:absolute;bottom:166px;left:50%;transform:translateX(-50%);z-index:18;width:min(92%,400px);box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--edge2);background:var(--panel2);color:var(--text);font:11.5px/1.35 "Inter",system-ui,sans-serif;pointer-events:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+#lock.flash{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+#lock .sb{border:1.5px solid var(--acc);background:transparent;color:var(--text);border-radius:8px;padding:4px 10px;font:600 11.5px/1.25 "Inter",system-ui,sans-serif;cursor:pointer}
+#lock .sb:hover:not(:disabled){background:var(--acc);color:#fff} #lock .sb:disabled{opacity:.5;cursor:default} #lock .lm:empty{display:none}
+/* over his lower body: the calendar note above his head and the captions below him stay free */
+body.bar #lock,body.hover #lock,body.peek #lock,body.calm #lock{display:none}   /* as the guide offer: no dead buttons */
 #phoneDone{position:absolute;top:10px;right:10px;z-index:10;pointer-events:auto;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:999px;cursor:pointer}
 #phoneDone[hidden]{display:none} body.bar #phoneDone,body.peek #phoneDone,body.hover #phoneDone{display:none}   /* (where the chip hides, so does its button) */
 #musChip{position:absolute;left:calc(296px - 126px * (1 - var(--nk)));top:calc(196px - 31px * (1 - var(--nk)));z-index:9;width:30px;height:26px;padding:0;border-radius:999px;font:14px var(--mono);color:var(--tint);cursor:pointer;background:color-mix(in srgb,var(--panel) 87%,transparent);border:1px solid var(--edge)}
@@ -1394,9 +1400,9 @@ function staleToken(){                       // the server restarted with a new 
   if(!native('reauth')) tick('Nixi restarted — close this window and run “nixi-companion” again',true);
 }
 // The click key: claimed once per page load (a reload in the same server run gets a 403 and approvals stay off until
-// Nixi restarts; the server's note says so). Held in this closure only: never in info, localStorage or the URL.
+// Nixi restarts; the #lock notice says so, #268). Held in this closure only: never in info, localStorage or the URL.
 const CLICKKEY=(()=>{ let k='';
-  const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); if(r.ok) k=String((await r.json()).key||''); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
+  const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); const j=await r.json(); if(r.ok) k=String(j.key||''); else if(j.locked) lockShow(); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
   return {ready:ready.catch(()=>{}),hdr:()=>k?{'X-Nixi-Click':k}:{}}; })();
 const native=msg=>{ try{ window.webkit.messageHandlers.nixiui.postMessage(msg); return true; }catch(e){ return false; } };
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -3657,6 +3663,7 @@ function onEvent(ev){
   if(ev.t==='grant_done'){ grantHeld.delete(ev.id); approvalGone(ev.id); grSet(); return; }
   if(ev.t==='grants'){ grSet(ev); return; }
   if(ev.t==='stop_all'){ grantsStopped(ev); signinEnd(null); return; }
+  if(ev.t==='click_locked'){ lockShow(); if(ev.refused) lockNudge(); return; }
   if(ev.t==='signin'){ signinEvent(ev); return; }
   if(ev.t==='signin_end'){ signinEnd(ev); return; }
   if(ev.t==='desk_state'){ info.deskshown=ev.shown===true; if(menuOn) layoutMenu(); return; }
@@ -4855,6 +4862,21 @@ function showHim(s,end,timing){
   plateGrow(); visibleTiming(timing);
 }
 chip.addEventListener('click',()=>{ if(!chip.classList.contains('act')) return; attnPend={from:chip.dataset.from,at:performance.now()}; attnJump(); });
+// The click key is locked until Nixi restarts (#268): a notice that never times out and can't be closed, with Restart Nixi
+let lockEl=null, lockBtn=null, lockMsg=null, lockT=null, lockAsk=false;
+function lockShow(){ if(lockEl) return;
+  lockEl=hx('div'); lockEl.id='lock'; lockEl.setAttribute('role','status');
+  lockEl.appendChild(hx('div',null,"Actions that need your click are off until Nixi restarts: approvals, grants and sign-in, phone, WhatsApp and mail. This happens after the page reloads or when something else asks for Nixi's click key."));
+  lockMsg=hx('div','lm'); lockBtn=hx('button','sb','Restart Nixi'); lockBtn.type='button';
+  lockBtn.addEventListener('click',e=>{ e.stopPropagation();
+    if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
+    lockBtn.disabled=true; lockMsg.textContent='Restarting Nixi…'; clearTimeout(lockT); lockT=setTimeout(lockFail,21000);   // (the server calls it failed after 20 s: RESTART_WAIT)
+    post('/api/restart',lockAsk?{confirm:true}:{}).then(r=>r.json()).then(j=>{
+      if(j.busy){ clearTimeout(lockT); lockAsk=true; lockMsg.textContent=''; lockBtn.textContent='Stop the task and restart'; lockBtn.disabled=false; }
+      else if(!j.restart&&!j.pending) lockFail(); }).catch(()=>{}); });   // (no answer: the server is going down, or the timer says it failed)
+  lockEl.appendChild(lockMsg); lockEl.appendChild(lockBtn); chip.after(lockEl); sendRegion(true); }
+function lockFail(){ clearTimeout(lockT); lockAsk=false; lockMsg.textContent="That didn't work. Run `nixi-companion restart` in a terminal."; lockBtn.textContent='Restart Nixi'; lockBtn.disabled=false; sendRegion(true); }
+function lockNudge(){ tick('Clicks are off until Nixi restarts',true); lockEl.classList.add('flash'); setTimeout(()=>lockEl.classList.remove('flash'),1600); }
 let chipT=null; function tick(t,bad){ chip.textContent=t; chip.dataset.w=''; chip.className='on'+(bad?' bad':''); clearTimeout(chipT);
   chipT=setTimeout(()=>{ chipT=null; chip.className=''; workChip(); },bad?6500:3400); }   // (while quiet, workChip puts the Quiet label back afterwards)
 // while Claude works: "⟳ reading app.py · 0:12" stays up top the whole time
@@ -6947,7 +6969,7 @@ async function slash(cmd,timing){
 }
 
 /* ================= wiring ================= */
-function showInfo(){ camLiveOn(); if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
+function showInfo(){ camLiveOn(); if(info.click_locked) lockShow(); if(info.restart_failed&&!lockBtn?.disabled&&!lockAsk){ lockShow(); lockFail(); } if(stg?.kind==='meeting_note'&&(!info.meetingai_on||!info.ambient_calendar)) stageHide(false); rxCheck(); document.documentElement.lang=info.lang_active||'en'; syncLangUI(); if('mirror' in info) mirSet(info.mirror); if(info.ambient){ AMB=info.ambient; renderCue(); } syncEye(); document.body.classList.toggle('fulltext',!!info.full_text); ctxRender(); input.placeholder=`/ for actions · ask in ${info.cwd_display||'~'}…`; const l=$('#cwdLbl'); if(l) l.textContent=info.cwd_display||'folder';
   if(picker) renderActions();
   const ve=$('#voiceEng'); if(ve) ve.textContent=voiceEngText();
   document.body.classList.toggle('root',!!info.root); document.body.classList.toggle('nixi',!!info.bridge); }
@@ -7067,6 +7089,7 @@ function sendRegion(force){
   if(!remEl.hidden&&remAllowed()) add(remEl,4);
   if(cap.classList.contains('ntf')) add(plate,4);
   if(guideOfferVisible()) add(guideOfferEl,4);
+  add(lockEl,4);
   if(SIT_P&&notifyRow&&notifyRow.span&&notifyRow.span.isConnected&&propOn&&propOn.cat==='chat'&&performance.now()<propOn.until) add(SIT_P.chat.g,4);
   if($('#mailPop').classList.contains('on')){ add($('#mailPop'),4); add($('#mailPop .lt'),2); }
   if(stgEl.classList.contains('on')) add(stgEl,4);

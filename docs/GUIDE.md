@@ -545,6 +545,11 @@ UserPromptSubmit                      … attention --from codex --hook  (timeou
   asking in its own terminal.
 - **Click only.** A yes needs a real click on the card: Y, Enter and the voice never approve, and there is no "always".
   No or Esc denies. Nixi's own send and herdr-write cards need the same click. So does Send on a mail reply.
+- **When clicks are off.** After Nixi's page reloads (a crash does that), or when a second page or program asks for his
+  click key, everything that needs a click stays off until he restarts: approvals, grants and sign-in, phone, WhatsApp
+  and mail. A notice says so and has a **Restart Nixi** button. It asks first if a task is running, because the restart
+  ends it, and it starts the installed Nixi. If you run him from a checkout or as a `systemd-run` unit, restart him from a
+  terminal instead. The notice is hidden while he is in the notch, in hover or calm mode, or peeking from the edge.
 - **Sends reach every herdr session.** By voice or typed, a send finds the agent in any running herdr session. After
   you click allow and the send succeeds, herdr switches to that agent's tab, and its window comes to the front when
   exactly one herdr window shows that session.
