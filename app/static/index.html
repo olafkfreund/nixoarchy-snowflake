@@ -1241,7 +1241,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <label class="tg"><input type="checkbox" id="agentClaudeSw" data-agent="claude"><span class="sw"></span><span class="l">Claude</span></label>
         <label class="tg"><input type="checkbox" id="agentCodexSw" data-agent="codex"><span class="sw"></span><span class="l">Codex</span></label>
         <label class="tg"><input type="checkbox" id="agentAgySw" data-agent="agy"><span class="sw"></span><span class="l">agy</span></label>
-        <label class="tg"><input type="checkbox" id="agentApproveSw"><span class="sw"></span><span class="l">Approve other agents' commands here (click only)<small>Claude Code and Codex ask in Nixi's card; only a click on yes runs it. agy can't be approved here.</small></span></label>
+        <label class="tg"><input type="checkbox" id="agentApproveSw"><span class="sw"></span><span class="l">Approve other agents' commands here (click only)<small>Codex asks in Nixi's card; only a click on yes runs it. Claude Code and agy keep asking in their own terminal.</small></span></label>
         <div id="agentList"></div>
       </div>
       <div class="row tgs">
@@ -1396,8 +1396,8 @@ function staleToken(){                       // the server restarted with a new 
 // The click key: claimed once per page load (a reload in the same server run gets a 403 and approvals stay off until
 // Nixi restarts; the server's note says so). Held in this closure only: never in info, localStorage or the URL.
 const CLICKKEY=(()=>{ let k='';
-  tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); if(r.ok) k=String((await r.json()).key||''); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
-  return {hdr:()=>k?{'X-Nixi-Click':k}:{}}; })();
+  const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); if(r.ok) k=String((await r.json()).key||''); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
+  return {ready:ready.catch(()=>{}),hdr:()=>k?{'X-Nixi-Click':k}:{}}; })();
 const native=msg=>{ try{ window.webkit.messageHandlers.nixiui.postMessage(msg); return true; }catch(e){ return false; } };
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -4462,12 +4462,13 @@ function mailReview(card,rev,msg,d){ rev.textContent='';
   if(d.reply_to_differs) rev.appendChild(hx('div','mwarn','Replies go to '+(d.to||[])[0]+', not the sender '+d.from));
   rev.appendChild(hx('pre','mbody',d.body));
   const act=hx('div','mact'), send=hx('button','sb','Send'); send.type='button';
-  const mailSent=r=>{ act.remove(); if(r&&(r.sent||r.unknown)) card.draft=null;
+  const mailSent=r=>{ if(r&&r.need_click){ send.disabled=false; msg.textContent='That needs a click on Send here.'; return; }
+    act.remove(); if(r&&(r.sent||r.unknown)) card.draft=null;
     msg.textContent=r&&r.sent?(r.other_thread?'Sent, but Gmail put it in a different thread':'Sent'):r&&r.unknown?"I don't know if it was sent, check Sent in Gmail":(r&&r.error)||'That reply is gone, review it again'; };
   send.addEventListener('click',e=>{ e.stopPropagation();
     if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     send.disabled=true; stgUse=performance.now();
-    post('/api/mail/send',{draft:d.draft,text:d.body}).then(r=>r.json()).then(mailSent).catch(()=>mailSent({unknown:true})); });
+    CLICKKEY.ready.then(()=>post('/api/mail/send',{draft:d.draft,text:d.body},{headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))})).then(r=>r.json()).then(mailSent).catch(()=>mailSent({unknown:true})); });
   act.appendChild(send); act.appendChild(stageBtn('Cancel',()=>mailCardDrop(true))); rev.appendChild(act);
 }
 function stageMap(ev,bd,acts,fn){
@@ -4928,7 +4929,7 @@ async function shoot(kind,quiet){
       consentSettleGated(tok);
       if(!r.ok) throw new Error(j.error||'capture failed');
       atts=atts.filter(a=>!(a.kind===j.kind)); atts.push(j); renderAtts();
-      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:'got it — I can see your screen'); }
+      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:j.note?`got it — ${j.note}`:'got it — I can see your screen'); }
       return j;
     }
   }catch(e){ if(hideMe) native('peek:show'); if(e.message!=='cancelled') tick(e.message,true); return null; }

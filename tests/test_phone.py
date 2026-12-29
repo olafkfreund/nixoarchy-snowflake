@@ -595,7 +595,7 @@ class Send(_Phone4):
         self.assertEqual(oct(os.stat(os.path.dirname(path)).st_mode & 0o777), "0o700")
         self.assertEqual(r["say"], "On your Pixel.")
         self.assertTrue(wait_for(lambda: not os.path.exists(path) and path not in self.phone.outgoing))
-        self.assertTrue(shot.exists())                                 # (only the copy goes)
+        self.assertTrue(wait_for(lambda: not shot.exists()), "the phone has it: Nixi's own picture goes too (#265)")
 
     def test_transfer_waiting_then_done_lines_and_file_deleted(self):
         shot = Path(self.tmp) / "shot2.png"
@@ -607,10 +607,12 @@ class Send(_Phone4):
         self.phone.states = [[{"id": "t1", "state": "waiting"}], [{"id": "t1", "state": "waiting"}], [{"id": "t1", "state": "done"}]]
         r = self.ask("send a screenshot to my phone")
         self.assertEqual(r["say"], "Waiting for your Pixel; it goes when it's back.")
+        self.assertTrue(shot.exists(), "not there yet: the picture stays")
         path = self.phone.calls[0][1]["paths"][0]
         self.assertTrue(wait_for(lambda: self.server.BUS.pub.call_args_list and not os.path.exists(path)))
         self.server.BUS.pub.assert_called_with(t="note", text="On your Pixel.")
         self.assertNotIn(path, self.phone.outgoing)
+        self.assertFalse(shot.exists())
 
     def test_failed_transfer_says_so_and_a_refused_send_leaves_no_file(self):
         shot = Path(self.tmp) / "shot3.png"
@@ -621,8 +623,10 @@ class Send(_Phone4):
         self.phone.results["share.files"] = {"transfers": ["t1"]}
         self.phone.states = [[{"id": "t1", "state": "failed"}]]
         self.assertEqual(self.ask("send a screenshot to my phone")["say"], "That didn't reach your Pixel.")
+        self.assertTrue(shot.exists(), "a failed transfer keeps the only copy")
         self.phone.errors["share.files"] = RuntimeError({"code": "not_supported"})
         self.assertEqual(self.ask("send a screenshot to my phone")["say"], "Your Pixel can't take that.")
+        self.assertTrue(shot.exists())
         self.assertEqual(self.phone.outgoing, set())
         d = Path(nixi_env.run_dir()) / "nixi-companion" / "phone"
         self.assertTrue(wait_for(lambda: not list(d.glob("*.png"))))
@@ -636,7 +640,39 @@ class Send(_Phone4):
             self.assertEqual(self.ask("send a screenshot to my phone")["say"], "On your Pixel.")
         path = self.phone.calls[0][1]["paths"][0]
         self.assertTrue(path.endswith(".jpg"))
+        self.assertTrue(wait_for(lambda: not shot.exists()))
         self.assertEqual(self.phone.at_call["registered"], [True])
+
+    def test_a_copied_picture_is_never_deleted(self):
+        image = Path(self.tmp) / "copied.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\n")
+        self.clip(image=str(image))
+        self.phone.results["share.files"] = {"transfers": ["t1"]}
+        self.phone.states = [[{"id": "t1", "state": "done"}]]
+        self.assertEqual(self.ask("send this to my phone")["say"], "On your Pixel.")
+        path = self.phone.calls[0][1]["paths"][0]
+        self.assertTrue(wait_for(lambda: not os.path.exists(path)))
+        self.assertTrue(image.exists())
+
+    def test_a_refused_screenshot_says_what_is_in_the_way(self):
+        s = self.server
+        why = s.ScreenRefused("a password manager is visible in that area, so nothing was captured. Capture another.")
+        for bridged in (False, True):
+            with self.subTest(bridged=bridged), mock.patch.object(s, "BRIDGED", bridged), \
+                 mock.patch.object(s, "capture", side_effect=why) as cap:
+                self.assertEqual(self.ask("send a screenshot to my phone")["say"],
+                                 "I didn't send it: a password manager is visible in that area.")
+                cap.assert_called_once_with("window", by="user")
+        self.assertEqual(self.phone.calls, [])
+
+    def test_an_unchecked_desktop_is_mentioned(self):
+        shot = Path(self.tmp) / "shot.png"
+        shot.write_bytes(b"\x89PNG\r\n\x1a\n")
+        self.phone.results["share.files"] = {"transfers": ["t1"]}
+        self.phone.states = [[{"id": "t1", "state": "done"}]]
+        with mock.patch.object(self.server, "capture", return_value={"kind": "screen", "path": str(shot), "note": self.server.NO_CHECK}):
+            self.assertEqual(self.ask("send a screenshot to my phone")["say"],
+                             "On your Pixel. Note: private windows can't be checked on this desktop.")
 
     def test_failed_copy_leaves_no_unregistered_file(self):
         shot = Path(self.tmp) / "shot.png"
@@ -645,7 +681,8 @@ class Send(_Phone4):
         before = set(folder.iterdir()) if folder.exists() else set()
         with mock.patch.object(self.server.shutil, "copyfileobj", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
-                self.server.phone_send_file(self.phone.devices()[0], str(shot))
+                self.server.phone_send_file(self.phone.devices()[0], str(shot), drop=True)
+        self.assertTrue(shot.exists())
         self.assertEqual(self.phone.outgoing, set())
         self.assertEqual(set(folder.iterdir()), before)
 

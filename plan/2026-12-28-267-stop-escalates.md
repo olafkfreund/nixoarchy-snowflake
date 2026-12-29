@@ -459,6 +459,8 @@ Part A (direct mode). Steps 2 and 3 and the Nixi mode sentences of step 4 follow
 - 4: 74029f0
 - 4: `python3 -B .github/ci/run_tests.py test_docs_names.py` → ok
 - O1: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok, 5 tests
+- Full run without the three slow character page tests: 155 of 156 files passed. `test_plugin_stage.py` compares the
+  shared temp folder before and after, and another run was using it; with a temp folder of its own it passed.
 
 Part B (Nixi mode).
 

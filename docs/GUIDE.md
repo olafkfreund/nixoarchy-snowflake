@@ -183,6 +183,12 @@ lists each company that would get it. Nothing is captured until you click **Yes*
 
 In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area.
 
+Outside Nixi mode, a screenshot and `nixi-companion see` get the same check on Hyprland. You may still take one during a
+meeting or with a notification showing; the agent may not. The check reads window classes and titles, so it misses
+things, and a private window that opens and closes again while the picture is taken is not noticed. After Hyprland
+restarts, restart Nixi: until then every picture is refused. On other desktops private windows can't be checked: your
+own picture is taken with a note that says so, and the agent's is refused.
+
 **What it covers:** a one-shot screen look, a webcam picture, and in a build without nixi's bridge also a screenshot, a picture from your
 clipboard, and text from your clipboard that you attach to a question. Plain questions you type or say are not asked
 about.
@@ -212,7 +218,8 @@ the one that would send.
 - When the receivers change, the card comes back once and marks each new name with **new**. After that Yes, both the
   old and the new receivers are covered.
 - When the agent itself asks for a screenshot (`nixi-companion see`) before you have said yes, it is refused and told
-  to ask you. The card still appears.
+  to ask you. The card still appears. It is also refused when a private window, mail or phone content would be in the
+  picture, when the screen is locked, in a meeting or a call, and on desktops other than Hyprland.
 
 **See it and take it back.** Settings → Voice → **Who receives what** shows four lines:
 
@@ -229,7 +236,8 @@ A picture that has not been sent yet is not sent: he checks once more right befo
 sent." A message that already went out cannot be recalled.
 
 **Not asked about:** sending a screenshot or your clipboard to your own phone. That goes to your device over Flux,
-not to a company. ElevenLabs keeps its own notice and switch.
+not to a company. The screenshot gets the same private-window check, and Nixi deletes his copy once the phone has it.
+ElevenLabs keeps its own notice and switch.
 
 **What this is, and what it is not.** The card is a disclosure that you answer: it tells you where your pictures go
 before the first one leaves. It is not a wall against a hostile agent. An agent that may run commands in Mechanic
@@ -517,16 +525,14 @@ sh -c 'command -v nixi-companion >/dev/null && nixi-companion attention --from a
 sh -c 'command -v nixi-companion >/dev/null && nixi-companion attention --from agy --hook; echo "{}"'
 ```
 
-### Approve or deny from Nixi (Claude Code and Codex)
+### Approve or deny from Nixi (Codex)
 
-Claude Code and Codex can ask in Nixi's card instead of their terminal, and show a decorative terminal while they work.
+Codex can ask in Nixi's card instead of its terminal. While Claude Code or Codex works, Nixi shows a decorative terminal.
 Add these hooks (each starts `sh -c 'command -v nixi-companion >/dev/null || exit 0; exec nixi-companion …'`, so they do
 nothing when Nixi is not running):
 
 ```sh
 # ~/.claude/settings.json
-PermissionRequest                     … approve --from claude          (timeout 75)
-PostToolUse, PostToolUseFailure       … result --from claude           (timeout 5)
 UserPromptSubmit                      … attention --from claude --hook (timeout 5)
 # Codex: managed requirements.toml, or a trusted hooks.json (same timeouts)
 PermissionRequest                     … approve --from codex           (timeout 75)
@@ -538,7 +544,7 @@ UserPromptSubmit                      … attention --from codex --hook  (timeou
   work for Codex. Claude Code is left out: when two hooks disagree it takes whichever answers first, so it keeps
   asking in its own terminal.
 - **Click only.** A yes needs a real click on the card: Y, Enter and the voice never approve, and there is no "always".
-  No or Esc denies. Nixi's own send and herdr-write cards need the same click.
+  No or Esc denies. Nixi's own send and herdr-write cards need the same click. So does Send on a mail reply.
 - **Sends reach every herdr session.** By voice or typed, a send finds the agent in any running herdr session. After
   you click allow and the send succeeds, herdr switches to that agent's tab, and its window comes to the front when
   exactly one herdr window shows that session.
@@ -1024,7 +1030,7 @@ All subcommands handled by `bin/nixi-companion`:
 | `nixi-companion size up\|down\|reset` | change size by 10 percentage points or reset to 75%; bound to SUPER+CTRL+ALT+= → `up`, SUPER+CTRL+ALT+- → `down`, SUPER+CTRL+ALT+0 → `reset` in `nixos_config` (SUPER+ALT+-/= are Omarchy's window nudges) |
 | `nixi-companion text up\|down\|reset` | change the size of the card text by 10 percentage points or reset to 100% (Size is Nixi's own size; the window follows the cards). In the page, Ctrl+= / Ctrl+- / Ctrl+0 do the same while Nixi has the keyboard, with or without Shift. From anywhere: SUPER+CTRL+ALT+SHIFT+= / - / 0 (Hyprland binds in `nixos_config`) |
 | `nixi-companion attention` | receive a terminal agent alert (`--from claude\|codex\|agy --hook`) |
-| `nixi-companion approve` · `nixi-companion result` | agent hooks (`--from claude\|codex`): ask for a click and report the result; see "Approve or deny from Nixi" |
+| `nixi-companion approve` · `nixi-companion result` | agent hooks (`--from codex`): ask for a click and report the result; see "Approve or deny from Nixi" |
 | `nixi-companion doctor` | check the window, list your mics, record 3 seconds with a level meter and test the voice |
 | `nixi-companion diagnostics` | print a setup report to paste when asking for help |
 | `nixi-companion restart` | restart the background server and show him |
