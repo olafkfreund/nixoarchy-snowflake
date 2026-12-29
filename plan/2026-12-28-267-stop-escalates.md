@@ -435,7 +435,18 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
 
 ## Deviations
 
-None yet.
+- Step 3: a turn that finds Stop was already pressed when it registers does not try to send its prompt. The table of orders
+  missed one: Stop before the registration, with an older write hanging. That Stop has no record to follow up, so the
+  prompt would have waited for the write lock for ever. Test: `test_a_stop_before_the_turn_is_known_beats_a_hung_write`.
+- Step 2: the reader does not put its own end marker on the queue when `kill_group()` has put one. The plan called the
+  second one harmless; `test_grant_reader.py` checks that there is exactly one.
+- Step 3: Stop follows the process its turn remembers (`rec.p`), not a separate read of the live bridge. agy's diff review
+  showed an order where the two differ and the turn is never followed up.
+- Step 3: when the bridge is already dead and a program outside its group holds its output, Stop only ends the wait. It
+  signals nobody, because the group's number may belong to another program by then. Before, Stop did nothing there and the
+  turn hung.
+- Step 3: the kill itself runs after `p.wlock` and the record's lock are released, as before; only the look and the mark
+  are under them. A turn that ends in between is already marked killed, so the next prompt is refused.
 
 ## Evidence
 
@@ -450,6 +461,22 @@ Part A (direct mode). Steps 2 and 3 and the Nixi mode sentences of step 4 follow
 - O1: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok, 5 tests
 - Full run without the three slow character page tests: 155 of 156 files passed. `test_plugin_stage.py` compares the
   shared temp folder before and after, and another run was using it; with a temp folder of its own it passed.
+
+Part B (Nixi mode).
+
+- 2 red: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → test_stop_all_ends_a_turn_whose_output_is_held: the turn is still running
+- 2: 922d2a7
+- 3 red: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → 8 more cases fail: the bridge is alive after 5 s, Stop has not returned, a cancel reaches the next turn, a prompt is sent after Stop
+- 3: 29e6794
+- 3: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` cases of `Bridged`, twenty times → 320 of 320 passed
+- 4: 826fc95
+- O2: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok
+- O3: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok
+- O4: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok
+- O5: `python3 -B .github/ci/run_tests.py test_stop_escalates.py` → ok
+- O6: `python3 -B .github/ci/run_tests.py test_stop_escalates.py test_stop_all.py` → ok
+- `test_bridge.py` with the real bridge of nixi-nixarchy 0.12.0 and its fake agent → ok, 4 tests (CI skips it)
+- Full run without the three slow character page tests: 156 of 156 files passed.
 
 ## Review triage
 
@@ -476,3 +503,7 @@ revision. Checked in the CI shell (Python 3.14.8): `os.waitid` with `WNOWAIT` le
 - agy-diff r1 F1 `ended()` can look for the note before the timer's thread has published it => fixed (tests/test_stop_escalates.py)
 - agy-diff r1 F2 an unhandled exception in `run_claude()` skips `_collect()`, and a dropped `Popen` could then be collected without the mark => rejected: the pending timer holds the `Popen` itself, so it is not dropped before the timer has run; the missing `finally` is older than this change
 - agy-diff r1 F3 the note can appear when the process ended by itself just before three seconds => rejected: cosmetic, and no signal reaches another process
+- agy-diff r2: 3 findings
+- agy-diff r2 F1 [high] Stop reads the live bridge twice, so it can mark a new turn stopped and never follow it up => fixed (29e6794)
+- agy-diff r2 F2 a test starts the next turn before the old bridge is retired => fixed (29e6794)
+- agy-diff r2 F3 the test helper resets the turn without STOP_LOCK => fixed (29e6794)
