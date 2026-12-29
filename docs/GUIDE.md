@@ -50,9 +50,11 @@ config).
 **Interrupting.** Say **"stop"** (or "wait", "shh", "be quiet") while it talks. Say **"Hey Nixi, …"** mid-sentence to cut
 in with something new. Settings → Voice → "Interrupt him by voice".
 
-**Stopping a task.** Stop asks the running task to end. Without Nixi mode, a task that hasn't ended after three seconds
-is ended by force, with everything it started. A program that detached itself from Claude can survive that, and if it
-keeps Claude's output open, the task keeps waiting until that program ends or Nixi restarts.
+**Stopping a task.** Stop asks the running task to end. A task that hasn't ended after three seconds is ended by force,
+with everything it started. In Nixi mode the next question then starts a fresh conversation, and permissions you gave the
+old one end with it; a task that stops in time keeps both. A program that detached itself from the agent can survive.
+In two cases it also keeps the task waiting until that program ends or Nixi restarts: without Nixi mode when it holds the
+agent's output open, and in Nixi mode when the agent has stopped reading and it holds the agent's input open.
 
 **When your turn ends.** After a click or "Hey Nixi" he sends what you said once you pause. Three settings in
 Settings → Voice change how soon:

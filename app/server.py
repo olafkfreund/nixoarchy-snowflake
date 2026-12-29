@@ -8756,6 +8756,19 @@ class ForProc(dict):
     ok = None
 
 
+class Turn:
+    """One Nixi-mode turn, from before its prompt is sent until its last event is taken (#267): what Stop ends, and never a
+    later one. `written`: the bridge has its prompt. `stopping`: a Stop follows it up already."""
+
+    def __init__(self, p):
+        self.p, self.done, self.lock = p, threading.Event(), threading.Lock()
+        self.stopping = self.written = False
+
+    def finish(self):
+        with self.lock:                          # (kill_group looks and marks under it: a finished turn's bridge is never killed)
+            self.done.set()
+
+
 DESKTOP_AGENTS = ("ai-mirror", "omarchy")
 
 
@@ -8771,6 +8784,7 @@ class Bridge:
 
     def __init__(self):
         self.proc = None
+        self.turn = None                         # the running Turn; read and set under STOP_LOCK
         self.lock = threading.Lock()
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
         self.desktop_agents = None
@@ -8871,7 +8885,8 @@ class Bridge:
         except Exception as e:
             print(f"[bridge] the reader stopped ({type(e).__name__})", file=sys.stderr)
         finally:
-            for step in (lambda: (self._wake(p, None), p.q.put(None)), lambda: self._gone(p), lambda: self.close(only=p)):
+            end = lambda: getattr(p, "group_killed", False) or p.q.put(None)    # (kill_group has put it already)
+            for step in (lambda: self._wake(p, None), end, lambda: self._gone(p), lambda: self.close(only=p)):
                 try:
                     step()
                 except Exception as e:
@@ -9023,18 +9038,22 @@ class Bridge:
         t.join(timeout)
         return r[0] if r else None
 
-    def kill_group(self, p):
+    def kill_group(self, p, turn=None):
         """SIGKILL the bridge's whole process group once, then retire and reap it. SIGKILL only (the bridge already sent each
         launcher its one SIGINT), and no returncode guard: a pgid is not reused while any member lives, and a reaped leader
-        can leave a grandchild."""
-        with p.wlock:
+        can leave a grandchild. With `turn`, only while that turn runs. Returns whether this call did the kill."""
+        with p.wlock, turn.lock if turn else contextlib.nullcontext():
+            if turn and turn.done.is_set():
+                return False
             first, p.group_killed = not getattr(p, "group_killed", False), True
         if first:
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            p.q.put(None)                            # the turn ends now, also when a program outside the group holds the output (#267)
         self.close(only=p)                           # (returns once p is reaped)
+        return first
 
 
 BRIDGE = Bridge()
@@ -9090,6 +9109,7 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")                # (\n and \t st
 MARKER = re.compile(r"<<<\s*SESSION-OUTPUT|SESSION-OUTPUT\s*>>>")
 READ_CAP = 4096
 WATCH_LOCK = threading.Lock()
+STOP_LOCK = threading.Lock()                             # which turn a Stop means: ST.stopped and BRIDGE.turn change together (#267)
 SENDS = {}
 TURN = 0
 
@@ -9392,8 +9412,17 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         note += cur["note"] + "\n\n"
     msg = ForProc({"type": "prompt", "text": note + prompt, **({"images": images} if images else {})})
     msg.proc = p                                         # to the process that was checked, or to none
-    if held:                                             # the last check: inside the bridge's write lock, just before the write
-        msg.ok = lambda: consent_still(mark, p)
+    refused = []
+
+    def ok():                                            # the last check: inside the bridge's write lock, just before the write
+        if held and not consent_still(mark, p):
+            refused.append("consent")
+        elif ST.stopped or getattr(p, "group_killed", False) is True:
+            refused.append("stopped")
+        else:
+            rec.written = True
+        return rec.written
+    msg.ok = ok
     stale = []                                           # an idle line left over (a stopped turn's late done) must not end this turn
     while True:
         try:
@@ -9403,13 +9432,20 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     for o in stale:
         if o is None or o.get("type") == "fatal":        # (the bridge's end and its fatal still count)
             p.q.put(o)
-    sent = BRIDGE.send(msg)
-    if sent is None:
-        consent_refuse(emit, p)
-        return "done"
-    if not sent:
-        emit(t="error", text="the nixi bridge restarted — ask me to look again"
-             if BRIDGE.proc is not p else "Couldn't send the prompt to the nixi bridge.")
+    rec = Turn(p)
+    with STOP_LOCK:                                      # before the send: a prompt can wait for the write lock, and Stop ends that too
+        BRIDGE.turn, stopped = rec, ST.stopped
+    if stopped or not BRIDGE.send(msg):                  # (stopped already: that Stop had no turn to follow up, so don't wait for the lock)
+        rec.finish()
+        if "consent" in refused:
+            consent_refuse(emit, p)
+        elif ST.stopped:
+            emit(t="stopped")
+        elif refused:
+            emit(t="error", text="The nixi bridge was stopped. Ask again.")
+        else:
+            emit(t="error", text="the nixi bridge restarted — ask me to look again"
+                 if BRIDGE.proc is not p else "Couldn't send the prompt to the nixi bridge.")
         return "done"
     if look:
         BUS.pub(t="saw", kind="look", request_id=rid)
@@ -9422,6 +9458,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         mid = None
         while (o := p.q.get()) is not None:              # the reader's queue; None = the bridge's stdout ended (#253)
             ty = o.get("type")
+            if ty in ("done", "error", "fatal"):
+                rec.finish()                             # taken, not shown: a slow page must not make it look stuck
             if ty == "ack" and o.get("of") == "steer":
                 steer_id = o.get("id")
                 with STEER_LOCK:
@@ -9476,6 +9514,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
                 return "done"
             elif ty == "diagnostic":
                 print(f"[bridge] {o.get('text') or ''}", file=sys.stderr)
+        rec.finish()
         if ST.stopped:
             emit(t="stopped")
         else:
@@ -9483,6 +9522,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         BRIDGE.close(only=p)
         return "done"
     finally:
+        rec.finish()
         with STEER_LOCK:
             if ST.steer_turn is turn:
                 ST.steer_turn = None
@@ -13094,19 +13134,48 @@ def open_in_nixi(text=None):
     return "Over to Nixi."
 
 
+def _stop_bridge_turn(p, rec, deadline):
+    """Stop's follow-up in Nixi mode, off its thread: the cancel, and when the turn has not ended by the deadline, the kill.
+    `rec` None: no turn was running, so only the cancel."""
+    if rec and p.poll() is not None:             # the bridge is dead and a program outside its group holds its output: only
+        p.q.put(None)                            # the wait has to end, and its group's number may be someone else's by now
+        return
+    msg = ForProc({"type": "cancel"})
+    msg.proc = p
+
+    def ok():                                    # (inside the write lock) never into another turn
+        t = BRIDGE.turn
+        running = isinstance(t, Turn) and t.written and not t.done.is_set()
+        return running and t is rec if rec else not running
+    msg.ok = ok
+    BRIDGE.send_bounded(p, msg, max(0, deadline - time.monotonic()))
+    if rec and not rec.done.wait(max(0, deadline - time.monotonic())) and BRIDGE.kill_group(p, turn=rec):
+        BUS.pub(t="note", text="Stop had to end it by force. The conversation starts fresh.")
+
+
 def stop_proc(cancel=True):
     """The turn's Stop (/api/stop): ends the turn, never a grant. cancel=False (stop_all) sets ST.stopped and sends no bridge cancel."""
     APPROVALS.cancel_all()
     cam = ST.cam_proc
     if ST.cam_turn or (cam and cam.poll() is None):  # Stop in a camera turn before the agent has it: no picture, no agent (#187)
-        ST.stopped = True
+        with STOP_LOCK:
+            ST.stopped = True
         if cam and cam.poll() is None:
             cam.kill()
     if BRIDGED:
-        if BRIDGE.alive():
+        with STOP_LOCK:
+            rec = BRIDGE.turn
+            if not isinstance(rec, Turn) or rec.done.is_set():
+                rec = None
+            if not rec and not BRIDGE.alive():
+                return
             ST.stopped = True
-            if cancel:
-                BRIDGE.send({"type": "cancel"})
+            p = rec.p if rec else BRIDGE.proc            # the turn's own process, whatever is live by now
+            follow = cancel and p and not (rec and rec.stopping)
+            if follow and rec:
+                rec.stopping = True
+        if follow:
+            threading.Thread(target=_stop_bridge_turn, args=(p, rec, time.monotonic() + STOP_ACK_TIMEOUT), daemon=True).start()
         return
     p = ST.proc
     if p and p.reap.acquire(blocking=False):     # (taken: it is being collected or killed right now)
@@ -15179,7 +15248,8 @@ class Handler(BaseHTTPRequestHandler):
                 TURN += 1
                 turn = TURN
                 ST.active_turn = turn
-                ST.stopped = False
+                with STOP_LOCK:
+                    ST.stopped, BRIDGE.turn = False, None
                 watch = SENDS.pop(said, None)
                 ST.send_watch = ({**watch, "turn": turn, "id": None, "armed": False}
                                  if watch and time.monotonic() - watch["at"] <= 900 else None)
