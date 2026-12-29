@@ -338,6 +338,9 @@ Before each commit run `git status`; never `git add -A`. Run `graphify update .`
 - Step 2: the notice is also hidden while Nixi peeks from the screen edge, as the guide offer is, and it lies under the
   approval cards and menus, so it never covers their buttons.
 
+- Step 2: `tests/character_fit.mjs` (not in `files:`) hides the notice in its pixel comparison with main. That test loads the
+  page more than once, which locks the key, so the notice was in the picture. GitHub's `fit-slow` job found it.
+
 ## Evidence
 
 - 1 red: `python3 -B .github/ci/run_tests.py test_click_lock.py` → 404 for /api/restart, no click_locked event, no refusal event
