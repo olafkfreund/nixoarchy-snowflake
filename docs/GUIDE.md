@@ -50,6 +50,10 @@ config).
 **Interrupting.** Say **"stop"** (or "wait", "shh", "be quiet") while it talks. Say **"Hey Nixi, …"** mid-sentence to cut
 in with something new. Settings → Voice → "Interrupt him by voice".
 
+**Stopping a task.** Stop asks the running task to end. Without Nixi mode, a task that hasn't ended after three seconds
+is ended by force, with everything it started. A program that detached itself from Claude can survive that, and if it
+keeps Claude's output open, the task keeps waiting until that program ends or Nixi restarts.
+
 **When your turn ends.** After a click or "Hey Nixi" he sends what you said once you pause. Three settings in
 Settings → Voice change how soon:
 

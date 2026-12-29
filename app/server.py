@@ -8578,6 +8578,32 @@ def auto_compact():
         ST.lock.release()
 
 
+def _collect(proc):
+    """Wait for Claude's process, and be the only place that collects it. Until then its pid and group id can't be given to
+    another program, so whoever holds `reap` and sees `collected` false may signal the group (#267)."""
+    try:
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+    except ChildProcessError:
+        pass                                     # (not our child: a stand-in in a test)
+    with proc.reap:
+        proc.wait()
+        proc.collected = True
+        if proc.stop_timer:
+            proc.stop_timer.cancel()
+
+
+def _force_stop(proc):
+    """Three seconds after Stop: end the group of a turn that didn't listen. On the timer's own thread, so it may wait for `reap`."""
+    with proc.reap:
+        if proc.collected:
+            return
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+    BUS.pub(t="note", text="Stop had to end it by force.")
+
+
 def run_claude(prompt, emit, partial):
     binary = claude_bin()
     if not binary:
@@ -8593,6 +8619,7 @@ def run_claude(prompt, emit, partial):
     proc = subprocess.Popen(build_cmd(binary, partial, folder), cwd=folder, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                             encoding="utf-8", errors="replace", **spawn_kw())
+    proc.reap, proc.collected, proc.stop_timer = threading.Lock(), False, None    # (before Stop can see it)
     ST.proc = proc
     err = []
     t_err = threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True)
@@ -8611,7 +8638,7 @@ def run_claude(prompt, emit, partial):
             os.killpg(proc.pid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             pass
-        proc.wait()
+        _collect(proc)
         ST.proc = None
         consent_refuse(emit)
         return "done"
@@ -8676,7 +8703,7 @@ def run_claude(prompt, emit, partial):
                 emit(t="denied", tools=sorted({d.get("tool_name", "?") for d in denied}))
             emit(t="result", text=o.get("result") or "", is_error=bool(o.get("is_error")),
                  cost=o.get("total_cost_usd"), turns=o.get("num_turns"))
-    proc.wait()
+    _collect(proc)
     t_err.join(timeout=2)
     ST.proc = None
     if got_result:
@@ -9017,7 +9044,7 @@ BRIDGE_EVENTS = {                                        # bridge event type -> 
     "desk_state": SIGNIN.on_desk}
 BRIDGE_GONE = [GRANTS.gone, SIGNIN.gone]                 # fn(p), once per bridge process when it is gone
 ACK_TIMEOUT = 10                                         # seconds Bridge.ask_ack waits (a queue timeout: tests patch this)
-STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack
+STOP_ACK_TIMEOUT = 3                                     # seconds stop_all waits for the bridge's stop ack, and Stop for the turn to end
 STOP_HOOKS = [SIGNIN.stop]                               # fn(), called by stop_all with the cards, each on its own (#195 adds its own)
 PARTS_REQUIRED = {"desk": lambda p: p.caps.get("signin") is True}   # stop part name -> fn(p): when true, that part fails unless exactly True (#195: desk, fail closed)
 STEER_LOCK = threading.Lock()
@@ -13082,12 +13109,20 @@ def stop_proc(cancel=True):
                 BRIDGE.send({"type": "cancel"})
         return
     p = ST.proc
-    if p and p.poll() is None:
-        ST.stopped = True
+    if p and p.reap.acquire(blocking=False):     # (taken: it is being collected or killed right now)
         try:
-            os.killpg(p.pid, signal.SIGTERM)
+            if p.collected:
+                return
+            ST.stopped = True
+            if not p.stop_timer:
+                p.stop_timer = threading.Timer(STOP_ACK_TIMEOUT, _force_stop, [p])
+                p.stop_timer.daemon = True
+                p.stop_timer.start()
+            os.killpg(p.pid, signal.SIGTERM)     # the group, also when Claude itself is gone and a child holds the output
         except ProcessLookupError:
             pass
+        finally:
+            p.reap.release()
 
 
 STOP_KNOWN = ("grants", "calls", "browser", "turn")
