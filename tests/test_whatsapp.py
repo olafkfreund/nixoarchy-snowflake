@@ -889,8 +889,8 @@ class WhatsAppServer(unittest.TestCase):
             Path(cmd[-1]).write_bytes(b"image")
             self.s.STAGES.put({"v": 1, "kind": "wa_thread", "card": "raced", "jid": "1@s.whatsapp.net", "messages": []})
             return subprocess.CompletedProcess(cmd, 0, b"", b"")
-        with mock.patch.object(self.s, "SHOTS", self.tmp), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
-             mock.patch.object(self.s.shutil, "which", side_effect=lambda x: "/bin/" + x if x == "grim" else None), \
+        with mock.patch.object(self.s, "SHOTS", self.tmp), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1", "HYPRLAND_INSTANCE_SIGNATURE": ""}), \
+             mock.patch.object(self.s.Desk, "instance", return_value=None), mock.patch.object(self.s.shutil, "which", side_effect=lambda x: "/bin/" + x if x == "grim" else None), \
              mock.patch.object(self.s, "_run", side_effect=shot):
             with self.assertRaisesRegex(RuntimeError, "phone messages"):
                 self.s.capture("screen")

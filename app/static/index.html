@@ -1247,7 +1247,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <label class="tg"><input type="checkbox" id="agentClaudeSw" data-agent="claude"><span class="sw"></span><span class="l">Claude</span></label>
         <label class="tg"><input type="checkbox" id="agentCodexSw" data-agent="codex"><span class="sw"></span><span class="l">Codex</span></label>
         <label class="tg"><input type="checkbox" id="agentAgySw" data-agent="agy"><span class="sw"></span><span class="l">agy</span></label>
-        <label class="tg"><input type="checkbox" id="agentApproveSw"><span class="sw"></span><span class="l">Approve other agents' commands here (click only)<small>Claude Code and Codex ask in Nixi's card; only a click on yes runs it. agy can't be approved here.</small></span></label>
+        <label class="tg"><input type="checkbox" id="agentApproveSw"><span class="sw"></span><span class="l">Approve other agents' commands here (click only)<small>Codex asks in Nixi's card; only a click on yes runs it. Claude Code and agy keep asking in their own terminal.</small></span></label>
         <div id="agentList"></div>
       </div>
       <div class="row tgs">
@@ -4951,7 +4951,7 @@ async function shoot(kind,quiet){
       consentSettleGated(tok);
       if(!r.ok) throw new Error(j.error||'capture failed');
       atts=atts.filter(a=>!(a.kind===j.kind)); atts.push(j); renderAtts();
-      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:'got it — I can see your screen'); }
+      if(!quiet){ poke('looking',1600); tick(kind==='clipboard'?`got your ${j.label}`:j.note?`got it — ${j.note}`:'got it — I can see your screen'); }
       return j;
     }
   }catch(e){ if(hideMe) native('peek:show'); if(e.message!=='cancelled') tick(e.message,true); return null; }

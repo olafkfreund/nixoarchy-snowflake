@@ -107,6 +107,7 @@
     "phone.nothing": "There's nothing to send.",
     "phone.too_long": "That's too long to send.",
     "phone.failed": "I couldn't do that.",
+    "phone.refused": "I didn't send it: {why}.",
     "phone.opened": "Opened {app} on your phone.",
     "phone.done": "Done.",
     "phone.screen_ready": "Here's your phone screen.",

@@ -184,7 +184,7 @@ None yet.
 - O2: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
 - O3: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
 - O4: `python3 -B .github/ci/run_tests.py test_mail_fit.py` → ok
-- Full run without the three slow character page tests: 173 of 174 files passed. `test_mirror_fit.py` failed once
+- Full run without the three slow character page tests: 154 of 155 files passed. `test_mirror_fit.py` failed once
   (a timing check, load average about 100) and then passed 3 of 3.
 
 ## Review triage

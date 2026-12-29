@@ -680,13 +680,13 @@ class _GateBase(_ApiBase, cam._CamBase):
         self.assertFalse(th.is_alive(), "still waiting")
         return out["got"]
 
-    def shoot(self, kind="screen", token=None):
+    def shoot(self, kind="screen", token=None, **body):
         s = self.server
         h = object.__new__(s.Handler)
         h.path = "/api/capture"
         h.headers = {"X-Nixi-Token": s.TOKEN if token is None else token}
         h._host_ok = lambda: True
-        h._body = lambda: json.dumps({"kind": kind}).encode()
+        h._body = lambda: json.dumps({"kind": kind, **body}).encode()
         h._json = mock.Mock()
         h.do_POST()
         h._json.assert_called_once()
@@ -695,7 +695,7 @@ class _GateBase(_ApiBase, cam._CamBase):
 
     def fake_capture(self, hold=None):
         """`capture` replaced: writes a picture into the screenshot folder and returns it."""
-        def shot(kind):
+        def shot(kind, **_):
             if hold:
                 hold()
             out = self.shots / f"nixi-fake-{len(list(self.shots.iterdir()))}.png"
@@ -712,9 +712,10 @@ class _GateBase(_ApiBase, cam._CamBase):
         tool.chmod(0o755)
         self.gdir = Path(tempfile.mkdtemp(prefix="grim-", dir=self.dir))
         patch = mock.patch.dict(os.environ, {"PATH": str(self.bin), "WAYLAND_DISPLAY": "wayland-test",
-                                             "NIXI_TEST_GRIM_DIR": str(self.gdir), **env})
-        patch.start()
-        self.addCleanup(patch.stop)
+                                             "HYPRLAND_INSTANCE_SIGNATURE": "", "NIXI_TEST_GRIM_DIR": str(self.gdir), **env})
+        for patch in (patch, mock.patch.object(self.server.Desk, "instance", return_value=None)):    # (not Hyprland: #265)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def picture(self):
         f = self.dir / "attached.png"
@@ -833,6 +834,17 @@ class CaptureGateTest(_GateBase):
         got, code = self.shoot("screen", s.TOOL_TOKEN)
         self.assertEqual((code, got["kind"]), (200, "screen"))
         self.pub.assert_any_call(t="saw", kind="screen")
+
+    def test_the_tool_token_cannot_ask_as_you(self):
+        s, cap = self.server, self.fake_capture()
+        self.accept()
+        h = lambda tok, by: self.shoot("screen", tok, by=by)
+        h(s.TOOL_TOKEN, "user")
+        cap.assert_called_with("screen", by="claude")
+        h(s.TOKEN, "claude")
+        cap.assert_called_with("screen", by="claude")
+        h(s.TOKEN, "user")
+        cap.assert_called_with("screen", by="user")
 
     def test_a_capture_error_is_still_the_answer_when_nothing_was_taken_back(self):
         self.accept()

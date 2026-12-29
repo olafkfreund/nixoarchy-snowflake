@@ -166,7 +166,7 @@ Most features have a setting, and the defaults are in the [settings](#settings) 
 ### Agents and terminals
 
 - **Agent alerts.** Claude Code, Codex and agy can tell him when they need you or when they finish, through `nixi-companion attention`. The guide has the hook setup for each.
-- **Approve or deny from Nixi.** Claude Code and Codex can ask in Nixi's card instead of in the terminal.
+- **Approve or deny from Nixi.** Codex can ask in Nixi's card instead of in its terminal. Claude Code and agy keep asking in their own.
 - **Workflow controls.** Type `/` in the type box, or run `nixi-companion actions` (the same picker as the Nixi Actions launcher entry), to pick an action with the arrow keys.
 - **MeetingAI handoff.** Optional. It needs the local MeetingAI CLI, and it adds a calendar cue in Settings.
 
