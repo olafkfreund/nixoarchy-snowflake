@@ -18,7 +18,8 @@ class ShowcaseTest(unittest.TestCase):
         tour = coverage.TOUR.read_text()
         self.assertEqual(coverage.without_example(coverage.ROOT, tour), [])
         for line, item in (("Operating the phone's screen", "phrase:phone_home"), ("The agent's own desktop.", "desk:show"),
-                           ("**Locking:**", "quick: ")):
+                           ("**Locking:**", "quick: "),
+                           ("**A note for one app", "page:APP_ADD")):
             cut = "\n".join(l for l in tour.splitlines() if line not in l)
             self.assertNotEqual(cut, tour)
             self.assertTrue(any(m.startswith(item) for m in coverage.without_example(coverage.ROOT, cut)), item)

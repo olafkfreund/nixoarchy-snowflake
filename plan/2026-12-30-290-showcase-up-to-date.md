@@ -131,3 +131,5 @@ your screen's edge) does the work. Windows and Linux, 100% local voice.", homepa
 - codex-diff r1 F12 The agent asks for a sign-in; the site may be unknown => fixed (docs/GUIDE.md)
 - codex-diff r1 F13 `VOICE_NO` belongs to agent approvals => fixed (docs/media/promo/inventory.md)
 - codex-diff r1 F14 When Restart Nixi is not shown => fixed (docs/SHOWCASE.md)
+- codex-github r1: 1 finding
+- codex-github r1 F1 the example check skips the phrases the page itself understands => fixed (docs/media/coverage.py)

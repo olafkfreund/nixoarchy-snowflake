@@ -972,7 +972,7 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `peers_on` | `false` | Let plugins show your other machines' status (the **Other machines** switch in the Plugins tab) |
 | `phone_on` | `false` | Your phone on Nixi: calls, messages and notifications (Settings → **Phone**, see [Your phone](#your-phone)) |
 | `phone_screen_on` | `false` | Operate the phone's screen through Omarchy Phone (see [Operate the phone's screen](#operate-the-phones-screen)) |
-| `mail_on` | `false` | Show your mail on a board and answer it, in Nixi mode (Settings → **Mail**) |
+| `mail_on` | `false` | Show your mail on a board and answer it, in Nixi mode (Settings → Look → **Mail**) |
 | `agent_approvals` | `false` | Approve other agents' commands in Nixi, click only (see [Approve or deny](#approve-or-deny-from-nixi-codex)) |
 | `whatsapp_on` | `false` | WhatsApp on Nixi. Needs the nixi module option first (see [WhatsApp](#whatsapp)) |
 | `notify_done` | `true` | A desktop notification when a long task finishes while he is hidden |

@@ -151,6 +151,10 @@ def without_example(root, tour):
                 missing.append(f"quick: {p}")
         except re.error:                                # (a pattern split over several strings)
             pass
+    page = (root / "app/static/index.html").read_text()
+    for name, lit, cam in re.findall(r"^const ([A-Z_]+)\s*=\s*(?:/(.+?)/[gimu]*(?=[;,])|(?:CAM_SAY|new RegExp\(CAM_START)\('([^']+)')", page, re.M):
+        if name != "FACE_TAG" and not any(re.search(lit or f"(?:{cam})", s, re.I) for s in said):   # (a face tag is the model's, not something you say)
+            missing.append(f"page:{name}")
     desk = re.findall(r'"([^"]+)": \{"(?:desk|signin)": "(\w+)"\}', quick)
     missing += [f"desk:{does}" for does in sorted({d for _, d in desk}) if not any(p in said for p, d in desk if d == does)]
     return missing
