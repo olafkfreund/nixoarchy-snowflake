@@ -103,7 +103,7 @@ def write_inventory(sha):
             if re.search(k, p): return h
         return "Other quick commands"
     PAGE = {"LOOK_RE": "Camera and screen look", "PEEK_RE": "Camera and screen look", "SCREEN_RE": "Camera and screen look", "WHOLE_RE": "Camera and screen look",
-            "LIVE_ON": "Camera and screen look", "LIVE_OFF": "Camera and screen look", "CLIP_RE": "Camera and screen look", "CONSENT_VOICE_YES": "Privacy and consent", "VOICE_NO": "Privacy and consent",
+            "LIVE_ON": "Camera and screen look", "LIVE_OFF": "Camera and screen look", "CLIP_RE": "Camera and screen look", "CONSENT_VOICE_YES": "Privacy and consent", "VOICE_NO": "Agents and terminals",
             "MEM_ADD": "Memory", "APP_ADD": "Memory", "MEM_DEL": "Memory", "CTX_TIDY": "Memory", "MEM_SHOW": "Memory", "PROJ_ADD": "Screens, apps and projects", "NICE": "Little things",
             "STOP_ONLY": "Stopping and steering", "LOOK_CAM": "Camera and screen look", "LOOK_CAM_START": "Camera and screen look", "LOOK_THIS": "Camera and screen look", "CAMLIVE_ON": "Camera and screen look", "CAMLIVE_OFF": "Camera and screen look", "FACE_TAG": "Moods and face tags"}
     rows = []
@@ -137,6 +137,25 @@ def write_inventory(sha):
     return len(rows)
 
 
+def without_example(root, tour):
+    """Phrases the code knows and the tour shows no example of: a heading alone is not enough (#290)."""
+    tour = tour.replace("\u2019", "'")
+    said = [q.strip(" ?.!,").lower() for q in re.findall(r'"([^"\n]+)"', tour)]
+    phrases = json.loads((root / "app/lang/en.json").read_text())["phrases"]
+    missing = [f"phrase:{k}" for k, v in phrases.items()
+               if not any(re.search(re.sub(r"\\\{\w+\\\}", r"[\\w' -]+", re.escape(p.lower())), tour.lower()) for p in v)]
+    quick = (root / "app/quick.py").read_text()
+    for _, p in re.findall(r"""re\.(?:match|fullmatch|search)\(\s*r?(["'])(.+?)\1""", quick[quick.index("def handle(text"):]):
+        try:
+            if not any(re.search(p, s) for s in said):
+                missing.append(f"quick: {p}")
+        except re.error:                                # (a pattern split over several strings)
+            pass
+    desk = re.findall(r'"([^"]+)": \{"(?:desk|signin)": "(\w+)"\}', quick)
+    missing += [f"desk:{does}" for does in sorted({d for _, d in desk}) if not any(p in said for p, d in desk if d == does)]
+    return missing
+
+
 def check(root=ROOT, inventory_only=False):
     problems = []
     inv = (root / "docs/media/promo/inventory.md")
@@ -156,6 +175,8 @@ def check(root=ROOT, inventory_only=False):
         chars = [i.split(":", 1)[1] for i in src if i.startswith("char:")]
         problems += [f"tour has no picture char-{c}.png" for c in chars if f"char-{c}.png" not in pics]
         problems += [f"picture file missing: {p}" for p in sorted(pics) if not (root / "docs/media" / p).exists()]
+        problems += [f"tour has no example of {i}" for i in without_example(root, tour)]
+        problems += [f"tour does not name {i}" for i in src if i.startswith(("setting:", "plugin:")) and i.split(":", 1)[1] not in tour]
         problems += [f"tour lacks ai-mirror detail: {w}" for w in AI_MIRROR if w not in tour]
         if "docs/SHOWCASE.md" not in (root / "README.md").read_text():
             problems.append("README does not link docs/SHOWCASE.md")

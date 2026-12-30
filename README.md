@@ -296,8 +296,8 @@ In Nixi mode, **Desktop agent** in settings has a switch per installed desktop a
 - [Operate the phone's screen](docs/GUIDE.md#operate-the-phones-screen): "open Spotify on my phone", "what's on my phone screen", home, back and scroll, through Omarchy Phone; agents ask first.
 - [Place calls](docs/GUIDE.md#place-calls): "call Anna" or a number, then click **Call** on the confirmation card.
 - [Notes for one app](docs/GUIDE.md#notes-for-one-app): "in GIMP, remember I export with Ctrl+Shift+E". He keeps it for that app only.
-- [What he won't remember](docs/GUIDE.md#what-he-wont-remember): passwords, PINs, card numbers and keys are refused.
-- [The agent's own desktop](docs/GUIDE.md#the-agents-own-desktop): a click lets the agent work there, one Stop ends it, and a card asks you when a site needs you to sign in.
+- [What he won't remember](docs/GUIDE.md#what-he-wont-remember): passwords, PINs, card numbers and keys that he recognises are refused. He misses some, so do not count on it.
+- [The agent's own desktop](docs/GUIDE.md#the-agents-own-desktop): with a nixi bridge that supports it, a click lets the agent work there, Super+Shift+Esc takes it back, and a card asks you when it needs you to sign in.
 - [WhatsApp](docs/GUIDE.md#whatsapp): read, answer and send files on WhatsApp as a linked device, every send by your click.
 - Tips, and what is off in nixi mode: [Getting started](docs/GETTING-STARTED.md#handy-to-know).
 

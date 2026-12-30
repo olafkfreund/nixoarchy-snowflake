@@ -101,7 +101,8 @@ your screen's edge) does the work. Windows and Linux, 100% local voice.", homepa
 ## Deviations
 
 - Step 1: `--write` also crashed, on `phone_device_generic`, which is a table and not a list. Fixed in the same line.
-- Step 1: `VOICE_NO` is mapped to "Privacy and consent", next to `CONSENT_VOICE_YES`, not to "Agents and terminals".
+- Step 1, after the review: the check also wants an example in the text for every phrase, and every setting and plugin by name.
+- Steps 2 and 3, after the review: three settings were missing from both tables (`phone_screen_on`, `mail_on`, `agent_approvals`).
 
 ## Evidence
 
@@ -109,5 +110,24 @@ your screen's edge) does the work. Windows and Linux, 100% local voice.", homepa
 - 1: `python3 -B .github/ci/run_tests.py test_showcase.py` → 1/1 files passed, 251 items
 - 2: `python3 docs/media/coverage.py` → total=251, no FAIL line
 - 3: `python3 -B .github/ci/run_tests.py test_docs_names.py test_showcase.py` → 2/2 files passed
+- O1: `python3 -B .github/ci/run_tests.py test_showcase.py` → 1/1 files passed; without the phone's screen in the tour it fails
+- O2: docs/SHOWCASE.md
+- O3: `python3 -B .github/ci/run_tests.py test_docs_names.py` → 1/1 files passed
 
 ## Review triage
+
+- codex-diff r1: 14 findings
+- codex-diff r1 F1 [blocker] The check passes when a feature's text is removed => fixed (docs/media/coverage.py)
+- codex-diff r1 F2 [blocker] The sign-in privacy promise is too strong => fixed (docs/GUIDE.md)
+- codex-diff r1 F3 [blocker] The README says secrets are always refused => fixed (README.md)
+- codex-diff r1 F4 [blocker] "Stop" does not take desktop access back; Super+Shift+Esc does => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F5 The check misses the desktop phrases and some settings => fixed (docs/media/coverage.py), except new alternatives of a known phrase: the tour shows examples, not every wording
+- codex-diff r1 F6 When words go to the running task => fixed (docs/GUIDE.md)
+- codex-diff r1 F7 Some Mechanic cards need a click => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F8 Which mail replies have a Send card => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F9 The phone's screen works without Flux => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F10 An unknown device name asks nothing => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F11 The session check, and the two kinds of screenshot => fixed (docs/SHOWCASE.md)
+- codex-diff r1 F12 The agent asks for a sign-in; the site may be unknown => fixed (docs/GUIDE.md)
+- codex-diff r1 F13 `VOICE_NO` belongs to agent approvals => fixed (docs/media/promo/inventory.md)
+- codex-diff r1 F14 When Restart Nixi is not shown => fixed (docs/SHOWCASE.md)

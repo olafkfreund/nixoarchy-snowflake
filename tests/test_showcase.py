@@ -14,6 +14,15 @@ class ShowcaseTest(unittest.TestCase):
         self.assertGreater(len(src), 200)
         self.assertEqual(problems, [], "\nupdate docs/SHOWCASE.md, then: python3 docs/media/coverage.py --write <main sha>")
 
+    def test_a_missing_example_is_noticed(self):
+        tour = coverage.TOUR.read_text()
+        self.assertEqual(coverage.without_example(coverage.ROOT, tour), [])
+        for line, item in (("Operating the phone's screen", "phrase:phone_home"), ("The agent's own desktop.", "desk:show"),
+                           ("**Locking:**", "quick: ")):
+            cut = "\n".join(l for l in tour.splitlines() if line not in l)
+            self.assertNotEqual(cut, tour)
+            self.assertTrue(any(m.startswith(item) for m in coverage.without_example(coverage.ROOT, cut)), item)
+
     def test_a_missing_row_is_noticed(self):
         coverage._self_test()
 
