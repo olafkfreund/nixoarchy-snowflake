@@ -267,6 +267,9 @@ Terminal turns it off.
 A spoken yes must be the whole answer: "yes" or "yes please" approves, "she said yes, I think" doesn't. "Always" is a button.
 No answer within 10 minutes counts as "no".
 
+**Adding to a running task.** What you say while he works goes to the running task, if the agent's bridge supports it: "use the staging
+server instead". A bare "stop", "cancel", "never mind" or "forget it" stops the task.
+
 **Long answers.** When an answer is long or has code, a **↗ full answer** button appears under it, with a copy button on
 every code block.
 
@@ -1028,6 +1031,18 @@ once a conversation has started (after your first message), because the bridge r
 - **When:** switching a desktop agent on applies to your next conversation (a running one keeps its tools); switching Omarchy off takes effect as soon as it is saved (while Nixi is answering, the save is refused: switch it off again when the reply ends).
 - **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.
 - **While a reply is running:** the switch says "still working on the last one".
+
+### The agent's own desktop
+
+With a nixi bridge that supports it, the agent can work on a desktop of its own and leave yours alone.
+
+- **Asking first.** A card asks "Let the agent use its own desktop?" or "Let the agent control your screen?", and says how long it
+  lasts: until the task ends, or for this conversation. Only a click allows it. Stop (Super+Shift+Esc) ends it at once.
+- **Looking at it.** Say "show me what you're doing" or "show me the agent desktop"; "hide the agent desktop" puts it away. The
+  right-click menu has the same switch. He does not show it in a meeting or a call, during do not disturb, on a locked screen or while
+  something is full screen.
+- **Signing in.** When a site needs you to log in, a card names the app and the site. Click **Show me**, sign in on the agent's
+  desktop, then click **Done** or say "I'm done". **Not now** refuses. Nixi does not see your password or codes.
 
 ## Commands
 

@@ -108,4 +108,6 @@ your screen's edge) does the work. Windows and Linux, 100% local voice.", homepa
 - 1 red: `python3 -B .github/ci/run_tests.py test_showcase.py` → 0/1 files passed, 2 errors (the check could not find `handle`)
 - 1: `python3 -B .github/ci/run_tests.py test_showcase.py` → 1/1 files passed, 251 items
 - 2: `python3 docs/media/coverage.py` → total=251, no FAIL line
+- 3: `python3 -B .github/ci/run_tests.py test_docs_names.py test_showcase.py` → 2/2 files passed
+
 ## Review triage
