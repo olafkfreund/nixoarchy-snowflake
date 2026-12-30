@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 280
 author: olafkfreund
 ---
@@ -46,8 +46,9 @@ If the wake word is off, the microphone is closed during a silent task, so nobod
 
 ## Open questions
 
-1. **May the microphone be open during a task when the wake word is off?** Proposed: yes, only while an agent has control and
-   "Interrupt him by voice" is on (it is on by default). What he hears then is checked on this computer for these words and
-   dropped. If no: with the wake word off, voice cannot stop a silent task.
-2. **What does "thanks" do while he is talking?** Proposed: as today, it ends what he is saying. It never touches a task.
-3. **How long does a pause last?** Proposed: two minutes. Then the rest is only on screen. A new question ends the pause too.
+None left. Answered with the approval on 2026-12-30:
+
+1. The microphone may be open during a task when the wake word is off, only while an agent has control and "Interrupt him by
+   voice" is on. What he hears then is checked on this computer for these words and dropped.
+2. "Thanks" still ends what he is saying. It never touches a task.
+3. A pause lasts two minutes at most. Then the rest is only on screen. A new question ends the pause too.
