@@ -166,7 +166,9 @@ Most features have a setting, and the defaults are in the [settings](#settings) 
 ### Agents and terminals
 
 - **Agent alerts.** Claude Code, Codex and agy can tell him when they need you or when they finish, through `nixi-companion attention`. The guide has the hook setup for each.
-- **Approve or deny from Nixi.** Codex can ask in Nixi's card instead of in its terminal. Claude Code and agy keep asking in their own.
+- **Approve or deny from Nixi.** Codex can ask in Nixi's card instead of in its terminal. A yes there is always a click on the card: keys and your voice never approve. It is off until you turn it on in Settings → Agents. Claude Code and agy keep asking in their own terminals.
+- **Approving his own agent's steps.** In Mechanic mode, unless you told nixi not to ask, a card asks before a risky step. Say "yes" or "no", click, or press Y or N. Cards that send something, such as text to another session, need a click. A spoken yes must be the whole answer: "yes" or "yes please" approves, "she said yes, I think" does not. "Always" is a button only.
+- **When clicks are off.** After his page reloads, or when a second program asks for his click key, everything that needs a click stays off until he restarts. A notice says so and has a **Restart Nixi** button. It asks first if a task is running, because the restart ends it. The notice is hidden in the notch, hover and calm modes. The guide says [when to restart him from a terminal](GUIDE.md#approve-or-deny-from-nixi-codex) instead.
 - **Workflow controls.** Type `/` in the type box, or run `nixi-companion actions` (the same picker as the Nixi Actions launcher entry), to pick an action with the arrow keys.
 - **MeetingAI handoff.** Optional. It needs the local MeetingAI CLI, and it adds a calendar cue in Settings.
 
@@ -174,6 +176,7 @@ Most features have a setting, and the defaults are in the [settings](#settings) 
 
 - **Taking over notifications.** `notifications_takeover` shows desktop notifications through him instead of the shell's popups. Click a message, or his bubble for it, to open it.
 - **Details and sound.** `notify_details` shows the sender and body; when off, only the kind and app show. `notify_sound` plays a short sound.
+- **Answering mail.** In Nixi mode, with Mail and answer boards on, he shows your mail on a board. A reply you write there is sent only when you click **Send**.
 - **Reading aloud.** `notify_speak` lists the kinds he reads out loud (default `["meeting"]`). `notify_speak_subject` adds the mail subject.
 - **Long tasks.** `notify_done` shows a notification when a long task finishes while he is hidden. `popup_done` pops him back up instead.
 - **Quiet.** He goes quiet in meetings and calls. See [Quiet rules](#quiet-rules).
@@ -257,7 +260,8 @@ After you stop talking, he waits before he sends what you said.
 - **Pausing him.** Say "wait", "hold on" or "hang on" while he talks. Then "go on", "carry on", "keep going" or "continue" within two minutes, and he goes on with his answer.
 - **Stopping an agent by voice.** While an agent controls your desktop, "stop" or "wait" alone ends its task and gives you the desktop back, also when he is silent. "Thanks" only ends his speech. The Stop button and Super+Shift+Esc are the sure ways.
 - **Cancelling.** Click him, or tap Space, while he works or talks. That cancels the agent's turn. From any window, Super+Shift+Esc stops everything (see [Keys](#keys)).
-- **Steering.** While he is working, anything you say goes to the running agent as a steer, not as a new request, if the bridge supports steering. A bare "stop", "cancel", "never mind" or "forget it" stops the turn. If the agent never answers a steer, he says so rather than guessing.
+- **A task that will not stop.** A task that has not ended three seconds after you stop it is ended by force, with everything it started. In Nixi mode, your next question then starts a fresh conversation. A program that has detached itself from the agent can survive.
+- **Steering.** In Nixi mode, if the agent supports it, what you say while he is working goes to the running task and is not a new request. Things he does himself, such as "volume up", still work as usual. A bare "stop", "cancel", "never mind" or "forget it" stops the turn. If the agent never answers a steer, he says so rather than guessing.
 
 ### Quiet rules
 
@@ -309,6 +313,8 @@ Phone is off until you turn it on in Settings → Phone (`phone_on`) and pair a 
 - **Replying:** "reply to Sam, see you at six" and "text Sam running late". Say "text message" or "sms" to send it as an SMS.
 - **Answering a notification:** "answer Sam on my phone: sounds good".
 - **A note to the phone:** "tell my phone the build is ready" and "send my phone a note: call back".
+- **Operating the phone's screen:** "open Spotify on my phone", "what's on my phone screen", "go home on my phone", "go back on my phone", "scroll down on my phone", "scroll up on my phone", "is my phone locked?" and "what's open on my phone?" This has its own switch in Settings → Phone. It needs an Android device set up with Omarchy Phone, and works without Flux. By voice he only looks and moves around: he never types, taps or opens a link. A phone locked with a PIN stays locked.
+- **Several phones and tablets:** "open Spotify on the Pixel". Say the model, or a name you gave the device in Settings → Phone. With several devices and no name, he lists them and asks which one. A name he does not know is not a phone command, and goes on as an ordinary request.
 - **A note when the work is done:** "tell my phone when this is done" and "ping my phone when you're done". He sends one note when the current turn ends.
 - **Calling:** "call Sam", "ring up Sam" and "dial 555 0100" place a call through the phone, when the phone is linked over Bluetooth. A call word followed by "the", "this", "back" or another everyday word is not a call: "call the function" is left to the agent.
 - **Incoming calls:** a retro handset pops up beside him when a call comes in. He goes quiet during the call.
@@ -339,7 +345,9 @@ The camera is off by default (`camera`). Turn it on in Settings → Camera. Nixi
 - **The whole screen:** "look at the whole screen" takes all your monitors. **Nixi mode:** the whole screen is not offered, and only a window or a region is.
 - **The clipboard:** "what I copied" and "this error I copied" take a picture of the clipboard. **Nixi mode:** the guide lists clipboard pictures among what a build without nixi's bridge covers, and does not list them for Nixi mode.
 
-Before any screen look, the [privacy check](#ai-mirror) refuses an area where a password manager, a credential prompt, a private browsing window, a one-time code or a banking page is visible, or where a pop-up, notification or other overlay covers it. It needs Hyprland.
+Before any screen look, the [privacy check](#ai-mirror) refuses an area where a password manager, a credential prompt, a private browsing window, a one-time code or a banking page is visible, or where a pop-up, notification or other overlay covers it. It needs Hyprland. He also refuses when he cannot tell whether the screen is locked, or which Hyprland session he is in: restart him from the session you use.
+
+Outside Nixi mode, a screenshot on Hyprland gets the window check too. You may still take one with a notification showing or in a meeting; the agent may not. On other desktops private windows can't be checked: your own picture is taken with a note that says so, and the agent's is refused.
 
 #### Privacy and consent
 
@@ -349,6 +357,8 @@ Before any screen look, the [privacy check](#ai-mirror) refuses an area where a 
 
 - **Adding a note:** "remember that I prefer short answers", "don't forget the deploy is on Fridays" and "make a note that the staging key is in agenix". In Nixi mode the note goes to Nixi's learned facts.
 - **Forgetting a note:** "forget that I like tea" and "forget about the deploy". This works outside Nixi mode. In Nixi mode, forgetting by voice is not available yet.
+- **A note for one app:** "in GIMP, remember I export with Ctrl+Shift+E" and "for this app, remember I use the dark theme". He uses it only when that app is the window you last used, or when you name the app.
+- **What he won't remember:** passwords, PINs, card numbers, access keys and tokens. "Remember my PIN is 4821" is refused, and nothing is saved. This is a help, not a guarantee: he goes by their shape and by English phrases, so he misses some, and now and then refuses a harmless note.
 - **Asking what he remembers:** "what do you remember about me?" In Nixi mode this opens the memory panel, since the facts live in Nixi's own store.
 - **Tidying up:** "tidy up", "clean up your memory" and "compact your context" tidy the memory and the chat context.
 
@@ -392,6 +402,9 @@ What it gives Nixi:
 
 - **Desktop agent.** In Nixi mode, Settings → Desktop agent has a switch per installed desktop agent (ai-mirror, Omarchy) once a conversation has started. Switching one on applies to your next conversation, switching Omarchy off takes effect as soon as it is saved (while Nixi is answering, the save is refused: switch it off again when the reply ends), and the bridge keeps the choice across a restart.
 - **The mark.** The character shows a mark while ai-mirror is busy: an amber ring while an agent asks for control, a red ring with a pointer while an agent holds control, and an eye when it has just read the screen.
+- **The agent's own desktop.** With a nixi bridge that supports it, the agent can work on a separate desktop and leave yours alone. Say "show me what you're doing" or "show me the agent desktop" to look at it, and "hide the agent desktop" to put it away.
+- **Asking first.** A card asks before the agent may use its own desktop, or control your screen. Only a click allows it. **Super+Shift+Esc** takes it back and stops the running task, and he says so if something would not stop.
+- **Signing in for the agent.** When the agent needs you to log in somewhere, it can ask with a card that shows the app and, when it is known, the site. Click **Show me**, sign in on the agent's desktop, then click **Done** or say "I'm done". The check after Done skips password and code fields. Other tools that can see your screen, such as ai-mirror, are not covered: see the [security notes](../SECURITY.md).
 - **Taking control back.** Say "take control back", "stop the agent", "revoke control" or "give me my desktop back".
 - **The kill switch.** Super+Shift+Esc takes control back from any window, and it also cancels his turn.
 - **Nixi's own control.** In Nixi mode, nixi attaches its own ai-mirror desktop control at Mechanic trust. It is never offered or denied as a connector.
@@ -415,6 +428,8 @@ What it gives Nixi:
 | **↑** and **↓** | Pick a row in the `/` menu. On the Settings window's corner, resize it in steps of 16 pixels (64 with Shift). |
 | **←** and **→** | Move between tabs in the Settings tab row. On the Settings window's corner, resize it. |
 | **Home** and **End** | In the Settings tab row, go to the first or the last tab. |
+
+You can also search for **Nixi Settings**, **Nixi History** and **Nixi Voice Mute Toggle** in the Omarchy menu, once the entries are added. The guide shows [how to add them](GUIDE.md#search-nixi-actions-from-omarchy).
 
 The typing box also takes these commands: `/new`, `/mechanic`, `/guide`, `/hover`, `/voice`, `/skin <name>`, `/body <colour>`, `/eyes <colour|random>`, `/whites <colour|random>`, `/pupils <slit|circle|dot>`, `/mute`, `/stop`, `/hide`, `/settings` and `/status`. The [guide's commands table](GUIDE.md#commands) lists the `nixi-companion` command-line commands.
 
@@ -503,6 +518,9 @@ Settings are in Nixi's own window, in tabs such as Voice, Look, Camera, Plugins,
 | Key | Default | What it does |
 |---|---|---|
 | `phone_on` | `false` | Your phone on Nixi: calls, messages and notifications. |
+| `phone_screen_on` | `false` | Operates the phone's screen through Omarchy Phone. |
+| `mail_on` | `false` | Shows your mail on a board and answers it, in Nixi mode. |
+| `agent_approvals` | `false` | Approves other agents' commands in Nixi, click only. |
 | `whatsapp_on` | `false` | WhatsApp on Nixi. It needs the nixi module option first. |
 | `peers_on` | `false` | Lets plugins show your other machines' status. |
 | `notify_done` | `true` | A desktop notification when a long task finishes while he is hidden. |

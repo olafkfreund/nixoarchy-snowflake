@@ -250,6 +250,7 @@ Revert the merge. Nothing is stored and no setting changes.
 - 2: `python3 -B .github/ci/run_tests.py test_voice_fit.py test_steer_fit.py test_grant_fit.py test_agent_voice_fit.py test_cancel_fit.py test_heard_fit.py test_remember_fit.py` → 7/7 files passed; nine deliberate breakages are each caught. `test_mirror_fit.py` failed once under load and passed when run again (#289)
 - 3: `python3 -B .github/ci/run_tests.py test_docs_names.py test_settings_fit.py` → 2/2 files passed
 - all: the full suite in 12 parts at 031e088 → 157 of 159 files passed; `test_camera_fit.py` and `test_stages_fit.py` did not expect the page's new question to the server, and pass after the change under Deviations
+- 3 (after merging main): `python3 docs/media/coverage.py` → no FAIL line; `test_showcase.py` passes
 
 ## Review triage
 
