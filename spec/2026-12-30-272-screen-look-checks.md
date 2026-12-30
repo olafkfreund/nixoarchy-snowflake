@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 272
 intent: intent/2026-12-30-272-screen-look-checks.md
 ---
