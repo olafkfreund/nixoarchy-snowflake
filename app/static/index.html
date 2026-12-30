@@ -256,6 +256,47 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
   --sbg:#1d2a27;--sfg:#eef3ee;--sdim:#9fb2a8;--sline:#ffffff22;background:var(--sbg);color:var(--sfg);box-shadow:0 10px 28px #000a,0 0 0 2px var(--acc);user-select:text;-webkit-user-select:text}
 #stg.l{left:calc(-400px + var(--stgIn,0px));transform:translateX(14px) scale(.97)}
 #stg.on{opacity:1;transform:none;pointer-events:auto;transition-duration:.22s}
+/* another machine's Nixi in a small lit window (#291). --va: its accent, --vb: its body colour, both checked before they get here */
+#stg.visit{--va:#7f8aa3;--vb:#39415a;overflow:visible;background:none;box-shadow:none;border:0;width:374px;min-height:300px;height:300px;color:#f2f4fa;cursor:pointer;user-select:none;-webkit-user-select:none}
+#stg.visit>header h2,#stg.visit #stgBack,#stg.visit #stgDt{display:none}
+#stg.visit>header{position:absolute;right:6px;top:6px;z-index:6;padding:0;border:0;background:none}
+#stg.visit #stgX{color:#fff;opacity:.75}#stg.visit #stgX:hover,#stg.visit #stgX:focus-visible{opacity:1}
+#stg.visit .bd{position:absolute;inset:0;overflow:visible;padding:0;margin:0}
+.vz{position:absolute;inset:0;--dir:-1}#stg.l .vz{--dir:1}        /* --dir: which way your own Nixi is */
+.vw{position:absolute;inset:0;border-radius:16px;overflow:hidden;border:9px solid #262b38;transform-origin:0 50%;transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0;transition:transform .34s cubic-bezier(.2,1.25,.4,1),opacity .12s;
+  box-shadow:0 14px 34px #000b,0 0 0 1.5px #0d1018,inset 0 0 0 1.5px var(--va);background:#0a0d15}
+#stg.l .vw{transform-origin:100% 50%;transform:perspective(900px) rotateY(-82deg) scaleX(.2)}
+.vz.open .vw,#stg.l .vz.open .vw{transform:none;opacity:1}
+.vroom{position:absolute;inset:0;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse 75% 62% at 50% 34%,color-mix(in srgb,var(--va) 42%,transparent),transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--vb) 46%,#0c1020),color-mix(in srgb,var(--vb) 20%,#080a12))}
+.vz.lit .vroom{opacity:1}
+.vlamp{position:absolute;border-radius:50%;background:var(--va);opacity:.3;filter:blur(2px)}
+.vknock{position:absolute;left:50%;top:38%;display:flex;gap:9px;transform:translateX(-50%);transition:opacity .2s}
+.vknock i{width:8px;height:8px;border-radius:50%;background:#8f9ab5;animation:vKnock 1s infinite ease-in-out}.vknock i:nth-child(2){animation-delay:.15s}.vknock i:nth-child(3){animation-delay:.3s}
+@keyframes vKnock{0%,70%,100%{opacity:.25;transform:none}35%{opacity:1;transform:translateY(-4px)}}
+.vz.told .vknock{opacity:0}.vz.told .vknock i{animation:none}
+.vg{position:absolute;left:50%;top:12px;width:226px;height:226px;margin-left:-113px;z-index:2;overflow:visible;transform:translateY(150px) scale(.8);opacity:0;transition:transform .42s cubic-bezier(.2,1.35,.45,1),opacity .16s;filter:drop-shadow(0 8px 12px #0008)}
+.vz.up .vg{transform:none;opacity:1}
+.vz.up.lean .vg{z-index:4;transform:translate(calc(var(--dir)*128px),-8px) rotate(calc(var(--dir)*15deg)) scale(1.08)}
+.vz.bye .vg{transform:translateY(24px) scale(.94);z-index:2}
+.vsill{position:absolute;left:9px;right:9px;bottom:9px;height:84px;z-index:3;border-radius:0 0 8px 8px;border-top:3px solid color-mix(in srgb,var(--va) 65%,#10131c);background:linear-gradient(180deg,#1b2030,#10141f)}
+.vplate{position:absolute;left:50%;top:-9px;transform:translateX(-50%);z-index:5;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 14px;border-radius:0 0 9px 9px;background:#262b38;border:1.5px solid var(--va);border-top:0;font:700 13px/1.35 Inter,system-ui,sans-serif;letter-spacing:.04em;color:#fff}
+.vt{position:absolute;left:24px;right:24px;bottom:15px;height:72px;z-index:5;display:flex;align-items:center;justify-content:center;text-align:center;font:500 15px/1.35 Inter,system-ui,sans-serif;color:#f2f4fa;overflow:hidden;overflow-wrap:anywhere;pointer-events:none}
+.vt.long{font-size:12.5px;line-height:1.3}
+.vm{position:absolute;top:128px;width:84px;height:62px;z-index:4;right:22px;opacity:0;transform:translateY(20px) scale(.7);transition:transform .32s var(--ease),opacity .2s}
+#stg.l .vm{right:auto;left:22px}
+.vz.read .vm{opacity:1;transform:none}
+.vz.give .vm{transform:translate(calc(var(--dir)*330px),26px) scale(.8);opacity:0;transition:transform .5s cubic-bezier(.45,0,.75,.8),opacity .16s .34s}
+.vm .nd{transform-box:view-box;transform-origin:42px 44px;transform:rotate(-90deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+.vz.shut .vw,#stg.l .vz.shut .vw{transition:transform .24s ease-in,opacity .2s .06s ease-in}
+.vz.shut .vw{transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0}#stg.l .vz.shut .vw{transform:perspective(900px) rotateY(-82deg) scaleX(.2)}
+.vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vm{opacity:0;transition:opacity .12s}
+.vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
+.vz.dark{filter:saturate(.35)}.vz.dark .vroom{opacity:0}
+/* a visit here (#291): the caller looks in for six seconds */
+#stg.visit.small{width:250px;min-height:206px;height:206px}#stg.visit.small.l{left:calc(-260px + var(--stgIn,0px))}
+#stg.visit.small .vg{width:150px;height:150px;margin-left:-75px;top:10px}#stg.visit.small .vsill{height:58px}
+#stg.visit.small .vt{left:16px;right:16px;bottom:12px;height:50px;font-size:13px}
+.vz.still,.vz.still *{animation:none!important;transition:none!important}
 #stg.board{background:repeating-linear-gradient(115deg,#ffffff06 0 2px,transparent 2px 7px),linear-gradient(160deg,#25352f,#1b2623);border:6px solid #6b4a2b}
 #stg.notebook{--sbg:#f6f0e0;--sfg:#2a2620;--sdim:#7a705e;--sline:#2a262026;background:repeating-linear-gradient(180deg,transparent 0 27px,#4d6fb71f 27px 28px),#f6f0e0;border-left:14px solid var(--acc)}
 #stg.map{--sbg:#efe1bb;--sfg:#3b2a14;--sdim:#7a6440;--sline:#3b2a1430;background:radial-gradient(ellipse at 30% 20%,#f7ecca,transparent 60%),radial-gradient(ellipse at 85% 90%,#d9c28c88,transparent 55%),#efe1bb;border:3px double #8a6a3a}
@@ -1300,6 +1341,10 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
     <div class="tab" id="panel-plugins" role="tabpanel" aria-labelledby="tab-plugins" data-tab="plugins">
       <div class="row"><div class="t">Plugins</div><div class="h">Things other people made for him. They never download anything; they only use what is on this computer.</div>
         <label class="tg" id="peersRow" hidden style="margin-bottom:8px"><input type="checkbox" id="peersSw"><span class="sw"></span><span class="l">Other machines<small>Let plugins show your other machines' status (load, memory, disks, failed services)</small></span></label>
+        <div id="visitRow" hidden style="margin-bottom:8px">
+          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
+          <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
+            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div></div>
         <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:#e8836f"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
@@ -2697,6 +2742,7 @@ function mood(now){
   if(pendingAppr) return 'pleading';
   if(now<errorUntil) return 'error';
   if(transcribing || rec) return 'thinking';
+  if(playing&&visitSpeaker(now)==='guest') return 'curious';
   if(playing) return now<talk.beamUntil?'t_beam':(talk.face||'talking');
   if(busy) return toolMood||'thinking';
   { const k=mirKind(); if(k==='screen') return 'worried'; if(k==='agentdesk') return 'working'; if(k==='watch') return 'looking'; }
@@ -3111,6 +3157,7 @@ function frame(ts){
   else if(isTalk(m)){ [tx,ty]=talkGaze(ts); }           // talking like a person: see talkWord()
   else if(fx.tx!=null||fx.ty!=null){ tx=fx.tx??0; ty=fx.ty??0; }
   else if(m==='idle' && ts>saccadeAt && ts-lastMouse>2500){ tx=(Math.random()-.5)*11; ty=(Math.random()-.5)*7; saccadeAt=ts+2400+Math.random()*3800; }
+  { const gz=visitGaze(ts); if(gz) [tx,ty]=gz; }
   if(window.gazeHook){ const gz=gazeHook(tx,ty,m,ts); if(gz){ tx=gz[0]; ty=gz[1]; } }   // something else wants his eyes (the code panel)
   lx=G.gx.to(tx,dt); ly=G.gy.to(ty,dt);
 
@@ -3337,16 +3384,16 @@ function resumeVoice(){ if(!PAUSED) return; const {items,reply}=PAUSED; dropPaus
 function enqueue(text,o={}){
   text=(text||'').trim();
   const reply=o.reply||curReply;
-  if(muted||quietSound()||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); return; }
+  if(muted||quietSound()||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); if(o.on) o.on(0,0); return; }
   voiceQ=voiceQ.filter(x=>!voiceOver(x)); const v=o.strict||o.follow===false?null:{text,reply,start:0,dur:0}; if(v) voiceQ.push(v);
-  if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{v,timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
+  if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{v,vis:o.vis,on:o.on,timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
     playing=true; spkGuard=performance.now();
     const ep=sayEpoch;      // sentences still queued when you cut him off must never be sent (or played) afterwards
-    sayChain=sayChain.then(()=>ep===sayEpoch?post('/api/say',{text,id,epoch:ep,follow:o.follow,reply,strict:o.strict}):null).catch(()=>{ const it=spkMap.get(id); spkMap.delete(id); voiceDrop(v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); quietNative(); });   // one after another: keeps them in order
+    sayChain=sayChain.then(()=>ep===sayEpoch?post('/api/say',{text,id,epoch:ep,follow:o.follow,reply,strict:o.strict,visit:o.visit}):null).catch(()=>{ const it=spkMap.get(id); spkMap.delete(id); voiceDrop(v); if(it&&it.on) it.on(0,0); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); quietNative(); });   // one after another: keeps them in order
     return; }
   lastFollow=o.follow!==false;   // what the page tells the server when he stops (#133)
-  const g=gen, tg=ttsGen, it={v,timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh,tg,engine:''};
-  it.p=post('/api/tts',{text,reply,strict:o.strict}).then(async r=>{ if(r.status!==200||g!==gen) return null;
+  const g=gen, tg=ttsGen, it={v,vis:o.vis,on:o.on,timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh,tg,engine:''};
+  it.p=post('/api/tts',{text,reply,strict:o.strict,visit:o.visit}).then(async r=>{ if(r.status!==200||g!==gen) return null;
       const rate=+(r.headers.get('X-Nixi-Rate')||1), pause=+(r.headers.get('X-Nixi-Pause')||.08), engine=r.headers.get('X-Nixi-Engine')||'';
       it.engine=engine;
       let words=null; try{ words=JSON.parse(r.headers.get('X-Nixi-Words')||'null'); }catch(e){}
@@ -3478,7 +3525,7 @@ async function pump(){
   await floorPage(true); if(g!==gen) return;   // the server answers once the other voice is done
   while(q.length&&g===gen){
     const it=curIt=q[0], item=await it.p; if(g!==gen) break; const at=q.indexOf(it); if(at>=0) q.splice(at,1); curIt=null;
-    if(!item||(it.tg<ttsGen&&item.engine==='elevenlabs')){ voiceDrop(it.v); if(it.cap) karaNow(it.cap,it.fresh,false,it.timing); continue; }           // no audio for this one: just show it
+    if(!item||(it.tg<ttsGen&&item.engine==='elevenlabs')){ voiceDrop(it.v); if(it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it.on) it.on(0,0); continue; }           // no audio for this one: just show it
     const a=ac(); if(!spkAn){ spkAn=a.createAnalyser(); spkAn.fftSize=1024; spkAn.connect(a.destination); }
     const src=a.createBufferSource(), gn=a.createGain(), r=item.rate||1, dur=item.b.duration/r;
     src.buffer=item.b; src.playbackRate.value=r; src._tg=it.tg; src._engine=item.engine||''; src.connect(gn); gn.connect(spkAn);
@@ -3491,7 +3538,7 @@ async function pump(){
     const delay=(when-a.currentTime+(a.outputLatency||a.baseLatency||0))*1000;
     if(it.v){ it.v.start=performance.now()+delay; it.v.dur=dur; it.v.words=(item.words||[]).map(t=>[t[0]/r]); }
     audioTiming(it.timing,delay,()=>g===gen&&a.state==='running'&&srcs.includes(src)&&a.currentTime>=when);
-    if(it.cap) capSpeak(it.cap,dur,it.fresh,performance.now()+delay,item.words,r,it.timing);
+    if(it.cap) capSpeak(it.cap,dur,it.fresh,performance.now()+delay,item.words,r,it.timing); if(it.on) it.on(delay,dur);
   }
   if(pumpGen===g) pumpGen=-1;
   if(g===gen) quietCheck();
@@ -3715,7 +3762,10 @@ function onEvent(ev){
   }
   else if(ev.t==='resume') resumeVoice();
   else if(ev.t==='unpause') dropPause();
-  else if(ev.t==='barge'){ if(!ev.pause&&!ev.listen) dropPause(); if(!playing) return; if(ev.pause) pauseVoice(); else agentStop(); sfx('pop'); poke('surprised',600);
+  else if(ev.t==='visit') visitTold(ev);
+  else if(ev.t==='visited') visitedShow(ev);
+  else if(ev.t==='visit_end') visitEnd();
+  else if(ev.t==='barge'){ const was=visitEnd(); if(!ev.pause&&!ev.listen) dropPause(); if(!playing&&!was) return; if(ev.pause) pauseVoice(); else agentStop(); sfx('pop'); poke('surprised',600);
     if(pendingConsent&&ev.text&&CONSENT_VOICE_YES.test(ev.text.trim())){ consentVoiceRefuse(); return; }
     if(ev.listen){ const heard=ev.path?{path:ev.path,media:ev.media}:null; if(ev.text&&ev.text.split(/\s+/).length>=2) send(ev.text,{heard,voice:true,transcript:ev.transcript_ms,elapsed:ev.elapsed_ms}); else startRec('auto',heard); } else tick(PAUSED?'paused — say “go on”':'okay, okay — shh'); }
   else if(ev.t==='remind'){ if(hiddenNow) native('show'); restore(12000,false); if(info.hover) comeBack(); sfx('remind'); poke('excited',1800); say(ev.text); tick('⏰ '+ev.text); }
@@ -3726,9 +3776,9 @@ function onEvent(ev){
     const t0=performance.now()+ev.at, epoch=sayEpoch, generation=ttsGen;
     audioTiming(it.timing,ev.at,()=>epoch===sayEpoch&&(ev.engine!=='elevenlabs'||generation===ttsGen));
     if(ev.level) spkLv.push({t0,level:ev.level,step:ev.step||40}); if(spkLv.length>12) spkLv.shift();
-    if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1,it.timing); }
-  else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); quietNative(); }
-  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); } quietNative(); }
+    if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1,it.timing); if(it.on) it.on(ev.at,ev.dur); }
+  else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); quietNative(); }
+  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); } quietNative(); }
   else if(ev.t==='tts_gen'){ cutTtsGen(ev.gen); }
   else if(ev.t==='note'){ tick(ev.text); }
   else if(ev.t==='phone_cap') phoneCap(ev.text);
@@ -3779,7 +3829,7 @@ function onEvent(ev){
 /* ================= mic (recorded by the server — no browser permissions involved) ================= */
 async function startRec(mode,heard){      // heard: only when his name or a barge started it; click, key and push-to-talk pass none
   if(rec||transcribing||(busy&&mode!=='approve')) return null;
-  if(mode!=='approve') agentStop();        // (agentStop is shush() and a cleared summary queue)
+  if(mode!=='approve'){ visitEnd(); agentStop(); }        // (agentStop is shush() and a cleared summary queue)
   wake(); hideAsk(); menu(false);
   const timing=mode==='approve'?null:beginTiming('voice');
   const r=rec={id:timing?.id||crypto.randomUUID()+':1',timing,mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
@@ -3976,11 +4026,13 @@ function quietIndicator(){
 }
 function onSituation(ev){
   const hot0=SIT.cpu_hot, low0=SIT.ram_low, trk0=SIT.track, call0=SIT.phone_call, quiet0=SIT.quiet, held0=heldNow(), weather0=SIT.weather;
+  const loud=!quietSound();
   SIT.track=ev.track||0; SIT.dnd=!!ev.dnd; SIT.meeting=!!ev.meeting; SIT.phone_call=!!ev.phone_call;
   SIT.quiet=ev.quiet||null;
   SIT.music=!!ev.music; SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked;
   SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
   SIT.video=!!ev.video; SIT.weather=ev.weather||null;
+  if((loud&&quietSound())||SIT.locked){ visitEnd(); if(stg?.kind==='visit'&&stgState==='open') stageHide(false); }
   if((SIT.quiet&&!quiet0)||(SIT.phone_call&&!call0)){
     dropPause(); shush(); prevTok++; if(prevAudio){ try{ prevAudio.pause(); }catch(e){} } sfxStopAll();
   }
@@ -4114,7 +4166,7 @@ let stgPosted=false, stg=null, stgHeld=null, stgState='closed', stgSide='r', stg
 const hx=(tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; };
 const stgOpen=()=>stgState==='open';
 function stgSize(w){ stageWant=[w,0]; sizeWindow(); }
-function stagePost(v){ if(stg?.kind==='meeting_note') v=false; if(stgPosted===v) return; stgPosted=v; post('/api/stage/act',{act:v?'shown':'hidden'}).catch(()=>{}); }
+function stagePost(v){ if(stg?.kind==='meeting_note'||stg?.kind==='visit'||stg?.own) v=false; if(stgPosted===v) return; stgPosted=v; post('/api/stage/act',{act:v?'shown':'hidden'}).catch(()=>{}); }
 function stageVisSync(){ const B=document.body.classList; stagePost(stgState==='open'&&stgEl.classList.contains('on')&&!B.contains('calm')&&!B.contains('bar')&&!B.contains('hover')); }
 function stagePlace(){ stgEl.style.setProperty('--stgIn','0px'); if(stgState==='closed') return;
   const R=(innerWidth-layoutX)/fitK-340, L=layoutX/fitK, need=stgState==='open'?400:160;
@@ -4127,6 +4179,7 @@ function stageBuild(ev){
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
   const ci=press&&ev.items?.length===1&&ev.items[0].ci;
   mailCardDrop(true); waPairStop();
+  if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
   stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':ci?'ci-card':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
   if(sky) stageSky(ev,bd,fn);
@@ -4761,7 +4814,7 @@ function stagePress(ev,bd,acts,fn){
     bd.appendChild(row); });
   pressAges(); pressWatch(ev.clips,bd,fn,false); fn.textContent=ev.source||''; if(ev.copy) acts.appendChild(stageBtn('Copy',b=>stageAct('copy',ev.copy,b))); }
 const clipLine=c=>{ const m=[c.channel,c.duration].filter(Boolean).join(', '); return c.title+(m?' \u2014 '+m:''); };
-function stageText(ev){ if(ev.from_phone) return ''; if(ev.kind==='meeting_note') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
+function stageText(ev){ if(ev.from_phone) return ''; if(ev.kind==='meeting_note'||ev.kind==='visit') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
   return (ev.kind==='commands'&&ev.title?ev.title+'\n':'')+L.join('\n'); }
 function stageShow(ev){
   if(stg&&stg.card&&stg.card===ev.card&&['wa_draft','wa_file'].includes(ev.kind)){
@@ -4769,7 +4822,7 @@ function stageShow(ev){
     if(edited) ev.text=edited.value;
   }
   if(document.body.classList.contains('pnl')){ stgHeld=ev; return; }
-  stgPosted=false; gaugeStop();
+  stgPosted=false; gaugeStop(); if(visit&&ev.kind!=='visit') visitEnd();
   if(hiddenNow||document.body.classList.contains('bar')||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr){ if(stgState!=='closed') stageHide(false); return false; }
   stgTm.forEach(clearTimeout); stgTm=[]; clearTimeout(stgOffT);
   stg=ev; stageBuild(ev); stgState='open'; stgRunTok=null; stgUse=stgQuiet=performance.now();
@@ -4791,10 +4844,11 @@ function stageHide(toTab){
   else { stgState='closed'; stgEl.style.setProperty('--stgIn','0px'); stgTab.classList.remove('on'); stgOffT=setTimeout(()=>{ if(stgState==='closed') stgSize(0); sendRegion(true); },200); }
   sendRegion(true); setTimeout(()=>sendRegion(true),260);
 }
-function stageClose(){ if(stgState==='closed') return; const local=stg?.kind==='meeting_note'; stageHide(false); if(local) return; post('/api/stage/act',{act:'close'}).catch(()=>{}); }
+function stageClose(){ if(stgState==='closed') return; if(stg?.kind==='visit'&&visitEnd()) return; const local=stg?.kind==='meeting_note'||stg?.own; stageHide(false); if(local) return; post('/api/stage/act',{act:'close'}).catch(()=>{}); }
 function stageRestore(){ if(stgState!=='tab'||!stg) return; stgState='open'; if(stg.kind==='gauges') termContrast(); if(stg.kind==='headlines') pressAges(); stgUse=stgQuiet=performance.now(); stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false'); stgSize(800);
   stgTm.push(setTimeout(()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); sendRegion(true); stagePost(true); },90)); clearInterval(stgTimer); stgTimer=setInterval(stageTick,1000); }
 function stageTick(){ const now=performance.now(), hov=stgEl.matches(':hover');
+  if(stg?.kind==='visit') return;            // (a visit ends by itself)
   if(document.body.classList.contains('pnl')){ stgUse=stgQuiet=now; return; }
   if(hov||waVoice) stgUse=now;                // (a voice note playing keeps its card open: hiding it stops the note)
   if(playing||busy||hov||pendingAppr) stgQuiet=now;
@@ -4813,6 +4867,99 @@ function stageStatus(ev){ if(!stgOpen()&&stgState!=='tab') return;
 function stageClosedByServer(){ stgHeld=null; if(stgState!=='closed') stageHide(false); }
 $('#stgX').addEventListener('click',e=>{ e.stopPropagation(); stageClose(); });
 $('#stgBack').addEventListener('click',e=>{ e.stopPropagation(); post('/api/stage/act',{act:'back'}).catch(()=>{}); });
+
+/* ===== a visit from another machine's Nixi (#291): it turns up in a window beside him and answers in its own voice. Everything it
+   "says" is made here from templates; its look is checked again; nothing goes into the conversation. The pictures follow the voice. ===== */
+let visit=null, visitEarly=null, visitRaf=0, visitCut=0;      // visitCut: counts every reason to end one, also before the page knows of it
+const visitDead=new Set();
+const visitKey=m=>'nixi.visit.'+m, visitDay=()=>new Date().toLocaleDateString('sv');
+const visitDraws=()=>!(hiddenNow||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr||info.visit_scene===false||document.body.matches('.pnl,.bar,.calm'));
+function visitLook(L){ L=L&&typeof L==='object'?L:{}; const c=k=>typeof L[k]==='string'&&okHex(L[k])?L[k]:LOOK_DEFAULT[k];
+  return {body:c('body'),pupL:c('pupL'),pupR:c('pupR'),whiteL:c('whiteL'),whiteR:c('whiteR'),skinColor:'',skin:['halo','crown','sprout','bow'].includes(L.skin)?L.skin:'none',character:Object.hasOwn(CHARACTERS,L.character)&&!String(L.character).startsWith('plug:')?L.character:'snowflake'}; }
+// the still little character, with its eyes (and a skull's jaw) in groups that visitFrame moves
+function guestNixi(svg,L){ miniNixi(svg,L,false); const eyes=[];
+  for(const [k,s] of [['L',-1],['R',1]]){ const w=svg.querySelector(`[data-part=white${k}]`), p=svg.querySelector(`[data-part=pup${k}]`), e=sv('g',{},svg), g=sv('g',{},e);
+    w.before(e); e.append(w,g); g.append(p); eyes.push({s,e,g}); }
+  return {svg,eyes,jaw:svg.querySelector('.tJaw'),x:0,y:0,lv:0,blink:performance.now()+900}; }
+// a machine without a Nixi to show: a plain box, no face
+function plainMachine(svg){ svg.innerHTML=''; const r=(x,y,w,h,fill,o={})=>sv('rect',{x,y,width:w,height:h,rx:8,fill,...o},svg);
+  r(-62,-84,124,168,'#4b556d',{stroke:'#222838','stroke-width':4}); for(let i=0;i<3;i++){ r(-46,-66+i*38,92,26,'#2a3042'); sv('circle',{cx:32,cy:-53+i*38,r:4.5,fill:i?'#7f8aa3':'#7ec699'},svg); } r(-30,60,60,6,'#2a3042'); }
+function visitGauge(card){ const m=(card&&card.hosts&&card.hosts[0].meters||[]).find(x=>typeof x.pct==='number'); if(!m) return null;
+  const box=hx('div','vm'), svg=document.createElementNS(SVGNS,'svg'), pct=clamp(m.pct,0,100); svg.setAttribute('viewBox','0 0 84 62'); box.append(svg);
+  sv('rect',{x:1,y:1,width:82,height:60,rx:12,fill:'#0c101a',stroke:'#ffffff40','stroke-width':1.5},svg);
+  sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:'#ffffff26','stroke-width':7,'stroke-linecap':'round'},svg);
+  sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:pct>90?'#ff7b72':'#7ec699','stroke-width':7,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':`${pct} 200`},svg);
+  const n=sv('path',{class:'nd',d:'M42 44V22',stroke:'#fff','stroke-width':3,'stroke-linecap':'round'},svg); sv('circle',{cx:42,cy:44,r:4,fill:'#fff'},svg);
+  const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,fill:'#fff','font-family':'system-ui,sans-serif'},svg); t.textContent=`${m.label} ${Math.round(pct)}%`.slice(0,16);
+  box.point=()=>{ n.style.transform=`rotate(${pct*1.8-90}deg)`; }; return box; }
+function visitBuild(bd,ev){ const v=ev.look?ev:visit, z=hx('div','vz'+(REDUCED.matches?' still':'')), w=hx('div','vw'), room=hx('div','vroom'), k=hx('div','vknock');
+  for(const [x,y,s] of [[14,16,20],[80,10,13],[88,34,26],[7,44,12]]){ const l=hx('i','vlamp'); l.style.cssText=`left:${x}%;top:${y}%;width:${s}px;height:${s}px`; room.append(l); }
+  k.append(hx('i'),hx('i'),hx('i')); w.append(room,k);
+  const g=document.createElementNS(SVGNS,'svg'); g.setAttribute('class','vg'); g.setAttribute('viewBox','-125 -132 250 250'); g.setAttribute('aria-hidden','true');
+  const t=hx('div','vt'); t.setAttribute('aria-live','polite');
+  z.append(w,g,hx('div','vsill'),hx('div','vplate',v.name),t); bd.replaceChildren(z); $('#stgT').textContent=v.name; stgEl.className='visit'+(ev.look?' small':'')+(stgEl.classList.contains('l')?' l':'');
+  stgEl.style.removeProperty('--va'); stgEl.style.removeProperty('--vb'); Object.assign(v,{z,svg:g,text:t}); if(v===visit) visitCls('open',120); }
+const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(...c.split(' '))); };
+function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
+function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
+
+function visitStart(q,text){
+  if(visitDead.has(q.id)) return; visitEnd();
+  const day=(()=>{ try{ return localStorage.getItem(visitKey(q.machine)); }catch(e){ return ''; } })();
+  visit={id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
+  capShow(); setYou(text); himSet('');
+  if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
+  if(visit.first&&visit.scene) visitLine('me',visit.call);
+  visitAt(12000,()=>{ if(!visit.told) visitEnd(); });                                 // (the server answers within three seconds)
+  if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
+// one sentence. The guest's is written in its window; without one it is a caption with its name
+function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
+  const cap=v.scene&&guest?'':guest?v.name+': '+text:text;
+  enqueue(text,{follow:false,cap:cap||undefined,fresh:!!cap&&v.left===1,visit:guest?v.id:undefined,vis:v.id,on:(delay,dur)=>{ if(visit!==v) return; const at=performance.now()+delay;
+    v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
+function visitTold(ev){
+  if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told) return;
+  const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
+  if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
+  if(v.scene){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
+    else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
+    const m=visitGauge(v.card); if(m){ v.z.append(m); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
+    if(v.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); }
+  lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
+  v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
+// the answer is given: hand over the gauge, fold the window shut, and leave the card
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
+  if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
+  visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
+// end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
+function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
+  v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id}).catch(()=>{});
+  if(!done){ let mine=false; for(const it of [...spkMap.values(),...q,...(curIt?[curIt]:[])]) if(it.vis===v.id){ it.cap=''; it.on=null; mine=true; }
+    if(mine||v.talk.some(t=>t.to>performance.now())){ karaDrop(); shush(); } }
+  if(stg&&stg.kind==='visit'&&stgState!=='closed') stageHide(false);
+  if(v.z) setTimeout(()=>v.z.remove(),200);                                          // (once it has faded)
+  return true; }
+const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); return t?t.who:''; };
+// where your own Nixi looks: at the guest's window, while it is open
+const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
+const visitPupil=(s,x)=>clamp(s*10.5+x,s<0?-46:3,s<0?-3:46)-s*10.5;
+// somebody visited this machine: its Nixi looks in for six seconds, without a sound. Words only where no card is drawn, or one is open
+function visitedShow(ev){ const line=String(ev.line);
+  if(!ev.look||visit||stgState!=='closed'||!visitDraws()) return tick(line);
+  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z) return tick(line);
+  stgEl.style.setProperty('--va',e.look.pupL); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
+  setTimeout(()=>{ const x=visitPupil, dir=stgSide==='r'?-1:1; for(const {s,g} of guestNixi(e.svg,e.look).eyes) g.setAttribute('transform',`translate(${x(s,dir*22).toFixed(1)} 1)`); e.z.classList.add('open','told','lit','up'); },120);
+  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); }
+function visitFrame(ts){ const v=visit; if(!v||!v.g){ visitRaf=0; return; } const g=v.g, still=REDUCED.matches, dir=stgSide==='r'?-1:1, who=visitSpeaker(ts), told=v.talk.some(t=>t.who==='guest'&&ts>=t.from);
+  const [tx,ty]=told||who==='me'?[dir*22,1]:[-dir*14,13];                              // the gauge first, then your Nixi
+  g.x+=(tx-g.x)*.16; g.y+=(ty-g.y)*.16; g.lv+=((who==='guest'?lvl:0)-g.lv)*.5; const wide=1+g.lv*.09;
+  if(!still&&ts>g.blink+150) g.blink=ts+2200+Math.random()*3000; const b=still||ts<g.blink?1:Math.max(.06,Math.abs((ts-g.blink)/75-1));
+  for(const {s,e,g:p} of g.eyes){ const cx=s*EYE.cx, cy=EYE.cy, x=visitPupil(s,g.x);
+    e.setAttribute('transform',`translate(${cx} ${cy}) scale(${wide.toFixed(3)} ${(wide*b).toFixed(3)}) translate(${-cx} ${-cy})`); p.setAttribute('transform',`translate(${x.toFixed(2)} ${g.y.toFixed(2)})`); }
+  if(g.jaw){ g.jaw.style.animation='none'; g.jaw.style.transform=`translateY(${(g.lv*13).toFixed(1)}px)`; }
+  if(!still) g.svg.style.setProperty('scale',`${(1+g.lv*.035).toFixed(3)} ${(1-g.lv*.05+Math.sin(ts/900)*.006).toFixed(3)}`);
+  visitRaf=requestAnimationFrame(visitFrame); }
+stgEl.addEventListener('click',()=>{ if(stg&&stg.kind==='visit') visitEnd()||stageHide(false); });
 
 /* ===== the handset (#115): one call from the server (t:"call"), drawn beside him or as a pill in the bar ===== */
 const HS=(()=>{ const el=$('#handset'), pill=$('#callPill'), B=document.body.classList;
@@ -5441,6 +5588,7 @@ async function send(text,opts={}){
   let timing=busy?null:startTiming();
   const current=()=>!timing||(timing===lastTiming&&!timing.cancelled);
   const replyLocal=msg=>say(msg,undefined,timing);
+  visitEnd(); const cut=visitCut;
   wake(); lastUser=performance.now();
   // (#196) decided now, before any await: the turn may end, or steering switch off, while /api/quick answers
   const steerRid=busy&&info.bridge&&info.steering&&text&&!opts.stage&&!opts.action&&!(opts.attach||[]).length&&!atts.length
@@ -5494,7 +5642,8 @@ async function send(text,opts={}){
   const camLive=!look&&free&&info.camera&&camLiveOn();
   const cam=!look&&free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
-    try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()) return; if(q.ask) asked=q.ask;
+    try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()){ if(q.visit) post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); return; } if(q.ask) asked=q.ask;
+      if(q.visit){ if(cut===visitCut) visitStart(q.visit,text); else { visitDead.add(q.visit.id); post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); } return; }
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
   if(info.bridge && free && !opts.follow && !steerRid && !atts.length && !cam && !look && PEEK_RE.test(text.trim())){
@@ -6343,6 +6492,8 @@ function renderSettings(){
     for(const k of ov){ const d=hx('div','note'), b=hx('button',null,'Use shared'); b.type='button'; b.dataset.useShared=k;
       d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
+  $('#visitRow').hidden=!info.visits_possible; $('#visitMore').hidden=!info.visits_on;
+  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length;
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
   $('#effortChips').innerHTML=['',...EFFORTS].map(e=>`<button data-eff="${e}" class="${(info.effort||'')===e?'on':''}">${e||'default'}</button>`).join('');
@@ -6404,7 +6555,7 @@ function renderSettings(){
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
-    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
+    updSw:info.update_check!==false,peersSw:!!info.peers_on,visitsSw:!!info.visits_on,visitSceneSw:info.visit_scene!==false,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
@@ -6813,6 +6964,9 @@ setEl.addEventListener('change',e=>{
   if(id==='popupSw') setSetting({popup_done:on});
   if(id==='updSw') setSetting({update_check:on}).then(renderUpdate);
   if(id==='peersSw') setSetting({peers_on:on});
+  if(id==='visitsSw') setSetting({visits_on:on});
+  if(id==='visitSceneSw') setSetting({visit_scene:on});
+  if(e.target.dataset.visitor!==undefined) setSetting({visits_off:$$('#visitList input').filter(i=>!i.checked).map(i=>i.dataset.visitor)});
   if(id==='agentApproveSw') setSetting({agent_approvals:on});
   if(id==='fullSw') setSetting({full_text:on}).then(showInfo);
   if(id==='compactSw') setSetting({auto_compact:on});
@@ -7010,12 +7164,12 @@ async function refresh(){ try{ await tokenReady; const r=await fetch('/api/state
   if(!('cwd' in j)) return staleToken();      // no (or an old) token: the server only said it's running
   if(typeof j.gen==='number'&&j.gen>ttsGen) cutTtsGen(j.gen);
   info=j; showInfo(); announceUpdate(); }catch(e){} }
-function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted?'1':'0');}catch(e){} if(muted){ dropPause(); shush(); } tick(muted?'voice off':'voice on'); if(setEl.classList.contains('on')) renderSettings(); }
+function toggleMute(){ muted=!muted; try{localStorage.setItem('nixi.muted',muted?'1':'0');}catch(e){} if(muted){ visitEnd(); dropPause(); shush(); } tick(muted?'voice off':'voice on'); if(setEl.classList.contains('on')) renderSettings(); }
 
 // hidden (Esc, hide, closing him) = fully off: he stops talking and the server closes the mic — no "hey Nixi" until
 // he's shown again (Start menu, your hotkey, or `nixi-companion`)
 let showCycle=0;
-window.nixiHidden=()=>{ showCycle++; hiddenNow=true; if(pendingAppr) armCard(); rxCheck(); endListening(); menu(false); hideAsk(); dropPause(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
+window.nixiHidden=()=>{ showCycle++; hiddenNow=true; visitEnd(); if(pendingAppr) armCard(); rxCheck(); endListening(); menu(false); hideAsk(); dropPause(); agentStop(); post('/api/sleep',{on:true}).catch(()=>{}); };
 window.nixiShown=(listen=true)=>{ const cycle=++showCycle; hiddenNow=false; if(pendingAppr) armCard(); grantPump(); rxCheck(); dozing=false; restore(15000);   // (the host showed him: leave doze without another native message)
   post('/api/sleep',{on:false}).catch(()=>{}); entrance(); wake(); refresh().then(()=>{ syncEye(true); if(cycle!==showCycle||pendingAppr||busy) return;
   if(listen&&info.listen_on_show&&!info.hover) setTimeout(()=>{ if(cycle===showCycle&&!picker&&!pendingAppr&&!pwReq) startRec('auto'); },450); else setTimeout(()=>poke('wink',900),350); }); };
@@ -7208,7 +7362,7 @@ addEventListener('mousemove',ev=>{ wake(); lastMouse=lastUser=performance.now();
   const r=$('#guy').getBoundingClientRect(); tx=clamp((ev.clientX-r.left-r.width/2)/innerWidth*16,-7,7); ty=clamp((ev.clientY-r.top-r.height/2)/innerHeight*12,-6,6); });
 // cut him off: stop Claude (if it's working) and stop talking. Click / Space then go straight to listening.
 function stopTurn(){ if(turnTiming){ turnTiming.cancelled=true; publishTiming(turnTiming); } return post('/api/stop'); }
-async function interrupt(){ const was=busy; dropPause(); shush(); CP.hide(); sfx('pop'); poke('surprised',650); G.jelly.kick(.5);
+async function interrupt(){ const was=busy; visitEnd(); dropPause(); shush(); CP.hide(); sfx('pop'); poke('surprised',650); G.jelly.kick(.5);
   if(was){ stopTurn(); for(let i=0;i<80&&busy;i++) await sleep(50); } }
 let spaceHeld=false;
 // left-click: talk (or cut in) · right-click: his sparks swoosh out into the menu

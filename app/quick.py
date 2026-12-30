@@ -525,6 +525,25 @@ def desk_phrase(text):
     return dict(r) if r else None
 
 
+visit_names = list          # the machines that can be asked, set by the server (none: these phrases are ordinary speech)
+
+
+def visit_phrase(text):
+    """A question for another machine's Nixi (#291) → {"machine", "q"}, or None. The whole sentence, and a machine that is set up."""
+    names = {re.sub(r"[\s-]", "", n.lower()): n for n in visit_names()}
+    if not names:
+        return None
+    t = " ".join(_norm(text).replace(",", " ").split())
+    for q in ("load", "ok", "version"):
+        for code in dict.fromkeys((lang.active, "en")):
+            for phrase in lang.load(code).get("phrases", {}).get("visit_" + q, []):
+                m = re.fullmatch(re.escape(phrase).replace(r"\{machine\}", r"(?P<name>[\w .-]{1,40})"), t)
+                name = m and names.get(re.sub(r"[\s-]", "", m["name"]))
+                if name:
+                    return {"machine": name, "q": q}
+    return None
+
+
 def handle(text, device_templates=True):
     t = _norm(text)
     # a send keeps its case and its punctuation (it is typed into another session) and may be longer than other phrases (#95)
@@ -584,6 +603,10 @@ def handle(text, device_templates=True):
     r = _phone(t, device_templates)
     if r:
         return r
+
+    r = visit_phrase(text)
+    if r:
+        return {"visit": r}
 
     if t in ("take control back", "stop the agent", "revoke control", "give me my desktop back"):
         return {"mirror": "off"}

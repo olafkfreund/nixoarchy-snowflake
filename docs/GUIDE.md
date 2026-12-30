@@ -861,6 +861,58 @@ failed services) when you say "system status" or "nixi status", or through a sta
 
 3. Open Settings → **Plugins** and turn on **Other machines** (`peers_on`). The switch only shows when `peers` is set.
 
+## Nixi visits
+
+Say "ask razer what the load is", "is razer ok" or "which version is razer on" (with the name of one of your machines), in
+English, Norwegian or Polish. That machine's Nixi turns up in a small window beside yours, answers in a voice of its own, and
+leaves its numbers behind as a card. The first visit of the day opens with a call; later ones go straight to the answer. A click,
+"stop", "wait" or a new question ends it. No AI is involved, and ElevenLabs never gets the visitor's words.
+
+On the other machine your Nixi looks in for six seconds, with one line about what you asked. It makes no sound there. During a
+meeting, in fullscreen or on the lock screen nothing shows; one line about it follows afterwards.
+
+**What crosses:** the name of the question, the numbers (processor and memory, the fullest disk, how long it has been on, its
+version, and up to three names of failed services) and how each Nixi looks (character, colours, the name of a built-in voice).
+**What never crosses:** sound, pictures, the clipboard, mail, messages, memory, window titles, files and commands. The answer is
+shown and spoken only: it never reaches your agent and approves nothing.
+
+**The machine that is visited** runs a small door of its own (`nixosModules.visit` in this flake). It listens on the tailnet only,
+answers only the callers on its list, and passes the question to Nixi through a local socket. Nixi itself stays on `127.0.0.1`.
+
+1. Make one key for each pair of machines and store it with your secrets on both, for example with:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Enable the door:
+
+   ```nix
+   {
+     services.tailscale.enable = true;          # required by the module
+     services.nixi-visit = {
+       enable = true;
+       address = "100.x.y.z";                   # this host's own tailnet address
+       user = "<your-user>";                    # the desktop user whose Nixi answers
+       callers = [
+         { name = "<other-host>"; address = "100.x.y.z"; keyFile = "/run/agenix/<the-pair's-key>"; }
+       ];
+       port = 9189;                             # the default
+     };
+   }
+   ```
+
+**The machine that asks** needs two more fields on that machine's entry in `~/.config/nixi-companion/peers.json` (see
+[The fleet board](#the-fleet-board)): `"visit_port": 9189` and `"visit_key_file": "/run/agenix/<the-pair's-key>"`. When Home Manager
+writes that file, they have to come from its options. An entry without them still gets you the numbers from `nixi-status`,
+without a visitor.
+
+Then turn on **Nixi visits** (`visits_on`) in Settings → **Plugins** on both machines. **Show the visitor** (`visit_scene`) off keeps
+the words and the card and leaves out the characters. **May ask this machine** has a switch for each machine (`visits_off`).
+
+**To withdraw a machine's access,** switch it off under **May ask this machine**, or remove it from `callers` and delete the
+pair's key. The other pairs keep working.
+
 ## Plugins
 
 Companion plugins live in Nix via `services.nixi.companion.plugins` or in `~/.local/share/nixi-companion/plugins/`. He
@@ -989,6 +1041,9 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `code_face` | `"you"` | Which way the terminal faces: `"you"` (readable) or `"him"` (you see the back, mirrored) |
 | `answer_stages` | `true` | A board or notebook beside him for commands and facts; off means captions only |
 | `peers_on` | `false` | Let plugins show your other machines' status (the **Other machines** switch in the Plugins tab) |
+| `visits_on` | `false` | Ask another machine's Nixi, and let other machines ask this one (see [Nixi visits](#nixi-visits)) |
+| `visits_off` | `[]` | The machines that may not ask this one |
+| `visit_scene` | `true` | Show the visiting characters; off means only the words and the card |
 | `phone_on` | `false` | Your phone on Nixi: calls, messages and notifications (Settings → **Phone**, see [Your phone](#your-phone)) |
 | `phone_screen_on` | `false` | Operate the phone's screen through Omarchy Phone (see [Operate the phone's screen](#operate-the-phones-screen)) |
 | `mail_on` | `false` | Show your mail on a board and answer it, in Nixi mode (Settings → Look → **Mail**) |

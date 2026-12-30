@@ -198,6 +198,8 @@ Say "pause", "play", "next song" or "what's this song" and he controls the playe
 
 With `peers_on` on (the **Other machines** switch in the Plugins tab), plugins can show the status of your other machines. The `nix-status` plugin reads that peer status too.
 
+**Nixi visits.** Say "ask razer what the load is", "is razer ok" or "which version is razer on". That machine's own Nixi turns up in a lit window beside yours, answers in its own voice, leans out over the frame and hands you the gauge. On its own screen your Nixi looks in for six seconds, without a sound. If nobody is there, the window stays dark and he says when that machine last answered. `visits_on` turns it on; the [guide](GUIDE.md#nixi-visits) has the setup.
+
 ## Speech
 
 Speak, and your words go to speech-to-text on your machine. The text reaches the agent (through nixi's bridge in Nixi mode), and the reply comes back as captions and as speech in the voice you pick. The local voices run on your machine. ElevenLabs is the one optional cloud voice; see [Voices](#voices).
@@ -523,6 +525,9 @@ Settings are in Nixi's own window, in tabs such as Voice, Look, Camera, Plugins,
 | `agent_approvals` | `false` | Approves other agents' commands in Nixi, click only. |
 | `whatsapp_on` | `false` | WhatsApp on Nixi. It needs the nixi module option first. |
 | `peers_on` | `false` | Lets plugins show your other machines' status. |
+| `visits_on` | `false` | Ask another machine's Nixi, and let other machines ask this one. |
+| `visits_off` | `[]` | The machines that may not ask this one. |
+| `visit_scene` | `true` | Shows the visiting characters; off means only the words and the card. |
 | `notify_done` | `true` | A desktop notification when a long task finishes while he is hidden. |
 | `popup_done` | `false` | Pops him back up when a long task finishes while he is hidden. |
 | `proactive` | `false` | The Desktop companion master switch. |
