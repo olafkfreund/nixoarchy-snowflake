@@ -91,7 +91,7 @@ class StopWordsTest(_ServerEnv):
                     for talking in (False, True):
                         with self.subTest(control=control, word=word, talking=talking):
                             events, stops = self.hear(word, lang, talking)
-                            self.assertEqual((events, stops), ([BARGE] if talking else [], 1))
+                            self.assertEqual((events, stops), ([BARGE], 1))      # (always: a typed stop cuts speech only the page plays)
                             self.assertIsNot(self.stops[0], threading.current_thread())
 
     def test_without_control_no_task_ends(self):
@@ -216,7 +216,7 @@ class StopWordsTest(_ServerEnv):
             self.assertEqual(self.hear(talks, only=True), ([], 0))
             self.assertEqual(self.hear(switched_on, only=True), ([], 0))
             s.CFG["wake_word"] = False
-            self.assertEqual(self.hear("stop", only=True), ([], 1))
+            self.assertEqual(self.hear("stop", only=True), ([BARGE], 1))
 
             def hidden(*a, **k):
                 W.asleep = True

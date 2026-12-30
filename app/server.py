@@ -6449,6 +6449,8 @@ class Wake:
     @classmethod
     def stop_task(cls):
         """stop_all() off the wake loop (it can take ten seconds), one at a time."""
+        BUS.pub(t="barge", listen=False, text="")        # first, so it can't cut off "Control is back with you"
+        cls.hush()
         with cls.stop_lock:
             if not (cls.stopping and cls.stopping.is_alive()):
                 cls.stopping = threading.Thread(target=stop_all, daemon=True)
@@ -6618,9 +6620,6 @@ class Wake:
             return
         talking, held = cls.speaking(), cls.controlled()
         if held and kind in ("stop", "wait"):
-            if talking:
-                BUS.pub(t="barge", listen=False, text="")
-                cls.hush()
             cls.stop_task()
             return
         if cls.paused() and not held and kind in ("go", "stop", "hush"):

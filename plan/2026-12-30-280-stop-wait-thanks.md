@@ -239,6 +239,7 @@ Revert the merge. Nothing is stored and no setting changes.
 ## Deviations
 
 - Steps 1 and 2 also change `tests/camera_fit.mjs` and `tests/stages_fit.mjs`: short messages now ask `/api/word` first, and these tests listed every request or expected the next one at once.
+- The server cuts his speech itself, before it ends the task, also for a typed stop (GitHub review F1).
 - "Go on" uses the word times the voice gives, and guesses by length only when there are none (diff review F5).
 
 ## Evidence
@@ -276,3 +277,5 @@ Codex, diff review, 2026-12-30 (model not reported): NOT READY, 8 findings. Six 
 - codex-diff r1 F6 two stops at the same moment both run => fixed (app/server.py)
 - codex-diff r1 F7 a quick typed "go on" overtakes the pause => fixed (app/static/index.html)
 - codex-diff r1 F8 a typed stop of more than five words is a message => rejected: the five-word limit is in spec section 4
+- codex-github r1: 1 finding
+- codex-github r1 F1 a typed stop can cut off its own "Control is back with you" => fixed (app/server.py)

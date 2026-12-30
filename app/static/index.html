@@ -5448,7 +5448,7 @@ async function send(text,opts={}){
   if(text&&!opts.stage&&!opts.action&&text[0]!=='/'&&text.split(/\s+/).length<=5){   // typed "stop" or "go on": the server knows if an agent has control (#280)
     let w={}; await pauseReq; try{ w=await (await post('/api/word',{text})).json(); }catch(e){}
     if(!current()) return;
-    if(w.do==='stop'){ dropPause(); agentStop(); return; }
+    if(w.do==='stop') return;   // (his speech is cut by the barge event, which comes before the stop's result)
     if(w.do==='resume'){ resumeVoice(); return; } }
   dropPause();
   if(steerRid&&STOP_ONLY.test(text)){ if(turnTiming?.id===steerRid) stopTurn(); return; }   // before /api/quick, whose music matcher claims a bare "stop" (#196)
