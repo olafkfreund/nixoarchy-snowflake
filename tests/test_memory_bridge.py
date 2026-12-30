@@ -21,7 +21,10 @@ SECRET = (
     "use 4821 as my PIN", "my pin code is 48 21", "my pin-code: 4821", "the passwords are hunter2 and hunter3",
     "my password is now hunter2", "my password was reset to hunter2", "my PIN 4821 project /tmp",
     "my login is bob and my password is hunter2", "my PIN number is 4821", "The alarm code's 9911", "my CVC is 123",
-    "my Mastercard is 5555-5555-5555-4444",
+    "my Mastercard is 5555-5555-5555-4444", "4821 is my PIN?", "hunter2 is my password?", "my PIN four eight two one",
+    "my PIN: four eight two one", "my JCB is 3530 0000 0000 0000 003",
+    "my key is aB3/xY9+aB3/xY9+aB3/xY9+aB3/xY9+aB3/xY9+aB3/xY9+", "my key is wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    "my key is AB/cD4cD4cD4cD4cD4cD4cD4cD4cD4cD4cD4cD4cD4cD4",
 )
 ORDINARY = (
     "my password manager is Bitwarden", "the PIN pad is next to the door", "Bitwarden is my password manager",
@@ -42,7 +45,9 @@ ORDINARY = (
     "the alarm code is on the fridge", "my PIN is stored in 1Password", "I like the colour code for the charts",
     "my order is 4111 2222 3333 4445", "my bank account ends in 4821", "the bowling pin is by the door",
     "my standup is at 9 and lunch is at 12", "use tabs as my default indentation", "Anna's flight is SK 4821 on 12 May",
-    "the code review is due on Friday",
+    "the code review is due on Friday", "my file is src/components/navigation/sidebar-with-collapsible-sections",
+    "the notes are in \"~/Documents/customers/northern-region/2026/meeting-notes\"",
+    "see Documents/customers/northern-region/2026/meeting-notes", "I have a pin one two metres long",
 )
 
 
@@ -72,10 +77,10 @@ class MemoryBridgeTest(_ServerEnv):
         self.bridge.start.side_effect = start
         self.bridge.ask_ack.side_effect = ask_ack
 
-    def post(self, op="add", text=fact, path="/api/memory", **more):
+    def post(self, op="add", text=fact, door="/api/memory", **more):
         s = self.server
         h = s.Handler.__new__(s.Handler)
-        h.path, h.headers = path, {"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN}
+        h.path, h.headers = door, {"Host": "127.0.0.1", "X-Nixi-Token": s.TOKEN}
         h._body = lambda: json.dumps({"op": op, "text": text, **more}).encode()
         h._json = mock.Mock()
         h.do_POST()
@@ -152,17 +157,21 @@ class MemoryBridgeTest(_ServerEnv):
 
     def test_secret_app_name_is_refused_before_the_lookup(self):
         with mock.patch.object(self.server, "app_scope") as scope:
-            self.post(text="to call mum", app="my PIN is 4821").assert_called_once_with(self.refusal, 400)
+            for app, text in (("my PIN is 4821", "to call mum"), ("4821 is my PIN", "to call mum"), ("my PIN", "4821")):
+                with self.subTest(app=app):
+                    self.post(text=text, app=app).assert_called_once_with(self.refusal, 400)
         scope.assert_not_called()
 
     def test_secret_project_name_is_refused(self):
         s = self.server
         with mock.patch.object(s, "BRIDGED", False), mock.patch.object(s.quick, "add_project", return_value=("blog", "/tmp")) as add, \
                 mock.patch.object(s.quick, "projects", return_value={"blog": "/tmp"}):
-            self.post(path="/api/projects", name="my PIN 4821").assert_called_once_with(self.refusal, 400)
+            for name, path in (("my PIN 4821", "/tmp"), ("4821 is my PIN", "/tmp"), ("my blog", "/tmp/my PIN is 4821")):
+                with self.subTest(name=name, path=path):
+                    self.post(door="/api/projects", name=name, path=path).assert_called_once_with(self.refusal, 400)
             add.assert_not_called()
-            self.post(path="/api/projects", name="my blog").assert_called_once_with({"projects": {"blog": "/tmp"}})
-            add.assert_called_once()
+            self.post(door="/api/projects", name="my blog", path="/tmp").assert_called_once_with({"projects": {"blog": "/tmp"}})
+            add.assert_called_once_with("my blog", "/tmp")
 
     def test_ordinary_notes_are_kept(self):
         self.apps()
@@ -179,7 +188,7 @@ class MemoryBridgeTest(_ServerEnv):
 
     def test_long_notes_are_quick(self):
         began = time.perf_counter()
-        for text in ("1" * 4000, "a/" * 2000, "1 " * 2000, "password for " + "a " * 2000):
+        for text in ("1" * 4000, "a/" * 2000, "1 " * 2000, "password for " + "a " * 2000, "ab" * 2000 + "/!", "a1/" * 1300 + "!"):
             self.server.secret_note(text)
         self.assertLess(time.perf_counter() - began, 1)
 

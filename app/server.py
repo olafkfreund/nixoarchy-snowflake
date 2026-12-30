@@ -9108,18 +9108,20 @@ def scrub_secrets(text):
 NO_SECRETS = "I don't keep passwords, keys or card numbers. A password manager is the place for those."
 _PASS = r"(?:pass[ -]?(?:word|phrase|code)s?|(?:door|gate|alarm|entry|access|security|safe|lock|unlock) codes?|codes? (?:for|to) (?:the|my|our) (?:\w+ )?(?:door|gate|alarm|safe|lock))"
 _PIN = r"(?:pin(?:[ -]?(?:code|number))?|cv[vc]2?)"
-_NUMBER = r"(?:\S*\d|(?:zero|one|two|three|four|five|six|seven|eight|nine)\b)"
+_DIGIT = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
+_NUMBER = rf"(?:\S*\d|{_DIGIT}\b)"
 _WHOSE = r"(?: (?:for|to|of|on|at) [^.,;:]{1,60}?)?(?: (?:is|was|are)|['’]s)[ :]+(?:now )?"      # "… for my bank is"
 _NOT_A_VALUE = (r"(?!(?:not|in|on|at|under|behind|with|inside|kept|stored|saved|written|managed|handled|due|expired|too|out|locked"
-                r"|lost|missing|wrong|weak|strong|required|needed|(?:changed|reset)(?! to))(?:[\s.,;!]|$))")
+                r"|lost|missing|wrong|weak|strong|required|needed|(?:changed|reset)(?! to))(?:[\s.,;!?]|$))")
 _NOTE_SECRET = re.compile("|".join((
     rf"\b{_PASS}{_WHOSE}{_NOT_A_VALUE}\S", rf"\b{_PASS}[ :=]+(?=\S*\d)\S",
-    rf"\b{_PIN}{_WHOSE}(?:(?:changed|reset|set) to )?{_NUMBER}", rf"\b{_PIN}[ :=]+\d[ -]?\d[ -]?\d",
-    rf"\S (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PASS}(?=$|[.,;!]| (?:for|to|of|on|at)\b)",
-    rf"(?<!\S){_NUMBER} (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PIN}(?=$|[.,;!]| (?:for|to|of|on|at)\b)")), re.I)
+    rf"\b{_PIN}{_WHOSE}(?:(?:changed|reset|set) to )?{_NUMBER}", rf"\b{_PIN}[ :=]+(?:\d[ -]?\d[ -]?\d|{_DIGIT}(?:[ -]{_DIGIT}){{2}}\b)",
+    rf"\S (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PASS}(?=$|[.,;!?]| (?:for|to|of|on|at)\b)",
+    rf"(?<!\S){_NUMBER} (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PIN}(?=$|[.,;!?]| (?:for|to|of|on|at)\b)")), re.I)
 _DIGITS = re.compile(r"\d+(?:[ -]{1,3}\d+)*")
-_CARD_KIND = re.compile(r"4\d{12}(?:\d{3}){0,2}|5\d{15}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12}|35\d{14}|6\d{15,18}")
-_PLACE = re.compile(r"(?<!\S)(?:(?:~|\.{1,2})?/|\w+://|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/)\S*", re.I)
+_CARD_KIND = re.compile(r"4\d{12}(?:\d{3}){0,2}|5\d{15}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12,17}|35\d{14,17}|6\d{15,18}")
+_PLACE = re.compile(r"""["'“‘(<]*(?:(?:~|\.{1,2})?/|\w+://|[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/)""")
+_WORD = re.compile(r"[A-Z]?[a-z]+\d{0,4}|\d{0,4}")
 
 
 def _card(text):
@@ -9138,11 +9140,18 @@ def _card(text):
     return False
 
 
-def secret_note(text):
-    """Does a note to remember hold a password, PIN, card number, key or token? Shapes and phrases only: it misses some (#279)."""
-    text = " ".join(text.split())
-    return bool(EXPLICIT_SECRET.search(text) or _NOTE_SECRET.search(text) or _card(text)
-                or re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", _PLACE.sub(" ", text))))
+def _place(word):
+    """A path or web address: it starts like one, or is plain words with a slash (a random key is not made of plain words)."""
+    return _PLACE.match(word) or "/" in word and all(map(_WORD.fullmatch, re.split(r"[^A-Za-z0-9]+", word)))
+
+
+def secret_note(*fields):
+    """Does a note to remember hold a password, PIN, card number, key or token? Shapes and phrases only: it misses some (#279).
+    Each field is read alone, and all of them together."""
+    texts = [" ".join(str(f or "").split()) for f in fields]
+    return any(EXPLICIT_SECRET.search(t) or _NOTE_SECRET.search(t) or _card(t)
+               or re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", " ".join(w for w in t.split() if not _place(w))))
+               for t in {*texts, " ".join(texts)})
 
 
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")                # (\n and \t stay)
@@ -14699,7 +14708,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "off in nixi mode"}, 403)
                 b = json.loads(self._body() or b"{}")
                 if b.get("op") == "add":
-                    if secret_note(f"{b.get('name') or ''} {b.get('path') or ''}"):
+                    if secret_note(b.get("name"), b.get("path")):
                         return self._json({"added": False, "error": NO_SECRETS}, 400)
                     got = quick.add_project(str(b.get("name") or ""), str(b.get("path") or ""))
                     if not got:
@@ -14870,7 +14879,7 @@ class Handler(BaseHTTPRequestHandler):
                 op = b.get("op", "list")
                 shown = lambda: [i for i in mem_load() if not BRIDGED or i.get("app")]   # (nixi mode: app notes only)
                 if op == "add":                             # (#261) a note for one app is the companion's, in both modes
-                    if secret_note(f"{b.get('app') or ''} {b.get('text', '')}"):
+                    if secret_note(b.get("app"), b.get("text")):
                         return self._json({"added": False, "error": NO_SECRETS}, 400)
                     scope = app_scope(" ".join(str(b.get("text", "")).split()),
                                       None if b.get("app") is None else str(b["app"]))

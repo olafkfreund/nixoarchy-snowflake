@@ -257,7 +257,14 @@ The repository is public: push the branch only when all steps are done and green
 
 ## Deviations
 
-None yet.
+All from Codex's diff review; the approved decisions stand.
+
+- Step 1: the code differs from the block above. `secret_note()` takes the fields, and reads each one alone and all together, so that a
+  folder or an app name cannot hide a match. A question mark ends a phrase, spoken digits count right after "PIN", JCB and Diners
+  cards may have up to 19 digits, and quoted and relative paths are paths. The tables grew to 55 and 51 notes.
+- Step 2: `/remember` posts straight to `/api/memory` instead of being read as speech. So `/remember my blog project is in …` is now a
+  note, not a project, and `/remember` alone shows how to use it. A project name refused as a secret is answered at once, because
+  "note my PIN 4821 project is in /tmp" would not have reached `/api/memory`.
 
 ## Evidence
 
