@@ -25,13 +25,14 @@ No coders: the manager does all steps in one session, in order. Line numbers are
 
 ## Approved decisions
 
-1. **One check at the one door.** Every note arrives at the `add` operation of `/api/memory` (`app/server.py:14827`), whichever way
-   it was given. `secret_note()` is asked there first, before the app lookup, the bridge or any write. It gets the app name and
-   the text together.
+1. **One check, at both doors.** `secret_note()` is asked first, before the app lookup, the bridge or any write: at the `add` of
+   `/api/memory` (`app/server.py:14827`), with the app name and the text together, and at the `add` of `/api/projects` (14660), with the
+   name and the folder, because "remember my X project is in Y" goes there. **`/remember` always goes to memory**, also when it
+   ends in a question mark.
 2. **The answer:** status 400 and "I don't keep passwords, keys or card numbers. A password manager is the place for those."
    Nothing you said is repeated, stored, logged or sent on.
 3. **What counts:** the existing key and token patterns; the existing 40-character rule, but not inside a file path or web address;
-   card numbers that pass the card checksum; phrases that give a password, passphrase, passcode, PIN, CVV or door-type code. A place
+   card numbers that pass the card checksum, also with an expiry date after them; phrases that give a password, passphrase, passcode, PIN, CVV or door-type code. A place
    or a state is not a value: "my password is in Bitwarden" is saved.
 4. **The page:** in direct mode the Memory panel shows the error and keeps your text, as in Nixi mode.
 5. **Not changed:** `SECRET_SHAPES`, `EXPLICIT_SECRET`, `SECRET_LINE`, `PLAIN`, `scrub_secrets()` and everything that uses them; notes
@@ -50,11 +51,11 @@ Rejected: saving the note with the secret blanked out; adding the phrases to the
 
 ## Steps
 
-1. `app/server.py` (after `scrub_secrets()`, 9095-9106, and at the top of `if op == "add":`, 14831) and `tests/test_memory_bridge.py`.
-   Tests first.
+1. `app/server.py` (after `scrub_secrets()`, 9095-9106; at the top of `if op == "add":`, 14831; and in `/api/projects`, 14661) and
+   `tests/test_memory_bridge.py`. Tests first.
    - `test_secrets_are_refused`: each note below, in Nixi mode and in direct mode, plain and with `app="GIMP"`. The answer is exactly the
-     refusal with status 400. `mem_load()` is empty, `MEM_PATH` does not exist, `BRIDGE.start` and `ask_ack` are not called, and
-     the lock is free.
+     refusal with status 400. `mem_load()` is empty, `BRIDGE.start` and `ask_ack` are not called, and the lock is free. The bridge
+     answers `self.ack` and `self.apps()` knows GIMP, so that without the check each note would be taken.
      - `my door PIN is 4821`
      - `my PIN is four eight two one`
      - `the PIN for my bank card is 4821`
@@ -80,7 +81,33 @@ Rejected: saving the note with the secret blanked out; adding the phrases to the
      - `my key is aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3`
      - `AKIAIOSFODNN7EXAMPLE`
      - `my passphrase was open sesame`
-   - `test_ordinary_notes_are_kept`: each note below, in direct mode, is saved word for word; in Nixi mode it reaches the bridge.
+     - `my card is 4111 1111 1111 1111 05/30`
+     - `4111 1111 1111 1111 05 30 123`
+     - `my password is not-a-real-one`
+     - `my PIN was changed to 4821`
+     - `my PIN's 4821`
+     - `my password's hunter2`
+     - `my password is: hunter2`
+     - `my PIN = 4821`
+     - `the code for the front door is 4821`
+     - `the code to my safe is 4821`
+     - `use 4821 as my PIN`
+     - `my pin code is 48 21`
+     - `my pin-code: 4821`
+     - `the passwords are hunter2 and hunter3`
+     - `my password is now hunter2`
+     - `my password was reset to hunter2`
+     - `my PIN 4821 project /tmp`
+     - `my login is bob and my password is hunter2`
+     - `my PIN number is 4821`
+     - `The alarm code's 9911`
+     - `my CVC is 123`
+     - `my Mastercard is 5555-5555-5555-4444`
+   - `test_secret_app_name_is_refused_before_the_lookup`: `app="my PIN is 4821"`, text "to call mum": the refusal, and `app_scope()` is not
+     called.
+   - `test_secret_project_name_is_refused`: in direct mode, `/api/projects` add with the name "my PIN 4821" and an existing folder:
+     status 400 with the refusal, and `quick.add_project` is not called. "my blog" is added as before. `post()` gets an optional path.
+   - `test_ordinary_notes_are_kept`: each note below, in direct mode, is saved word for word; in Nixi mode it is sent to the bridge.
      - `my password manager is Bitwarden`
      - `the PIN pad is next to the door`
      - `Bitwarden is my password manager`
@@ -108,57 +135,99 @@ Rejected: saving the note with the secret blanked out; adding the phrases to the
      - `I like passing the time with chess`
      - `tokens are cheaper at night`
      - `the password is due in May`
-   - Red run: every secret note is saved.
+     - `my password is out of date`
+     - `my password is locked`
+     - `my notes are in ./examples/long-demonstration-folder-with-a-descriptive-filename`
+     - `my password is not in the vault yet`
+     - `I pin 3 tabs in Firefox`
+     - `the pin is bent`
+     - `my lapel pin is from Oslo`
+     - `my passwords are in Bitwarden`
+     - `my password was changed in May`
+     - `the password's in Bitwarden`
+     - `the alarm code is on the fridge`
+     - `my PIN is stored in 1Password`
+     - `I like the colour code for the charts`
+     - `my order is 4111 2222 3333 4445`
+     - `my bank account ends in 4821`
+     - `the bowling pin is by the door`
+     - `my standup is at 9 and lunch is at 12`
+     - `use tabs as my default indentation`
+     - `Anna's flight is SK 4821 on 12 May`
+     - `the code review is due on Friday`
+   - `test_long_notes_are_quick`: `"1" * 4000`, `"a/" * 2000`, `"1 " * 2000` and `"password for " + "a " * 2000` take under a second
+     together.
+   - Red run: without the check, every secret note is answered as saved or sent to the bridge.
    - Code:
 
      ```python
      NO_SECRETS = "I don't keep passwords, keys or card numbers. A password manager is the place for those."
-     _SECRET_WORD = r"(?:pass(?:word|phrase|code)|pin(?: (?:code|number))?|cv[vc]2?|(?:door|gate|alarm|entry|access|security|safe|lock|unlock) code)"
-     _NOTE_SECRET = re.compile(
-         rf"\b{_SECRET_WORD}(?:\s+(?:for|to|of|on|at)\s+[^.,;:]{{1,60}}?)?\s+(?:is|was|are)\s+"
-         r"(?!(?:not|in|on|at|under|behind|with|inside|kept|stored|saved|written|managed|handled|due|changed|expired|too)\b)\S"
-         rf"|\b{_SECRET_WORD}\b[\s:=]+(?=\S*\d)\S"
-         rf"|\S\s+is\s+(?:my|our|the|his|her|their)\s+(?:\S+\s+){{0,3}}?{_SECRET_WORD}(?=$|[.,;!]|\s+(?:for|to|of|on|at)\b)", re.I)
-     _CARD = re.compile(r"(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.]?\d)")
+     _PASS = r"(?:pass[ -]?(?:word|phrase|code)s?|(?:door|gate|alarm|entry|access|security|safe|lock|unlock) codes?|codes? (?:for|to) (?:the|my|our) (?:\w+ )?(?:door|gate|alarm|safe|lock))"
+     _PIN = r"(?:pin(?:[ -]?(?:code|number))?|cv[vc]2?)"
+     _NUMBER = r"(?:\S*\d|(?:zero|one|two|three|four|five|six|seven|eight|nine)\b)"
+     _WHOSE = r"(?: (?:for|to|of|on|at) [^.,;:]{1,60}?)?(?: (?:is|was|are)|['’]s)[ :]+(?:now )?"      # "… for my bank is"
+     _NOT_A_VALUE = (r"(?!(?:not|in|on|at|under|behind|with|inside|kept|stored|saved|written|managed|handled|due|expired|too|out|locked"
+                     r"|lost|missing|wrong|weak|strong|required|needed|(?:changed|reset)(?! to))(?:[\s.,;!]|$))")
+     _NOTE_SECRET = re.compile("|".join((
+         rf"\b{_PASS}{_WHOSE}{_NOT_A_VALUE}\S", rf"\b{_PASS}[ :=]+(?=\S*\d)\S",
+         rf"\b{_PIN}{_WHOSE}(?:(?:changed|reset|set) to )?{_NUMBER}", rf"\b{_PIN}[ :=]+\d[ -]?\d[ -]?\d",
+         rf"\S (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PASS}(?=$|[.,;!]| (?:for|to|of|on|at)\b)",
+         rf"(?<!\S){_NUMBER} (?:is|as) (?:my|our|the|his|her|their) (?:\S+ ){{0,3}}?{_PIN}(?=$|[.,;!]| (?:for|to|of|on|at)\b)")), re.I)
+     _DIGITS = re.compile(r"\d+(?:[ -]{1,3}\d+)*")
      _CARD_KIND = re.compile(r"4\d{12}(?:\d{3}){0,2}|5\d{15}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12}|35\d{14}|6\d{15,18}")
-     _PLACE = re.compile(r"(?<!\S)(?:~?/|\w+://|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/)\S*", re.I)
+     _PLACE = re.compile(r"(?<!\S)(?:(?:~|\.{1,2})?/|\w+://|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/)\S*", re.I)
 
 
-     def _card(n):
-         """Starts like a payment card and passes the Luhn check."""
-         d = [int(c) for c in reversed(n)]
-         return bool(_CARD_KIND.fullmatch(n)) and sum(d[::2] + [sum(divmod(2 * x, 10)) for x in d[1::2]]) % 10 == 0
+     def _card(text):
+         """A number that starts like a payment card and passes the Luhn check, also with an expiry or CVV after it."""
+         for run in _DIGITS.findall(text):
+             groups = re.split(r"[ -]+", run)
+             for i in range(len(groups)):
+                 n = ""
+                 for g in groups[i:i + 19]:
+                     n += g
+                     if len(n) > 19:
+                         break
+                     d = [int(c) for c in reversed(n)]
+                     if _CARD_KIND.fullmatch(n) and sum(d[::2] + [sum(divmod(2 * x, 10)) for x in d[1::2]]) % 10 == 0:
+                         return True
+         return False
 
 
      def secret_note(text):
          """Does a note to remember hold a password, PIN, card number, key or token? Shapes and phrases only: it misses some (#279)."""
-         if EXPLICIT_SECRET.search(text) or _NOTE_SECRET.search(text):
-             return True
-         if any(_card(re.sub(r"[ -]", "", m[0])) for m in _CARD.finditer(text)):
-             return True
-         return bool(re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", _PLACE.sub(" ", text))))
+         text = " ".join(text.split())
+         return bool(EXPLICIT_SECRET.search(text) or _NOTE_SECRET.search(text) or _card(text)
+                     or re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", _PLACE.sub(" ", text))))
      ```
 
-     and at the door, as the first lines of `if op == "add":`
+     and at the doors, as the first lines of each `add`:
 
      ```python
-     if secret_note(f"{b.get('app') or ''} {b.get('text', '')}"):
+     if secret_note(f"{b.get('app') or ''} {b.get('text', '')}"):              # /api/memory
+     if secret_note(f"{b.get('name') or ''} {b.get('path') or ''}"):           # /api/projects
          return self._json({"added": False, "error": NO_SECRETS}, 400)
      ```
 
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_memory_bridge.py test_diagnostics_scrub.py`.
    Deps: none
-   Traps: tests that patch `BRIDGE` check `ST.lock`. Test strings that look like keys must be made at run time or be plainly fake, so
-   that GitHub's secret scanning does not stop the push. Do not edit the shared patterns.
+   Traps: tests that patch `BRIDGE` check `ST.lock`. Test strings that look like keys are plainly fake, so that GitHub's secret
+   scanning does not stop the push. Do not edit the shared patterns.
    Skills: none
 
-2. `app/static/index.html:5683-5692` and `tests/remember_fit.mjs` (new part 14): the panel. Tests first.
+2. `app/static/index.html:5683-5692` (the panel), `5429` and `6947` (`/remember`), and `tests/remember_fit.mjs` (new part 14). Tests first.
    - In both modes, with the server's refusal: the panel shows the sentence, the box keeps the text, no list request, face "sad".
      Said aloud in both modes: the sentence is spoken, and nothing goes to `/api/ask`.
-   - Red run: in direct mode the panel closes over the refusal and shows no message.
+   - `/remember my password is hunter2?`, in both modes: one `/api/memory` add, nothing to `/api/ask`. The spoken question "Remember what I
+     use?" still goes to the agent (part 4).
+   - "Remember my PIN 4821 project is in /tmp" in direct mode, with `/api/projects` refusing: the refusal is spoken, nothing goes to
+     `/api/ask`.
+   - Red run: in direct mode the panel rebuilds itself over the refusal and shows no message, and `/remember …?` goes to `/api/ask`. The
+     project case passes before the change too, because the refusal is stubbed; it guards the page's fall-through.
    - Code: the direct-mode panel (5628-5631) gets the same `#memStatus` line under its box, which only Nixi mode's has today. Then one
      road for both modes: disable the button, post, read the answer. In direct mode, an answer without an error
      reopens the panel as today; anything else takes the branch Nixi mode already has.
+     The slash command passes `note:true`, and `send()` then never treats the text as a question.
 
    → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_remember_fit.py`.
    Deps: 1
@@ -196,4 +265,14 @@ None yet.
 
 ## Review triage
 
-None yet.
+Codex, plan review, 2026-12-30 (model not reported): NOT READY, 5 findings.
+
+- codex-plan r1: 5 findings
+- codex-plan r1 F1 [blocker] "remember my PIN 4821 project is in /tmp" is saved as a project name and never reaches the check => fixed (spec/2026-12-30-279-no-secrets-in-memory.md)
+- codex-plan r1 F2 "/remember my password is …?" is taken for a question and sent to the agent => fixed (spec/2026-12-30-279-no-secrets-in-memory.md)
+- codex-plan r1 F3 a card number followed by its expiry date is saved => fixed (plan/2026-12-30-279-no-secrets-in-memory.md)
+- codex-plan r1 F4 "not-a-real-password" is allowed; "out of date", "locked" and "./" paths are refused => fixed (plan/2026-12-30-279-no-secrets-in-memory.md)
+- codex-plan r1 F5 no test puts the secret only in the app name => fixed (plan/2026-12-30-279-no-secrets-in-memory.md)
+
+It also noted that the red run was described too broadly and that speed was not checked. Both are corrected: the first version of the
+patterns took 12 seconds on an unbroken 40,000-character word, this one takes milliseconds on 4,000.
