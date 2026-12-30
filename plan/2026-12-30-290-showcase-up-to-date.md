@@ -100,8 +100,11 @@ your screen's edge) does the work. Windows and Linux, 100% local voice.", homepa
 
 ## Deviations
 
-None yet.
+- Step 1: `--write` also crashed, on `phone_device_generic`, which is a table and not a list. Fixed in the same line.
+- Step 1: `VOICE_NO` is mapped to "Privacy and consent", next to `CONSENT_VOICE_YES`, not to "Agents and terminals".
 
 ## Evidence
 
+- 1 red: `python3 -B .github/ci/run_tests.py test_showcase.py` → 0/1 files passed, 2 errors (the check could not find `handle`)
+- 1: `python3 -B .github/ci/run_tests.py test_showcase.py` → 1/1 files passed, 251 items
 ## Review triage

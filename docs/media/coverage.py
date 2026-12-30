@@ -60,7 +60,7 @@ def items(root=ROOT):
     add("face", re.findall(r'"([a-z]+)"', tags.group(1)))
     add("skin", re.findall(r"([a-z]+):'", skins.group(1)))
     add("prop", sorted(set(re.findall(r"\blook_(beat|coding|fullscreen|meeting|music|night|party|weather)\b", page))))
-    body = quick[quick.index("def handle(text):"):]
+    body = quick[quick.index("def handle(text"):]
     pats = re.findall(r"""re\.(?:match|fullmatch|search)\(\s*r?(["'])(.+?)\1""", body)
     add("quick", [hashlib.sha1(p.encode()).hexdigest()[:8] for _, p in pats])
     add("page", re.findall(r"^const ([A-Z_]+)\s*=\s*(?:/|CAM_SAY\(|CAM_START\(|new RegExp)", page, re.M))
@@ -103,11 +103,11 @@ def write_inventory(sha):
             if re.search(k, p): return h
         return "Other quick commands"
     PAGE = {"LOOK_RE": "Camera and screen look", "PEEK_RE": "Camera and screen look", "SCREEN_RE": "Camera and screen look", "WHOLE_RE": "Camera and screen look",
-            "LIVE_ON": "Camera and screen look", "LIVE_OFF": "Camera and screen look", "CLIP_RE": "Camera and screen look", "CONSENT_VOICE_YES": "Privacy and consent",
-            "MEM_ADD": "Memory", "MEM_DEL": "Memory", "CTX_TIDY": "Memory", "MEM_SHOW": "Memory", "PROJ_ADD": "Screens, apps and projects", "NICE": "Little things",
+            "LIVE_ON": "Camera and screen look", "LIVE_OFF": "Camera and screen look", "CLIP_RE": "Camera and screen look", "CONSENT_VOICE_YES": "Privacy and consent", "VOICE_NO": "Privacy and consent",
+            "MEM_ADD": "Memory", "APP_ADD": "Memory", "MEM_DEL": "Memory", "CTX_TIDY": "Memory", "MEM_SHOW": "Memory", "PROJ_ADD": "Screens, apps and projects", "NICE": "Little things",
             "STOP_ONLY": "Stopping and steering", "LOOK_CAM": "Camera and screen look", "LOOK_CAM_START": "Camera and screen look", "LOOK_THIS": "Camera and screen look", "CAMLIVE_ON": "Camera and screen look", "CAMLIVE_OFF": "Camera and screen look", "FACE_TAG": "Moods and face tags"}
     rows = []
-    body0 = quick.index("def handle(text):")
+    body0 = quick.index("def handle(text")
     pats = [(m.start() + body0, m.group(2)) for m in re.finditer(r"""re\.(?:match|fullmatch|search)\(\s*r?(["'])(.+?)\1""", quick[body0:])]
     for it in items():
         kind, name = it.split(":", 1)
@@ -122,7 +122,7 @@ def write_inventory(sha):
             p = p if len(p) > 3 else ctx; f, h, w = "quick.py", head_for_quick(p.lower()), "`" + p[:70].replace("|", "¦") + ("…" if len(p) > 70 else "") + "`"
         elif kind == "page": ln = find(page, rf"^const {name}\s*="); f, h, w = "index.html", PAGE.get(name, "Other phrases"), name
         elif kind == "server": ln = find(server, rf"^{name} = "); f, h, w = "server.py", "Wake word" if name == "WAKE_RE" else "Stopping and steering", name
-        elif kind == "phrase": f, h = "lang/en.json", ("WhatsApp" if name.startswith("wa_") else "Phone and calls"); ln = 0; w = ", ".join(json.loads((R/"app/lang/en.json").read_text())["phrases"][name][:3])
+        elif kind == "phrase": f, h = "lang/en.json", ("WhatsApp" if name.startswith("wa_") else "Phone and calls"); ln = 0; w = ", ".join(list(json.loads((R/"app/lang/en.json").read_text())["phrases"][name])[:3])
         elif kind == "plugin": f, ln, h = f"plugins/examples/{name}/plugin.json", 0, "Plugins"; w = json.loads((R / f).read_text()).get("description", "")[:80]
         elif kind == "setting": ln = find(guide, rf"^\| `{name}`"); f, h, w = "GUIDE.md", "Settings", name
         elif kind == "key": ln = find(page, rf"e\.key===['\"]{re.escape(name)}['\"]"); f, h, w = "index.html", "Keys", repr(name)
