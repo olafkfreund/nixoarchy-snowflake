@@ -286,7 +286,10 @@
     "visit.card_failed": "Failed",
     "visit.card_built": "Built",
     "visit.card_rev": "Version",
-    "visit.card_at": "Read at {time}"
+    "visit.card_at": "Read at {time}",
+    "visit.asked_load": "{machine} asked how busy this machine is.",
+    "visit.asked_ok": "{machine} asked if all is well here.",
+    "visit.asked_version": "{machine} asked which version runs here."
   },
   "phrases": {
     "wa_words": [

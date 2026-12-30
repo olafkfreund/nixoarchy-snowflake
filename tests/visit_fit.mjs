@@ -131,6 +131,20 @@ check(await ev("return document.querySelectorAll('.vg rect').length>3&&!document
 await ask(false); await until("visit.talk.length"); await ev("openPanel('settings'); return 1"); await until("!visit"); await sleep(100); await ev("closePanels(); return 1"); await sleep(300);
 check((z => !z.visit && (z.stg === null || z.stg === "gauges"))(await state()) && await ev("return !stgHeld"), "settings during a visit leave the card, not the visit", await state());
 
+// ---- a visit to this machine: a small window, six seconds, no sound
+const VISITED = { t: "visited", name: "P620", line: "P620 asked how <b>busy</b> this machine is.", look: LOOK }, chip = () => ev("return chip.className.includes('on')?chip.textContent:''");
+await reset(); await ev("chip.className=''; nixiLayout(400,0); onEvent(" + JSON.stringify(VISITED) + "); return 1"); await sleep(900);
+{ const s = await ev(`const r=e=>e.getBoundingClientRect(), w=r(document.querySelector('.vw')), p=[...document.querySelectorAll('.vg [data-part]')].map(r).filter(b=>b.width); return {text:document.querySelector('.vt').textContent,name:document.querySelector('.vplate').textContent,w:w.width,on:w.left>=0&&w.right<=innerWidth&&(w.left>=740||w.right<=400),inside:p.length>3&&p.every(b=>b.left>=w.left&&b.right<=w.right&&b.top>=w.top&&b.bottom<=w.bottom),raf:visitRaf}`);
+  check(s.text === VISITED.line && s.name === "P620" && s.on && s.inside && s.w < 260 && !s.raf, "a visit here: a small window with the caller and one line", s); }
+await sleep(3600); check((await state()).win, "it stays while you read"); check(await until("stgState==='closed'", 3500), "and goes after six seconds");
+check((z => !z.said.length && !z.other.length && z.cap === "")(await state()), "without a sound, a caption or a word to the server", await state());
+await ev("onEvent(" + JSON.stringify(VISITED) + "); return 1"); await sleep(500); await ev("document.querySelector('.vw').click(); return 1"); await sleep(300); check((await state()).stg === null, "a click closes it");
+await ev("onEvent(" + JSON.stringify(VISITED) + "); return 1"); await sleep(400); await ev("onEvent({t:'situation',locked:true}); return 1"); await sleep(100); check(await ev("return stgState==='closed'"), "it is gone when the screen locks"); await ev("onEvent({t:'situation'}); return 1");
+await reset(); await ev("onEvent({t:'stage',...(" + JSON.stringify(CARD) + ")}); return 1"); await sleep(300); await ev("onEvent(" + JSON.stringify(VISITED) + "); return 1"); await sleep(200);
+check((await state()).stg === "gauges" && await chip() === VISITED.line, "an open card stays; the visit is a line", await state());
+await reset(); await ev("chip.className=''; onEvent({t:'visited',line:'14:05 P620 asked if all is well here. +1'}); return 1"); await sleep(200);
+check((await state()).stg === null && /^14:05 P620.*\+1$/.test(await chip()), "what was kept during a hold is one line");
+
 // ---- reduced motion
 await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await ask(true); await until("visit.talk.some(t=>t.who==='guest')"); await sleep(200);

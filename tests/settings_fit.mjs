@@ -867,6 +867,14 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   check(r.hidden,"the connectors row hides when Light mode is off",JSON.stringify(r));
   check(r.capped,"at 20 picked, the others can't be ticked but the picked ones can be turned off",JSON.stringify(r)); }
 
+// #291: Nixi visits: hidden until there is another machine, then a switch, the scene and one row per machine.
+{ const r=await ev(`const original=setSetting, saves=[]; setSetting=async b=>{ saves.push(b); Object.assign(info,b); renderSettings(); return true; }; const tick0=()=>new Promise(r=>setTimeout(r,0));
+    info.visits_possible=false; renderSettings(); const hidden=$('#visitRow').hidden; Object.assign(info,{visits_possible:true,visits_on:false,visit_scene:true,visit_names:['razer','<b>p510'],visits_off:['gone']}); renderSettings();
+    const off=!$('#visitRow').hidden&&$('#visitMore').hidden; $('#visitsSw').click(); await tick0(); const on=!$('#visitMore').hidden, rows=$$('#visitList input').map(i=>i.dataset.visitor+':'+i.checked), text=$('#visitList').textContent;
+    $$('#visitList input').at(-1).click(); await tick0(); $('#visitSceneSw').click(); await tick0(); setSetting=original; Object.assign(info,{visits_possible:false,visits_on:false,visit_scene:true,visit_names:[],visits_off:[]}); renderSettings(); return {hidden,off,on,rows,text,saves};`);
+  check(r.hidden&&r.off&&r.on&&JSON.stringify(r.rows)==='["<b>p510:true","gone:false","razer:true"]'&&r.text==='<b>p510gonerazer',"Nixi visits: hidden without another machine, then one row for each",JSON.stringify(r));
+  check(JSON.stringify(r.saves)==='[{"visits_on":true},{"visits_off":["gone","razer"]},{"visit_scene":false}]',"Nixi visits: each switch saves its own setting",JSON.stringify(r.saves)); }
+
 // #175: Light mode in Nixi mode: its own switch, the connectors row moves under it, the rest of the Claude block stays hidden.
 { const r=await ev(`const original=setSetting, realFetch=window.fetch, saves=[], wasBridge=info.bridge;
     window.fetch=(u,o)=>String(u).startsWith('/api/connectors')?Promise.resolve(new Response(JSON.stringify({ok:true,lean:true,picked:[],

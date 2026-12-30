@@ -347,7 +347,10 @@
     "visit.card_failed": "Błędy",
     "visit.card_built": "Z dnia",
     "visit.card_rev": "Wersja",
-    "visit.card_at": "Odczyt: {time}"
+    "visit.card_at": "Odczyt: {time}",
+    "visit.asked_load": "{machine} pyta o obciążenie tego komputera.",
+    "visit.asked_ok": "{machine} pyta, czy wszystko tu działa.",
+    "visit.asked_version": "{machine} pyta, jaka wersja tu działa."
   },
   "phrases": {
     "wa_words": [

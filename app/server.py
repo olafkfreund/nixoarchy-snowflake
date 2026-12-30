@@ -13894,7 +13894,7 @@ def visit_hold():
 VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
 VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
                          lambda: {**look(), "voice": voice_key()}, visit_hold,
-                         lambda ev: BUS.pub(t="visited", **ev) if CFG.get("visit_scene") is not False else None)
+                         lambda ev: BUS.pub(t="visited", **visits.visited(ev)) if CFG.get("visit_scene") is not False else None)
 VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))

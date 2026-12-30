@@ -286,7 +286,10 @@
     "visit.card_failed": "Feilet",
     "visit.card_built": "Bygget",
     "visit.card_rev": "Versjon",
-    "visit.card_at": "Lest {time}"
+    "visit.card_at": "Lest {time}",
+    "visit.asked_load": "{machine} spurte hvor travelt det er her.",
+    "visit.asked_ok": "{machine} spurte om alt er i orden her.",
+    "visit.asked_version": "{machine} spurte hvilken versjon som kjører her."
   },
   "phrases": {
     "wa_words": [

@@ -292,6 +292,10 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 .vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vm{opacity:0;transition:opacity .12s}
 .vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
 .vz.dark{filter:saturate(.35)}.vz.dark .vroom{opacity:0}
+/* a visit here (#291): the caller looks in for six seconds */
+#stg.visit.small{width:250px;min-height:206px;height:206px}#stg.visit.small.l{left:calc(-260px + var(--stgIn,0px))}
+#stg.visit.small .vg{width:150px;height:150px;margin-left:-75px;top:10px}#stg.visit.small .vsill{height:58px}
+#stg.visit.small .vt{left:16px;right:16px;bottom:12px;height:50px;font-size:13px}
 .vz.still,.vz.still *{animation:none!important;transition:none!important}
 #stg.board{background:repeating-linear-gradient(115deg,#ffffff06 0 2px,transparent 2px 7px),linear-gradient(160deg,#25352f,#1b2623);border:6px solid #6b4a2b}
 #stg.notebook{--sbg:#f6f0e0;--sfg:#2a2620;--sdim:#7a705e;--sline:#2a262026;background:repeating-linear-gradient(180deg,transparent 0 27px,#4d6fb71f 27px 28px),#f6f0e0;border-left:14px solid var(--acc)}
@@ -1337,6 +1341,10 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
     <div class="tab" id="panel-plugins" role="tabpanel" aria-labelledby="tab-plugins" data-tab="plugins">
       <div class="row"><div class="t">Plugins</div><div class="h">Things other people made for him. They never download anything; they only use what is on this computer.</div>
         <label class="tg" id="peersRow" hidden style="margin-bottom:8px"><input type="checkbox" id="peersSw"><span class="sw"></span><span class="l">Other machines<small>Let plugins show your other machines' status (load, memory, disks, failed services)</small></span></label>
+        <div id="visitRow" hidden style="margin-bottom:8px">
+          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
+          <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
+            <div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div>
         <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:#e8836f"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
@@ -3755,6 +3763,7 @@ function onEvent(ev){
   else if(ev.t==='resume') resumeVoice();
   else if(ev.t==='unpause') dropPause();
   else if(ev.t==='visit') visitTold(ev);
+  else if(ev.t==='visited') visitedShow(ev);
   else if(ev.t==='visit_end') visitEnd();
   else if(ev.t==='barge'){ const was=visitEnd(); if(!ev.pause&&!ev.listen) dropPause(); if(!playing&&!was) return; if(ev.pause) pauseVoice(); else agentStop(); sfx('pop'); poke('surprised',600);
     if(pendingConsent&&ev.text&&CONSENT_VOICE_YES.test(ev.text.trim())){ consentVoiceRefuse(); return; }
@@ -4023,7 +4032,7 @@ function onSituation(ev){
   SIT.music=!!ev.music; SIT.cpu_hot=!!ev.cpu_hot; SIT.ram_low=!!ev.ram_low; SIT.fullscreen=!!ev.fullscreen; SIT.locked=!!ev.locked;
   SIT.coding=!!ev.coding; SIT.night=!!ev.night; SIT.party=!!ev.party; SIT.heavy=!!ev.heavy; SIT.windy=!!ev.windy; SIT.lean=ev.lean||0; SIT.cold=ev.cold||0; SIT.day=ev.day!==false;
   SIT.video=!!ev.video; SIT.weather=ev.weather||null;
-  if((loud&&quietSound())||SIT.locked) visitEnd();
+  if((loud&&quietSound())||SIT.locked){ visitEnd(); if(stg?.kind==='visit'&&stgState==='open') stageHide(false); }
   if((SIT.quiet&&!quiet0)||(SIT.phone_call&&!call0)){
     dropPause(); shush(); prevTok++; if(prevAudio){ try{ prevAudio.pause(); }catch(e){} } sfxStopAll();
   }
@@ -4170,7 +4179,7 @@ function stageBuild(ev){
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
   const ci=press&&ev.items?.length===1&&ev.items[0].ci;
   mailCardDrop(true); waPairStop();
-  if(ev.kind==='visit') return visitBuild(bd);
+  if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
   stgEl.className=(board?'board':map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':gau?'term':ci?'ci-card':press?'press':'notebook')+(stgEl.classList.contains('l')?' l':'');
   if(sky) stageSky(ev,bd,fn);
@@ -4882,13 +4891,13 @@ function visitGauge(card){ const m=(card&&card.hosts&&card.hosts[0].meters||[]).
   const n=sv('path',{class:'nd',d:'M42 44V22',stroke:'#fff','stroke-width':3,'stroke-linecap':'round'},svg); sv('circle',{cx:42,cy:44,r:4,fill:'#fff'},svg);
   const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,fill:'#fff','font-family':'system-ui,sans-serif'},svg); t.textContent=`${m.label} ${Math.round(pct)}%`.slice(0,16);
   box.point=()=>{ n.style.transform=`rotate(${pct*1.8-90}deg)`; }; return box; }
-function visitBuild(bd){ const v=visit, z=hx('div','vz'+(REDUCED.matches?' still':'')), w=hx('div','vw'), room=hx('div','vroom'), k=hx('div','vknock');
+function visitBuild(bd,ev){ const v=ev.look?ev:visit, z=hx('div','vz'+(REDUCED.matches?' still':'')), w=hx('div','vw'), room=hx('div','vroom'), k=hx('div','vknock');
   for(const [x,y,s] of [[14,16,20],[80,10,13],[88,34,26],[7,44,12]]){ const l=hx('i','vlamp'); l.style.cssText=`left:${x}%;top:${y}%;width:${s}px;height:${s}px`; room.append(l); }
   k.append(hx('i'),hx('i'),hx('i')); w.append(room,k);
   const g=document.createElementNS(SVGNS,'svg'); g.setAttribute('class','vg'); g.setAttribute('viewBox','-125 -132 250 250'); g.setAttribute('aria-hidden','true');
   const t=hx('div','vt'); t.setAttribute('aria-live','polite');
-  z.append(w,g,hx('div','vsill'),hx('div','vplate',v.name),t); bd.replaceChildren(z); $('#stgT').textContent=v.name; stgEl.className='visit'+(stgEl.classList.contains('l')?' l':'');
-  stgEl.style.removeProperty('--va'); stgEl.style.removeProperty('--vb'); Object.assign(v,{z,svg:g,text:t}); visitCls('open',120); }
+  z.append(w,g,hx('div','vsill'),hx('div','vplate',v.name),t); bd.replaceChildren(z); $('#stgT').textContent=v.name; stgEl.className='visit'+(ev.look?' small':'')+(stgEl.classList.contains('l')?' l':'');
+  stgEl.style.removeProperty('--va'); stgEl.style.removeProperty('--vb'); Object.assign(v,{z,svg:g,text:t}); if(v===visit) visitCls('open',120); }
 const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(...c.split(' '))); };
 function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
 function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
@@ -4932,11 +4941,19 @@ function visitEnd(done){ const v=visit; if(!v) return false; visit=null; visitDe
 const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); return t?t.who:''; };
 // where your own Nixi looks: at the guest's window, while it is open
 const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
+const visitPupil=(s,x)=>clamp(s*10.5+x,s<0?-46:3,s<0?-3:46)-s*10.5;
+// somebody visited this machine: its Nixi looks in for six seconds, without a sound. Words only where no card is drawn, or one is open
+function visitedShow(ev){ const line=String(ev.line);
+  if(!ev.look||visit||stgState!=='closed'||!visitDraws()) return tick(line);
+  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z) return tick(line);
+  stgEl.style.setProperty('--va',e.look.pupL); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
+  setTimeout(()=>{ const x=visitPupil, dir=stgSide==='r'?-1:1; for(const {s,g} of guestNixi(e.svg,e.look).eyes) g.setAttribute('transform',`translate(${x(s,dir*22).toFixed(1)} 1)`); e.z.classList.add('open','told','lit','up'); },120);
+  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); }
 function visitFrame(ts){ const v=visit; if(!v||!v.g){ visitRaf=0; return; } const g=v.g, still=REDUCED.matches, dir=stgSide==='r'?-1:1, who=visitSpeaker(ts), told=v.talk.some(t=>t.who==='guest'&&ts>=t.from);
   const [tx,ty]=told||who==='me'?[dir*22,1]:[-dir*14,13];                              // the gauge first, then your Nixi
   g.x+=(tx-g.x)*.16; g.y+=(ty-g.y)*.16; g.lv+=((who==='guest'?lvl:0)-g.lv)*.5; const wide=1+g.lv*.09;
   if(!still&&ts>g.blink+150) g.blink=ts+2200+Math.random()*3000; const b=still||ts<g.blink?1:Math.max(.06,Math.abs((ts-g.blink)/75-1));
-  for(const {s,e,g:p} of g.eyes){ const cx=s*EYE.cx, cy=EYE.cy, x=clamp(s*10.5+g.x,s<0?-46:3,s<0?-3:46)-s*10.5;
+  for(const {s,e,g:p} of g.eyes){ const cx=s*EYE.cx, cy=EYE.cy, x=visitPupil(s,g.x);
     e.setAttribute('transform',`translate(${cx} ${cy}) scale(${wide.toFixed(3)} ${(wide*b).toFixed(3)}) translate(${-cx} ${-cy})`); p.setAttribute('transform',`translate(${x.toFixed(2)} ${g.y.toFixed(2)})`); }
   if(g.jaw){ g.jaw.style.animation='none'; g.jaw.style.transform=`translateY(${(g.lv*13).toFixed(1)}px)`; }
   if(!still) g.svg.style.setProperty('scale',`${(1+g.lv*.035).toFixed(3)} ${(1-g.lv*.05+Math.sin(ts/900)*.006).toFixed(3)}`);
@@ -6474,6 +6491,8 @@ function renderSettings(){
     for(const k of ov){ const d=hx('div','note'), b=hx('button',null,'Use shared'); b.type='button'; b.dataset.useShared=k;
       d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
+  $('#visitRow').hidden=!info.visits_possible; $('#visitMore').hidden=!info.visits_on;
+  $('#visitList').replaceChildren(...[...new Set([...(info.visit_names||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; }));
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
   $('#effortChips').innerHTML=['',...EFFORTS].map(e=>`<button data-eff="${e}" class="${(info.effort||'')===e?'on':''}">${e||'default'}</button>`).join('');
@@ -6535,7 +6554,7 @@ function renderSettings(){
   const am=info.agent_voice_mute||[];
   const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
-    updSw:info.update_check!==false,peersSw:!!info.peers_on,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
+    updSw:info.update_check!==false,peersSw:!!info.peers_on,visitsSw:!!info.visits_on,visitSceneSw:info.visit_scene!==false,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
   renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
@@ -6944,6 +6963,9 @@ setEl.addEventListener('change',e=>{
   if(id==='popupSw') setSetting({popup_done:on});
   if(id==='updSw') setSetting({update_check:on}).then(renderUpdate);
   if(id==='peersSw') setSetting({peers_on:on});
+  if(id==='visitsSw') setSetting({visits_on:on});
+  if(id==='visitSceneSw') setSetting({visit_scene:on});
+  if(e.target.dataset.visitor!==undefined) setSetting({visits_off:$$('#visitList input').filter(i=>!i.checked).map(i=>i.dataset.visitor)});
   if(id==='agentApproveSw') setSetting({agent_approvals:on});
   if(id==='fullSw') setSetting({full_text:on}).then(showInfo);
   if(id==='compactSw') setSetting({auto_compact:on});

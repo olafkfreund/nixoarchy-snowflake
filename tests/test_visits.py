@@ -1,4 +1,5 @@
 """Visits (#291): two halves with a real door and a real nixi-status between them, and the server's settings and routes."""
+import datetime
 import json
 import os
 import re
@@ -320,10 +321,15 @@ class ServerTest(_ServerEnv):
         s = self.server
         with mock.patch.object(s.BUS, "pub") as pub:
             with mock.patch.dict(s.CFG, visit_scene=False):
-                s.VISIT_DESK.show({"from": "p620"})
+                s.VISIT_DESK.show({"from": "p620", "q": "load", "look": {}})
             pub.assert_not_called()
-            s.VISIT_DESK.show({"from": "p620"})
-            pub.assert_called_once_with(t="visited", **{"from": "p620"})
+            s.VISIT_DESK.show({"from": "p620", "q": "load", "look": {"character": "skull", "voice": "guy"}})
+            pub.assert_called_once_with(t="visited", name="P620", line="P620 asked how busy this machine is.", look={"character": "skull"})
+            at = datetime.datetime(2026, 12, 30, 14, 5).timestamp()
+            for lines, want in (([("p620", "ok")], "14:05 P620 asked if all is well here."), ([("p510", "ok"), ("p620", "version")], "14:05 P620 asked which version runs here. +1")):
+                pub.reset_mock()
+                s.VISIT_DESK.show({"lines": [{"from": n, "q": q, "at": at} for n, q in lines]})
+                pub.assert_called_once_with(t="visited", line=want)
         for reason in ("locked", "meeting", None):
             with mock.patch.object(s, "held_reason", return_value=reason), mock.patch.object(s.Wake, "asleep", False):
                 self.assertEqual(s.VISIT_DESK.held(), reason)

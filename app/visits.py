@@ -409,3 +409,14 @@ def told(ev, rev=None, now=None):
     if r:
         out["card"] = card(ev["machine"], ev["q"], r, now)
     return out
+
+
+def visited(ev):
+    """The page's event for a visit here: one line about who asked what. The ones kept during a hold share a line, the latest by name."""
+    kept = ev.get("lines")
+    last = kept[-1] if kept else ev
+    line = lang.t("visit.asked_" + last["q"], machine=shown(last["from"]))
+    if not kept:
+        return {"name": shown(ev["from"]), "line": line, "look": {k: v for k, v in ev["look"].items() if k != "voice"}}
+    more = f" +{len(kept) - 1}" if len(kept) > 1 else ""
+    return {"line": f"{datetime.datetime.fromtimestamp(last['at']).strftime('%H:%M')} {line}{more}"}
