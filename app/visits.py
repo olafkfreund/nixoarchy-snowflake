@@ -1,5 +1,6 @@
 """Visits between machines (#291): asking another machine's Nixi, and answering one. Nothing here imports the server; it hands in
 what this needs. What comes from another machine is checked by visit_wire before anything here uses it."""
+import datetime
 import http.client
 import json
 import os
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import lang
 import peers
 import plugins
 import visit_wire as wire
@@ -263,8 +265,9 @@ def ask(peer, q, look):
 class Asker:
     """The asking side: one visit at a time, named by the page's own id. An ended visit's answer is dropped."""
 
-    def __init__(self, look, publish, state_file):
-        self.look, self.publish, self.state = look, publish, Path(state_file)
+    def __init__(self, look, publish, state_file, tell=dict):
+        """tell(result) → the event for the page; it may take its time, so it is asked outside the lock."""
+        self.look, self.publish, self.state, self.tell = look, publish, Path(state_file), tell
         self.lock, self.current, self.ended = threading.Lock(), None, []
 
     def _last(self, name, now=None):
@@ -304,11 +307,12 @@ class Asker:
             got["last"] = self._last(peer["name"])
         elif got["case"] in ("answer", "busy", "no", "away", "slow"):
             self._last(peer["name"], time.time())
+        event = self.tell({"id": vid, "machine": peer["name"], "q": q, **got})
         with self.lock:
             if not self.current or self.current["id"] != vid:
                 return
             self.current.update(got)
-            self.publish({"id": vid, "machine": peer["name"], "q": q, **got})      # (inside the lock: nothing after an end)
+            self.publish(event)      # (inside the lock: nothing after an end)
 
     def guest(self, vid):
         """The look the other machine gave for this visit; None when it isn't the one running (or has no Nixi to show)."""
@@ -322,3 +326,86 @@ class Asker:
                 self.ended = [*self.ended, vid][-20:]
             if self.current and vid in (None, self.current["id"]):
                 self.current = None
+
+
+# ---- what is said about it: every sentence is a template of this machine, in its own language
+def shown(machine):
+    return machine[:1].upper() + machine[1:]
+
+
+def _date(day):
+    return lang.t("visit.date", day=day.day, month=lang.t("visit.months").split()[day.month - 1])
+
+
+def _ok(r):
+    if all(v is None for v in r.values()):
+        return [lang.t("visit.none")]
+    failed, disk, up = r["failed"], r["disk_pct"], r["uptime_s"]
+    if failed is None:
+        out = [lang.t("visit.ok_unknown")]
+    else:
+        n, names = failed["count"], ", ".join(failed["names"])
+        out = [lang.t("visit.ok_fine" if not n else "visit.ok_count" if n > len(failed["names"]) else "visit.ok_one" if n == 1 else "visit.ok_some", count=n, names=names)]
+        if n > len(failed["names"]) > 0:
+            out[0] += " " + names + "."
+    if disk is None:
+        out.append(lang.t("visit.disk_unknown"))
+    elif disk > 90:
+        out.append(lang.t("visit.disk", disk=disk))
+    if up is None:
+        out.append(lang.t("visit.up_unknown"))
+    else:
+        unit, n = ("day", up // 86400) if up >= 86400 else ("hour", up // 3600)
+        out.append(lang.t("visit.up_new" if not n else f"visit.up_{unit}" if n == 1 else f"visit.up_{unit}s", n=n))
+    return out
+
+
+def answer_lines(q, r, rev=None):
+    """The answer as sentences. rev: this machine's own version. What could not be read is said, never as zero."""
+    if q == "ok":
+        return _ok(r)
+    if q == "load":
+        cpu, mem = r["cpu_pct"], r["mem"]
+        slots = {"cpu": cpu is not None and round(cpu), **({"free": round(mem["available"] / 2 ** 30), "total": round(mem["total"] / 2 ** 30)} if mem else {})}
+        return [lang.t("visit.none" if cpu is None and not mem else "visit.load_no_cpu" if cpu is None else "visit.load" if mem else "visit.load_no_mem", **slots)]
+    # (a version built from uncommitted work is not the same as another one of that name)
+    same = r["rev"] == rev if r["rev"] and rev and "-dirty" not in r["rev"] + rev else None
+    how = {True: "same", False: "other", None: ""}[same]
+    if r["built"] is None:
+        return [lang.t("visit." + (how or "none"))]
+    return [lang.t("visit.built" + ("_" + how if how else ""), date=_date(datetime.date.fromisoformat(r["built"])))]
+
+
+def card(machine, q, r, now):
+    """The same reading as a gauge card, with its time."""
+    meters, badges = [], []
+    if q == "load":
+        mem = r["mem"]
+        meters = [{"label": lang.t("visit.card_cpu"), "pct": r["cpu_pct"]}, {"label": lang.t("visit.card_mem"), "pct": round(100 * (1 - mem["available"] / mem["total"])) if mem else None}]
+    elif q == "ok":
+        failed = r["failed"]
+        meters = [{"label": lang.t("visit.card_disk"), "pct": r["disk_pct"]}]
+        badges = [{"k": lang.t("visit.card_failed"), "v": str(failed["count"]) if failed else "—", **({"tone": "bad" if failed["count"] else "ok"} if failed else {})}]
+    else:
+        badges = [{"k": lang.t("visit.card_built"), "v": r["built"] or "—"}, {"k": lang.t("visit.card_rev"), "v": (r["rev"] or "—")[:8]}]
+    return {"v": 1, "kind": "gauges", "title": shown(machine), "source": lang.t("visit.card_at", time=now.strftime("%H:%M")),
+            "hosts": [{"name": machine, "state": "up", "meters": meters, "badges": badges, "lists": []}]}
+
+
+def told(ev, rev=None, now=None):
+    """The page's event for a visit's result: its lines, who says each (the guest, or your own Nixi), and the card."""
+    now = now or datetime.datetime.now()
+    name, case, r = shown(ev["machine"]), ev["case"], ev.get("readings")
+    lines = []
+    if case == "gone" and ev.get("last"):
+        last = datetime.datetime.fromtimestamp(ev["last"])
+        lines = [lang.t("visit.gone_at", machine=name, time=last.strftime("%H:%M")) if last.date() == now.date() else lang.t("visit.gone_on", machine=name, date=_date(last))]
+    elif case != "answer":
+        lines = [lang.t("visit." + case, machine=name)]
+    lines = [{"who": "me", "text": x} for x in lines] + [{"who": "guest" if case == "answer" else "me", "text": x} for x in (answer_lines(ev["q"], r, rev) if r else [])]
+    out = {"id": ev["id"], "machine": ev["machine"], "name": name, "q": ev["q"], "case": case, "lines": lines}
+    if case == "answer":
+        out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
+    if r:
+        out["card"] = card(ev["machine"], ev["q"], r, now)
+    return out

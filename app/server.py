@@ -5646,7 +5646,7 @@ def run_whisper(audio, beam=None, hint=None, *, early_result=None, lock_wait=Non
             local_hint += " " + (CFG.get("stt_hint") or "")
         base = local_hint if code == "en" else wake + " " + local_hint
         if hint is None:
-            names = [name for name in stt_names() if name.casefold() not in base.casefold()]
+            names = [name for name in (*stt_names(), *quick.visit_names()) if name.casefold() not in base.casefold()]
             prompt = ", ".join(names) + ". " + base if names else base
         else:
             prompt = hint
@@ -13813,8 +13813,17 @@ def visits_off():
 
 
 def visit_names():
-    """The machines whose Nixi can be asked."""
-    return [p["name"] for p in PEERS if p.get("visit_port")]
+    """The machines that can be asked (one without a door still gives its numbers)."""
+    return [p["name"] for p in PEERS]
+
+
+def visit_start(r, vid):
+    """Ask in the background; the page gets the answer as a `visit` event with this id."""
+    peer = next(p for p in PEERS if p["name"] == r["machine"])
+    vid = vid or secrets.token_hex(8)
+    name = visits.shown(peer["name"])
+    VISITS.start(vid, peer, r["q"])
+    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r["q"], "call": lang.t("visit.call", machine=name)}}
 
 
 def visits_possible():
@@ -13829,8 +13838,10 @@ VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
 VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
                          lambda: {**look(), "voice": voice_key()}, visit_hold,
                          lambda ev: BUS.pub(t="visited", **ev) if CFG.get("visit_scene") is not False else None)
-VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json")
+VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
+                      lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
 STOP_HOOKS.append(VISITS.end)
+quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 
 
 def state_info():
@@ -14724,7 +14735,7 @@ class Handler(BaseHTTPRequestHandler):
                 if fp and ((fp[0] == "close" and STAGES.current()) or (fp[0] in ("back", "show") and (STAGES.current() or STAGES.has_prev()))):
                     return self._json({"handled": False})
                 # (#208) the six media phrases are the player's before they are his memory's: a stored answer must not stand in for the control
-                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES or quick.desk_phrase(said) else recall.answer(said)   # answered from his quick memory: no Claude call, no usage (#195: nor the desk phrases)
+                mem = None if said.strip().lower().replace("\u2019", "'") in MEDIA_PHRASES or quick.desk_phrase(said) or quick.visit_phrase(said) else recall.answer(said)   # answered from his quick memory: no Claude call, no usage (#195: nor the desk phrases)
                 if mem:
                     return self._json({"handled": True, "say": mem, "mood": "happy", "state": state_info()})
                 r = r or quick.handle(said)
@@ -14743,6 +14754,8 @@ class Handler(BaseHTTPRequestHandler):
                     if ask:
                         return self._json({"handled": False, "ask": ask})
                     r = {"say": say, "mood": "curious"} if say else None
+                elif r and "visit" in r:                 # another machine's Nixi (#291): the answer comes as an event, never into the conversation
+                    r = visit_start(r["visit"], request_id(body))
                 elif r and "whats_next" in r:            # the day desk's cached answer (#144): no agent turn
                     r = day_next()
                 elif r and "mail" in r:                  # the mail board, off the turn (#210)
