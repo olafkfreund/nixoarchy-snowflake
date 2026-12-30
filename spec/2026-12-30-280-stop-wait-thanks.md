@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 280
 intent: intent/2026-12-30-280-stop-wait-thanks.md
 ---
