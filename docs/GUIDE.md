@@ -47,8 +47,27 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 After it answers, keep talking for a few seconds and it still hears you, no "Hey Nixi" needed (`follow_up` in the
 config).
 
-**Interrupting.** Say **"stop"** (or "wait", "shh", "be quiet") while it talks. Say **"Hey Nixi, …"** mid-sentence to cut
-in with something new. Settings → Voice → "Interrupt him by voice".
+**Interrupting.** Say **"Hey Nixi, …"** mid-sentence to cut in with something new, or say one of these words alone
+(Settings → Voice → "Interrupt him by voice"):
+
+| say | Norwegian | Polish | while he talks | while an agent controls your desktop |
+|---|---|---|---|---|
+| "stop", "enough", "that's enough" | "stopp", "det holder" | "wystarczy" | he stops talking | the task stops and you get the desktop back |
+| "wait", "hold on", "hang on" | "vent" | "czekaj", "poczekaj" | he pauses | the same as "stop" |
+| "go on", "carry on", "keep going", "continue" | "fortsett", "gå videre" | "kontynuuj", "mów dalej" | after "wait": he goes on with his answer | nothing |
+| "thanks", "got it", "shh", "quiet", "be quiet", "shut up", "stop talking" | "takk", "hysj", "vær stille" | "dzięki", "cicho", "ciszej" | he stops talking | he stops talking, the task goes on |
+
+The English words work in every language. Typed, or said after "Hey Nixi", "stop" and "wait" do the same,
+and "go on" is a message to the agent as before when nothing is paused or an agent has control. "Go on" works for two minutes after "wait", and may repeat the sentence he was in.
+A new question, "stop", muting him, hiding him, a meeting or a call ends the pause. Announcements about mail and calls, and
+messages from other agents, end at "wait" and do not continue.
+
+While an agent controls your desktop, or an answer is paused, the microphone also listens for these words when he is silent and
+"Hey Nixi" is off. Anything else it hears then is dropped.
+
+Do not rely on your voice alone to stop an agent. It takes a second or two, loud music can drown it, and a television can set it
+off. He does not hear you while he is hidden, or during a meeting, a call, a recording or a voice note. The sure ways are the
+Stop button and Super+Shift+Esc.
 
 **Stopping a task.** Stop asks the running task to end. A task that hasn't ended after three seconds is ended by force,
 with everything it started. In Nixi mode the next question then starts a fresh conversation, and permissions you gave the

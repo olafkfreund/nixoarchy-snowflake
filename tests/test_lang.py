@@ -106,10 +106,10 @@ class LangServerTest(_ServerEnv):
         s.CFG["language"] = "en"
         s.lang.active = "pl"
         self.assertEqual(s.stages.fast_path("otwórz pierwszy", {"kind": "headlines", "items": [0]}, None), ("open", 0))
-        self.assertIsNotNone(s._stop_re(s.stages.lang_active()).fullmatch("cicho"))
+        self.assertEqual(s.voice_word("cicho", s.stages.lang_active()), "hush")
         s.lang.active = "en"
         self.assertIsNone(s.stages.fast_path("otwórz pierwszy", {"kind": "headlines", "items": [0]}, None))
-        self.assertIsNone(s._stop_re(s.stages.lang_active()).fullmatch("cicho"))
+        self.assertIsNone(s.voice_word("cicho", s.stages.lang_active()))
 
     def test_language_is_saved_but_active_stays(self):
         s = self.server

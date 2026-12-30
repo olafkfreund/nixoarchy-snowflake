@@ -24,7 +24,7 @@ await ev(`
   window.__ask=[]; window.__cap=[]; window.__set=[]; window.__posts=[]; sfx=n=>{}; enqueue=()=>{}; window.__said=[]; say=m=>{ __said.push(String(m)); };
   const f0=window.fetch.bind(window);
   window.fetch=async(u,o)=>{ const s=String(u), body=o&&o.body?JSON.parse(o.body):{};
-    if(o?.method==='POST' && s!=='/api/request-timing') window.__posts.push(s);
+    if(o?.method==='POST' && s!=='/api/request-timing' && s!=='/api/word') window.__posts.push(s);
     if(/\\/api\\/ask/.test(s)){ window.__ask.push(body); return new Response('data: {"t":"result","text":"ok"}\\n\\ndata: {"t":"done"}\\n\\n',{headers:{'X-Nixi-Route':'agent'}}); }
     if(/\\/api\\/capture/.test(s)){ window.__cap.push(body); return new Response(JSON.stringify({kind:body.kind,path:'/x'+__cap.length+'.png',label:'screenshot'})); }
     if(/\\/api\\/quick/.test(s)) return new Response(JSON.stringify(window.__quick||{}));

@@ -64,7 +64,7 @@ def items(root=ROOT):
     pats = re.findall(r"""re\.(?:match|fullmatch|search)\(\s*r?(["'])(.+?)\1""", body)
     add("quick", [hashlib.sha1(p.encode()).hexdigest()[:8] for _, p in pats])
     add("page", re.findall(r"^const ([A-Z_]+)\s*=\s*(?:/|CAM_SAY\(|CAM_START\(|new RegExp)", page, re.M))
-    add("server", [n for n in ("WAKE_RE", "_STOP_WORDS") if re.search(rf"^{n} = ", server, re.M)])
+    add("server", [n for n in ("WAKE_RE", "VOICE_WORDS") if re.search(rf"^{n} = ", server, re.M)])
     add("phrase", json.loads((root / "app/lang/en.json").read_text())["phrases"])
     add("plugin", sorted(p.name for p in (root / "plugins/examples").iterdir() if (p / "plugin.json").exists()))
     add("setting", re.findall(r"^\| `([a-z_0-9]+)`", (root / "docs/GUIDE.md").read_text(), re.M))
