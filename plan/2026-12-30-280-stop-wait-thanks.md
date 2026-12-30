@@ -18,6 +18,9 @@ files:
   - tests/test_lang.py
   - tests/voice_fit.mjs
   - docs/GUIDE.md
+  - docs/SHOWCASE.md
+  - docs/media/coverage.py
+  - docs/media/promo/inventory.md
 dependencies: []
 ---
 
@@ -209,7 +212,8 @@ No coders: the manager does all steps in one session, in order. Line numbers are
    waits for one more local answer: `timing` and `steerRid` must be decided before it, and `current()` asked after it.
    Skills: none
 
-3. **The text.** `docs/GUIDE.md:50`, `app/static/index.html:1256`.
+3. **The text.** `docs/GUIDE.md:50`, `app/static/index.html:1256`, and the showcase: its list of stop words (`docs/SHOWCASE.md:256`), and
+   `docs/media/coverage.py` with its inventory, which look for the old name `_STOP_WORDS`.
    The guide's "Interrupting" paragraph becomes a table of the words and what they do with and without an agent in control, in three
    languages, and says: say the word alone; a television or his own voice can set it off; it takes a second or two and loud
    music can drown it; it does not work when he is hidden, or in a meeting, call, recording or voice note; the sure ways are the Stop
