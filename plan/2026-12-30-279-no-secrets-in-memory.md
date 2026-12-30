@@ -277,6 +277,9 @@ All from Codex's diff review; the approved decisions stand.
 - O1: `run_tests.py test_memory_bridge.py` (`test_secrets_are_refused`, the app name and project name cases) → 1/1 files passed
 - O2: `run_tests.py test_memory_bridge.py test_remember_fit.py` (the exact answer; part 14) → 2/2 files passed
 - O3: `run_tests.py test_memory_bridge.py` (`test_ordinary_notes_are_kept` and the earlier tests) → 1/1 files passed
+- 1 red: `run_tests.py test_memory_bridge.py test_remember_fit.py` with the final tests and the code before the review fixes → 0/2 files passed: 25 cases in the first, 5 in the second
+- 1: the full suite without the three slow character files, on 8705cb3 merged with main → 148/159 files passed; 10 of the others failed because the new `_place()` replaced an existing function of that name, fixed in 5c7a6d8; `run_tests.py` on those 10 → 10/10 files passed
+- 1: `run_tests.py test_mirror_fit.py` → fails now and then ("AM and #cue yield while a mirror mark shows"), also on 72718ae, which has none of this change
 
 ## Review triage
 
@@ -291,3 +294,15 @@ Codex, plan review, 2026-12-30 (model not reported): NOT READY, 5 findings.
 
 It also noted that the red run was described too broadly and that speed was not checked. Both are corrected: the first version of the
 patterns took 12 seconds on an unbroken 40,000-character word, this one takes milliseconds on 4,000.
+
+Codex, diff review, 2026-12-30 (model not reported): NOT READY, 8 findings. All were right.
+
+- codex-diff r1: 8 findings
+- codex-diff r1 F1 "note my PIN 4821 project is in /tmp" goes on to the agent after the refusal => fixed (8705cb3)
+- codex-diff r1 F2 /remember is still read as speech: a project phrase makes a project, a very short note reaches the agent => fixed (8705cb3)
+- codex-diff r1 F3 a folder or app name after "4821 is my PIN" hides the match => fixed (8705cb3)
+- codex-diff r1 F4 JCB cards longer than 16 digits are saved => fixed (8705cb3)
+- codex-diff r1 F5 "4821 is my PIN?" is saved => fixed (8705cb3)
+- codex-diff r1 F6 "my PIN four eight two one" is saved => fixed (8705cb3)
+- codex-diff r1 F7 long relative and quoted paths are refused => fixed (8705cb3)
+- codex-diff r1 F8 the project test never sends a folder => fixed (8705cb3)
