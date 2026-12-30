@@ -33,6 +33,8 @@ class ScreenLook(camera._CamBase):
         self.ran = []
         self.instances = [{"instance": "sigA", "wl_socket": "wayland-9"}]
         self.hyprctl_status = 0
+        self.monitor = {"name": "DP-1", "activeWorkspace": {"name": "2"}, "specialWorkspace": {"name": ""}, "solitaryBlockedBy": []}
+        self.monitors = [self.monitor]
         self.payload = camera.TINY_JPEG
         self.rect = (-800, 30, 80, 70)
         self.client = dict(address="0x1", initialClass="", initialTitle="", mapped=True, pinned=False, workspace={"name": "2"}, at=[-790, 40],
@@ -59,7 +61,7 @@ class ScreenLook(camera._CamBase):
             elif "layers" in argv:
                 data = json.dumps(self.layers).encode()
             elif "monitors" in argv:
-                data = b'[{"name":"DP-1","activeWorkspace":{"name":"2"},"specialWorkspace":{"name":""}}]'
+                data = json.dumps(self.monitors).encode()
             else:
                 raise RuntimeError("unknown command")
             return subprocess.CompletedProcess(argv, 0, data, b"SECRET_STDERR")
@@ -126,6 +128,24 @@ class ScreenLook(camera._CamBase):
         self.picking = lambda: setattr(self, "hyprctl_status", 1)
         self.look("region", text="screen capture unavailable")
         self.assertIn("slurp", self.ran)
+
+    def test_lock_unknown(self):
+        # Desk.locked() says unlocked here (_CamBase), so these are the words of the check on Hyprland's own answer
+        unknown = "I can't tell if the screen is locked"
+        bare = {k: v for k, v in self.monitor.items() if k != "solitaryBlockedBy"}
+        for name, monitors, text in [("no monitors", [], unknown), ("no field", [bare], unknown),
+                                     ("text", [{**bare, "solitaryBlockedBy": "LOCK"}], unknown),
+                                     ("locked", [{**bare, "solitaryBlockedBy": ["LOCK"]}], "the screen is locked"),
+                                     ("nothing blocks", [{**bare, "solitaryBlockedBy": None}], None)]:   # (success last: the prompt log is shared)
+            with self.subTest(name=name):
+                self.monitors = monitors
+                self.captures.clear()
+                self.pub.reset_mock()
+                self.look(success=text is None, grabs=int(text is None), text=text)
+
+    def test_lock_unknown_late(self):
+        self.after = lambda: self.monitor.pop("solitaryBlockedBy")
+        self.look(grabs=1, text="I can't tell if the screen is locked")
 
     def test_invalid(self): self.look("desktop")
     def test_unknown(self):

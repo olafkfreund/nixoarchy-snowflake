@@ -133,6 +133,9 @@ None yet.
 
 - 1 red: `run_tests.py test_screen_look.py` before the fix → FAILED (failures=12): all 6 `test_one_session` cases, for window and region
 - 1: `run_tests.py test_screen_look.py test_capture_privacy.py test_camera.py test_consent.py` → 4/4 files passed
+- 2 red: `run_tests.py test_screen_look.py` before the fix → FAILED (failures=6): no field, text, locked and the late case took the picture; the empty list was refused in other words ("screen capture unavailable"); "nothing blocks" failed only on prompts the earlier cases had left
+- 2: `run_tests.py test_screen_look.py test_capture_privacy.py test_camera.py test_consent.py` → 4/4 files passed
+- 2: `grep -nE '_screen_check\(.*strict' app/server.py tests/*.py` → no match
 
 ## Review triage
 
