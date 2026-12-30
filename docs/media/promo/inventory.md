@@ -131,7 +131,7 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `page:NICE` | index.html:5247 | Little things | NICE |
 | `page:STOP_ONLY` | index.html:5284 | Stopping and steering | STOP_ONLY |
 | `server:WAKE_RE` | server.py:5749 | Wake word | WAKE_RE |
-| `server:_STOP_WORDS` | server.py:5522 | Stopping and steering | _STOP_WORDS |
+| `server:VOICE_WORDS` | server.py:6169 | Stopping and steering | VOICE_WORDS |
 | `phrase:wa_words` | lang/en.json | WhatsApp | WhatsApp, whatsapp, whats app |
 | `phrase:wa_read` | lang/en.json | WhatsApp | read my whatsapp, my whatsapp messages, whatsapp chats |
 | `phrase:wa_open` | lang/en.json | WhatsApp | whats app {name}, whatsapp {name}, open whatsapp with {name} |

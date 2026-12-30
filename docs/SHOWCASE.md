@@ -253,7 +253,9 @@ After you stop talking, he waits before he sends what you said.
 
 ### Stopping and steering
 
-- **Stopping him.** While he talks, say "stop", "wait", "shush", "shh", "quiet", "be quiet", "shut up", "hold on", "hang on", "enough", "that's enough", "stop talking", "thanks", "thank you" or "got it". He stops talking (with `barge_in` on).
+- **Stopping him.** While he talks, say "stop", "enough" or "that's enough", or "thanks", "thank you", "got it", "shush", "shh", "quiet", "be quiet", "shut up" or "stop talking". He stops talking (with `barge_in` on).
+- **Pausing him.** Say "wait", "hold on" or "hang on" while he talks. Then "go on", "carry on", "keep going" or "continue" within two minutes, and he goes on with his answer.
+- **Stopping an agent by voice.** While an agent controls your desktop, "stop" or "wait" alone ends its task and gives you the desktop back, also when he is silent. "Thanks" only ends his speech. The Stop button and Super+Shift+Esc are the sure ways.
 - **Cancelling.** Click him, or tap Space, while he works or talks. That cancels the agent's turn. From any window, Super+Shift+Esc stops everything (see [Keys](#keys)).
 - **Steering.** While he is working, anything you say goes to the running agent as a steer, not as a new request, if the bridge supports steering. A bare "stop", "cancel", "never mind" or "forget it" stops the turn. If the agent never answers a steer, he says so rather than guessing.
 
