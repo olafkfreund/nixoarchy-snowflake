@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 279
 spec: spec/2026-12-30-279-no-secrets-in-memory.md
 tiers:
