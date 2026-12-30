@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -51,6 +52,9 @@ class MeetingQuietTest(_ServerEnv):
         proc = subprocess.Popen([name, "-c", "import time; time.sleep(30)"], executable="/proc/self/exe")
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
+        end = time.monotonic() + 5
+        while not Path(f"/proc/{proc.pid}/cmdline").read_bytes() and time.monotonic() < end:      # empty for an instant after the start
+            time.sleep(0.001)
         return proc
 
     def install(self, body):
