@@ -140,6 +140,8 @@ None yet.
 - 3: `grep -c 'too old to report' docs/GUIDE.md` → 1
 - O1: `run_tests.py test_screen_look.py` (`test_one_session`) → 1/1 files passed
 - O2: `run_tests.py test_screen_look.py test_capture_privacy.py` (`test_lock_unknown`, `test_lock_unknown_late`, `test_lock_is_read_from_the_monitors`) → 2/2 files passed
+- 2 red: `run_tests.py test_screen_look.py` with app/server.py of aa14549 and the final tests → FAILED (failures=17): every session and lock case, each on its own; only "nothing blocks" passes, as it should
+- 2: the full suite without the three slow character files, in 8 parts → 154/159 files passed; in the other 5 Chromium did not start in time, and `run_tests.py` on those 5 → 5/5 files passed
 
 ## Review triage
 
@@ -151,3 +153,8 @@ Codex, plan review, 2026-12-30 (model not reported): NOT READY, 5 findings.
 - codex-plan r1 F3 the test for a string lock field proves only the strict reader's words => fixed (plan/2026-12-30-272-screen-look-checks.md)
 - codex-plan r1 F4 the empty monitor list is already refused today, so its red run differs => fixed (plan/2026-12-30-272-screen-look-checks.md)
 - codex-plan r1 F5 the docs test passes without the new text => fixed (plan/2026-12-30-272-screen-look-checks.md)
+
+Codex, diff review, 2026-12-30 (model not reported): NOT READY for the test finding below; no finding in the code or the guide.
+
+- codex-diff r1: 1 finding
+- codex-diff r1 F1 one wrongly sent picture makes every later case in a loop fail, so a failure does not name its cause => fixed (81098f2)
