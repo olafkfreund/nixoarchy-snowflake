@@ -13897,7 +13897,7 @@ VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True an
                          lambda ev: BUS.pub(t="visited", **ev) if CFG.get("visit_scene") is not False else None)
 VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
-STOP_HOOKS.append(VISITS.end)
+STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 
 

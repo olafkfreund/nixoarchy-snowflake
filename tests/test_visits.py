@@ -331,7 +331,12 @@ class ServerTest(_ServerEnv):
             self.assertEqual(s.VISIT_DESK.held(), "hidden")
 
     def test_stop_everything_ends_a_visit(self):
-        self.assertIn(self.server.VISITS.end, self.server.STOP_HOOKS)
+        s = self.server
+        s.VISITS.current = {"id": "v1"}
+        with mock.patch.object(s.BUS, "pub") as pub:
+            s.STOP_HOOKS[-1]()
+        self.assertIsNone(s.VISITS.current)
+        pub.assert_called_once_with(t="visit_end")
 
     def test_nixi_listens_on_this_machine_only(self):
         src = (REPO / "app/server.py").read_text()
