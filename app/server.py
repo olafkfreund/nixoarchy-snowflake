@@ -6957,8 +6957,18 @@ def clear_eleven_error(reply=None):
             _eleven_sticky.update(reply=reply, kind="")
 
 
-def speak_sentence(text, gen, reply=None, engine=None, local=False, sid=None, strict=False):
+def speak_sentence(text, gen, reply=None, engine=None, local=False, sid=None, strict=False, guest=None):
     """Make one sentence for either playback path; a stale cloud generation cannot send."""
+    if guest:                                            # another machine's Nixi (#291): made here, whatever your own voice is
+        try:
+            if gen < Speaker.drop_before:
+                return None
+            if VISITS.guest(guest["visit"]) is None:
+                raise NoVoice("the visit has ended")
+            return (*synth(text, engine=guest["engine"], local=True, preset=guest["preset"]), guest["engine"])
+        except NoVoice as e:
+            BUS.pub(t="spk_skip", id=sid, reason=e.reason)
+            return None
     clear_eleven_error(reply)
     sending = object()
     with Speaker.cv:
@@ -7243,6 +7253,63 @@ def voice_preset():
     return localize(VOICES.get(k, VOICES["girl"]), key=k)
 
 
+def _shifted(pitch):
+    """A pitch anyone hears as somebody else, near this one."""
+    return round(pitch * (0.84 if pitch >= 1 else 1.2), 3)
+
+
+def _sound(preset, engine, auto):
+    """(what makes the sound, its pitch) when this engine speaks with a preset; None when it can't."""
+    if preset.get("espeak") or engine == "espeak":
+        if engine != "espeak" and not auto or not shutil.which("espeak-ng"):
+            return None
+        return "espeak:" + (preset.get("espeak") or preset.get("lang_espeak") or CFG["espeak_voice"]), preset.get("pitch", 1.0)
+    name = preset.get(engine)
+    return (f"{engine}:{name}", preset.get("kpitch", 1.0) if engine == "kokoro" else preset.get("pitch", 1.0)) if name else None
+
+
+def own_sound(engine, auto):
+    """The same for your own Nixi's voice, with the voice you pinned."""
+    pin = CFG.get("kokoro_voice") if engine == "kokoro" else CFG["piper_voice"] if engine == "piper" and lang.active == "en" else ""
+    preset = voice_preset()
+    return _sound({**preset, engine: pin} if pin and not preset.get("espeak") else preset, engine, auto) or ("", 1.0)
+
+
+def guest_voice(theirs):
+    """How another machine's Nixi sounds here → {"engine", "preset"}, or None without a local engine. Its own voice, unless that is
+    nearly yours: then the first one with another model, or yours at another pitch. Never the cloud."""
+    engine, auto = tts_engine(local=True), tts_mode(True) == "auto"
+    if not engine:
+        return None
+    # (a cloud voice of yours is another voice than any made here)
+    mine = ("cloud", 1.0) if tts_engine() == "elevenlabs" else own_sound(engine, auto)
+    keys = [theirs] if theirs in VOICES else []
+    for key in keys + [k for k in VOICES if k not in keys and not VOICES[k].get("espeak")]:
+        preset = localize(VOICES[key], key=key)
+        sound = _sound(preset, engine, auto)
+        if not sound or sound[0] == mine[0] and (key != theirs or max(sound[1], mine[1]) / min(sound[1], mine[1]) < 1.12):
+            continue
+        if sound[0].startswith("piper:") and not voice_ok(preset["piper"]):
+            fetch_voice(preset["piper"])                      # until it is here: your model at another pitch
+            break
+        return {"engine": engine, "preset": preset}
+    preset = localize(VOICES["girl"], key="girl") if voice_preset().get("espeak") else voice_preset()
+    pitch = _shifted(mine[1])
+    out = {**preset, "pitch": pitch, "kpitch": pitch}
+    if engine == "piper":
+        out["model"] = piper_voice()
+    elif engine == "kokoro" and CFG.get("kokoro_voice"):
+        out["kokoro"] = CFG["kokoro_voice"]
+    return {"engine": engine, "preset": out}
+
+
+def visit_voice(vid):
+    """The voice for one sentence of a visit's guest, bound to that visit; None when that visit isn't running."""
+    seen = VISITS.guest(vid) if isinstance(vid, str) else None
+    voice = seen and guest_voice(seen["voice"])
+    return {**voice, "visit": vid} if voice else None
+
+
 def voice_file(name):
     return DATA_DIR / "voices" / f"{name}.onnx"
 
@@ -7413,6 +7480,9 @@ def warm_tts():
             fetch_kokoro()
         if tts_engine(local=True) in ("piper", "kokoro"):
             synth("Hi.", local=True)
+            if CFG.get("visits_on") is True and visit_names():       # and the voice a guest most likely gets
+                guest = guest_voice(voice_key())
+                synth("Hi.", guest["engine"], True, guest["preset"])
     except Exception as e:  # noqa: BLE001
         print(f"[nixi] couldn't warm up the voice: {e}", file=sys.stderr)
 
@@ -7564,6 +7634,7 @@ class Speaker:
     sending = set()
     strict = set()
     mail_sids = {}       # sid -> (MAIL_GEN, hear token) when queued: mail audio gets a second privacy check when it is ready to play
+    guests = {}          # sid -> the voice of another machine's Nixi for that one sentence, bound to its visit (visit_voice)
     phone_sids = {}      # sid -> (PHONE_GEN, board) for the same playback privacy check
     phone_call_sids = set()  # ringing announcements re-check the current speech gate at playback
     current_engine = None
@@ -7601,7 +7672,7 @@ class Speaker:
                 t.start()
 
     @classmethod
-    def say(cls, text, sid, epoch=None, follow=True, reply=None, local=False, strict=False):
+    def say(cls, text, sid, epoch=None, follow=True, reply=None, local=False, strict=False, guest=None):
         with cls.cv:
             if quiet():
                 cls.mail_sids.pop(sid, None)
@@ -7616,6 +7687,9 @@ class Speaker:
             clear_eleven_error(reply)
             if strict:
                 cls.strict.add(sid)
+            if guest:
+                cls.guests[sid] = guest
+                local = True
             cls.todo.append((cls.gen, sid, text, follow, tts_engine(local=local), reply, local))
             cls.queued_at[sid] = time.monotonic()
             if all(isinstance(x[1], int) for x in cls.todo):     # sentences can arrive out of order: play them in order
@@ -7637,6 +7711,7 @@ class Speaker:
             cls.todo.clear()
             cls.ready.clear()
             cls.strict.clear()
+            cls.guests.clear()
             cls.mail_sids.clear()
             cls.phone_sids.clear()
             cls.phone_call_sids.clear()
@@ -7701,16 +7776,17 @@ class Speaker:
                 while not cls.todo or len(cls.ready) >= 3:
                     cls.cv.wait()
                 g, sid, text, follow, engine, reply, local = cls.todo.pop(0)
-                strict = sid in cls.strict
+                strict, guest = sid in cls.strict, cls.guests.get(sid)
                 cls.making = True
                 cls.making_item = (g, sid, text, follow, engine, reply, local)
             try:
                 t = time.monotonic()
-                made = speak_sentence(text, g, reply, engine, local, sid=sid, strict=strict)
+                made = speak_sentence(text, g, reply, engine, local, sid=sid, strict=strict, **({"guest": guest} if guest else {}))
                 if made is None:
                     with cls.cv:
                         skipped = sid in cls.strict
                         cls.strict.discard(sid)
+                        cls.guests.pop(sid, None)
                         cls.mail_sids.pop(sid, None)
                         cls.phone_sids.pop(sid, None)
                         cls.phone_call_sids.discard(sid)
@@ -7742,6 +7818,7 @@ class Speaker:
                 print(f"[nixi] speech: {type(e).__name__ if sid in cls.mail_sids or (isinstance(sid, int) and sid >= 2_000_000_000) else e}", file=sys.stderr)
                 with cls.cv:
                     cls.strict.discard(sid)
+                    cls.guests.pop(sid, None)
                     cls.mail_sids.pop(sid, None)
                     cls.phone_sids.pop(sid, None)
                     cls.phone_call_sids.discard(sid)
@@ -7832,6 +7909,7 @@ class Speaker:
                 item = cls.ready.pop(0)
                 g, sid, text, pcm, prate, words, level, lstep, follow = item[:9]
                 engine = item[9] if len(item) > 9 else "local"
+                guest = cls.guests.pop(sid, None)
                 cls.current_engine, cls.current_sid = engine, sid
                 cls.cv.notify_all()
             # The floor is taken before the player starts and the clock is read (the wait can be long).
@@ -7841,6 +7919,12 @@ class Speaker:
                 continue
             if not FLOOR.hold("speaker", cancelled=lambda: cls._cancelled(g)):
                 continue
+            # Another rate needs another player, and starting one ends the old: let what it still holds be heard first.
+            while cls.proc and cls.prate != prate and cls.written and not cls._cancelled(g):
+                left = cls.t0 + cls.written / cls.prate + cls.LAT - time.monotonic()
+                if left <= 0:
+                    break
+                time.sleep(min(0.05, left))
             try:
                 with cls.cv:
                     cancelled = cls._cancelled(g)
@@ -7860,6 +7944,10 @@ class Speaker:
                 phone_gen = cls.phone_sids.pop(sid, None)
                 phone_call = sid in cls.phone_call_sids
                 cls.phone_call_sids.discard(sid)
+            if guest and VISITS.guest(guest["visit"]) is None:       # that visit ended while this waited
+                BUS.pub(t="spk_skip", id=sid)
+                cls._release_if_idle()
+                continue
             if mail_gen is not None and not mail_play_ok(mail_gen):
                 BUS.pub(t="spk_skip", id=sid)
                 cls._release_if_idle()
@@ -8058,30 +8146,31 @@ def stress_voice(silent=False):
     return 0 if ok else 2
 
 
-def synth(text: str, engine=None, local=False):
-    """→ (wav bytes, playback rate). Only `auto` swaps one voice for another; a chosen engine speaks or raises NoVoice."""
+def synth(text: str, engine=None, local=False, preset=None):
+    """→ (wav bytes, playback rate). Only `auto` swaps one voice for another; a chosen engine speaks or raises NoVoice.
+    preset: a voice other than your own (#291); your pinned voices don't apply to it."""
     auto = tts_mode(local) == "auto"
     eng = engine or tts_engine(local=local)
     if not eng or eng == "elevenlabs":                       # (the cloud voice is spoken by the speaker path, not here)
         if tts_mode(local) == "kokoro" and lang.active != "en":
             raise NoVoice(f"Kokoro has no {lang.LANGS[lang.active]['english']} voice")
         raise NoVoice((not local and tts_mode() == "elevenlabs" and eleven_why()) or "No voice engine is ready (install espeak-ng or piper)")
-    vp = voice_preset()
+    vp = preset or voice_preset()
     if not auto and eng in ("kokoro", "piper") and not vp.get(eng):
         raise NoVoice(f"{vp['label']} needs espeak; {eng} doesn't have it")
     if eng == "kokoro" and vp.get("kokoro"):
         # pitch: play it back a touch faster/slower, and have Kokoro speak slower/faster by the same factor
         kp = float(vp.get("kpitch", 1.0))
-        return kokoro_synth(text, CFG.get("kokoro_voice") or vp["kokoro"], 1.0 / kp), kp
+        return kokoro_synth(text, not preset and CFG.get("kokoro_voice") or vp["kokoro"], 1.0 / kp), kp
     if eng == "kokoro" and auto:                              # (the robot preset is espeak on purpose)
         eng = "piper" if piper_bin() and piper_voice() else "espeak"
     pitch = float(vp.get("pitch", 1.0))
     fd, out = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
-        model = None
-        pinned = CFG["piper_voice"] if lang.active == "en" else ""         # (a pinned voice is the user's English one)
-        if eng == "piper" and not vp.get("espeak") and not pinned:
+        model = vp.get("model")
+        pinned = CFG["piper_voice"] if lang.active == "en" and not preset else ""         # (a pinned voice is the user's English one)
+        if eng == "piper" and not vp.get("espeak") and not pinned and not model:
             if voice_ok(vp["piper"]):                 # (a pinned voice must match its sha256, not only exist)
                 model = str(voice_file(vp["piper"]))
             else:
@@ -14165,13 +14254,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "quiet", "reason": Ambient.quiet}, 409)
                 b = json.loads(self._body() or b"{}")
                 text = speakable(b.get("text", ""), board_up())
-                if not text or (not tts_engine() and tts_mode() != "elevenlabs"):
+                guest = visit_voice(b["visit"]) if "visit" in b else None
+                if not text or (not tts_engine() and tts_mode() != "elevenlabs") or ("visit" in b and not guest):
                     self.send_response(204)
                     self.end_headers()
                     return None
                 with Speaker.cv:
                     gen, engine = Speaker.gen, tts_engine()
-                made = speak_sentence(text, gen, b.get("reply"), engine, strict=b.get("strict") is True)
+                made = speak_sentence(text, gen, b.get("reply"), engine, strict=b.get("strict") is True, guest=guest)
                 if quiet():
                     return self._json({"error": "quiet", "reason": Ambient.quiet}, 409)
                 if made is None:
@@ -14207,10 +14297,11 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/say":                       # speak this (played by the server, see Speaker)
                 b = json.loads(self._body() or b"{}")
                 text = speakable(b.get("text", ""), board_up())
-                if not text or (not tts_engine() and tts_mode() != "elevenlabs"):
+                guest = visit_voice(b["visit"]) if "visit" in b else None     # (the page names the visit, never a voice)
+                if not text or (not tts_engine() and tts_mode() != "elevenlabs") or ("visit" in b and not guest):
                     BUS.pub(t="spk_skip", id=b.get("id"))
                 else:
-                    Speaker.say(text, b.get("id"), b.get("epoch"), b.get("follow", True) is not False, b.get("reply"), strict=b.get("strict") is True)
+                    Speaker.say(text, b.get("id"), b.get("epoch"), b.get("follow", True) is not False, b.get("reply"), strict=b.get("strict") is True, **({"guest": guest} if guest else {}))
                 return self._json({"ok": True})
             if p == "/api/say/stop":
                 Speaker.stop(json.loads(self._body() or b"{}").get("epoch"))

@@ -310,6 +310,11 @@ class Asker:
             self.current.update(got)
             self.publish({"id": vid, "machine": peer["name"], "q": q, **got})      # (inside the lock: nothing after an end)
 
+    def guest(self, vid):
+        """The look the other machine gave for this visit; None when it isn't the one running (or has no Nixi to show)."""
+        with self.lock:
+            return self.current.get("look") if self.current and self.current["id"] == vid else None
+
     def end(self, vid=None):
         """End this visit, or whichever runs. An id nobody has seen yet is remembered: the page can end one before it starts."""
         with self.lock:
