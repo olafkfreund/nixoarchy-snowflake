@@ -112,6 +112,16 @@ The notes live in `~/.local/share/nixi-companion/memory.json`. The Memory panel 
 from Settings → More → Memory & history, or in Nixi mode (where that button is hidden) say "what do you remember". They
 apply to the companion's own turns, not to nixi's card.
 
+### What he won't remember
+
+Passwords, PINs, card numbers, access keys and tokens are refused, as a general fact, a note for one app or a project name. He
+says so, and nothing is saved. He goes by the shape of keys and card numbers, and by English phrases such as "my PIN is …". So he
+misses some ("the code is blue horse"), and now and then refuses a harmless note: say it another way. This covers what you ask him
+to remember, not what you say in an ordinary question or what the agent learns by itself.
+
+Notes you saved earlier are not checked. Look through them in the Memory panel and delete what should not be there. In Nixi
+mode the panel lists only notes for one app; general facts are in Nixi's learned facts.
+
 ## Things it does instantly
 
 These never wait for the agent:

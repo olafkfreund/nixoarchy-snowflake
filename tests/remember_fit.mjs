@@ -195,6 +195,48 @@ for (const [said, app, text] of [["In GIMP, remember I export with Ctrl+Shift+E.
      "bridged: panel lists an app note as text and deletes it");
 }
 
+// 14. a refused secret (#279): said and shown in both modes, the panel keeps the draft, and nothing reaches the agent
+{
+  const NO = "I don't keep passwords, keys or card numbers. A password manager is the place for those.";
+  const refused = JSON.stringify({ added: false, error: NO });
+  for (const bridged of [true, false]) {
+    const mode = bridged ? "bridged" : "not bridged";
+    for (const said of ["Remember my PIN is 4821", "/remember my password is hunter2?"]) {
+      const r = await ev(`reset(${bridged}, ${refused}, 1, 400); await send(${JSON.stringify(said)});
+        return {adds:__mem.map(b=>[b.op,b.text]), ask:__ask.length, said:__said, count:info.memory_count};`);
+      eq(r, { adds: [["add", said.replace(/^\/?remember /i, "")]], ask: 0, said: [NO], count: 1 }, `${mode}: "${said}" is refused and stays here`);
+    }
+    const r = await ev(`reset(${bridged}, ${refused}, 1, 400); __memOps={list:{items:[]}}; await openPanel('memory'); await new Promise(r=>setTimeout(r,50));
+      __mem.length=0; __pokes.length=0; __memDelay=0; __memOps=null; document.querySelector('#memNew').value='my PIN is 4821'; document.querySelector('#memAdd').click();
+      await new Promise(r=>setTimeout(r,80));
+      return {ops:__mem.map(b=>b.op), pokes:__pokes.map(p=>p[0]), draft:document.querySelector('#memNew').value, status:document.querySelector('#memStatus')?.textContent};`);
+    eq(r, { ops: ["add"], pokes: ["sad"], draft: "my PIN is 4821", status: NO }, `${mode}: the panel shows the refusal and keeps the draft`);
+  }
+  // /remember is a note whatever it looks like, and alone it only says how to use it
+  for (const [said, text] of [["/remember my blog project is in /tmp", "my blog project is in /tmp"], ["/remember x?", "x?"], ["/remember that I use Vim.", "I use Vim"]]) {
+    const r = await ev(`reset(false, {added:{id:"a"}, items:[1]}, 0); await send(${JSON.stringify(said)}); return {mem:__mem, ask:__ask.length};`);
+    eq(r, { mem: [{ op: "add", text }], ask: 0 }, `"${said}" is a note`);
+  }
+  eq(await ev(`reset(false, {added:true}); await send("/remember"); return {mem:__mem, ask:__ask.length};`), { mem: [], ask: 0 }, "/remember alone sends nothing");
+  // direct mode: a project name refused as a secret goes nowhere else; a folder that isn't there falls through as before
+  for (const [said, reply, asked] of [["Remember my PIN 4821 project is in /tmp", refused, 0], ["Note my PIN 4821 project is in /tmp", refused, 0],
+                                      ["Note my blog project is in /nowhere", '{"error":"that folder doesn\'t exist"}', 1]]) {
+    const r = await ev(`reset(false, {added:true}, 1); const f1=window.fetch; window.__proj=0;
+      window.fetch=async(u,o)=>{ if(!/\\/api\\/projects/.test(String(u))) return f1(u,o); __proj++; return new Response(${JSON.stringify(reply)},{status:400}); };
+      try{ await send(${JSON.stringify(said)}); }finally{ window.fetch=f1; }
+      return {proj:__proj, mem:__mem.length, ask:__ask.length, said:__said.filter(s=>/don't keep passwords/.test(s)).length};`);
+    eq(r, { proj: 1, mem: 0, ask: asked, said: asked ? 0 : 1 }, `not bridged: "${said}" ${asked ? "is the agent's turn" : "is refused and goes nowhere else"}`);
+  }
+  // direct mode: a duplicate only refreshes the list; a network failure says so and keeps the draft
+  for (const [what, setup, want] of [["a duplicate", "__memReply={added:null,items:[]};", { ops: ["add", "list"], pokes: ["wink"], draft: "" }],
+                                     ["a network failure", "__memThrow=true;", { ops: ["add"], pokes: ["sad"], draft: "I use Vim" }]]) {
+    const r = await ev(`reset(false, {items:[]}, 0); __memThrow=false; __memDelay=0; await openPanel('memory'); __mem.length=0; __pokes.length=0; ${setup}
+      document.querySelector('#memNew').value='I use Vim'; document.querySelector('#memAdd').click(); await new Promise(r=>setTimeout(r,120)); __memThrow=false;
+      return {ops:__mem.map(b=>b.op), pokes:__pokes.map(p=>p[0]), draft:document.querySelector('#memNew').value};`);
+    eq(r, want, `not bridged: the panel after ${what}`);
+  }
+}
+
 ws.close();
 if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
 console.log("remember fit: ok");
