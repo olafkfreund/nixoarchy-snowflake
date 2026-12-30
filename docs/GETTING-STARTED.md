@@ -92,7 +92,8 @@ reads a code aloud.
 ## Agents and approvals
 
 In **Mechanic**, the agent may edit your files, and asks first. The question appears as a card next to him. Say “yes”
-or “no”, or click. A spoken “yes” counts only when it is all you say. “Always” is a button.
+or “no”, or click. A spoken yes must be the whole answer: “yes” or “yes please” approves, “she said yes, I think”
+doesn’t. “Always” is a button.
 
 Agents running in a terminal (Claude Code, Codex, agy) can also tell him when they need you or when they are done. He
 shows a small mark for the agent and takes you to its window when you click. The hook lines to put in each agent's

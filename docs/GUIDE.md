@@ -254,7 +254,7 @@ nixi mode it shows the tool titles only, not their output. It goes away when the
 Terminal turns it off.
 
 **Approvals.** In Mechanic mode, a card asks before a risky step. Say "yes" or "no", click, or press Y / N.
-A spoken "yes" counts only when it is all you say. "Always" is a button.
+A spoken yes must be the whole answer: "yes" or "yes please" approves, "she said yes, I think" doesn't. "Always" is a button.
 No answer within 10 minutes counts as "no".
 
 **Long answers.** When an answer is long or has code, a **↗ full answer** button appears under it, with a copy button on

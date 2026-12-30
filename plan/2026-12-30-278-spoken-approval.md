@@ -117,7 +117,8 @@ outcome is proven before the merge.
 
 ## Deviations
 
-None yet.
+- Step 2: the guides say a spoken yes "must be the whole answer", with one example that approves and one that doesn't. The planned
+  words, "only when it is all you say", would also have ruled out "yes please" (Codex, diff review).
 
 ## Evidence
 

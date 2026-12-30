@@ -292,10 +292,11 @@ for (const bridged of [true, false]) {
   const wrong = await ev(`return Object.entries(${JSON.stringify(SAID)}).flatMap(([want,all])=>all.map(s=>[s,String(voiceAnswer(s,${bridged})),want])).filter(([,got,want])=>got!==want)`);
   check(wrong.length === 0, `spoken answers mean what they should (${bridged ? "Nixi" : "direct"} mode)`, JSON.stringify(wrong));
 }
-await ev("__heard='she said yes, I think'; __sentLog.length=0; return 1");
+await ev(`__heard='she said yes, I think'; __sentLog.length=0; window.__chips=[];   // what the chip showed, and whether it could be seen
+  window.__chipObs=new MutationObserver(()=>__chips.push([chip.textContent,chip.classList.contains('on')])); __chipObs.observe(chip,{attributes:true,childList:true}); return 1`);
 r = ask(cmd("overheard"));
 await shown(r);
-check(await waitFor("/just “yes” or “no”/.test(chip.textContent)"), "a yes inside a sentence: the page asks for just yes or no", await ev("return chip.textContent"));
+check(await waitFor("__chips.some(([t,on])=>on&&/just “yes” or “no”/.test(t))"), "a yes inside a sentence: the page asks for just yes or no", JSON.stringify(await ev("__chipObs.disconnect(); return __chips")));
 await sleep(GUARD);
 check(r.done === null && await ev("return __sentLog.length===0&&!!pendingAppr&&apEl.classList.contains('on')"),
   "a yes inside a sentence: nothing is sent and the card stays open", JSON.stringify(r.done));
