@@ -24,9 +24,11 @@ conf = json.loads((here / "mirror.json").read_text())
 with open(here / "mirror.log", "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1:] == ["status"]:
-    print(json.dumps({{"owner": conf.get("owner", "agent")}}))
+    print(json.dumps({{"owner": "off" if (here / "off").exists() else conf.get("owner", "agent")}}))
 elif sys.argv[1:] == ["control", "off"]:
     time.sleep(conf.get("delay", 0))
+    if conf.get("remember"):
+        (here / "off").touch()
     print(json.dumps({{"owner": "off"}}))
     sys.exit(conf.get("exit", 0))
 """
@@ -177,6 +179,29 @@ class StopTest(StopBase):
         self.assertIn("control off", self.mirror_log())
 
     # ---- the bridge
+    def test_voice_and_button_together(self):
+        """#280: a spoken "stop" while the Stop button's stop still runs."""
+        s = self.server
+        self.mirror(delay=0.5, remember=True)
+        self.grants(idle=[{"type": "grants", "agentDesktop": True}])
+        out, real = [], s.stop_all
+
+        def stop(*a, **k):
+            start = time.monotonic()
+            out.append((real(*a, **k), start, time.monotonic()))
+        with mock.patch.object(s, "stop_all", side_effect=stop), mock.patch.object(s.Wake, "stopping", None):
+            button = threading.Thread(target=s.stop_all)
+            button.start()
+            time.sleep(0.2)
+            s.Wake.stop_task()
+            button.join(15)
+            s.Wake.stopping.join(15)
+        self.assertEqual([r["ok"] for r, *_ in out], [True, True])
+        self.assertLess(max(start for _, start, _ in out), min(end for *_, end in out))     # they did overlap
+        self.assertEqual(len(self.lines("stop")), 2)
+        self.assertIsNone(self.bridge.proc.poll())
+        self.assertEqual(s.Mirror.live_owner(), "off")
+
     def test_no_ack_kills_the_group_and_clears_the_grants(self):
         s = self.server
         path = self.dir / "child.pid"

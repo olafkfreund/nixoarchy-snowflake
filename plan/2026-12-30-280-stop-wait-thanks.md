@@ -242,6 +242,9 @@ None yet.
 
 ## Evidence
 
+- 1 red: `nix develop -c python3 -B .github/ci/run_tests.py test_stop_words.py` → FAILED (errors=15) on the old server
+- 1: `python3 -B .github/ci/run_tests.py test_stop_words.py test_lang.py test_heard_counts.py test_stop_all.py test_situation.py test_floor_wiring.py test_phone.py test_whatsapp.py test_mic_choice.py` → 9/9 files passed; six deliberate breakages are each caught
+
 ## Review triage
 
 Codex, plan review, 2026-12-30 (model not reported): NOT READY, 9 findings. All were right. F3, F6 and F8 also changed the spec.
