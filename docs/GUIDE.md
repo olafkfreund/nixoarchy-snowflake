@@ -267,6 +267,10 @@ Terminal turns it off.
 A spoken yes must be the whole answer: "yes" or "yes please" approves, "she said yes, I think" doesn't. "Always" is a button.
 No answer within 10 minutes counts as "no".
 
+**Adding to a running task.** In Nixi mode, if the agent supports it, what you say while he works goes to the running task:
+"use the staging server instead". A bare "stop", "cancel", "never mind" or "forget it" ends it. Things he does himself, such as
+"volume up" or "remember that …", still work as usual and don't reach the task. Nor does a question with a picture attached.
+
 **Long answers.** When an answer is long or has code, a **↗ full answer** button appears under it, with a copy button on
 every code block.
 
@@ -967,6 +971,9 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `answer_stages` | `true` | A board or notebook beside him for commands and facts; off means captions only |
 | `peers_on` | `false` | Let plugins show your other machines' status (the **Other machines** switch in the Plugins tab) |
 | `phone_on` | `false` | Your phone on Nixi: calls, messages and notifications (Settings → **Phone**, see [Your phone](#your-phone)) |
+| `phone_screen_on` | `false` | Operate the phone's screen through Omarchy Phone (see [Operate the phone's screen](#operate-the-phones-screen)) |
+| `mail_on` | `false` | Show your mail on a board and answer it, in Nixi mode (Settings → Look → **Mail**) |
+| `agent_approvals` | `false` | Approve other agents' commands in Nixi, click only (see [Approve or deny](#approve-or-deny-from-nixi-codex)) |
 | `whatsapp_on` | `false` | WhatsApp on Nixi. Needs the nixi module option first (see [WhatsApp](#whatsapp)) |
 | `notify_done` | `true` | A desktop notification when a long task finishes while he is hidden |
 | `popup_done` | `false` | Pop back up when a long task finishes while he is hidden |
@@ -1028,6 +1035,22 @@ once a conversation has started (after your first message), because the bridge r
 - **When:** switching a desktop agent on applies to your next conversation (a running one keeps its tools); switching Omarchy off takes effect as soon as it is saved (while Nixi is answering, the save is refused: switch it off again when the reply ends).
 - **Where it lives:** Nixi's bridge keeps the choice, so it survives a restart.
 - **While a reply is running:** the switch says "still working on the last one".
+
+### The agent's own desktop
+
+With a nixi bridge that supports it, the agent can work on a desktop of its own and leave yours alone.
+
+- **Asking first.** A card asks "Let the agent use its own desktop?" or "Let the agent control your screen?", and says how long it
+  lasts: until the task ends, or for this conversation. Only a click allows it. Super+Shift+Esc takes it back and stops the
+  task; he says so if something would not stop. Clicking him while he works ends the task, but not a
+  permission given for this conversation.
+- **Looking at it.** Say "show me what you're doing" or "show me the agent desktop"; "hide the agent desktop" puts it away. The
+  right-click menu has the same switch. He does not show it in a meeting or a call, during do not disturb, on a locked screen or while
+  something is full screen.
+- **Signing in.** When the agent needs you to log in somewhere, it can ask with a card that shows the app and, when it is known, the
+  site. Click **Show me**, sign in on the agent's desktop, then click **Done** or say "I'm done". **Not now** refuses. The check after
+  Done skips password and code fields. ai-mirror and a Mechanic shell can still see that window: see the
+  [security notes](../SECURITY.md).
 
 ## Commands
 
