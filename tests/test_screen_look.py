@@ -82,14 +82,14 @@ class ScreenLook(camera._CamBase):
         self.bridged("true")
 
     def look(self, area="window", success=False, grabs=0, event="error", text=None):
-        errors = io.StringIO()
+        errors, sent = io.StringIO(), len(self.bridge_prompts())       # (the prompt log is shared: count only this look's)
         with contextlib.redirect_stderr(errors):
             events, response = self.ask(dict(prompt="describe", attach=[dict(kind="look", area=area)]))
         self.assertEqual(len(self.captures), grabs)
         self.assertEqual(self.cam_files(), [])
         seen = mock.call(t="saw", kind="look", request_id=None) in self.pub.call_args_list
         self.assertEqual(seen, success)
-        prompts = self.bridge_prompts()
+        prompts = self.bridge_prompts()[sent:]
         if success:
             self.assertEqual(len(prompts), 1)
             img, = prompts[0]["images"]
@@ -136,7 +136,7 @@ class ScreenLook(camera._CamBase):
         for name, monitors, text in [("no monitors", [], unknown), ("no field", [bare], unknown),
                                      ("text", [{**bare, "solitaryBlockedBy": "LOCK"}], unknown),
                                      ("locked", [{**bare, "solitaryBlockedBy": ["LOCK"]}], "the screen is locked"),
-                                     ("nothing blocks", [{**bare, "solitaryBlockedBy": None}], None)]:   # (success last: the prompt log is shared)
+                                     ("nothing blocks", [{**bare, "solitaryBlockedBy": None}], None)]:
             with self.subTest(name=name):
                 self.monitors = monitors
                 self.captures.clear()
