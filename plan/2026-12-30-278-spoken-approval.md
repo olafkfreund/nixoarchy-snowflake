@@ -124,6 +124,12 @@ None yet.
 - 1 red: `run_tests.py test_approve_e2e_fit.py` before the fix → 0/1 files passed: "she said yes, I think" was sent as a yes and the server answered {"ok":true}; 9 sentences wrong in Nixi mode, 19 in direct mode
 - 1: `run_tests.py test_approve_e2e_fit.py test_grant_fit.py test_mail_fit.py test_signin_fit.py test_agent_approve_fit.py test_consent_fit.py` → 6/6 files passed
 - 1: `grep -nE 'voiceAnswer\([^)]*,' app/static/index.html tests/grant_fit.mjs tests/mail_fit.mjs tests/signin_fit.mjs` → no match
+- 2: `run_tests.py test_docs_names.py` → 1/1 files passed
+- 2: `grep -c 'only when it is all you say' docs/GUIDE.md docs/GETTING-STARTED.md` → 1 and 1
+- O1: `run_tests.py test_approve_e2e_fit.py` (the sentence table and both rounds) → 1/1 files passed
+- O2: `run_tests.py test_approve_e2e_fit.py` ("always", "yes always" and "every time" in the table; the button cases) → 1/1 files passed
+- O3: `run_tests.py test_approve_e2e_fit.py` (the "no" sentences in the table) → 1/1 files passed
+- O4: `run_tests.py test_approve_e2e_fit.py` (the "she said yes, I think" round) → 1/1 files passed
 
 ## Review triage
 
