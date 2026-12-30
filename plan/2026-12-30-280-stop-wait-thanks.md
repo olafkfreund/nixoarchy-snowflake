@@ -14,6 +14,7 @@ files:
   - app/server.py
   - app/static/index.html
   - tests/test_stop_words.py
+  - tests/test_stop_all.py
   - tests/test_lang.py
   - tests/voice_fit.mjs
   - docs/GUIDE.md
@@ -31,12 +32,15 @@ No coders: the manager does all steps in one session, in order. Line numbers are
 2. **Stop and wait end the task while an agent has control**, silent or talking, through the existing `stop_all()`. Control is
    ai-mirror's owner `agent`, or an `agentDesktop` or `foreground` permission. Being asked, or unknown, does not count.
 3. **Without control**, stop ends his speech and wait pauses it. **Hush words** ("thanks", "shh") only ever end speech.
-4. **"Go on"** continues a paused answer from the sentence he was in. It never starts a task or gives control.
+4. **"Go on"** continues a paused answer from the sentence he was in, or one early, never late. While an agent has control it does
+   nothing. It never starts a task or gives control.
 5. **The microphone** is also open while an agent has control or an answer is paused, only with "Interrupt him by voice" on, and never
-   when he is hidden, or in a meeting, a call, a recording or a voice note. If it is open only for this, all other words are dropped.
+   when he is hidden, or in a meeting, a call, a recording or a voice note. If it is open only for this, all other words are dropped;
+   that is decided when he starts to hear you and holds to the end.
 6. **A pause** ends after two minutes, or with a new question, stop, a hush word, mute or hiding him. The rest is on screen at once.
    Mail, phone announcements and other agents' messages cannot be paused: "wait" ends them.
-7. **"Hey Nixi, stop", a click and "stop", and typing it** do the same.
+7. **"Hey Nixi, stop", a click and "stop", and typing it** do the same: the page asks the server first (`/api/word`). "Cancel", "never
+   mind" and "forget it" end only the running turn, as today.
 
 ## Done when
 
@@ -51,20 +55,26 @@ No coders: the manager does all steps in one session, in order. Line numbers are
 
 ## Steps
 
-1. **The server.** `app/server.py`, `tests/test_stop_words.py` (new), `tests/test_lang.py:109-112`.
+1. **The server.** `app/server.py`, `tests/test_stop_words.py` (new), `tests/test_stop_all.py`, `tests/test_lang.py:109-112`.
    Tests first. They use `_ServerEnv` and the mocks of `tests/test_heard_counts.py:115` (no microphone, no HTTP listener):
    - `test_words`: the table of 56 phrases, per language; `test_longer_sentences_mean_nothing`: 21 phrases, per language.
    - `test_stop_and_wait_end_a_task`: `Wake.check` for both words, three languages, silent and talking, for each of the three kinds of
      control: `stop_all` is called once, on another thread, and nothing is sent to the page but the end of his speech. Without
      control, with owner `pending`, `off` or unknown: never.
    - `test_hush_words_never_end_a_task`; `test_wait_pauses_and_go_on_resumes` (the events, and "go on" without a pause does nothing).
-   - `test_one_stop_at_a_time`: a second "stop" while `stop_all` runs starts no second thread. `test_voice_and_button_together`: two
-     `stop_all()` calls overlap on the fake bridge of `tests/test_stop_all.py`; both return, and control is off.
+   - `test_one_stop_at_a_time`: a second "stop" while `stop_all` runs starts no second thread. In `tests/test_stop_all.py`,
+     `test_voice_and_button_together`: ai-mirror's control and a permission are on, the fake ai-mirror remembers its owner, and the two
+     stops are made to overlap. Both answer `ok`, the bridge acknowledged both and is still alive, and control is off.
    - `test_when_the_mic_is_open`: `should_run` for wake word on and off, "Interrupt him by voice" on and off, control, pause, hidden,
      meeting, call and recording.
-   - `test_only_these_words_when_the_wake_word_is_off`: "hey Nixi, what time is it" and "not you" publish nothing and stop nothing.
-   - `test_pause_route` (window token only, two minutes, off, and hiding ends it); `test_quick`: "stop" and "wait" with control stop,
-     also when the text would match music or memory; "go on" answers `resume` only during a pause; without either, the old answer.
+   - `test_only_these_words_when_the_wake_word_is_off`: "hey Nixi, what time is it" and "not you" publish nothing and stop nothing, also
+     when he starts to talk, or the wake word is switched on, while it is being transcribed. Through `Wake.session` with a fake
+     microphone: hiding him, a meeting, the end of control and the end of the pause in the middle of a word throw it away.
+   - `test_no_follow_up_while_paused`: `/api/speaking` off before and after `/api/pause`, both orders: no window opens, and "go on" works at once.
+   - `test_what_the_transcriber_drops`: through `run_whisper` with a fake model, "stop", "wait", "thanks" and "takk" arrive; "thank you" does not.
+   - `test_routes`: `/api/pause` and `/api/word` need the window token; a pause lasts two minutes and ends with off or hiding. `/api/word`:
+     stop and wait with control stop; go on resumes only during a pause and without control; "cancel" and everything else answer `{}`.
+   - `test_pause_then_control`: pause, control given, "go on" (nothing), "stop" (stops, and the pause is gone), control ends, "go on" (nothing).
 
    Then replace `_STOP_WORDS`, `_STOP_EXTRA` and `_stop_re` (6168-6178) with:
 
@@ -112,37 +122,50 @@ No coders: the manager does all steps in one session, in order. Line numbers are
        if not (cls.stopping and cls.stopping.is_alive()):
            cls.stopping = threading.Thread(target=stop_all, daemon=True)
            cls.stopping.start()
+       cls.paused_until = 0.0
+
+   @classmethod
+   def only_words(cls):
+       """The mic is open just to hear "stop" or "go on": everything else is dropped."""
+       return not (CFG.get("wake_word") or cls.speaking() or cls.window_open())
    ```
 
    `should_run()` (6460) ends with
    `return bool(CFG.get("wake_word") or CFG.get("barge_in") and (cls.controlled() or cls.paused())) or time.monotonic() < cls.follow_until`.
 
-   In `check()`, right after `phrase` is made (6568) and before the "not you" test:
+   `session()` sets `only = cls.only_words()` where a word starts (6540), passes it to both `check()` calls, and its loop condition (6489)
+   gets `and not only` in the part that lets you finish. `window_open()` and `in_window()` are false while paused, and `talking_until()`
+   opens no window then.
+
+   `check(cls, pcm, started, only=False)`: right after `phrase` is made (6568) and before the "not you" test:
 
    ```python
-   talking, kind = cls.speaking(), voice_word(phrase, stages.lang_active())
-   if kind in ("stop", "wait") and cls.controlled():
+   if only and not cls.should_run():        # hidden, a meeting, or nothing left to stop or resume
+       return
+   talking, held, kind = cls.speaking(), cls.controlled(), voice_word(phrase, stages.lang_active())
+   if held and kind in ("stop", "wait"):
        if talking:
            BUS.pub(t="barge", listen=False, text="")
            cls.hush()
        cls.stop_task()
        return
+   if cls.paused() and not held and kind in ("go", "stop", "hush"):
+       BUS.pub(t="resume" if kind == "go" else "unpause")
+       if kind == "go" or not talking:
+           return
    if talking and kind in ("stop", "wait", "hush"):
        BUS.pub(t="barge", listen=False, text="", **({"pause": True} if kind == "wait" else {}))
        cls.hush()
        return
-   if not talking and cls.paused() and kind and kind != "wait":
-       BUS.pub(t="resume" if kind == "go" else "unpause")
-       return
-   if not (talking or follow or CFG.get("wake_word")):      # the mic was open only for these words
+   if only:
        return
    ```
 
-   The old stop test (6584-6588) goes. `/api/pause` next to `/api/speaking` (14735): `{"on": true}` sets `Wake.paused_until` to now +
-   120 s, anything else to 0; it is not in `TOOL_PATHS`. `/api/sleep` with `on` sets it to 0.
-   `/api/quick` (14533), before anything else reads the text: stop or wait with `Wake.controlled()` runs the stop that "take control
-   back" runs today (14557-14558, moved into a small function that both use); go with `Wake.paused()` returns
-   `{"handled": True, "resume": True}`.
+   The old stop test (6584-6588) goes. Next to `/api/speaking` (14735), neither in `TOOL_PATHS`:
+   - `/api/pause`: `{"on": true}` sets `Wake.paused_until` to now + 120 s and closes the follow-up window; anything else sets it to 0.
+     `/api/sleep` with `on` also sets it to 0.
+   - `/api/word`: `voice_word` of the text. Stop or wait with `Wake.controlled()`: `Wake.stop_task()` and `{"do": "stop"}` (the page hears
+     the result from the `stop_all` event). Go with `Wake.paused()` and no control: `{"do": "resume"}`. Else `{}`.
    → verify by `python3 -B .github/ci/run_tests.py test_stop_words.py test_lang.py test_heard_counts.py test_stop_all.py test_situation.py test_floor_wiring.py test_phone.py test_whatsapp.py test_mic_choice.py`
    Deps: none
    Traps: tests must not import the server under the real HOME (`_ServerEnv` does it right). New names in `server.py` must not exist
@@ -150,31 +173,40 @@ No coders: the manager does all steps in one session, in order. Line numbers are
    Skills: none
 
 2. **The page.** `app/static/index.html`, `tests/voice_fit.mjs`.
-   Test first, a new part "words" in `voice_fit.mjs`, once with the server's voice and once with the page's voice: a three-sentence
-   answer is paused in its second sentence; "go on" speaks the second and third again, in order, once, without writing the captions
-   twice. The same while the answer is still arriving, with a fourth sentence that comes during the pause and a fifth after "go on".
-   A new question, stop, a hush word, mute, hiding him and two minutes (faked clock) end the pause and tell the server. A message from
-   another agent (`strict`) is not kept. During the pause a recording started by his name does not end it. Typed "stop" while an agent
-   has control posts `/api/mirror/off` during a running turn, and without control `/api/stop` as today.
+   Test first, a new part "words" in `voice_fit.mjs`, once with the server's voice and once with the page's voice. The answer comes
+   through `send()` with several sentences in one piece, and the test reads what is really played:
+   - Paused in the second of three sentences, "go on" speaks from the second (at the earliest the first), in order, nothing missing, and
+     the captions are not written twice. The same while the answer still arrives, with a sentence during the pause and one after "go on".
+   - `/api/say/stop` is held back while "go on" is said: the resumed sentences are still played.
+   - "Go on" says nothing after: a new question, `/new`, `/cd`, "continue this chat", stop, a hush word, mute, a click that interrupts,
+     hiding, quiet, a call, a `stop_all` event, two minutes (faked clock). Also with a sentence still being made at that moment.
+   - Another agent's message (`strict`) is not kept. A recording started by his name does not end the pause.
+   - Typed "stop" with control only the server knows of is answered by `/api/word` and never becomes `/api/stop` or a question, also
+     with the camera on or something attached. "Cancel" during a turn still posts `/api/stop`. If `/api/word` fails, all goes as today.
+
    Then:
-   - `enqueue()` (3321): unless `o.strict`, push `v={text,o:{follow:o.follow,reply},end:0}` on `voiceQ`, dropping entries already
-     played; put `v` on the `spkMap` entry or the queue item. When a sentence starts (the `spk` event, 3702, or `src.start`, 3476) set
-     `v.end` to when it will be over. A skipped or failed sentence (`spk_skip`, `spk_done` with an id, a null item) sets `v.end=1`.
-   - `pauseVoice()`: take the entries with no `end` or an `end` still to come, then `agentStop()`. If there are any:
+   - `enqueue()` (3321): unless `o.strict`, push `v={text,o:{follow:o.follow,reply},start:0,dur:0}` on `voiceQ`, and put `v` on the
+     `spkMap` entry or the queue item. When it starts (the `spk` event, 3702, or `src.start`, 3476) set `start` and `dur`. A skipped or
+     failed one is taken out, and so is one that is over when the next is added.
+   - `shush()` (3488) empties `voiceQ`, and makes `sayChain` wait for the `/api/say/stop` it sends, so nothing said later can be wiped by it.
+   - `pauseVoice()`: copy the entries that are not over, then `agentStop()`. The one being played is split at its sentence ends, and
+     sentences that ended before 90 % of the time passed (by length) are left out. If anything is left:
      `PAUSED={items,reply}` with the last entry's reply, a two-minute timer to `dropPause()`, and `/api/pause` on.
-   - `dropPause()`: clear it, and `/api/pause` off. The two posts go through one promise chain, as `floorPage()` does, so they arrive in order.
+   - `dropPause()`: clear it, and `/api/pause` off. These posts go through one promise chain, as in `floorPage()`.
    - `resumeVoice()`: `dropPause()`, `RESUMED={reply,ep:sayEpoch}`, then `enqueue()` each item without a caption.
    - `flush` in `send()` (5490): `cut` is also false when `RESUMED` is this reply and `sayEpoch` has not moved since. If it is cut and
-     `PAUSED` is this reply, the sentence is written on screen as today and also added to `PAUSED.items`.
-   - `onEvent`: `barge` with `pause` calls `pauseVoice()`, `barge` with `listen` keeps a pause, any other `barge` ends it; `resume` calls
-     `resumeVoice()`; `unpause` calls `dropPause()`.
-   - `dropPause()` also in `replyLocal` (5421), before the `shush()` of a new question (5482), in `steerNow`, `toggleMute`, `interrupt`,
-     the click that shushes him (7229), new chat (6935) and hiding (3963). Not in `shush()` itself: `startRec` calls it.
-   - `send()` (5426): with `steerRid`, `STOP_ONLY` and `mirScreen()||GR.agentDesktop`, call `mirRevoke()`; otherwise as today. In the
-     quick answer: `if(q.resume){ resumeVoice(); return; }`.
-   → verify by `python3 -B .github/ci/run_tests.py test_voice_fit.py test_steer_fit.py test_mirror_fit.py test_grant_fit.py test_agent_voice_fit.py test_cancel_fit.py test_heard_fit.py`
+     `PAUSED` is this reply, the text is written on screen as today and also added to `PAUSED.items`.
+   - `onEvent`: `barge` with `pause` calls `pauseVoice()`, with `listen` keeps a pause, any other ends it; `resume` calls
+     `resumeVoice()`; `unpause` and `stop_all` call `dropPause()`.
+   - `send()`: after `steerRid` is decided (5424) and before `STOP_ONLY`, for a text of at most five words that is no stage or action:
+     ask `/api/word`; `stop` returns, `resume` calls `resumeVoice()` and returns. After that, every message calls `dropPause()`: this
+     covers questions, quick answers, steering and slash commands.
+   - `dropPause()` also in `nixiHidden` (6985), `onSituation` where it shushes (3963), `toggleMute`, `interrupt`, and "continue this
+     chat" (5677).
+   → verify by `python3 -B .github/ci/run_tests.py test_voice_fit.py test_steer_fit.py test_mirror_fit.py test_grant_fit.py test_agent_voice_fit.py test_cancel_fit.py test_heard_fit.py test_remember_fit.py`
    Deps: 1
-   Traps: headless Chromium with `--disable-gpu` only. `test_mirror_fit.py` fails now and then without this change (#289).
+   Traps: headless Chromium with `--disable-gpu` only. `test_mirror_fit.py` fails now and then without this change (#289). `send()` now
+   waits for one more local answer: `timing` and `steerRid` must be decided before it, and `current()` asked after it.
    Skills: none
 
 3. **The text.** `docs/GUIDE.md:50`, `app/static/index.html:1256`.
@@ -207,3 +239,16 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+Codex, plan review, 2026-12-30 (model not reported): NOT READY, 9 findings. All were right. F3, F6 and F8 also changed the spec.
+
+- codex-plan r1: 9 findings
+- codex-plan r1 F1 [blocker] what is heard only for these words can be taken for a question, or outlive a meeting starting => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F2 [blocker] a pause can open the follow-up window => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F3 [blocker] the page can miss a stop it does not know of yet, or treat "cancel" as one => fixed (spec/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F4 "go on" works under an agent's control, and a pause survives a stop => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F5 old sentences can join a later pause or another chat => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F6 one queued piece can hold several sentences => fixed (spec/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F7 a late "stop speaking" can wipe what "go on" queued => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F8 "thank you" and "dziękuję" are dropped as noise before the check => fixed (spec/2026-12-30-280-stop-wait-thanks.md)
+- codex-plan r1 F9 the test of two stops at once can pass on a failed stop => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
