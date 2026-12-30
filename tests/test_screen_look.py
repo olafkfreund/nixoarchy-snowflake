@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import io
 import json
+import os
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -28,20 +29,31 @@ class ScreenLook(camera._CamBase):
         self.selection = b"-800,30 80x70\n"
         self.cancel = False
         self.grim_status = 0
-        self.after = lambda: None
+        self.after = self.picking = lambda: None
+        self.ran = []
+        self.instances = [{"instance": "sigA", "wl_socket": "wayland-9"}]
+        self.hyprctl_status = 0
+        self.monitor = {"name": "DP-1", "activeWorkspace": {"name": "2"}, "specialWorkspace": {"name": ""}, "solitaryBlockedBy": []}
+        self.monitors = [self.monitor]
         self.payload = camera.TINY_JPEG
         self.rect = (-800, 30, 80, 70)
         self.client = dict(address="0x1", initialClass="", initialTitle="", mapped=True, pinned=False, workspace={"name": "2"}, at=[-790, 40],
                            size=[10, 10], title="SECRET_TITLE", **{"class": "bitwarden"})
         def command(argv, **kw):
             data = b""
+            self.ran.append(argv[1] if argv[0] == "hyprctl" else argv[0])
             if argv[0] == "slurp":
+                self.picking()
                 return subprocess.CompletedProcess(argv, int(self.cancel), self.selection, b"SECRET_STDERR")
             if argv[0] == "grim":
                 self.captures.append(argv[1:-1])
                 Path(argv[-1]).write_bytes(self.payload)
                 self.after()
                 return subprocess.CompletedProcess(argv, self.grim_status, data, b"SECRET_STDERR")
+            elif self.hyprctl_status:
+                return subprocess.CompletedProcess(argv, self.hyprctl_status, b"", b"SECRET_STDERR")
+            elif "instances" in argv:
+                data = json.dumps(self.instances).encode()
             elif "activewindow" in argv:
                 data = json.dumps({"at": self.rect[:2], "size": self.rect[2:], "class": "editor"} if self.rect else {}).encode()
             elif "clients" in argv:
@@ -49,7 +61,7 @@ class ScreenLook(camera._CamBase):
             elif "layers" in argv:
                 data = json.dumps(self.layers).encode()
             elif "monitors" in argv:
-                data = b'[{"name":"DP-1","activeWorkspace":{"name":"2"},"specialWorkspace":{"name":""}}]'
+                data = json.dumps(self.monitors).encode()
             else:
                 raise RuntimeError("unknown command")
             return subprocess.CompletedProcess(argv, 0, data, b"SECRET_STDERR")
@@ -61,19 +73,23 @@ class ScreenLook(camera._CamBase):
                                   ("_shrink", shrink), ("mail_on_screen", lambda: False),
                                   ("auto_compact", mock.Mock()), ("hist_add", mock.Mock())]:
             self.enterContext(mock.patch.object(s, name, replacement))
+        # one live Hyprland session, sigA on wayland-9 (XDG_RUNTIME_DIR stays: _cams_dir() puts the picture there)
+        self.enterContext(mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "sigA", "WAYLAND_DISPLAY": "wayland-9"}))
+        self.enterContext(mock.patch.object(s.Desk, "dir", None))
+        self.enterContext(mock.patch.object(s.Desk, "instance", return_value=Path("/run/fake/hypr/sigA")))
         self.pub = self.enterContext(mock.patch.object(s.BUS, "pub"))
         s.ST.stopped = False
         self.bridged("true")
 
-    def look(self, area="window", success=False, grabs=0, event="error"):
-        errors = io.StringIO()
+    def look(self, area="window", success=False, grabs=0, event="error", text=None):
+        errors, sent = io.StringIO(), len(self.bridge_prompts())       # (the prompt log is shared: count only this look's)
         with contextlib.redirect_stderr(errors):
             events, response = self.ask(dict(prompt="describe", attach=[dict(kind="look", area=area)]))
         self.assertEqual(len(self.captures), grabs)
         self.assertEqual(self.cam_files(), [])
         seen = mock.call(t="saw", kind="look", request_id=None) in self.pub.call_args_list
         self.assertEqual(seen, success)
-        prompts = self.bridge_prompts()
+        prompts = self.bridge_prompts()[sent:]
         if success:
             self.assertEqual(len(prompts), 1)
             img, = prompts[0]["images"]
@@ -83,12 +99,54 @@ class ScreenLook(camera._CamBase):
         else:
             self.assertFalse(prompts)
             self.assertTrue(response or any(e["t"] == event for e in events))
+        if text:
+            self.assertEqual([e["text"] for e in events if e["t"] == "error"], [text])
         output = str([events, response, errors.getvalue(), self.server.hist_add.call_args_list, self.pub.call_args_list])
         for secret in ("SECRET_TITLE", "SECRET_STDERR", str(self.server._cams_dir()), base64.b64encode(camera.TINY_JPEG).decode()):
             self.assertNotIn(secret, output)
 
     def test_window(self): self.look(success=True, grabs=1)
     def test_region(self): self.look("region", success=True, grabs=1)
+    def test_one_session(self):
+        s, env = self.server, os.environ
+        cases = {"desk is elsewhere": mock.patch.object(s.Desk, "instance", return_value=Path("/run/fake/hypr/sigB")),
+                 "desk was elsewhere": mock.patch.object(s.Desk, "dir", Path("/run/fake/hypr/sigB")),
+                 "no signature": mock.patch.dict(env, {"HYPRLAND_INSTANCE_SIGNATURE": ""}),
+                 "another display": mock.patch.dict(env, {"WAYLAND_DISPLAY": "wayland-1"}),
+                 "not running": mock.patch.object(self, "instances", [{"instance": "sigB", "wl_socket": "wayland-9"}]),
+                 "no answer": mock.patch.object(self, "hyprctl_status", 1)}
+        for name, broken in cases.items():
+            for area in ("window", "region"):
+                with self.subTest(name=name, area=area), broken:
+                    self.ran.clear()
+                    self.captures.clear()
+                    self.pub.reset_mock()
+                    self.look(area, text="screen capture unavailable")
+                    self.assertFalse({"slurp", "grim", "activewindow"} & set(self.ran))
+
+    def test_session_ends_while_picking(self):
+        self.picking = lambda: setattr(self, "hyprctl_status", 1)
+        self.look("region", text="screen capture unavailable")
+        self.assertIn("slurp", self.ran)
+
+    def test_lock_unknown(self):
+        # Desk.locked() says unlocked here (_CamBase), so these are the words of the check on Hyprland's own answer
+        unknown = "I can't tell if the screen is locked"
+        bare = {k: v for k, v in self.monitor.items() if k != "solitaryBlockedBy"}
+        for name, monitors, text in [("no monitors", [], unknown), ("no field", [bare], unknown),
+                                     ("text", [{**bare, "solitaryBlockedBy": "LOCK"}], unknown),
+                                     ("locked", [{**bare, "solitaryBlockedBy": ["LOCK"]}], "the screen is locked"),
+                                     ("nothing blocks", [{**bare, "solitaryBlockedBy": None}], None)]:
+            with self.subTest(name=name):
+                self.monitors = monitors
+                self.captures.clear()
+                self.pub.reset_mock()
+                self.look(success=text is None, grabs=int(text is None), text=text)
+
+    def test_lock_unknown_late(self):
+        self.after = lambda: self.monitor.pop("solitaryBlockedBy")
+        self.look(grabs=1, text="I can't tell if the screen is locked")
+
     def test_invalid(self): self.look("desktop")
     def test_unknown(self):
         self.rect = None
