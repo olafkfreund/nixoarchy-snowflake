@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 272
 author: olafkfreund
 ---
@@ -41,8 +41,9 @@ Found by reading the code during #265; not reproduced on a running Nixi. Both ne
 - A refusal never names a window title or an app.
 - The repository is public: this branch is pushed only together with the fix.
 
-## Open questions
+## Decisions
 
-1. **Hyprland versions that never report the lock state.** With O2 every screen look is refused there, as direct-mode
-   screenshots already are. Proposed: accept that, and say so in the guide. The alternative is to keep allowing the
-   look on those versions, which leaves the gap open for them.
+Settled by the owner on 2026-12-30:
+
+1. **Hyprland versions that never report the lock state:** every screen look is refused there, as direct-mode screenshots
+   already are. The guide says so.
