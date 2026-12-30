@@ -44,7 +44,11 @@ def load(path=None):
                     not isinstance(name, str) or not name or
                     type(port) is not int or not 1 <= port <= 65535):
                 continue
-            peers.append({"name": name, "address": str(address), "port": port})
+            peer = {"name": name, "address": str(address), "port": port}
+            visit, key = entry.get("visit_port"), entry.get("visit_key_file")
+            if type(visit) is int and 1 <= visit <= 65535 and isinstance(key, str) and key.startswith("/"):
+                peer.update(visit_port=visit, visit_key_file=key)          # its Nixi can be visited (#291)
+            peers.append(peer)
         except (KeyError, TypeError, ValueError, ipaddress.AddressValueError):
             continue
     token_file = config.get("token_file")
@@ -124,6 +128,26 @@ def _ask(peer, token, results, index, conns):
         results[index] = (None, "unreachable")
     finally:
         conn.close()
+
+
+def fresh(peer):
+    """One machine's status, read now; None when it can't be had. For a visit to a machine whose Nixi is not running (#291)."""
+    try:
+        token = Path(_token_file).read_text().strip() if _token_file else ""
+    except (OSError, UnicodeError):
+        token = ""
+    if not token:
+        return None
+    out, conns = [None], [None]
+    thread = threading.Thread(target=_ask, args=(peer, token, out, 0, conns), daemon=True)
+    thread.start()
+    thread.join(2)
+    if thread.is_alive() and conns[0] is not None:
+        try:
+            conns[0].shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    return out[0][0] if out[0] else None
 
 
 def _round(number, peers, token_file):

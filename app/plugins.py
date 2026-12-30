@@ -800,6 +800,46 @@ def _failed(cmd, out, i):
         out[i] = None
 
 
+def _mem():
+    try:
+        mi = {ln.split(":")[0]: int(ln.split()[1]) * 1024 for ln in _read(PROC_MEM).splitlines()}
+        return {"total": mi["MemTotal"], "available": mi["MemAvailable"]}
+    except (AttributeError, ValueError, IndexError, KeyError):
+        return None
+
+
+def _disks():
+    disks = []
+    for path in ("/", "/nix/store"):
+        try:
+            v = os.statvfs(path)
+            disks.append({"path": path, "total": v.f_blocks * v.f_frsize, "used": (v.f_blocks - v.f_bfree) * v.f_frsize})
+        except OSError:
+            pass
+    return disks or None
+
+
+def _uptime():
+    try:
+        return round(float(_read(PROC_UP).split()[0]))
+    except (AttributeError, ValueError, IndexError):
+        return None
+
+
+def failed_system():
+    out = [None]
+    _failed(["systemctl", "--failed", "--plain", "--no-legend"], out, 0)
+    return out[0]
+
+
+def rev_built():
+    """(configuration revision, build time) of the running system; read once per generation."""
+    try:
+        return _rev_built(os.readlink("/run/current-system"))
+    except OSError:
+        return None, None
+
+
 def system_status(user=True):
     """What a plugin with reads: [system-status] gets on stdin, collected here, outside its sandbox: the running generation,
     the failed user and system units, and the host's readings. Anything that can't be read is null, never 0 or an empty list."""
@@ -815,27 +855,11 @@ def system_status(user=True):
         t.start()
     rev, built = _rev_built(target)
     cpu, rx, tx = _rates()
-    mem = None
-    try:
-        mi = {ln.split(":")[0]: int(ln.split()[1]) * 1024 for ln in _read(PROC_MEM).splitlines()}
-        mem = {"total": mi["MemTotal"], "available": mi["MemAvailable"]}
-    except (AttributeError, ValueError, IndexError, KeyError):
-        pass
-    disks = []
-    for path in ("/", "/nix/store"):
-        try:
-            v = os.statvfs(path)
-            disks.append({"path": path, "total": v.f_blocks * v.f_frsize, "used": (v.f_blocks - v.f_bfree) * v.f_frsize})
-        except OSError:
-            pass
-    try:
-        up = round(float(_read(PROC_UP).split()[0]))
-    except (AttributeError, ValueError, IndexError):
-        up = None
+    mem, disks, up = _mem(), _disks(), _uptime()
     host = (_read(PROC_HOST) or "").strip()[:32] or None
     for t in ts:
         t.join()
-    return {"generation": gen, "rev": rev, "built": built, "failed": out[0], "failed_system": out[1], "cpu_pct": cpu, "mem": mem, "disks": disks or None,
+    return {"generation": gen, "rev": rev, "built": built, "failed": out[0], "failed_system": out[1], "cpu_pct": cpu, "mem": mem, "disks": disks,
             "net": {"rx_bps": rx, "tx_bps": tx}, "uptime_s": up, "host": host}
 
 

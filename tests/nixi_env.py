@@ -21,7 +21,7 @@ def server_env(env, home):
     """Copy a server environment with a runtime folder inside its throwaway home."""
     run = Path(home) / "run"
     run.mkdir(mode=0o700, exist_ok=True)
-    return dict(env, XDG_RUNTIME_DIR=str(run))
+    return dict(env, XDG_RUNTIME_DIR=str(run), NIXI_VISIT_DIR=str(run / "visit"))      # (never the machine's own /run/nixi-visit)
 
 
 def check_floor_path(path):

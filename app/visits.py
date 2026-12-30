@@ -1,0 +1,319 @@
+"""Visits between machines (#291): asking another machine's Nixi, and answering one. Nothing here imports the server; it hands in
+what this needs. What comes from another machine is checked by visit_wire before anything here uses it."""
+import http.client
+import json
+import os
+import socket
+import stat
+import sys
+import threading
+import time
+from pathlib import Path
+
+import peers
+import plugins
+import visit_wire as wire
+
+ANSWER_IN, ASK_IN, SHOW_EVERY, KEEP = 0.8, 2.0, 60, 5
+_PARTS = {"load": {"cpu_pct": lambda: plugins._rates()[0], "mem": plugins._mem},
+          "ok": {"failed_system": plugins.failed_system, "disks": plugins._disks, "uptime_s": plugins._uptime},
+          "version": {"rev": lambda: plugins.rev_built()[0], "built": lambda: plugins.rev_built()[1]}}
+
+
+def collect(q, wait=ANSWER_IN):
+    """The readings for question q. One that is not ready in time, or fails, is null."""
+    got = {}
+
+    def read(key, part):
+        try:
+            got[key] = part()
+        except Exception as e:  # noqa: BLE001
+            print(f"[nixi] visit reading {key}: {type(e).__name__}", file=sys.stderr)
+    ts = [threading.Thread(target=read, args=kv, daemon=True) for kv in _PARTS[q].items()]
+    end = time.monotonic() + wait
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(max(0, end - time.monotonic()))
+    try:
+        return wire.readings(q, dict(got))
+    except (ValueError, TypeError, KeyError):
+        return wire.readings(q, {})
+
+
+class Desk:
+    """This machine's side: the socket the door asks on. It listens as long as Nixi runs, also with visits off, to say no."""
+
+    def __init__(self, folder, allowed, look, held, show):
+        """allowed(name) → may this machine visit; look() → how he looks now; held() → a reason to show nothing, or None (asked only
+        after the answer is sent: it can be slow); show(event) → puts it on the page."""
+        self.path = Path(folder, "nixi.sock")
+        self.allowed, self.look, self.held, self.show = allowed, look, held, show
+        self.busy, self.slots, self.lock, self.stopping = threading.Lock(), threading.BoundedSemaphore(4), threading.Lock(), threading.Event()
+        self.sock = self.made = self.thread = self.waiter = None
+        self.shown, self.kept = {}, []
+
+    # ---- the socket
+    def start(self):
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopping.set()
+        with self.lock:
+            s, self.sock = self.sock, None
+        if s:
+            try:
+                s.shutdown(socket.SHUT_RDWR)              # (wakes accept(); close() alone does not)
+            except OSError:
+                pass
+            s.close()
+            try:
+                st = os.lstat(self.path)
+                if (st.st_dev, st.st_ino) == self.made:   # only the one made here
+                    os.unlink(self.path)
+            except OSError:
+                pass
+        if self.thread:
+            self.thread.join(2)
+
+    def _open(self):
+        """Listen, unless another Nixi does already. True when listening."""
+        try:
+            st = os.lstat(self.path)
+        except OSError:
+            st = None
+        if st:
+            if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
+                return False
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(0.5)
+                try:
+                    probe.connect(str(self.path))
+                    return False                          # someone answers: it is another Nixi's
+                except ConnectionRefusedError:
+                    pass
+                except OSError:
+                    return False
+            os.unlink(self.path)
+        with self.lock:                                   # (stop() either sees the finished socket, or this sees the stop)
+            if self.stopping.is_set():
+                return False
+            s = socket.socket(socket.AF_UNIX)
+            try:
+                s.bind(str(self.path))
+                os.chmod(self.path, 0o660)
+                st = os.lstat(self.path)
+                s.listen(8)
+            except OSError:
+                s.close()
+                raise
+            self.sock, self.made = s, (st.st_dev, st.st_ino)
+        return True
+
+    def _run(self):
+        said = False
+        while not self.stopping.is_set():
+            try:
+                ready = self.path.parent.is_dir() and self._open()
+            except OSError:
+                ready = False
+            if not ready:
+                if self.path.exists() and not said:
+                    said = True
+                    print("[nixi] visits: another Nixi answers for this machine", file=sys.stderr)
+                self.stopping.wait(30)
+                continue
+            s = self.sock
+            while not self.stopping.is_set():
+                try:
+                    c, _ = s.accept()
+                except (OSError, AttributeError):
+                    break
+                if not self.slots.acquire(blocking=False):
+                    c.close()
+                    continue
+                threading.Thread(target=self._one, args=(c,), daemon=True).start()
+
+    def _one(self, c):
+        seen = None
+        try:
+            with c:
+                c.settimeout(0.5)
+                line = b""
+                while not line.endswith(b"\n"):
+                    more = c.recv(4096)
+                    line += more
+                    if not more or len(line) > 4096:
+                        return
+                b = json.loads(line)
+                if not isinstance(b, dict):
+                    return
+                name = b.pop("from")
+                q, look = wire.clean_ask(b)
+                if not isinstance(name, str) or not 0 < len(name) <= 32:
+                    return
+                answer = self.answer(name, q)
+                c.sendall(json.dumps(answer).encode() + b"\n")
+                seen = answer["state"] == "answer" and (name, q, look)
+        except (OSError, ValueError, KeyError, AttributeError, RecursionError):
+            return
+        finally:
+            self.slots.release()
+        if seen:
+            self._show(*seen)
+
+    def answer(self, name, q):
+        if not self.allowed(name):
+            return {"state": "no"}
+        if not self.busy.acquire(blocking=False):
+            return {"state": "busy"}
+        try:
+            return {"state": "answer", "look": wire.clean_look(self.look()), "readings": collect(q)}
+        finally:
+            self.busy.release()
+
+    # ---- what this machine's own page shows
+    def _show(self, name, q, look):
+        hold, now = self.held(), time.time()
+        with self.lock:
+            if hold:
+                self.kept = [*self.kept, {"from": name, "q": q, "at": now}][-KEEP:]
+                if not (self.waiter and self.waiter.is_alive()):
+                    self.waiter = threading.Thread(target=self._wait, daemon=True)
+                    self.waiter.start()
+                return
+            if now - self.shown.get(name, 0) < SHOW_EVERY:
+                return
+            self.shown[name] = now
+        self.show({"from": name, "q": q, "look": look})
+
+    def _wait(self, every=5):
+        """Until the hold ends; then the lines kept meanwhile, once."""
+        while not self.stopping.wait(every):
+            if not self.held():
+                with self.lock:
+                    lines, self.kept, self.waiter = self.kept, [], None
+                if lines:
+                    self.show({"lines": lines})
+                return
+
+
+def _door(peer, q, look):
+    """→ (case, reply or None). The cases: answer, busy, no, away, slow, key, unreadable, and gone when nothing answered at all."""
+    try:
+        key = Path(peer["visit_key_file"]).read_text().strip()
+    except (OSError, UnicodeError):
+        key = ""
+    if not key:
+        return "key", None
+    conn = http.client.HTTPConnection(peer["address"], peer["visit_port"], timeout=1.0)
+    timer = None
+    try:
+        try:
+            conn.connect()
+        except ConnectionRefusedError:
+            return "away", None                           # the machine is there, the door is not
+        except OSError:
+            return "gone", None
+        sock, late = conn.sock, threading.Event()
+
+        def cut():
+            late.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(ASK_IN - 0.2, cut)        # all of it: the socket's timeout only bounds silence
+        timer.daemon = True
+        timer.start()
+        sock.settimeout(ASK_IN)
+        try:
+            conn.request("POST", "/v1/visit", json.dumps({"q": q, "look": wire.clean_look(look)}), {"Authorization": "Bearer " + key})
+            r = conn.getresponse()
+            if r.status != 200:
+                return {403: "key", 429: "busy"}.get(r.status, "unreadable"), None
+            reply = wire.clean_reply(q, json.loads(r.read(wire.MAX_REPLY)))
+            return reply["state"], reply
+        except (ValueError, UnicodeError, RecursionError):
+            return "slow" if late.is_set() else "unreadable", None
+        except (OSError, http.client.HTTPException):      # hung up without a word: this machine is not on its list
+            return "slow" if late.is_set() else "key", None
+    finally:
+        if timer:
+            timer.cancel()
+        conn.close()
+
+
+def ask(peer, q, look):
+    """→ {"case": …, "look", "readings"}. Only a machine whose Nixi is away is asked for numbers another way: after "no" that would be going round it."""
+    case, reply = _door(peer, q, look) if peer.get("visit_port") else ("gone", None)
+    if case == "answer":
+        return {"case": case, "look": reply["look"], "readings": reply["readings"]}
+    if case in ("away", "gone"):
+        status = peers.fresh(peer)
+        if status:
+            try:
+                return {"case": "away", "readings": wire.readings(q, status)}
+            except (ValueError, TypeError, KeyError):
+                return {"case": "unreadable"}
+    return {"case": case}
+
+
+class Asker:
+    """The asking side: one visit at a time, named by the page's own id. An ended visit's answer is dropped."""
+
+    def __init__(self, look, publish, state_file):
+        self.look, self.publish, self.state = look, publish, Path(state_file)
+        self.lock, self.current, self.ended = threading.Lock(), None, []
+
+    def _last(self, name, now=None):
+        """When a machine last answered; with `now`, note it."""
+        try:
+            seen = json.loads(self.state.read_text())
+            seen = {k: v for k, v in seen.items() if isinstance(v, (int, float))}
+        except (OSError, ValueError, AttributeError):
+            seen = {}
+        if now is None:
+            return seen.get(name)
+        seen[name] = round(now)
+        tmp = self.state.with_name(self.state.name + ".new")
+        try:
+            self.state.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(seen))
+            tmp.replace(self.state)
+        except OSError:
+            pass
+
+    def start(self, vid, peer, q):
+        """Ask in the background; the answer goes to the page. False: that visit was ended before it began."""
+        with self.lock:
+            if vid in self.ended:
+                return False
+            self.current = {"id": vid}
+        threading.Thread(target=self._run, args=(vid, peer, q), daemon=True).start()
+        return True
+
+    def _run(self, vid, peer, q):
+        try:
+            got = ask(peer, q, self.look())
+        except Exception as e:  # noqa: BLE001
+            print(f"[nixi] visit: {type(e).__name__}", file=sys.stderr)
+            got = {"case": "unreadable"}
+        if got["case"] == "gone":
+            got["last"] = self._last(peer["name"])
+        elif got["case"] in ("answer", "busy", "no", "away", "slow"):
+            self._last(peer["name"], time.time())
+        with self.lock:
+            if not self.current or self.current["id"] != vid:
+                return
+            self.current.update(got)
+            self.publish({"id": vid, "machine": peer["name"], "q": q, **got})      # (inside the lock: nothing after an end)
+
+    def end(self, vid=None):
+        """End this visit, or whichever runs. An id nobody has seen yet is remembered: the page can end one before it starts."""
+        with self.lock:
+            if vid is not None:
+                self.ended = [*self.ended, vid][-20:]
+            if self.current and vid in (None, self.current["id"]):
+                self.current = None

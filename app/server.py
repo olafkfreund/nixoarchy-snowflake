@@ -53,6 +53,7 @@ sys.path.insert(0, str(APP_DIR))
 import privacy  # noqa: E402
 import plugins  # noqa: E402
 import peers  # noqa: E402
+import visits  # noqa: E402
 import phone  # noqa: E402
 import whatsapp  # noqa: E402
 import hfp  # noqa: E402
@@ -281,6 +282,7 @@ DEFAULTS = {
     "follow_focus": False,                  # move to the screen you focus (Hyprland)
     "answer_stages": True,                  # a board/notebook beside him for commands and facts (#144); off = captions only
     "peers_on": False,
+    "visits_on": False, "visits_off": [], "visit_scene": True,      # other machines' Nixis (#291): ask and answer · who may not · the characters
     "agent_approvals": False,
     "peers_asked": False,
     "step_aside": True,                     # slide out of the way while nixi's card is open
@@ -334,7 +336,7 @@ SHARED_RULES = {
         "lean", "nixi_lean", "partial_messages", "mic_auto", "noise_escape", "update_check", "stt_prewarm", "eleven_on",
         "wake_word",
         "autostart", "listen_on_show", "barge_in", "auto_compact", "full_text", "sfx", "follow_focus",
-        "answer_stages", "peers_on", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "camera", "ambient_calendar",
+        "answer_stages", "peers_on", "visits_on", "visit_scene", "agent_approvals", "step_aside", "ambient_system", "meetingai_on", "camera", "ambient_calendar",
         "ambient_weather", "proactive", "reactions", "news_watch", "notifications_takeover", "notify_details",
         "phone_on", "phone_screen_on", "whatsapp_on", "mail_on", "notify_sound", "look_meeting", "look_music", "look_beat",
         "notify_speak_subject", "look_fullscreen", "react_load", "react_break", "react_welcome",
@@ -359,7 +361,7 @@ SHARED_RULES = {
         ("model", 64), ("auto_model", 64), ("stt_hint", 1000), ("ptt_hotkey", 64),
         ("eleven_voice", 64), ("espeak_voice", 32), ("mail_model", 64))},
     **{k: ("color",) for k in ("eye_color", "eye_white")},
-    **{k: ("list_str",) for k in ("agent_voice_mute", "notify_speak")},
+    **{k: ("list_str",) for k in ("agent_voice_mute", "notify_speak", "visits_off")},
     **{k: ("dict_str",) for k in ("voice_by_lang", "voice_by_character")},
     "look": ("look_dict",),
     "connectors": ("connector_list",),
@@ -13716,6 +13718,32 @@ def voice_ready(v):
             or voice_file(v.get("piper", "")).exists())
 
 
+def visits_off():
+    names = CFG.get("visits_off")
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def visit_names():
+    """The machines whose Nixi can be asked."""
+    return [p["name"] for p in PEERS if p.get("visit_port")]
+
+
+def visits_possible():
+    return bool(visit_names()) or VISIT_DIR.is_dir()
+
+
+def visit_hold():
+    return card_hold().get("hold")
+
+
+VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
+VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
+                         lambda: {**look(), "voice": voice_key()}, visit_hold,
+                         lambda ev: BUS.pub(t="visited", **ev) if CFG.get("visit_scene") is not False else None)
+VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json")
+STOP_HOOKS.append(VISITS.end)
+
+
 def state_info():
     lg, la, ls = _lang_snap              # (#255) one published snapshot, no lock: never torn, never waits
     evoices, eerr = eleven_voices()
@@ -13765,6 +13793,7 @@ def state_info():
         "weather": {"sky": Ambient.sky, "cold": Ambient.cold, "windy": Ambient.windy, "lean": Ambient.lean,
                     "heavy": Ambient.heavy, "feel": Ambient.feel, "wind": Ambient.wspeed, "day": Ambient.day, "source": Ambient.wsrc},
         "follow_focus": bool(CFG.get("follow_focus")), "step_aside": CFG.get("step_aside", True) is not False, "answer_stages": CFG.get("answer_stages", True) is not False,
+        "visits_on": CFG.get("visits_on") is True, "visits_off": visits_off(), "visit_scene": CFG.get("visit_scene") is not False, "visit_names": visit_names(), "visits_possible": visits_possible(),
         "peers_on": CFG.get("peers_on") is True, "agent_approvals": CFG.get("agent_approvals") is True, "peers_asked": CFG.get("peers_asked") is True, "peers_configured": bool(PEERS),
         **{k: bool(CFG.get(k, k == "ambient_system")) for k in Ambient.FLAG.values()},
         "projects": quick.projects(),
@@ -14121,6 +14150,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(location_act(json.loads(self._body() or b"{}")))
             if p == "/api/meeting/note":
                 return self._json(meeting_note(json.loads(self._body() or b"{}")))
+            if p == "/api/visit/end":                # the page closed a visit (#291): the window's token only (not in TOOL_PATHS)
+                b = json.loads(self._body() or b"{}")
+                vid = b.get("id") if isinstance(b, dict) else None
+                if not isinstance(vid, str) or not 0 < len(vid) <= 80:
+                    return self._json({"ok": False}, 400)
+                VISITS.end(vid)
+                return self._json({"ok": True})
             if p == "/api/stage/act":
                 b = json.loads(self._body() or b"{}")
                 return self._json(stage_act(str(b.get("token") or ""), str(b.get("act") or "")))
@@ -14187,6 +14223,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not Wake.asleep:
                     Ambient.poke()                       # shown again: look at the calendar now
                 if Wake.asleep:
+                    VISITS.end()
                     Speaker.stop()
                     Wake.hush()
                     if Listen.current:
@@ -14431,11 +14468,16 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     pass
                 for key in ("wake_word", "notify_done", "popup_done", "code_panel", "hover", "click_through", "autostart", "listen_on_show",
-                            "barge_in", "sfx", "update_check", "auto_compact", "full_text", "lean", "follow_focus", "step_aside", "answer_stages", "peers_on", "agent_approvals", "peers_asked", "ambient_system", "ambient_calendar", "ambient_weather", *NOTIFY_FLAGS):
+                            "barge_in", "sfx", "update_check", "auto_compact", "full_text", "lean", "follow_focus", "step_aside", "answer_stages", "peers_on", "visits_on", "visit_scene", "agent_approvals", "peers_asked", "ambient_system", "ambient_calendar", "ambient_weather", *NOTIFY_FLAGS):
                     if key in b and (key != "music_online_lyrics" or isinstance(b[key], bool)):
                         upd[key] = bool(b[key])
                 if "answer_stages" in b and not b["answer_stages"]:
                     stages_off()
+                if "visits_off" in b:
+                    names = b["visits_off"]
+                    if not isinstance(names, list) or len(names) > 50 or not all(isinstance(n, str) and 0 < len(n) <= 32 for n in names):
+                        return self._json({"error": "visits_off must be a list of machine names"}, 400)
+                    upd["visits_off"] = sorted(set(names))
                 if isinstance(b.get("meetingai_on"), bool):
                     upd["meetingai_on"] = b["meetingai_on"]
                 if "camera" in b:                        # a JSON boolean only: "false" must never switch the camera on (#187)
@@ -15556,12 +15598,15 @@ def main():
     except OSError:
         pass
     srv.daemon_threads = True
+    VISIT_DESK.start()
+    threading.Thread(target=plugins.rev_built, daemon=True).start()      # (it can take a second: known before anyone asks)
     print(f"[nixi] http://127.0.0.1:{CFG['port']}/  cwd={ST.cwd}  tts={tts_engine(local=True)}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        VISIT_DESK.stop()
         HeardCounts.save()
         BRIDGE.close()
 
