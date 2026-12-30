@@ -679,6 +679,102 @@ check(cv.afterChip.voice === "girl" && cv.afterChip.said === 0 && cv.afterChip.o
 check(cv.ticks.some(x => /speaks as/.test(x)), "/voice did not mention the character's voice", JSON.stringify(cv.ticks));
 check(!cv.back.other && cv.back.tap && cv.back.said >= 1, "back on My voice the line must hide and a tap must sample", JSON.stringify(cv.back));
 
+// 9c. "wait" pauses his answer and "go on" continues it (#280), with the server's voice and with the page's own.
+const words = await ev(`
+  const W = ms => new Promise(r => setTimeout(r, ms)), out = {};
+  const json = o => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const until = async (fn, ms = 4000) => { for (const t = performance.now(); performance.now() - t < ms;) { if (fn()) return true; await W(20); } return false; };
+  const fetch0 = window.fetch, native0 = info.voice_native, bridge0 = info.bridge, start0 = AudioBufferSourceNode.prototype.start;
+  let says = [], posts = [], word = () => ({}), feed = null, gate = null, held = null, bySize = new Map();
+  const wav = n => { const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true); return b; };
+  AudioBufferSourceNode.prototype.start = function (...a) { const t = bySize.get(Math.round(this.buffer.duration * 1000)); if (t) says.push({ text: t }); return start0.apply(this, a); };
+  window.fetch = async (u, o = {}) => {
+    const b = typeof o.body === 'string' ? JSON.parse(o.body || '{}') : {};
+    if (['/api/word', '/api/pause', '/api/stop', '/api/ask', '/api/say/stop'].includes(u)) posts.push([u, b]);
+    if (u === '/api/word') { const w = word(b.text); if (!w) throw new Error('down'); return json(w); }
+    if (u === '/api/say') { says.push(b); return json({ ok: true }); }
+    if (u === '/api/say/stop') { if (gate) await gate; says.wiped = says.length; return json({ ok: true }); }
+    if (u === '/api/tts') { if (held && held.re.test(b.text)) await held.p; const ms = 900 + bySize.size; bySize.set(ms, b.text); return new Response(wav(ms * 8), { status: 200, headers: { 'X-Nixi-Engine': 'piper' } }); }
+    if (u === '/api/ask') return new Response(new ReadableStream({ start(c) { const e = new TextEncoder();
+      feed = { put: x => c.enqueue(e.encode('data: ' + JSON.stringify(x) + '\\n\\n')), end: () => c.close() }; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream', 'X-Nixi-Route': 'fresh' } });
+    if (u === '/api/quick') return json({ handled: false });
+    if (['/api/pause', '/api/stop', '/api/sleep', '/api/new', '/api/floor', '/api/speaking', '/api/resume', '/api/notify'].includes(u)) return json({ ok: true });
+    return fetch0(u, o); };
+  const texts = () => says.map(x => x.text);
+  const begin = async (first, end) => { dropPause(); shush(); await W(30); says = []; posts = []; feed = null; const done = send('please tell me a rather long story now'); await until(() => feed);
+    feed.put({ t: 'delta', text: first }); await until(() => info.voice_native ? says.length : playing && srcs.length); if (end) { feed.end(); await done; } return { done }; };   // (wrapped: an async function would wait for it)
+  const at = (i, dur, gone) => onEvent({ t: 'spk', id: says[i].id, at: -gone * 1000, dur });
+  const wait = () => onEvent({ t: 'barge', listen: false, text: '', pause: true });
+  const goOn = async () => { says = []; onEvent({ t: 'resume' }); await W(250); return texts(); };
+  const ABC = 'Alpha is one. Bravo is two. Charlie is three. ';
+  try {
+    info.tts = true; info.bridge = null; if (muted) toggleMute();
+    // ---- the server's voice
+    info.voice_native = true;
+    await begin(ABC, true); at(0, 3, 1.5); await W(60); wait(); await W(60);
+    out.pausedPost = posts.filter(p => p[0] === '/api/pause').map(p => p[1].on);
+    const cap = () => (document.getElementById('him').textContent.match(/Charlie/g) || []).length;
+    out.mid = await goOn(); out.cap = cap(); out.offPost = posts.filter(p => p[0] === '/api/pause').map(p => p[1].on);
+    await begin(ABC, true); at(0, 3, 2.9); wait(); out.late = await goOn();
+    await begin(ABC, true); wait(); out.notStarted = await goOn();
+    await begin(ABC, true); at(0, 3, 3.5); wait(); out.over = [await goOn(), PAUSED];
+    // while the answer still arrives
+    let { done } = await begin(ABC); at(0, 3, 1.5); wait(); feed.put({ t: 'delta', text: 'Delta is four. ' }); await W(60); out.quietWhilePaused = texts().length;
+    out.more = await goOn(); feed.put({ t: 'delta', text: 'Echo is five. ' }); feed.end(); await done; await W(100); out.moreAfter = texts();
+    // a second wait, after "go on"
+    ({ done } = await begin(ABC)); at(0, 3, 1.5); wait(); await goOn(); at(0, 2, 1.5); wait(); feed.put({ t: 'delta', text: 'Delta is four. ' }); await W(60); out.twice = await goOn(); feed.end(); await done;
+    // the stop is held back while "go on" is said
+    let open; await begin(ABC, true); at(0, 3, 1.5); gate = new Promise(r => open = r); wait(); says = []; onEvent({ t: 'resume' }); await W(80); out.heldBack = texts().length; open(); gate = null; await W(150);
+    out.afterGate = texts(); out.wiped = says.wiped || 0;
+    // what ends a pause
+    const ends = { question: async () => { word = () => ({}); feed = null; send('what is the weather like in Oslo today'); await until(() => feed); feed.end(); await W(80); },
+      new: () => slash('/new'), cd: () => send('/cd nowhere'), stopWord: () => onEvent({ t: 'unpause' }), hush: () => { playing = true; onEvent({ t: 'barge', listen: false, text: '' }); },
+      mute: () => { toggleMute(); toggleMute(); }, click: () => interrupt(), hidden: () => { nixiHidden(); nixiShown(false); }, quiet: () => { onSituation({ quiet: 'meeting', meeting: true }); onSituation({}); },
+      call: () => { onSituation({ phone_call: true }); onSituation({}); }, stop_all: () => onEvent({ t: 'stop_all', ok: true, say: 'Back.', failed: [] }), time: () => tick2(),
+      chat: async () => { panelKind = 'history'; const b = document.getElementById('pBody'); b._items = [{ session: 's', cwd: '/' }]; b.innerHTML = '<div class="item" data-i="0"><button data-h="cont">x</button></div>'; b.querySelector('button').click(); await W(80); } };
+    let tick2 = () => {}; const timeout0 = window.setTimeout; out.kept = [];
+    for (const native of [true, false]) { info.voice_native = native;
+      for (const [name, act] of Object.entries(ends)) {
+        await begin(ABC, true); if (native) at(0, 3, 1.5); else await W(400);
+        window.setTimeout = (f, ms, ...a) => { if (ms === 120000) tick2 = f; return timeout0(f, ms, ...a); }; wait(); window.setTimeout = timeout0;
+        if (!PAUSED) { out.kept.push(name + ' never paused'); continue; }
+        await act(); await W(60); const said = await goOn(); if (PAUSED || said.some(x => /Bravo|Charlie/.test(x))) out.kept.push(name + (native ? '' : ' (page)')); } }
+    info.voice_native = true;
+    // another agent's words are not kept; a recording started by his name keeps the pause
+    dropPause(); shush(); enqueue('The other agent is done.', { strict: true }); await W(40); wait(); out.strict = !!PAUSED;
+    await begin(ABC, true); at(0, 3, 1.5); wait(); agentStop(); out.recKeeps = !!PAUSED; out.recResumes = await goOn();
+    // typed words
+    word = t => /^(hey nixi,? )?(stop|wait)$/i.test(t) ? { do: 'stop' } : /^go on$/i.test(t) && PAUSED ? { do: 'resume' } : {};
+    const typed = async t => { posts = []; says = []; await send(t); await W(120); return posts.map(p => p[0]).filter(p => p !== '/api/pause' && p !== '/api/say/stop'); };
+    dropPause(); out.typedStop = await typed('stop');
+    info.camera = true; out.typedStopCam = await typed('wait'); info.camera = false;
+    atts = [{ kind: 'clip', label: 'x' }]; out.typedStopAtt = await typed('stop'); atts = [];
+    await begin(ABC, true); at(0, 3, 1.5); wait(); out.typedGo = [await typed('go on'), texts()];
+    info.bridge = 'fake'; info.steering = true; ({ done } = await begin(ABC)); out.cancel = await typed('cancel'); feed.end(); await done;
+    word = () => null; ({ done } = await begin(ABC)); out.wordDown = await typed('stop'); feed.end(); await done; info.bridge = null; info.steering = false; word = () => ({});
+    // ---- the page's own voice, three pieces
+    info.voice_native = false; bySize = new Map();
+    ({ done } = await begin('Alpha is one. ')); held = { re: /Charlie/ }; held.p = new Promise(r => held.open = r);
+    feed.put({ t: 'delta', text: 'Bravo is two. ' }); await W(40); feed.put({ t: 'delta', text: 'Charlie is three. ' }); feed.end(); await done;
+    await until(() => voiceQ.some(v => /Bravo/.test(v.text) && v.start && performance.now() > v.start + 300)); wait(); out.pageStopped = srcs.length; held.open(); held = null; await W(80);
+    says = []; onEvent({ t: 'resume' }); await until(() => says.length >= 2); out.page = texts(); out.pageCap = cap();
+  } finally { dropPause(); shush(); window.fetch = fetch0; AudioBufferSourceNode.prototype.start = start0; info.voice_native = native0; info.bridge = bridge0; }
+  return out;
+`);
+const is = (key, want) => check(JSON.stringify(words[key]) === JSON.stringify(want), `words: ${key}`, JSON.stringify(words[key]));
+is("mid", ["Bravo is two. Charlie is three."]); is("cap", 1); is("pausedPost", [true]); is("offPost", [true, false]);
+check(words.late?.length === 1 && /Charlie is three\.$/.test(words.late[0]) && !/Alpha/.test(words.late[0]), "words: near the end he goes on with the last sentence", JSON.stringify(words.late));
+is("notStarted", ["Alpha is one. Bravo is two. Charlie is three."]); is("over", [[], null]); is("quietWhilePaused", 1);
+is("more", ["Bravo is two. Charlie is three.", "Delta is four."]); is("moreAfter", ["Bravo is two. Charlie is three.", "Delta is four.", "Echo is five."]);
+is("twice", ["Charlie is three.", "Delta is four."]);
+is("heldBack", 0); is("afterGate", ["Bravo is two. Charlie is three."]); is("wiped", 0); is("kept", []);
+is("strict", false); is("recKeeps", true); is("recResumes", ["Bravo is two. Charlie is three."]);
+for (const k of ["typedStop", "typedStopCam", "typedStopAtt"]) is(k, ["/api/word"]);
+is("typedGo", [["/api/word"], ["Bravo is two. Charlie is three."]]); is("cancel", ["/api/word", "/api/stop"]); is("wordDown", ["/api/word", "/api/stop"]);
+is("pageStopped", 0); is("page", ["Bravo is two.", "Charlie is three."]); is("pageCap", 1);
+
 // 10. Zero off-origin requests.
 check(offOrigin.length === 0, "off-origin requests made", offOrigin.join(", "));
 

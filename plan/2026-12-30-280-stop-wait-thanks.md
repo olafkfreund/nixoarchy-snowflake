@@ -244,6 +244,8 @@ None yet.
 
 - 1 red: `nix develop -c python3 -B .github/ci/run_tests.py test_stop_words.py` → FAILED (errors=15) on the old server
 - 1: `python3 -B .github/ci/run_tests.py test_stop_words.py test_lang.py test_heard_counts.py test_stop_all.py test_situation.py test_floor_wiring.py test_phone.py test_whatsapp.py test_mic_choice.py` → 9/9 files passed; six deliberate breakages are each caught
+- 2 red: `nix develop -c python3 -B .github/ci/run_tests.py test_voice_fit.py` → FAILED on the old page (it has no pause: `dropPause is not defined`)
+- 2: `python3 -B .github/ci/run_tests.py test_voice_fit.py test_steer_fit.py test_grant_fit.py test_agent_voice_fit.py test_cancel_fit.py test_heard_fit.py test_remember_fit.py` → 7/7 files passed; nine deliberate breakages are each caught. `test_mirror_fit.py` failed once under load and passed when run again (#289)
 
 ## Review triage
 
