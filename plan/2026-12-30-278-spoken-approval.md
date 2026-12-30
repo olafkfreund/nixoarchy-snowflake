@@ -131,6 +131,8 @@ outcome is proven before the merge.
 - O2: `run_tests.py test_approve_e2e_fit.py` ("always", "yes always" and "every time" in the table; the button cases) → 1/1 files passed
 - O3: `run_tests.py test_approve_e2e_fit.py` (the "no" sentences in the table) → 1/1 files passed
 - O4: `run_tests.py test_approve_e2e_fit.py` (the "she said yes, I think" round) → 1/1 files passed
+- 1: the full suite without the three slow character files, in 12 parts → 159/159 files passed (before the two review fixes; `run_tests.py test_approve_e2e_fit.py test_docs_names.py` after them → 2/2 files passed)
+- 2: `grep -c 'must be the whole answer' docs/GUIDE.md docs/GETTING-STARTED.md` → 1 and 1
 
 ## Review triage
 
@@ -142,3 +144,10 @@ Codex, plan review, 2026-12-30 (model not reported): NOT READY, 5 findings.
 - codex-plan r1 F3 the two-mode table and the grep for two-argument calls contradict each other => fixed (plan/2026-12-30-278-spoken-approval.md)
 - codex-plan r1 F4 docs/GETTING-STARTED.md also says you can say "always" => fixed (plan/2026-12-30-278-spoken-approval.md)
 - codex-plan r1 F5 the pattern given does not take the curly apostrophe the traps ask for => fixed (plan/2026-12-30-278-spoken-approval.md)
+
+Codex, diff review, 2026-12-30 (model not reported): NOT READY for the two findings below; it ran the sentence table on the old
+and the new code (9 and 19 wrong before, 0 and 0 after).
+
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 the guides say "yes" must be all you say, but "yes please" and "go ahead" approve too => fixed (dbc2a20)
+- codex-diff r1 F2 the test reads the reminder's text but not whether it is visible => fixed (dbc2a20)
