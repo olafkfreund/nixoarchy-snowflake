@@ -131,7 +131,8 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1 red: `run_tests.py test_screen_look.py` before the fix → FAILED (failures=12): all 6 `test_one_session` cases, for window and region
+- 1: `run_tests.py test_screen_look.py test_capture_privacy.py test_camera.py test_consent.py` → 4/4 files passed
 
 ## Review triage
 

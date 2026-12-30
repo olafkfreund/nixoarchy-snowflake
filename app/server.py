@@ -2483,6 +2483,8 @@ def _screen_check(rect, by="claude", strict=False):
 def capture_screen(area):
     """Return one private JPEG of the same global rectangle checked on both sides of capture."""
     try:
+        if not _one_session():
+            raise ScreenRefused("screen capture unavailable")
         if area == "window":
             window = _hypr("activewindow")
             x, y = window["at"]
