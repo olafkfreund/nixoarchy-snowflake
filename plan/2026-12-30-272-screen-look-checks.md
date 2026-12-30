@@ -36,6 +36,11 @@ No coders: the manager does all three steps in one session, in order. Line numbe
 4. **Not changed:** `Desk.locked()` and its callers, `privacy_block()` running first, the consent card, the camera, the
    rectangle, the other checks, the temporary file, and what `capture()` does.
 
+**Why one check at the start is enough.** The area picker can stay open for two minutes. `hyprctl` and `grim` use
+settings that do not change while Nixi runs, so both keep pointing at the session that was confirmed. If that session
+ends, `hyprctl` fails and the look is refused. With decision 2 the lock is read through `hyprctl` too. `Desk` can move to
+another session in the meantime, but its answer can then only add a refusal, never remove one.
+
 Rejected: keeping the switch and passing `strict=True`; making `Desk.locked()` strict; merging the two capture functions.
 
 ## Done when
@@ -52,12 +57,15 @@ Rejected: keeping the switch and passing `strict=True`; making `Desk.locked()` s
    - Fixture, in `ScreenLook.setUp`: the environment gets `HYPRLAND_INSTANCE_SIGNATURE="sigA"` and
      `WAYLAND_DISPLAY="wayland-9"`; `Desk.dir` is `None` and `Desk.instance` returns `Path("/run/fake/hypr/sigA")`. The
      fake `command` answers `instances` from `self.instances`, by default
-     `[{"instance": "sigA", "wl_socket": "wayland-9"}]`. It also records every command name in `self.ran`.
+     `[{"instance": "sigA", "wl_socket": "wayland-9"}]`. It also records each command in `self.ran`: the
+     program, or for `hyprctl` its subcommand. `look()` gets an optional `text`: the exact error it expects.
    - `test_one_session`, for `window` and `region`, with each of: `Desk.instance` returning `sigB`; `Desk.dir` set to
      `sigB`; an empty signature; `WAYLAND_DISPLAY="wayland-1"`; `instances` listing only `sigB`; `instances` failing with
      a non-zero exit. Each goes through `self.look(area)`, which already asserts no grab, no file and no bridge prompt. It
      also asserts that `slurp`, `grim` and `activewindow` are not in `self.ran`, and that the error text is "screen capture
      unavailable".
+   - `test_session_ends_while_picking`: `hyprctl` starts to fail while `slurp` runs. The look is refused and `grim` never
+     runs. This passes before the change too; it guards the reasoning in "Why one check at the start is enough".
    - Red run: `test_one_session` fails, because the look succeeds.
    - Code: as the first statement inside the outer `try` of `capture_screen()`:
      `if not _one_session(): raise ScreenRefused("screen capture unavailable")`. A failed lookup raises one of
@@ -74,12 +82,14 @@ Rejected: keeping the switch and passing `strict=True`; making `Desk.locked()` s
 2. `app/server.py:2267`, `2272` and `2453-2466`, with both test files: one strict lock reading. Tests first.
    - Fixture: the monitor in `tests/test_screen_look.py` comes from `self.monitors` and carries
      `"solitaryBlockedBy": []`.
-   - `test_lock_unknown`: an empty list, a monitor without the field, and the string `"LOCK"` in it are refused with "I
-     can't tell if the screen is locked", no grab. `["LOCK"]` is refused with "the screen is locked". `null` succeeds
-     (last: the prompt log is shared).
+   - `test_lock_unknown`: an empty list, a monitor without the field, and one where the field is a string are refused
+     with exactly "I can't tell if the screen is locked", no grab. `["LOCK"]` is refused with "the screen is locked".
+     `null` succeeds (last: the prompt log is shared). The base class pins `Desk.locked` to `False`, so these prove the
+     strict reader. On a real desktop `privacy_block()` runs first and may give its own words for the same refusal.
    - `test_lock_unknown_late`: the field disappears in `self.after`; refused after one grab, with no file left.
    - `tests/test_capture_privacy.py`: remove `test_nixi_mode_is_not_strict` and the `strict` parameter of `Check.check`.
-   - Red run: the two new tests fail, because the look succeeds.
+   - Red run, recorded per case: the missing field and the late case fail because the picture is taken. The empty list
+     fails only on the words: today it is already refused, as "screen capture unavailable".
    - Code: remove the `strict` parameter, its docstring sentence and the `if strict:` line, and dedent its body. Drop
      `strict=True` from both calls in `_hypr_shot()`.
 
@@ -92,7 +102,8 @@ Rejected: keeping the switch and passing `strict=True`; making `Desk.locked()` s
 3. `docs/GUIDE.md:184`: after "or if he cannot determine the area", say that he also refuses when he can't tell whether the
    screen is locked, which is always so on a Hyprland too old to report it; and that after Hyprland restarts, or with two
    Hyprland sessions running, you restart Nixi from the session you are using.
-   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_docs_names.py`.
+   → verify by `nix develop .#ci -c python3 -B .github/ci/run_tests.py test_docs_names.py`, and by
+   reading the paragraph back: `grep -c 'too old to report' docs/GUIDE.md` prints 1.
    Deps: 1, 2
    Traps: promise no more than the check does.
    Skills: none
@@ -124,4 +135,11 @@ None yet.
 
 ## Review triage
 
-None yet.
+Codex, plan review, 2026-12-30 (model not reported): NOT READY, 5 findings.
+
+- codex-plan r1: 5 findings
+- codex-plan r1 F1 [blocker] the session is checked only before the area picker, so a change while it is open goes unnoticed => rejected: `hyprctl` and `grim` keep the confirmed session, and the strict lock is read from it, so `Desk` moving can only add a refusal; reasoning and a test added
+- codex-plan r1 F2 a lock field holding a list without text, such as `[123]`, counts as unlocked => rejected: Hyprland sends only names in that list, and `capture()` reads it the same way; its behaviour stays as approved
+- codex-plan r1 F3 the test for a string lock field proves only the strict reader's words => fixed (plan/2026-12-30-272-screen-look-checks.md)
+- codex-plan r1 F4 the empty monitor list is already refused today, so its red run differs => fixed (plan/2026-12-30-272-screen-look-checks.md)
+- codex-plan r1 F5 the docs test passes without the new text => fixed (plan/2026-12-30-272-screen-look-checks.md)
