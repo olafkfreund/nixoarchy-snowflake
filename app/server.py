@@ -6165,17 +6165,30 @@ def list_mics():
                 if "\t" in ln and ".monitor" not in ln]
 
 
-_STOP_WORDS = (r"stop|wait|shush|shh+|quiet|be quiet|shut up|hold on|hang on|"
-               r"enough|stop talking|that's enough|thanks?(?: you)?|got it")
-_STOP_EXTRA = {"nb": r"stopp|vent|vær stille|hysj|det holder|takk|ok takk",
-               "pl": r"stop|czekaj|poczekaj|cicho|ciszej|wystarczy|dzięki|dziękuję"}
+# what a few words said alone mean (#280): "stop" and "wait" end a task while an agent has control, "hush" only his speech
+VOICE_WORDS = {
+    "en": {"stop": r"stop|enough|that's enough", "wait": r"wait|hold on|hang on", "go": r"go on|carry on|keep going|continue",
+           "hush": r"shush|shh+|quiet|be quiet|shut up|stop talking|thanks?(?: you)?|got it"},
+    "nb": {"stop": r"stopp|det holder", "wait": r"vent", "go": r"fortsett|gå videre", "hush": r"vær stille|hysj|(?:ok )?takk"},
+    "pl": {"stop": r"stop|wystarczy", "wait": r"czekaj|poczekaj", "go": r"kontynuuj|mów dalej", "hush": r"cicho|ciszej|dzięki|dziękuję"},
+}
 _STOP_WRAP = r"(?:(?:ok(?:ay)?|nixi|(?:hey|hei|hej|hallo|cześć)\W+nixi)\W+)?"
 _STOP_TAIL = r"(?:\W+(?:nixi|please|now))?"
 
 
 @lru_cache(maxsize=3)
-def _stop_re(lang):
-    return re.compile(_STOP_WRAP + r"(?:" + _STOP_WORDS + ("|" + _STOP_EXTRA[lang] if lang in _STOP_EXTRA else "") + r")" + _STOP_TAIL)
+def _voice_words_re(lang):
+    groups = []
+    for kind, en in VOICE_WORDS["en"].items():
+        words = en + ("|" + VOICE_WORDS[lang][kind] if lang in VOICE_WORDS and lang != "en" else "")   # (English always works)
+        groups.append(rf"(?P<{kind}>(?:{words})(?:\W+(?:{words}))*)")
+    return re.compile(_STOP_WRAP + "(?:" + "|".join(groups) + ")" + _STOP_TAIL)
+
+
+def voice_word(said, lang):
+    """"stop", "wait", "hush" or "go" when that is all that was said, else None."""
+    m = _voice_words_re(lang).fullmatch((said or "").strip(" .,!?").replace("\u2019", "'").casefold())
+    return m and m.lastgroup
 
 
 @lru_cache(maxsize=3)
@@ -6405,6 +6418,9 @@ class Wake:
     cut = None                               # you clicked him ("finish") or pressed Space/Esc ("cancel") while he heard you
     held = False                             # the ask box is open: no follow-up window
     asleep = False                           # he's hidden: the mic stays closed until he's shown again
+    paused_until = 0.0                       # "wait" paused his answer: "go on" works until then (#280)
+    stopping = None                          # the thread that ends a task for a spoken or typed "stop"
+    stop_lock = threading.Lock()
 
     @classmethod
     def wanted(cls):
@@ -6418,14 +6434,40 @@ class Wake:
     @classmethod
     def window_open(cls):
         """The "just talk" window: after he's done, and not while Claude is still working on the answer."""
-        return not cls.speaking() and cls.follow_from <= time.monotonic() < cls.follow_until and not ST.lock.locked()
+        return cls.in_window(time.monotonic())
+
+    @staticmethod
+    def controlled():
+        """An agent holds the desktop: through ai-mirror, or by a permission given in Nixi mode."""
+        g = GRANTS.snapshot()
+        return Mirror.snapshot()["owner"] == "agent" or g["agentDesktop"] or g["foreground"]
+
+    @classmethod
+    def paused(cls):
+        return time.monotonic() < cls.paused_until
+
+    @classmethod
+    def stop_task(cls):
+        """stop_all() off the wake loop (it can take ten seconds), one at a time."""
+        BUS.pub(t="barge", listen=False, text="")        # first, so it can't cut off "Control is back with you"
+        cls.hush()
+        with cls.stop_lock:
+            if not (cls.stopping and cls.stopping.is_alive()):
+                cls.stopping = threading.Thread(target=stop_all, daemon=True)
+                cls.stopping.start()
+        cls.paused_until = 0.0
+
+    @classmethod
+    def only_words(cls):
+        """The mic is open just to hear "stop" or "go on": everything else is dropped."""
+        return not (CFG.get("wake_word") or cls.speaking() or cls.window_open())
 
     @classmethod
     def talking_until(cls, end, follow=True):
         """He's talking until `end`; the follow-up window opens just before that, so a quick answer isn't lost.
         `follow` false: said unasked, so nobody is expected to answer."""
         cls.speaking_until = end
-        if not follow or cls.held:
+        if not follow or cls.held or cls.paused():
             cls.follow_from = cls.follow_until = 0.0
             return
         cls.follow_from = end - 0.15
@@ -6450,14 +6492,17 @@ class Wake:
             cls.thread.start()
 
     @classmethod
+    def closed(cls):
+        """Hidden, a meeting, a call, a recording, a voice note or another voice: he must not listen."""
+        return cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked() or WaVoice.playing() or FLOOR.floor_overlaps(time.monotonic())
+
+    @classmethod
     def should_run(cls):
-        if cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked() or WaVoice.playing():      # (in a meeting, a call or a voice note the wake word is paused)
-            return False
-        if FLOOR.floor_overlaps(time.monotonic()):      # another voice has the floor: keep the mic closed
+        if cls.closed():
             return False
         if cls.speaking():                       # while he talks: only to catch "stop" / "hey Nixi" (barge-in)
             return bool(CFG.get("barge_in"))
-        return bool(CFG.get("wake_word")) or time.monotonic() < cls.follow_until
+        return bool(CFG.get("wake_word") or CFG.get("barge_in") and (cls.controlled() or cls.paused())) or time.monotonic() < cls.follow_until
 
     @classmethod
     def loop(cls):
@@ -6482,11 +6527,11 @@ class Wake:
         mic_target = MIC_TARGET if not CFG.get("mic_cmd") else ""  # shortcut: custom recorders may ignore the device; check them if mic_cmd uses one
         zero_frames, zero_noted = 0, False
         fl = Floor()
-        floor, voiced, seg, in_speech, last_voice, started = None, 0, bytearray(), False, 0.0, 0.0
+        floor, voiced, seg, in_speech, last_voice, started, only = None, 0, bytearray(), False, 0.0, 0.0, False
         pre, n, vad_at, vad_last = bytearray(), 0, 0.0, 0.0
         cls.cut = None
         try:
-            while cls.should_run() or (in_speech and not cls.asleep and not Listen.lock.locked()):   # (finish what you started saying)
+            while cls.should_run() or (in_speech and not only and not cls.asleep and not Listen.lock.locked()):   # (finish what you started saying)
                 try:
                     buf += mic.read(0.2)
                 except EOFError:
@@ -6508,7 +6553,7 @@ class Wake:
                     if cls.cut:                          # clicked (finish now) / Space or Esc (drop it)
                         how, cls.cut = cls.cut, None
                         if in_speech and how == "finish" and len(seg) > RATE * 2 * 0.35:
-                            cls.check(bytes(seg), started)
+                            cls.check(bytes(seg), started, only)
                         in_speech, seg, cls.follow_until = False, bytearray(), 0.0
                     # you started talking inside the follow-up window: show him hearing you, ring/eyes move with your voice
                     fol = cls.window_open()               # shown the moment the window opens, so you know when to talk
@@ -6534,13 +6579,13 @@ class Wake:
                         if now - last_voice > quiet or now - vad_last > vad_quiet or len(seg) > RATE * 2 * 12:
                             in_speech = False
                             if len(seg) > RATE * 2 * 0.35:
-                                cls.check(bytes(seg), started)
+                                cls.check(bytes(seg), started, only)
                             seg = bytearray()
                     else:
                         pre = (pre + fr)[-FRAME * 8:]
                         if voiced >= 3:
                             in_speech, last_voice, seg, started = True, now, bytearray(pre), now
-                            vad_last = now
+                            vad_last, only = now, cls.only_words()
         finally:
             if cls.follow_on:
                 cls.follow_on = False
@@ -6549,10 +6594,10 @@ class Wake:
 
     @classmethod
     def in_window(cls, started):
-        return not cls.speaking() and cls.follow_from <= started < cls.follow_until and not ST.lock.locked()
+        return not cls.speaking() and not cls.paused() and cls.follow_from <= started < cls.follow_until and not ST.lock.locked()
 
     @classmethod
-    def check(cls, pcm, started):
+    def check(cls, pcm, started, only=False):
         # started after he finished talking, inside the follow-up window → it's a request, no "hey Nixi" needed
         completed = time.monotonic()
         follow = cls.in_window(started)
@@ -6570,6 +6615,23 @@ class Wake:
             return
         transcript_ms = round((time.monotonic() - completed) * 1000)
         phrase = (text or "").strip(" .,!?").replace("\u2019", "'").casefold()
+        kind = voice_word(phrase, stages.lang_active()) if CFG.get("barge_in") else None
+        if only and not cls.should_run() or kind and cls.closed():        # changed while transcribing: hidden, a meeting, or nothing left to stop or resume
+            return
+        talking, held = cls.speaking(), cls.controlled()
+        if held and kind in ("stop", "wait"):
+            cls.stop_task()
+            return
+        if cls.paused() and not held and kind in ("go", "stop", "hush"):
+            BUS.pub(t="resume" if kind == "go" else "unpause")
+            if kind == "go" or not talking:
+                return
+        if talking and kind in ("stop", "wait", "hush"):
+            BUS.pub(t="barge", listen=False, text="", **({"pause": True} if kind == "wait" else {}))
+            cls.hush()
+            return
+        if only:
+            return
         if _not_me_re(stages.lang_active()).fullmatch(phrase):
             if cls.speaking():
                 BUS.pub(t="barge", listen=False, text="")
@@ -6582,11 +6644,6 @@ class Wake:
                         stop_proc()
                     Speaker.say("Sorry.", None, None, False, None)
             return
-        if cls.speaking():
-            if _stop_re(stages.lang_active()).fullmatch(phrase):
-                BUS.pub(t="barge", listen=False, text="")
-                cls.hush()
-                return
         # (after the stop checks, so a slow pactl never delays "stop")
         media = {True: "on", False: "off", None: "unknown"}[media_playing()]
         m = WAKE_RE.match(text or "")
@@ -14184,6 +14241,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.listen()
             if p == "/api/sleep":                  # hidden = fully off: mic closed, no "hey Nixi", no voice
                 Wake.asleep = bool(json.loads(self._body() or b"{}").get("on"))
+                if Wake.asleep:
+                    Wake.paused_until = 0.0
                 if not Wake.asleep:
                     Ambient.poke()                       # shown again: look at the calendar now
                 if Wake.asleep:
@@ -14787,6 +14846,21 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 Wake.talking_until(time.monotonic() + (60 if b.get("on") else 0.8), b.get("follow", True) is not False)
                 return self._json({"ok": True})
+            if p == "/api/pause":                    # "wait" paused his answer, or the pause is over (#280): the window's token only
+                b = json.loads(self._body() or b"{}")
+                on = isinstance(b, dict) and b.get("on") is True
+                Wake.paused_until = time.monotonic() + 120 if on else 0.0
+                if on:
+                    Wake.follow_from = Wake.follow_until = 0.0
+                return self._json({"ok": True})
+            if p == "/api/word":                     # a typed "stop" or "go on": the same as said aloud (#280), the window's token only
+                b = json.loads(self._body() or b"{}")
+                said = b.get("text") if isinstance(b, dict) else None
+                kind = voice_word(said, stages.lang_active()) if isinstance(said, str) else None
+                if kind in ("stop", "wait") and Wake.controlled():
+                    Wake.stop_task()                 # (the page hears how it went from the stop_all event)
+                    return self._json({"do": "stop"})
+                return self._json({"do": "resume"} if kind == "go" and Wake.paused() and not Wake.controlled() else {})
             if p == "/api/consent":                  # the card's Yes and No, and "Take it back": the window's token only (not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
