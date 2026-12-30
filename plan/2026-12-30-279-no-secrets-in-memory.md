@@ -261,7 +261,8 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1 red: `run_tests.py test_memory_bridge.py` before the check → FAILED (failures=190, errors=1): all 188 secret cases were taken (47 notes, both modes, plain and for an app), and so were the app name and the project name
+- 1: `run_tests.py test_memory_bridge.py test_diagnostics_scrub.py` → 2/2 files passed
 
 ## Review triage
 
