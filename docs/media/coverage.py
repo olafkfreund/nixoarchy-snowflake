@@ -122,7 +122,7 @@ def write_inventory(sha):
             p = p if len(p) > 3 else ctx; f, h, w = "quick.py", head_for_quick(p.lower()), "`" + p[:70].replace("|", "¦") + ("…" if len(p) > 70 else "") + "`"
         elif kind == "page": ln = find(page, rf"^const {name}\s*="); f, h, w = "index.html", PAGE.get(name, "Other phrases"), name
         elif kind == "server": ln = find(server, rf"^{name} = "); f, h, w = "server.py", "Wake word" if name == "WAKE_RE" else "Stopping and steering", name
-        elif kind == "phrase": f, h = "lang/en.json", ("WhatsApp" if name.startswith("wa_") else "Phone and calls"); ln = 0; w = ", ".join(list(json.loads((R/"app/lang/en.json").read_text())["phrases"][name])[:3])
+        elif kind == "phrase": f, h = "lang/en.json", ("WhatsApp" if name.startswith("wa_") else "Other machines" if name.startswith("visit_") else "Phone and calls"); ln = 0; w = ", ".join(list(json.loads((R/"app/lang/en.json").read_text())["phrases"][name])[:3])
         elif kind == "plugin": f, ln, h = f"plugins/examples/{name}/plugin.json", 0, "Plugins"; w = json.loads((R / f).read_text()).get("description", "")[:80]
         elif kind == "setting": ln = find(guide, rf"^\| `{name}`"); f, h, w = "GUIDE.md", "Settings", name
         elif kind == "key": ln = find(page, rf"e\.key===['\"]{re.escape(name)}['\"]"); f, h, w = "index.html", "Keys", repr(name)

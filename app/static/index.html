@@ -4871,9 +4871,9 @@ $('#stgBack').addEventListener('click',e=>{ e.stopPropagation(); post('/api/stag
 /* ===== a visit from another machine's Nixi (#291): it turns up in a window beside him and answers in its own voice. Everything it
    "says" is made here from templates; its look is checked again; nothing goes into the conversation. The pictures follow the voice. ===== */
 let visit=null, visitEarly=null, visitRaf=0; const visitDead=new Set();
-const VHEX=/^#[0-9a-f]{6}$/i, visitKey=m=>'nixi.visit.'+m, visitDay=()=>new Date().toLocaleDateString('sv');
+const visitKey=m=>'nixi.visit.'+m, visitDay=()=>new Date().toLocaleDateString('sv');
 const visitDraws=()=>!(hiddenNow||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr||info.visit_scene===false||document.body.matches('.pnl,.bar,.calm'));
-function visitLook(L){ L=L&&typeof L==='object'?L:{}; const c=k=>VHEX.test(L[k])?L[k]:LOOK_DEFAULT[k];
+function visitLook(L){ L=L&&typeof L==='object'?L:{}; const c=k=>typeof L[k]==='string'&&okHex(L[k])?L[k]:LOOK_DEFAULT[k];
   return {body:c('body'),pupL:c('pupL'),pupR:c('pupR'),whiteL:c('whiteL'),whiteR:c('whiteR'),skinColor:'',skin:['halo','crown','sprout','bow'].includes(L.skin)?L.skin:'none',character:Object.hasOwn(CHARACTERS,L.character)&&!String(L.character).startsWith('plug:')?L.character:'snowflake'}; }
 // the still little character, with its eyes (and a skull's jaw) in groups that visitFrame moves
 function guestNixi(svg,L){ miniNixi(svg,L,false); const eyes=[];
