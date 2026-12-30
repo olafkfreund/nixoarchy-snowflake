@@ -26,7 +26,9 @@ A tour of everything Nixi does: [docs/SHOWCASE.md](docs/SHOWCASE.md)
 
 <p align="center"><img src="docs/media/char-snowflake.png" width="120" alt="Snowflake"> <img src="docs/media/char-terminal.png" width="120" alt="Terminal"> <img src="docs/media/char-robot.png" width="120" alt="Robot"> <img src="docs/media/char-devil.png" width="120" alt="Devil"> <img src="docs/media/char-einstein.png" width="120" alt="Einstein"> <img src="docs/media/char-skull.png" width="120" alt="Skull"></p>
 
-<p align="center"><sub>Six characters: Snowflake, Terminal, Robot, Devil, Einstein and Skull, each with its own voice. <a href="docs/GUIDE.md#characters-and-their-voices">Characters</a></sub></p>
+<p align="center"><img src="docs/media/char-moth.png" width="120" alt="Moth"> <img src="docs/media/char-deep-sea-diver.png" width="120" alt="Deep-Sea Diver"> <img src="docs/media/char-pocket-storm.png" width="120" alt="Pocket Storm"> <img src="docs/media/char-porcelain-ghost.png" width="120" alt="Porcelain Ghost"> <img src="docs/media/char-ember.png" width="120" alt="Ember"> <img src="docs/media/char-wax-seal.png" width="120" alt="Wax Seal"></p>
+
+<p align="center"><sub>Twelve characters: Snowflake, Terminal, Robot, Devil, Einstein, Skull, Moth, Deep-Sea Diver, Pocket Storm, Porcelain Ghost, Ember and Wax Seal. Each can have its own voice. <a href="docs/GUIDE.md#characters-and-their-voices">Characters</a></sub></p>
 
 <p align="center"><img src="docs/media/whatsapp.png" width="560" alt="Nixi beside a WhatsApp chat card with Reply, Send a file, Summarise and Suggest a reply"></p>
 
@@ -293,6 +295,9 @@ In Nixi mode, **Desktop agent** in settings has a switch per installed desktop a
 - [Quiet in meetings and calls](docs/GUIDE.md#quiet-in-meetings-and-calls): he stays silent during Meeting Mode, MeetingAI recordings, calendar meetings, and phone or HFP calls while keeping text replies and push-to-talk working.
 - [Operate the phone's screen](docs/GUIDE.md#operate-the-phones-screen): "open Spotify on my phone", "what's on my phone screen", home, back and scroll, through Omarchy Phone; agents ask first.
 - [Place calls](docs/GUIDE.md#place-calls): "call Anna" or a number, then click **Call** on the confirmation card.
+- [Notes for one app](docs/GUIDE.md#notes-for-one-app): "in GIMP, remember I export with Ctrl+Shift+E". He keeps it for that app only.
+- [What he won't remember](docs/GUIDE.md#what-he-wont-remember): passwords, PINs, card numbers and keys that he recognises are refused. He misses some, so do not count on it.
+- [The agent's own desktop](docs/GUIDE.md#the-agents-own-desktop): with a nixi bridge that supports it, a click lets the agent work there, Super+Shift+Esc takes it back, and a card asks you when it needs you to sign in.
 - [WhatsApp](docs/GUIDE.md#whatsapp): read, answer and send files on WhatsApp as a linked device, every send by your click.
 - Tips, and what is off in nixi mode: [Getting started](docs/GETTING-STARTED.md#handy-to-know).
 
