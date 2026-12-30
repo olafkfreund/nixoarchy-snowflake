@@ -121,7 +121,9 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1 red: `run_tests.py test_approve_e2e_fit.py` before the fix → 0/1 files passed: "she said yes, I think" was sent as a yes and the server answered {"ok":true}; 9 sentences wrong in Nixi mode, 19 in direct mode
+- 1: `run_tests.py test_approve_e2e_fit.py test_grant_fit.py test_mail_fit.py test_signin_fit.py test_agent_approve_fit.py test_consent_fit.py` → 6/6 files passed
+- 1: `grep -nE 'voiceAnswer\([^)]*,' app/static/index.html tests/grant_fit.mjs tests/mail_fit.mjs tests/signin_fit.mjs` → no match
 
 ## Review triage
 

@@ -126,7 +126,7 @@ await ev(`document.activeElement.blur(); return 1`);
 await key("Enter", "Enter", 13, "\r"); await key("y", "KeyY", 89, "y");
 const k5 = await ev(`return {sends:sendPosts(), ask:ask.classList.contains('on'), inp:input.value, apr:!!pendingAppr};`);
 check(k5.sends === 0 && !k5.ask && k5.inp === "", "Enter and y outside the textarea do nothing", k5);
-const v5 = await ev(`const a=voiceAnswer('yes',true), b=voiceAnswer('send it',true); return [sendPosts(), mp().filter(p=>p.u!=='/api/mail/draft').map(p=>p.u)];`);
+const v5 = await ev(`const a=voiceAnswer('yes'), b=voiceAnswer('send it'); return [sendPosts(), mp().filter(p=>p.u!=='/api/mail/draft').map(p=>p.u)];`);
 eq(v5, [0, []], "voiceAnswer('yes') and ('send it') post nothing");
 const v6 = await ev(`return [voiceAnswer.toString(), askAloud.toString()].filter(f=>/mail/i.test(f)).length;`);
 eq(v6, 0, "voiceAnswer and askAloud don't mention mail");
