@@ -66,6 +66,9 @@ pkgs.testers.runNixOSTest {
     with subtest("a wrong key"):
         assert ask("wrong").endswith(" 403")
 
+    with subtest("the desktop user can read who may ask"):
+        assert razer.succeed("su alice -c 'cat /run/nixi-visit/callers'").strip() == "p620"
+
     with subtest("another user reaches neither folder nor socket"):
         razer.fail("su mallory -c 'ls /run/nixi-visit'")
         razer.fail("su mallory -c 'echo x | ${pkgs.socat}/bin/socat - UNIX-CONNECT:/run/nixi-visit/nixi.sock'")
@@ -75,7 +78,7 @@ pkgs.testers.runNixOSTest {
         razer.succeed("systemd-run --unit=fake --uid=mallory ${pkgs.python3}/bin/python3 ${nixi}")
         razer.wait_until_succeeds("test -S /run/nixi-visit/nixi.sock")
         razer.succeed("sleep 2")
-        assert ask() == '{"state":"away"} 200', ask()
+        assert ask() == '{"state":"slow"} 200', ask()
         razer.succeed("sleep 1; journalctl --sync")
         razer.fail("journalctl -u fake | grep 'p620 load'")
 

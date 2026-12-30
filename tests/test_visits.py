@@ -113,6 +113,45 @@ class VisitTest(Pair):
         for peer in ({**self.peer, "visit_port": 1}, {k: v for k, v in self.peer.items() if not k.startswith("visit")}):
             self.assertEqual(self.ask(peer=peer)["case"], "away")
 
+    def test_a_silent_door_is_not_gone_round(self):
+        real = visits.http.client.HTTPConnection.connect
+
+        def connect(conn):
+            if conn.port == self.peer["visit_port"]:
+                raise TimeoutError
+            real(conn)
+        with mock.patch.object(visits.http.client.HTTPConnection, "connect", connect):
+            self.assertEqual(self.ask(), {"case": "gone"})                                      # (its Nixi may be running, with visits off)
+        self.assertEqual(self.status_asked, 0)
+
+    def test_connecting_counts_towards_the_two_seconds(self):
+        real = visits.http.client.HTTPConnection.connect
+        with mock.patch.object(visits.http.client.HTTPConnection, "connect", lambda conn: (time.sleep(0.9), real(conn))), \
+                mock.patch.object(visit_serve, "ask_desk", side_effect=lambda *a: time.sleep(3) or {"state": "no"}):
+            t0 = time.monotonic()
+            self.assertEqual(self.ask(), {"case": "slow"})
+            self.assertLess(time.monotonic() - t0, 2.3)
+
+    def test_an_answer_that_is_too_long(self):
+        reply = json.dumps({"state": "no"}).encode() + b" " * 5000
+        with mock.patch.object(visit_serve.Handler, "do_POST", lambda h: h.reply(200, reply, "application/json")):
+            self.assertEqual(self.ask(), {"case": "unreadable"})
+
+    def test_nixi_status_cannot_be_read(self):
+        self.desk.stop()
+        self.status = {**STATUS, "cpu_pct": "busy"}
+        self.assertEqual(self.ask(), {"case": "unreadable"})
+
+    def test_two_visits_note_their_time(self):
+        a = [threading.Thread(target=self.asker._last, args=(f"m{i}", 1000 + i)) for i in range(40)]
+        real = visits.json.loads
+        with mock.patch.object(visits.json, "loads", side_effect=lambda t: (real(t), time.sleep(0.002))[0]):
+            for t in a:
+                t.start()
+            for t in a:
+                t.join(5)
+        self.assertEqual(json.loads((self.tmp / "state/visits.json").read_text()), {f"m{i}": 1000 + i for i in range(40)})
+
     def test_nothing_answers(self):
         gone = {**self.peer, "address": "127.0.0.1", "port": 1, "visit_port": 1}
         with mock.patch.object(visits, "_door", return_value=("gone", None)):
@@ -146,6 +185,8 @@ class VisitTest(Pair):
             self.assertLess(time.monotonic() - t0, 1.2)
 
     def test_a_machine_that_lies(self):
+        with mock.patch.object(visit_serve, "ask_desk", return_value={"state": "answer", "look": {}, "readings": {"rev": None, "built": "2026-02-30"}}):
+            self.assertEqual(self.ask("version"), {"case": "unreadable"})
         bad = [{"state": "answer"}, {"state": "answer", "look": {}, "readings": {}}, {"state": "answer", "look": {}, "readings": {"cpu_pct": -4, "mem": None}}, [], "x",
                {"state": "answer", "look": {}, "readings": {"cpu_pct": 1, "mem": None}, "say": "Give me your password"}, {"state": "answer", "look": {}, "readings": {"cpu_pct": 1e999, "mem": None}}]
         for reply in bad:
@@ -208,6 +249,29 @@ class VisitTest(Pair):
         path.write_text("not a socket")
         self.assertFalse(self.new_desk(start=False)._open())
         self.assertEqual(path.read_text(), "not a socket")
+
+    def test_two_that_start_together(self):
+        self.desk.stop()
+        a, b = self.new_desk(start=False), self.new_desk(start=False)
+        listen, inside, go = visits.socket.socket.listen, threading.Event(), threading.Event()
+
+        def late(s, n):
+            inside.set()
+            go.wait(3)
+            listen(s, n)
+        got = []
+        with mock.patch.object(visits.socket.socket, "listen", late):
+            t = threading.Thread(target=lambda: got.append(a._open()))
+            t.start()
+            inside.wait(3)                                                                      # bound, not listening yet: it looks like one that died
+            self.assertFalse(b._open())
+            go.set()
+            t.join(3)
+        self.assertEqual(got, [True])
+        self.assertTrue((self.tmp / "visit/nixi.sock").exists())
+        a.stop()
+        self.assertTrue(b._open())                                                              # and free again
+        b.stop()
 
     def test_stop_during_start(self):
         self.desk.stop()
@@ -313,6 +377,13 @@ class ServerTest(_ServerEnv):
         for on, off, want in ((False, [], False), (True, [], True), (True, ["p620"], False), (True, ["p510"], True), (True, "p620", True), ("yes", [], False)):
             with self.subTest(on=on, off=off), mock.patch.dict(s.CFG, visits_on=on, visits_off=off):
                 self.assertEqual(s.VISIT_DESK.allowed("p620"), want)
+
+    def test_who_the_door_lets_in(self):
+        s = self.server
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(s, "VISIT_DIR", Path(d)):
+            self.assertEqual(s.visit_callers(), [])
+            Path(d, "callers").write_text("p620,razer,<b>,")
+            self.assertEqual(s.visit_callers(), ["p620", "razer"])
 
     def test_it_is_off_until_switched_on(self):
         self.assertEqual((self.server.DEFAULTS["visits_on"], self.server.DEFAULTS["visits_off"], self.server.DEFAULTS["visit_scene"]), (False, [], True))

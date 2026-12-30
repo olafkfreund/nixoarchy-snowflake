@@ -87,7 +87,10 @@ in
     users.groups.nixi-visit = { };
 
     # the desktop's Nixi makes its socket here; setgid, so the socket gets the door's group and nobody else can reach it
-    systemd.tmpfiles.rules = [ "d /run/nixi-visit 2750 ${toString cfg.user} nixi-visit -" ];
+    systemd.tmpfiles.rules = [
+      "d /run/nixi-visit 2750 ${toString cfg.user} nixi-visit -"
+      "f+ /run/nixi-visit/callers 0640 ${toString cfg.user} nixi-visit - ${lib.concatStringsSep "," names}"      # Settings shows a switch for each
+    ];
 
     systemd.services.nixi-visit = {
       wantedBy = [ "multi-user.target" ];

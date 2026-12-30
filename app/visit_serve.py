@@ -22,20 +22,18 @@ DEADLINE, DESK_WAIT, EVERY = 2.0, 1.0, 2.0
 
 
 def ask_desk(path, uid, name, q, look):
-    """One question to the desktop's Nixi. No socket: away. There, but no usable answer in time: slow (it might have said no)."""
+    """One question to the desktop's Nixi. No socket, or nobody at it: away. There, but no answer to trust in time: slow (it might have said no)."""
     end = time.monotonic() + DESK_WAIT
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(DESK_WAIT)
         try:
             s.connect(str(path))
-        except BlockingIOError:                           # its queue is full
-            return {"state": "slow"}
-        except TimeoutError:
-            return {"state": "slow"}
-        except OSError:
+        except (FileNotFoundError, ConnectionRefusedError):
             return {"state": "away"}
+        except OSError:                                   # its queue is full, or no permission: nobody knows what it would say
+            return {"state": "slow"}
         if struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] != uid:
-            return {"state": "away"}
+            return {"state": "slow"}
         try:
             s.sendall(json.dumps({"from": name, "q": q, "look": look}).encode() + b"\n")
             got = b""

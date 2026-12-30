@@ -131,7 +131,7 @@ def _ask(peer, token, results, index, conns):
 
 
 def fresh(peer):
-    """One machine's status, read now; None when it can't be had. For a visit to a machine whose Nixi is not running (#291)."""
+    """One machine's status, read now; None when it can't be had, ValueError when it can't be read. For a visit to a machine whose Nixi is not running (#291)."""
     try:
         token = Path(_token_file).read_text().strip() if _token_file else ""
     except (OSError, UnicodeError):
@@ -147,6 +147,8 @@ def fresh(peer):
             conns[0].shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+    if out[0] and out[0][1] not in (None, "unreachable"):
+        raise ValueError("status")
     return out[0][0] if out[0] else None
 
 

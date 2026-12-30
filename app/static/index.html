@@ -1344,7 +1344,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <div id="visitRow" hidden style="margin-bottom:8px">
           <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
-            <div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div>
+            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div></div>
         <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:#e8836f"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
@@ -3829,7 +3829,7 @@ function onEvent(ev){
 /* ================= mic (recorded by the server — no browser permissions involved) ================= */
 async function startRec(mode,heard){      // heard: only when his name or a barge started it; click, key and push-to-talk pass none
   if(rec||transcribing||(busy&&mode!=='approve')) return null;
-  if(mode!=='approve') agentStop();        // (agentStop is shush() and a cleared summary queue)
+  if(mode!=='approve'){ visitEnd(); agentStop(); }        // (agentStop is shush() and a cleared summary queue)
   wake(); hideAsk(); menu(false);
   const timing=mode==='approve'?null:beginTiming('voice');
   const r=rec={id:timing?.id||crypto.randomUUID()+':1',timing,mode,stopping:false,opened:false,cancelled:false,heard:heard||null};
@@ -4870,7 +4870,8 @@ $('#stgBack').addEventListener('click',e=>{ e.stopPropagation(); post('/api/stag
 
 /* ===== a visit from another machine's Nixi (#291): it turns up in a window beside him and answers in its own voice. Everything it
    "says" is made here from templates; its look is checked again; nothing goes into the conversation. The pictures follow the voice. ===== */
-let visit=null, visitEarly=null, visitRaf=0; const visitDead=new Set();
+let visit=null, visitEarly=null, visitRaf=0, visitCut=0;      // visitCut: counts every reason to end one, also before the page knows of it
+const visitDead=new Set();
 const visitKey=m=>'nixi.visit.'+m, visitDay=()=>new Date().toLocaleDateString('sv');
 const visitDraws=()=>!(hiddenNow||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr||info.visit_scene===false||document.body.matches('.pnl,.bar,.calm'));
 function visitLook(L){ L=L&&typeof L==='object'?L:{}; const c=k=>typeof L[k]==='string'&&okHex(L[k])?L[k]:LOOK_DEFAULT[k];
@@ -4915,7 +4916,7 @@ function visitStart(q,text){
 function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
   const cap=v.scene&&guest?'':guest?v.name+': '+text:text;
   enqueue(text,{follow:false,cap:cap||undefined,fresh:!!cap&&v.left===1,visit:guest?v.id:undefined,vis:v.id,on:(delay,dur)=>{ if(visit!==v) return; const at=performance.now()+delay;
-    v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(guest) visitSay(text); on&&on(dur); if(!dur) v.hold=performance.now()+1300+text.length*45; }); }}); }
+    v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
 function visitTold(ev){
   if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told) return;
   const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
@@ -4931,7 +4932,7 @@ function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
-function visitEnd(done){ const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
+function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
   v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id}).catch(()=>{});
   if(!done){ let mine=false; for(const it of [...spkMap.values(),...q,...(curIt?[curIt]:[])]) if(it.vis===v.id){ it.cap=''; it.on=null; mine=true; }
     if(mine||v.talk.some(t=>t.to>performance.now())){ karaDrop(); shush(); } }
@@ -5587,7 +5588,7 @@ async function send(text,opts={}){
   let timing=busy?null:startTiming();
   const current=()=>!timing||(timing===lastTiming&&!timing.cancelled);
   const replyLocal=msg=>say(msg,undefined,timing);
-  visitEnd();
+  visitEnd(); const cut=visitCut;
   wake(); lastUser=performance.now();
   // (#196) decided now, before any await: the turn may end, or steering switch off, while /api/quick answers
   const steerRid=busy&&info.bridge&&info.steering&&text&&!opts.stage&&!opts.action&&!(opts.attach||[]).length&&!atts.length
@@ -5642,7 +5643,7 @@ async function send(text,opts={}){
   const cam=!look&&free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
     try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()){ if(q.visit) post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); return; } if(q.ask) asked=q.ask;
-      if(q.visit){ visitStart(q.visit,text); return; }
+      if(q.visit){ if(cut===visitCut) visitStart(q.visit,text); else { visitDead.add(q.visit.id); post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); } return; }
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
   if(info.bridge && free && !opts.follow && !steerRid && !atts.length && !cam && !look && PEEK_RE.test(text.trim())){
@@ -6492,7 +6493,7 @@ function renderSettings(){
       d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
   $('#visitRow').hidden=!info.visits_possible; $('#visitMore').hidden=!info.visits_on;
-  $('#visitList').replaceChildren(...[...new Set([...(info.visit_names||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; }));
+  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length;
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
   $('#effortChips').innerHTML=['',...EFFORTS].map(e=>`<button data-eff="${e}" class="${(info.effort||'')===e?'on':''}">${e||'default'}</button>`).join('');

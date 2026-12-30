@@ -1,5 +1,6 @@
 """What two Nixis may say to each other (#291): the questions, the looks and the readings, checked the same way at both ends.
 Standard library only: the door runs this without the companion."""
+import datetime
 import re
 
 QUESTIONS = ("load", "ok", "version")
@@ -74,6 +75,8 @@ def clean_readings(q, value):
         for key, form in (("rev", _REV), ("built", _DAY)):
             if value[key] is not None and not (isinstance(value[key], str) and form.fullmatch(value[key])):
                 raise ValueError(key)
+        if value["built"] is not None:
+            datetime.date.fromisoformat(value["built"])         # (2026-02-30 has the form too)
     return value
 
 

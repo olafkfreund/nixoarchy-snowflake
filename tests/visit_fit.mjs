@@ -77,7 +77,7 @@ await ev("nixiLayout(400,0); return 1");
 
 // ---- later the same day
 await ask(false); await until("visit&&visit.talk.length"); check(!(await state()).said.some(x => x[0] === "Razer?"), "a later visit opens on the answer");
-await ask(false, { ...ANSWER, lines: [{ who: "guest", text: "One failed service: <img src=x onerror=boom()>.service." }], look: { ...LOOK, body: "red;}", pupL: "url(x)", character: "plug:evil" } }); await until("visit.talk.length"); await sleep(120);
+await ask(false, { ...ANSWER, lines: [{ who: "guest", text: "One failed service: <img src=x onerror=boom()>.service." }], look: { ...LOOK, body: "red;}", pupL: "url(x)", character: "plug:evil" } }); await until("document.querySelector('.vt').textContent");
 check(await ev("return !document.querySelector('.vz img')&&/<img/.test(document.querySelector('.vt').textContent)&&!/url|red/.test(stgEl.style.cssText+document.querySelector('.vg').outerHTML.replace(/url\\(#/g,''))"), "markup stays text, and a bad look is not used");
 
 check(await ev("CHARACTERS['plug:evil']=CHARACTERS.robot; const c=['plug:evil','constructor',{},undefined].map(x=>visitLook({character:x}).character); delete CHARACTERS['plug:evil']; return c.join()") === "snowflake,snowflake,snowflake,snowflake", "only the built-in characters can visit");
@@ -105,6 +105,15 @@ await ask(false, null); await ev("window.old=rid; send('ask razer what the load 
 check((z => z.visit && !z.said.some(x => x[0] === "OLD"))(await state()), "a new visit is not given the old one's answer", await state());
 await reset(); await ev("let go; window.quickWait=new Promise(r=>go=r); window.rid=null; send('ask razer what the load is'); while(!window.rid) await new Promise(r=>setTimeout(r,10)); " + told(ANSWER) + "visitDead.add('dead');" + told({ ...ANSWER, lines: [] }, "'dead'") + "go(); return 1");
 check(await until("visit&&visit.told"), "an answer that is faster than the reply is kept, whatever comes late for an ended visit");
+
+for (const [name, js] of [["mute", "toggleMute(); toggleMute()"], ["hiding", "nixiHidden(); hiddenNow=false"], ["a click on him", "interrupt()"]]) {
+  await reset(); await ev("window.quickWait=new Promise(r=>window.go=r); window.rid=null; send('ask razer what the load is'); while(!window.rid) await new Promise(r=>setTimeout(r,10)); " + js + ";" + told(ANSWER) + "go(); return 1"); await sleep(400);
+  check((z => !z.visit && !z.stg && !z.said.length && z.ends)(await state()), `${name} before the server replied: no visit`, await state());
+}
+await ask(false, null); await ev("window.realRec=startRec; navigator.mediaDevices&&(navigator.mediaDevices.getUserMedia=async()=>{ throw new Error('no microphone here'); }); E.body.dispatchEvent(new MouseEvent('click',{bubbles:true})); return 1"); await sleep(150); await ev(told(ANSWER) + "return 1"); await sleep(400);
+check((z => !z.visit && !z.said.length)(await state()), "a click on him to talk ends a visit that is still waiting", await state());
+await reset(); await ev("muted=true; send('is razer ok'); return 1"); await until("visit"); await ev(told({ ...ANSWER, lines: [{ who: "guest", text: "One failed service: a.service." }, { who: "guest", text: "On for 3 days." }] }) + "return 1"); await until("/days/.test(document.querySelector('.vt').textContent)");
+check(await ev("return document.querySelector('.vt').textContent") === "One failed service: a.service. On for 3 days.", "without a voice every sentence stays readable");
 
 // ---- without the scene, without a voice, without room
 for (const [name, js] of Object.entries({ "the scene switched off": "window.sceneOff=true; await new Promise(r=>setTimeout(r,30))", "the notch": "document.body.classList.add('bar')", "calm": "document.body.classList.add('calm')" })) {

@@ -65,12 +65,12 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `skin:sprout` | index.html:1557 | Skins and props | skin |
 | `skin:bow` | index.html:1557 | Skins and props | skin |
 | `prop:beat` | index.html:3296 | Skins and props | look_beat |
-| `prop:coding` | index.html:6436 | Skins and props | look_coding |
-| `prop:fullscreen` | index.html:6483 | Skins and props | look_fullscreen |
-| `prop:meeting` | index.html:6436 | Skins and props | look_meeting |
-| `prop:music` | index.html:6483 | Skins and props | look_music |
-| `prop:night` | index.html:6436 | Skins and props | look_night |
-| `prop:party` | index.html:6483 | Skins and props | look_party |
+| `prop:coding` | index.html:6437 | Skins and props | look_coding |
+| `prop:fullscreen` | index.html:6484 | Skins and props | look_fullscreen |
+| `prop:meeting` | index.html:6437 | Skins and props | look_meeting |
+| `prop:music` | index.html:6484 | Skins and props | look_music |
+| `prop:night` | index.html:6437 | Skins and props | look_night |
+| `prop:party` | index.html:6484 | Skins and props | look_party |
 | `prop:weather` | index.html:4049 | Skins and props | look_weather |
 | `quick:49d98811` | quick.py:550 | Agents and sessions | `^\s*(?:(?:hey )?nixi,?\s+)?tell (?:the ¦my )?(.+?) session[:,]\s*(.+)$` |
 | `quick:97e17215` | quick.py:554 | Agents and sessions | `^\W*(?:(?:hey¦hi¦ok¦okay)\W+)?(?:` |
@@ -110,28 +110,28 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `quick:cd0134ca` | quick.py:707 | Screens, apps and projects | `(?:open¦launch¦start¦run)\s+(?:up\s+)?(?:the\s+)?([a-z0-9 .+-]{2,30}?)…` |
 | `quick:ce2796c9` | quick.py:708 | Screens, apps and projects | `\b(file¦folder¦project¦repo¦this¦that¦it¦my)\b` |
 | `page:FACE_TAG` | index.html:3876 | Moods and face tags | FACE_TAG |
-| `page:LOOK_RE` | index.html:5129 | Camera and screen look | LOOK_RE |
-| `page:PEEK_RE` | index.html:5130 | Camera and screen look | PEEK_RE |
-| `page:SCREEN_RE` | index.html:5131 | Camera and screen look | SCREEN_RE |
-| `page:WHOLE_RE` | index.html:5132 | Camera and screen look | WHOLE_RE |
-| `page:LIVE_ON` | index.html:5134 | Camera and screen look | LIVE_ON |
-| `page:LIVE_OFF` | index.html:5135 | Camera and screen look | LIVE_OFF |
-| `page:LOOK_CAM` | index.html:5157 | Camera and screen look | LOOK_CAM |
-| `page:LOOK_CAM_START` | index.html:5164 | Camera and screen look | LOOK_CAM_START |
-| `page:LOOK_THIS` | index.html:5168 | Camera and screen look | LOOK_THIS |
-| `page:CAMLIVE_ON` | index.html:5169 | Camera and screen look | CAMLIVE_ON |
-| `page:CAMLIVE_OFF` | index.html:5170 | Camera and screen look | CAMLIVE_OFF |
-| `page:CLIP_RE` | index.html:5180 | Camera and screen look | CLIP_RE |
-| `page:VOICE_NO` | index.html:5302 | Agents and terminals | VOICE_NO |
-| `page:CONSENT_VOICE_YES` | index.html:5365 | Privacy and consent | CONSENT_VOICE_YES |
-| `page:MEM_ADD` | index.html:5522 | Memory | MEM_ADD |
-| `page:APP_ADD` | index.html:5524 | Memory | APP_ADD |
-| `page:MEM_DEL` | index.html:5525 | Memory | MEM_DEL |
-| `page:CTX_TIDY` | index.html:5526 | Memory | CTX_TIDY |
-| `page:MEM_SHOW` | index.html:5527 | Memory | MEM_SHOW |
-| `page:PROJ_ADD` | index.html:5528 | Screens, apps and projects | PROJ_ADD |
-| `page:NICE` | index.html:5529 | Little things | NICE |
-| `page:STOP_ONLY` | index.html:5566 | Stopping and steering | STOP_ONLY |
+| `page:LOOK_RE` | index.html:5130 | Camera and screen look | LOOK_RE |
+| `page:PEEK_RE` | index.html:5131 | Camera and screen look | PEEK_RE |
+| `page:SCREEN_RE` | index.html:5132 | Camera and screen look | SCREEN_RE |
+| `page:WHOLE_RE` | index.html:5133 | Camera and screen look | WHOLE_RE |
+| `page:LIVE_ON` | index.html:5135 | Camera and screen look | LIVE_ON |
+| `page:LIVE_OFF` | index.html:5136 | Camera and screen look | LIVE_OFF |
+| `page:LOOK_CAM` | index.html:5158 | Camera and screen look | LOOK_CAM |
+| `page:LOOK_CAM_START` | index.html:5165 | Camera and screen look | LOOK_CAM_START |
+| `page:LOOK_THIS` | index.html:5169 | Camera and screen look | LOOK_THIS |
+| `page:CAMLIVE_ON` | index.html:5170 | Camera and screen look | CAMLIVE_ON |
+| `page:CAMLIVE_OFF` | index.html:5171 | Camera and screen look | CAMLIVE_OFF |
+| `page:CLIP_RE` | index.html:5181 | Camera and screen look | CLIP_RE |
+| `page:VOICE_NO` | index.html:5303 | Agents and terminals | VOICE_NO |
+| `page:CONSENT_VOICE_YES` | index.html:5366 | Privacy and consent | CONSENT_VOICE_YES |
+| `page:MEM_ADD` | index.html:5523 | Memory | MEM_ADD |
+| `page:APP_ADD` | index.html:5525 | Memory | APP_ADD |
+| `page:MEM_DEL` | index.html:5526 | Memory | MEM_DEL |
+| `page:CTX_TIDY` | index.html:5527 | Memory | CTX_TIDY |
+| `page:MEM_SHOW` | index.html:5528 | Memory | MEM_SHOW |
+| `page:PROJ_ADD` | index.html:5529 | Screens, apps and projects | PROJ_ADD |
+| `page:NICE` | index.html:5530 | Little things | NICE |
+| `page:STOP_ONLY` | index.html:5567 | Stopping and steering | STOP_ONLY |
 | `server:WAKE_RE` | server.py:6410 | Wake word | WAKE_RE |
 | `server:VOICE_WORDS` | server.py:6171 | Stopping and steering | VOICE_WORDS |
 | `phrase:wa_words` | lang/en.json | WhatsApp | WhatsApp, whatsapp, whats app |
@@ -258,12 +258,12 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `setting:connectors` | GUIDE.md:1075 | Settings | connectors |
 | `setting:nixi_lean` | GUIDE.md:1076 | Settings | nixi_lean |
 | `key: ` | index.html:3903 | Keys | ' ' |
-| `key:/` | index.html:7401 | Keys | '/' |
-| `key:ArrowDown` | index.html:6156 | Keys | 'ArrowDown' |
-| `key:ArrowLeft` | index.html:6155 | Keys | 'ArrowLeft' |
-| `key:ArrowRight` | index.html:6155 | Keys | 'ArrowRight' |
-| `key:ArrowUp` | index.html:6156 | Keys | 'ArrowUp' |
-| `key:End` | index.html:6176 | Keys | 'End' |
+| `key:/` | index.html:7402 | Keys | '/' |
+| `key:ArrowDown` | index.html:6157 | Keys | 'ArrowDown' |
+| `key:ArrowLeft` | index.html:6156 | Keys | 'ArrowLeft' |
+| `key:ArrowRight` | index.html:6156 | Keys | 'ArrowRight' |
+| `key:ArrowUp` | index.html:6157 | Keys | 'ArrowUp' |
+| `key:End` | index.html:6177 | Keys | 'End' |
 | `key:Enter` | index.html:3903 | Keys | 'Enter' |
-| `key:Escape` | index.html:5197 | Keys | 'Escape' |
-| `key:Home` | index.html:6176 | Keys | 'Home' |
+| `key:Escape` | index.html:5198 | Keys | 'Escape' |
+| `key:Home` | index.html:6177 | Keys | 'Home' |

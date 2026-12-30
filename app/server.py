@@ -13883,6 +13883,15 @@ def visit_start(r, vid):
     return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r["q"], "call": lang.t("visit.call", machine=name)}}
 
 
+def visit_callers():
+    """Who the door lets in, by name, as its module wrote it down (never the keys)."""
+    try:
+        names = (VISIT_DIR / "callers").read_text()[:4096].strip().split(",")
+    except (OSError, UnicodeError):
+        return []
+    return [n for n in names if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", n)][:50]
+
+
 def visits_possible():
     return bool(visit_names()) or VISIT_DIR.is_dir()
 
@@ -13950,7 +13959,7 @@ def state_info():
         "weather": {"sky": Ambient.sky, "cold": Ambient.cold, "windy": Ambient.windy, "lean": Ambient.lean,
                     "heavy": Ambient.heavy, "feel": Ambient.feel, "wind": Ambient.wspeed, "day": Ambient.day, "source": Ambient.wsrc},
         "follow_focus": bool(CFG.get("follow_focus")), "step_aside": CFG.get("step_aside", True) is not False, "answer_stages": CFG.get("answer_stages", True) is not False,
-        "visits_on": CFG.get("visits_on") is True, "visits_off": visits_off(), "visit_scene": CFG.get("visit_scene") is not False, "visit_names": visit_names(), "visits_possible": visits_possible(),
+        "visits_on": CFG.get("visits_on") is True, "visits_off": visits_off(), "visit_scene": CFG.get("visit_scene") is not False, "visit_callers": visit_callers(), "visits_possible": visits_possible(),
         "peers_on": CFG.get("peers_on") is True, "agent_approvals": CFG.get("agent_approvals") is True, "peers_asked": CFG.get("peers_asked") is True, "peers_configured": bool(PEERS),
         **{k: bool(CFG.get(k, k == "ambient_system")) for k in Ambient.FLAG.values()},
         "projects": quick.projects(),

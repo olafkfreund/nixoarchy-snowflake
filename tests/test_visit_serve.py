@@ -197,10 +197,14 @@ class DoorTest(unittest.TestCase):
             s.bind(str(self.desk))
         self.assertEqual(self.state(), "away")
 
+    def test_a_socket_out_of_reach(self):
+        with mock.patch.object(visit_serve.socket.socket, "connect", side_effect=PermissionError):
+            self.assertEqual(visit_serve.ask_desk(self.desk, os.getuid(), "p620", "load", {}), {"state": "slow"})
+
     def test_another_users_socket(self):
         self.nixi()
         self.door.uid = os.getuid() + 1
-        self.assertEqual(self.state(), "away")
+        self.assertEqual(self.state(), "slow")                     # ("away" would let the other side ask nixi-status instead)
         time.sleep(0.05)
         self.assertEqual(self.asked, [])
 
