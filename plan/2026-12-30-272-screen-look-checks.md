@@ -136,6 +136,10 @@ None yet.
 - 2 red: `run_tests.py test_screen_look.py` before the fix → FAILED (failures=6): no field, text, locked and the late case took the picture; the empty list was refused in other words ("screen capture unavailable"); "nothing blocks" failed only on prompts the earlier cases had left
 - 2: `run_tests.py test_screen_look.py test_capture_privacy.py test_camera.py test_consent.py` → 4/4 files passed
 - 2: `grep -nE '_screen_check\(.*strict' app/server.py tests/*.py` → no match
+- 3: `run_tests.py test_docs_names.py` → 1/1 files passed
+- 3: `grep -c 'too old to report' docs/GUIDE.md` → 1
+- O1: `run_tests.py test_screen_look.py` (`test_one_session`) → 1/1 files passed
+- O2: `run_tests.py test_screen_look.py test_capture_privacy.py` (`test_lock_unknown`, `test_lock_unknown_late`, `test_lock_is_read_from_the_monitors`) → 2/2 files passed
 
 ## Review triage
 

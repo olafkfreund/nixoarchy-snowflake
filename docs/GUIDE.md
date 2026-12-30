@@ -181,7 +181,7 @@ the desk. None of this uses the camera.
 Before a picture leaves your machine for the first time, Nixi shows a card, **Who will receive this picture**. It
 lists each company that would get it. Nothing is captured until you click **Yes**.
 
-In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area.
+In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area. He also refuses when he can't tell whether the screen is locked, which is always the case on a Hyprland too old to report it. After Hyprland restarts, or with two Hyprland sessions running, restart Nixi from the session you are using.
 
 Outside Nixi mode, a screenshot and `nixi-companion see` get the same check on Hyprland. You may still take one during a
 meeting or with a notification showing; the agent may not. The check reads window classes and titles, so it misses
