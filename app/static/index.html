@@ -5426,7 +5426,7 @@ async function send(text,opts={}){
   if(steerRid&&STOP_ONLY.test(text)){ if(turnTiming?.id===steerRid) stopTurn(); return; }   // before /api/quick, whose music matcher claims a bare "stop" (#196)
   if(!opts.stage && text.startsWith('/') && !(info.bridge && /^\/(mechanic|guide)$/.test(text))) return slash(text,timing);   // nixi's trust: to the server
   if(!opts.stage){   /* a stage Run is not a phrase to interpret */
-  let mm; const question=/\?\s*$/.test(text)||/^(?:hey\s+nixi[,\s]+)?(?:do|did|can|could) you\b|^remember (what|when|how|where|why|which|who|if|the time)\b/i.test(text);
+  let mm; const question=!opts.note&&(/\?\s*$/.test(text)||/^(?:hey\s+nixi[,\s]+)?(?:do|did|can|could) you\b|^remember (what|when|how|where|why|which|who|if|the time)\b/i.test(text));   // (note: /remember is never a question, #279)
   if(!question && !info.bridge && (mm=text.match(PROJ_ADD))){ const r=await (await post('/api/projects',{op:'add',name:mm[1],path:mm[2]})).json();
     if(!current()) return;
     if(!r.error){ info.projects=r.projects; capShow(); setYou(text); replyLocal(`Got it — say “switch to ${mm[1].replace(/^(my|the) /i,'')}” any time.`); poke('wink',1300); sfx('ok'); return; } }
@@ -5626,7 +5626,8 @@ async function openPanel(kind){
     } else {
       const items=(await (await post('/api/memory',{op:'list'})).json()).items||[];
       body.innerHTML=`<div class="h" style="color:#8d8d8d;font-size:11.5px;margin:2px 0 9px">He knows these in every chat. Say “remember …” / “forget …”, or edit here.</div>
-        <div class="bar" style="margin-bottom:9px"><input type="text" id="memNew" placeholder="e.g. my main project is in ~/code/app" style="flex:1"><button class="btn pri sm" id="memAdd">add</button></div><div id="memList"></div>`;
+        <div class="bar" style="margin-bottom:9px"><input type="text" id="memNew" placeholder="e.g. my main project is in ~/code/app" style="flex:1"><button class="btn pri sm" id="memAdd">add</button></div>
+        <div id="memStatus" class="h" style="color:#8d8d8d;font-size:11.5px;min-height:16px"></div><div id="memList"></div>`;
       memRows(items,'No notes yet.');
     }
   } else if(kind==='actions'){
@@ -5682,14 +5683,13 @@ panelEl.addEventListener('click',async e=>{
     if(e.target.closest('#memAdd')){
       const inp=$('#memNew'), btn=$('#memAdd'), st=$('#memStatus'), v=inp.value.trim();
       if(!v||btn.disabled) return;
-      if(info.bridge){
-        btn.disabled=true; st.textContent='';   // one save at a time: a second would race the first through the bridge
-        let j=null; try{ j=await (await post('/api/memory',{op:'add',text:v})).json(); }catch(e){}
-        btn.disabled=false;
-        if(j&&Array.isArray(j.items)) memRows(j.items);      // an app note: show it in the list
-        if(j&&j.added){ st.style.color='#8d8d8d'; st.textContent='Saved.'; if(inp.value.trim()===v) inp.value=''; poke('wink',1100); }
-        else { st.style.color='var(--tred,#e06c75)'; st.textContent=(j&&j.error)||"Couldn't confirm that was saved — try again."; poke('sad',1100); }
-      } else { await post('/api/memory',{op:'add',text:v}); poke('wink',1100); openPanel('memory'); }
+      btn.disabled=true; st.textContent='';   // one save at a time: a second would race the first through the bridge
+      let j=null; try{ j=await (await post('/api/memory',{op:'add',text:v})).json(); }catch(e){}
+      btn.disabled=false;
+      if(!info.bridge&&j&&!j.error){ poke('wink',1100); return openPanel('memory'); }
+      if(j&&Array.isArray(j.items)) memRows(j.items);      // an app note: show it in the list
+      if(j&&j.added){ st.style.color='#8d8d8d'; st.textContent='Saved.'; if(inp.value.trim()===v) inp.value=''; poke('wink',1100); }
+      else { st.style.color='var(--tred,#e06c75)'; st.textContent=(j&&j.error)||"Couldn't confirm that was saved — try again."; poke('sad',1100); }
     }
   } else if(panelKind==='actions'){
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }
@@ -6944,7 +6944,7 @@ async function slash(cmd,timing){
   if(c==='look'||c==='shot') return shoot('window');
   if(c==='live') return toggleLive();
   if(c==='clip'||c==='clipboard') return shoot('clipboard');
-  if(c==='remember') return send('remember '+arg,{timing});
+  if(c==='remember') return send('remember '+arg,{timing,note:true});
   if(c==='forget') return send('forget '+arg,{timing});
   if(c==='effort'){ if(!EFFORTS.includes(arg)) return notice('/effort <'+EFFORTS.join('|')+'>',true); await setSetting({effort:arg}); return notice('effort → '+arg); }
   if(c==='model'){ await setSetting({model:arg||'default'}); notice('model → '+(info.model||'default')); return; }

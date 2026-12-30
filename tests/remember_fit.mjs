@@ -195,6 +195,31 @@ for (const [said, app, text] of [["In GIMP, remember I export with Ctrl+Shift+E.
      "bridged: panel lists an app note as text and deletes it");
 }
 
+// 14. a refused secret (#279): said and shown in both modes, the panel keeps the draft, and nothing reaches the agent
+{
+  const NO = "I don't keep passwords, keys or card numbers. A password manager is the place for those.";
+  const refused = JSON.stringify({ added: false, error: NO });
+  for (const bridged of [true, false]) {
+    const mode = bridged ? "bridged" : "not bridged";
+    for (const said of ["Remember my PIN is 4821", "/remember my password is hunter2?"]) {
+      const r = await ev(`reset(${bridged}, ${refused}, 1, 400); await send(${JSON.stringify(said)});
+        return {adds:__mem.map(b=>[b.op,b.text]), ask:__ask.length, said:__said, count:info.memory_count};`);
+      eq(r, { adds: [["add", said.replace(/^\/?remember /i, "")]], ask: 0, said: [NO], count: 1 }, `${mode}: "${said}" is refused and stays here`);
+    }
+    const r = await ev(`reset(${bridged}, ${refused}, 1, 400); __memOps={list:{items:[]}}; await openPanel('memory'); await new Promise(r=>setTimeout(r,50));
+      __mem.length=0; __pokes.length=0; __memDelay=0; __memOps=null; document.querySelector('#memNew').value='my PIN is 4821'; document.querySelector('#memAdd').click();
+      await new Promise(r=>setTimeout(r,80));
+      return {ops:__mem.map(b=>b.op), pokes:__pokes.map(p=>p[0]), draft:document.querySelector('#memNew').value, status:document.querySelector('#memStatus')?.textContent};`);
+    eq(r, { ops: ["add"], pokes: ["sad"], draft: "my PIN is 4821", status: NO }, `${mode}: the panel shows the refusal and keeps the draft`);
+  }
+  // direct mode reads this as a project first: that refusal falls through to the memory's
+  const r = await ev(`reset(false, ${refused}, 1, 400); const f1=window.fetch; window.__proj=[];
+    window.fetch=async(u,o)=>{ if(!/\\/api\\/projects/.test(String(u))) return f1(u,o); __proj.push(JSON.parse(o.body).name); return new Response(${JSON.stringify(refused)},{status:400}); };
+    try{ await send("Remember my PIN 4821 project is in /tmp"); }finally{ window.fetch=f1; }
+    return {proj:__proj, ask:__ask.length, said:__said};`);
+  eq(r, { proj: ["my PIN 4821"], ask: 0, said: [NO] }, "not bridged: a refused project name is refused aloud and stays here");
+}
+
 ws.close();
 if (fails.length) { console.log(`${fails.length} cut`); process.exit(1); }
 console.log("remember fit: ok");
