@@ -265,6 +265,11 @@ None yet.
 - 1: `run_tests.py test_memory_bridge.py test_diagnostics_scrub.py` → 2/2 files passed
 - 2 red: `run_tests.py test_remember_fit.py` with the old page → 0/1 files passed: "/remember my password is hunter2?" went to /api/ask in both modes, and the direct-mode panel winked and dropped the draft
 - 2: `run_tests.py test_remember_fit.py` → 1/1 files passed
+- 3: `run_tests.py test_docs_names.py` → 1/1 files passed
+- 3: `grep -c 'Passwords, PINs, card numbers' docs/GUIDE.md` → 1
+- O1: `run_tests.py test_memory_bridge.py` (`test_secrets_are_refused`, the app name and project name cases) → 1/1 files passed
+- O2: `run_tests.py test_memory_bridge.py test_remember_fit.py` (the exact answer; part 14) → 2/2 files passed
+- O3: `run_tests.py test_memory_bridge.py` (`test_ordinary_notes_are_kept` and the earlier tests) → 1/1 files passed
 
 ## Review triage
 
