@@ -46,8 +46,8 @@ class _Screen(camera._CamBase):
 class Check(_Screen):
     rect = (-800, 30, 80, 70)
 
-    def check(self, by, strict=True):
-        return self.server._screen_check(self.rect, by, strict=strict)
+    def check(self, by):
+        return self.server._screen_check(self.rect, by)
 
     def refused(self, by, needle, kind=None):
         with self.assertRaises(RuntimeError) as e:
@@ -100,11 +100,6 @@ class Check(_Screen):
                 kept, self.monitors = self.monitors, []
                 self.refused(by, unknown)
                 self.monitors = kept
-
-    def test_nixi_mode_is_not_strict(self):
-        for m in self.monitors:
-            del m["solitaryBlockedBy"]
-        self.assertEqual(self.server._screen_check(self.rect), (set(), set()))
 
 
 class Gate(_Screen):

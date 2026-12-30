@@ -74,7 +74,7 @@ await ev(`document.querySelector('${B("sgo")}').click(); return 1`); await sleep
 check((await calls()).length === 0 && await ev("return __ticks.includes('Show me needs a click')"), "an untrusted click on Show me posts nothing");
 await ev("__ticks.length=0; return 1"); await keyOn(B("sgo"));
 check((await calls()).length === 0 && await ev("return __ticks.includes('Show me needs a click')"), "Enter on Show me posts nothing and says it needs a click");
-await ev("answer('yes'); answer('no'); answer('always'); answer('allow'); const v=voiceAnswer('yes go ahead',true); if(v) answer(v); return 1"); await sleep(200);
+await ev("answer('yes'); answer('no'); answer('always'); answer('allow'); const v=voiceAnswer('yes go ahead'); if(v) answer(v); return 1"); await sleep(200);
 check((await calls()).length === 0 && await ev("return pendingAppr&&pendingAppr.id==='s1'"), "yes, no, always, allow and a voice yes answer nothing");
 await mouse(B("sgo")); await sleep(300);
 { const c = await calls(); check(c.length === 1 && c[0].path === "signin" && c[0].body.id === "s1" && c[0].body.action === "go" && !!c[0].click, "a pointer click on Show me posts go with the click key", JSON.stringify(c)); }

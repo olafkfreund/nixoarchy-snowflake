@@ -191,7 +191,7 @@ the desk. None of this uses the camera.
 Before a picture leaves your machine for the first time, Nixi shows a card, **Who will receive this picture**. It
 lists each company that would get it. Nothing is captured until you click **Yes**.
 
-In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area.
+In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area. He also refuses when he can't tell whether the screen is locked, which is always the case on a Hyprland too old to report it. After Hyprland restarts, or with two Hyprland sessions running, restart Nixi from the session you are using.
 
 Outside Nixi mode, a screenshot and `nixi-companion see` get the same check on Hyprland. You may still take one during a
 meeting or with a notification showing; the agent may not. The check reads window classes and titles, so it misses
@@ -263,7 +263,8 @@ the agent is busy. When it answers, the words appear as it says them.
 nixi mode it shows the tool titles only, not their output. It goes away when the answer starts. Settings → Look →
 Terminal turns it off.
 
-**Approvals.** In Mechanic mode, a card asks before a risky step. Say "yes", "no" or "always", or click / press Y / N.
+**Approvals.** In Mechanic mode, a card asks before a risky step. Say "yes" or "no", click, or press Y / N.
+A spoken yes must be the whole answer: "yes" or "yes please" approves, "she said yes, I think" doesn't. "Always" is a button.
 No answer within 10 minutes counts as "no".
 
 **Long answers.** When an answer is long or has code, a **↗ full answer** button appears under it, with a copy button on

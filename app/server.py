@@ -2264,12 +2264,12 @@ def _hypr_shot(kind, out, by):
         raise ScreenRefused("unknown screen area")
     x, y, w, h = rect
     try:
-        before = _screen_check(rect, by, strict=True)
+        before = _screen_check(rect, by)
         r = _run(["grim"] + ([] if kind == "screen" else ["-g", f"{x},{y} {w}x{h}"]) + [str(out)])
         if r.returncode != 0 or not out.exists():
             raise RuntimeError("screenshot failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
         # shortcut: a window that comes and goes between the two checks is missed, as in capture_screen()
-        if _screen_check(rect, by, strict=True) != before:
+        if _screen_check(rect, by) != before:
             raise ScreenRefused("screen contents changed")
     except CANT_LOOK:
         raise ScreenRefused("screen capture unavailable") from None
@@ -2450,21 +2450,20 @@ def _hypr(name):
     return json.loads(result.stdout)
 
 
-def _screen_check(rect, by="claude", strict=False):
+def _screen_check(rect, by="claude"):
     """Refuse a private rectangle, else what is in it: (window addresses, layer names). Claude is also refused in a
-    meeting, on a call and under an unknown overlay. `strict`: a missing lock state in Hyprland's answer refuses (#265)."""
+    meeting, on a call and under an unknown overlay."""
     reason = privacy_block() if by == "claude" else "phone messages are on screen" if phone_on_screen() else None
     if reason:
         raise ScreenRefused(reason)
     if mail_on_screen():
         raise ScreenRefused("mail is visible")
     monitors = _hypr("monitors")
-    if strict:
-        blocked = [m.get("solitaryBlockedBy", "") for m in monitors]
-        if not blocked or any(b is not None and not isinstance(b, list) for b in blocked):
-            raise ScreenRefused("I can't tell if the screen is locked")
-        if any("LOCK" in (b or []) for b in blocked):
-            raise ScreenRefused("the screen is locked")
+    blocked = [m.get("solitaryBlockedBy", "") for m in monitors]
+    if not blocked or any(b is not None and not isinstance(b, list) for b in blocked):
+        raise ScreenRefused("I can't tell if the screen is locked")
+    if any("LOCK" in (b or []) for b in blocked):
+        raise ScreenRefused("the screen is locked")
     rows, names = privacy.visible(_hypr("clients"), monitors)
     reason = privacy.refuse(rect, rows, names)
     if reason:
@@ -2483,6 +2482,8 @@ def _screen_check(rect, by="claude", strict=False):
 def capture_screen(area):
     """Return one private JPEG of the same global rectangle checked on both sides of capture."""
     try:
+        if not _one_session():
+            raise ScreenRefused("screen capture unavailable")
         if area == "window":
             window = _hypr("activewindow")
             x, y = window["at"]

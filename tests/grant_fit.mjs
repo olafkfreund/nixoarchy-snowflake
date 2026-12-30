@@ -79,7 +79,7 @@ for (const k of ["Enter", "Space"]) {
   await ev("__ticks.length=0; return 1"); await keyOn(ALLOW, k);
   check((await calls()).length === 0 && await ev("return __ticks.includes('Allow needs a click')&&pendingAppr&&pendingAppr.id==='g6'"), `${k} on the focused Allow posts nothing, says it needs a click`);
 }
-await ev("answer('yes'); answer('always'); voiceAnswer('yes go ahead',true)==='yes'&&answer(voiceAnswer('yes go ahead',true)); return 1"); await sleep(150);
+await ev("answer('yes'); answer('always'); voiceAnswer('yes go ahead')==='yes'&&answer(voiceAnswer('yes go ahead')); return 1"); await sleep(150);
 check((await calls()).length === 0 && await ev("return pendingAppr&&pendingAppr.id==='g6'"), "answer('yes'), answer('always') and a voice yes post nothing on a grant card");
 await mouse(ALLOW); await sleep(300);
 { const c = await calls(); check(c.length === 1 && c[0].body.id === "g6" && c[0].body.answer === "allow" && !!c[0].click && await ev("return !pendingAppr&&!apEl.classList.contains('on')"), "a real pointer press and click posts Allow with the click key, the card closes", JSON.stringify(c)); }

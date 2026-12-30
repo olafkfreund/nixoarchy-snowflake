@@ -279,6 +279,35 @@ check((await settle(r, 2000))?.ok === true && sent.length === 1 && sent[0][1] ==
   "a spoken yes is sent while the card is still held, and the server takes it", JSON.stringify(sent));
 await ev("__heard=''; return 1");
 
+// #278: a spoken yes is all that was said; the old mode switch (true = Nixi mode) makes no difference
+const SAID = {
+  yes: ["yes", "Yes.", "yes please", "Yes, please!", "Yes, go ahead.", "yeah yeah", "hey Nixi, yes", "Hey, Nixi, yes.", "please, Nixi, yes",
+    "yes, hey Nixi", "“Yes.”", "please do it", "approve it", "approved", "Yes — do it", "go ahead, Nixi", "yes go ahead"],
+  no: ["no", "No, yes was a mistake", "don't ask again", "don’t ask again", "wait", "yes, but not now, stop", "do not approve it"],
+  null: ["she said yes, I think", "approved it", "ok", "sure", "fine", "please", "go", "always", "yes always", "every time",
+    "yes, and tell her I called", "yesterday", "can you approve the budget", "", "nixi", "hey nixi please", "send it",
+    "I'll do it tomorrow", "go ahead and eat without me", "yes å", "yesyes"],
+};
+for (const bridged of [true, false]) {
+  const wrong = await ev(`return Object.entries(${JSON.stringify(SAID)}).flatMap(([want,all])=>all.map(s=>[s,String(voiceAnswer(s,${bridged})),want])).filter(([,got,want])=>got!==want)`);
+  check(wrong.length === 0, `spoken answers mean what they should (${bridged ? "Nixi" : "direct"} mode)`, JSON.stringify(wrong));
+}
+await ev(`__heard='she said yes, I think'; __sentLog.length=0; window.__chips=[];   // what the chip showed, and whether it could be seen
+  window.__chipObs=new MutationObserver(()=>__chips.push([chip.textContent,chip.classList.contains('on')])); __chipObs.observe(chip,{attributes:true,childList:true}); return 1`);
+r = ask(cmd("overheard"));
+await shown(r);
+check(await waitFor("__chips.some(([t,on])=>on&&/just “yes” or “no”/.test(t))"), "a yes inside a sentence: the page asks for just yes or no", JSON.stringify(await ev("__chipObs.disconnect(); return __chips")));
+await sleep(GUARD);
+check(r.done === null && await ev("return __sentLog.length===0&&!!pendingAppr&&apEl.classList.contains('on')"),
+  "a yes inside a sentence: nothing is sent and the card stays open", JSON.stringify(r.done));
+await ev("__heard=''; return 1");
+if (r.done === null) await click(NO);
+check((await settle(r))?.ok === false, "a yes inside a sentence: the card still takes a click on no", JSON.stringify(r.done));
+await ev("__heard='yes please'; return 1");
+r = ask(cmd("politely"));
+check((await settle(r, 10000))?.ok === true, "yes please: the server gets a yes", JSON.stringify(r.done));
+await ev("__heard=''; return 1");
+
 // O3: who and where, and the beyond line, for each publisher
 const BEYOND = "This may reach beyond your computer.";
 const card = () => ev("return [$('#apQ').textContent, $('#apWho').textContent, getComputedStyle($('#apWho')).display]");
