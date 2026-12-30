@@ -57,7 +57,8 @@ config).
 | "go on", "carry on", "keep going", "continue" | "fortsett", "gå videre" | "kontynuuj", "mów dalej" | after "wait": he goes on with his answer | nothing |
 | "thanks", "got it", "shh", "quiet", "be quiet", "shut up", "stop talking" | "takk", "hysj", "vær stille" | "dzięki", "cicho", "ciszej" | he stops talking | he stops talking, the task goes on |
 
-The English words work in every language. "Go on" works for two minutes after "wait", and may repeat the sentence he was in.
+The English words work in every language. Typed, or said after "Hey Nixi", "stop" and "wait" do the same,
+and "go on" is a message to the agent as before when nothing is paused or an agent has control. "Go on" works for two minutes after "wait", and may repeat the sentence he was in.
 A new question, "stop", muting him, hiding him, a meeting or a call ends the pause. Announcements about mail and calls, and
 messages from other agents, end at "wait" and do not continue.
 

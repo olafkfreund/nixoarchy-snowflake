@@ -143,6 +143,35 @@ class StopWordsTest(_ServerEnv):
             s.Wake.stopping.join(5)
             self.assertEqual(stop.call_count, 2)
 
+    def test_two_stops_at_the_same_moment(self):
+        s = self.server
+        class Slow(threading.Thread):
+            def start(self):
+                time.sleep(0.1)
+                super().start()
+        two = [threading.Thread(target=s.Wake.stop_task) for _ in range(2)]
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        with mock.patch.object(s, "stop_all", side_effect=lambda: gate.wait(5)) as stop, mock.patch.object(s.threading, "Thread", Slow):
+            for t in two:
+                t.start()
+            for t in two:
+                t.join(5)
+            gate.set()
+            s.Wake.stopping.join(5)
+            stop.assert_called_once_with()
+
+    def test_the_switch_and_a_late_change(self):
+        s = self.server
+        self.control("screen")
+        with mock.patch.dict(s.CFG, barge_in=False), mock.patch.object(s.Wake, "stop_task") as stop:      # "Hey Nixi" keeps the mic open
+            self.hear("stop")
+            stop.assert_not_called()
+        for obj, name in ((s.Wake, "asleep"), (s.Ambient, "meeting"), (s.Ambient, "phone_call")):          # it began while he was transcribing
+            with self.subTest(name), mock.patch.object(obj, name, True), mock.patch.object(s.Wake, "stop_task") as stop:
+                self.hear("stop")
+                stop.assert_not_called()
+
     # ---- the microphone
     def test_when_the_mic_is_open(self):
         s, W = self.server, self.server.Wake

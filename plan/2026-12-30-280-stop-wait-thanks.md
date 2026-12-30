@@ -238,7 +238,8 @@ Revert the merge. Nothing is stored and no setting changes.
 
 ## Deviations
 
-None yet.
+- Steps 1 and 2 also change `tests/camera_fit.mjs` and `tests/stages_fit.mjs`: short messages now ask `/api/word` first, and these tests listed every request or expected the next one at once.
+- "Go on" uses the word times the voice gives, and guesses by length only when there are none (diff review F5).
 
 ## Evidence
 
@@ -247,6 +248,7 @@ None yet.
 - 2 red: `nix develop -c python3 -B .github/ci/run_tests.py test_voice_fit.py` → FAILED on the old page (it has no pause: `dropPause is not defined`)
 - 2: `python3 -B .github/ci/run_tests.py test_voice_fit.py test_steer_fit.py test_grant_fit.py test_agent_voice_fit.py test_cancel_fit.py test_heard_fit.py test_remember_fit.py` → 7/7 files passed; nine deliberate breakages are each caught. `test_mirror_fit.py` failed once under load and passed when run again (#289)
 - 3: `python3 -B .github/ci/run_tests.py test_docs_names.py test_settings_fit.py` → 2/2 files passed
+- all: the full suite in 12 parts at 031e088 → 157 of 159 files passed; `test_camera_fit.py` and `test_stages_fit.py` did not expect the page's new question to the server, and pass after the change under Deviations
 
 ## Review triage
 
@@ -262,3 +264,15 @@ Codex, plan review, 2026-12-30 (model not reported): NOT READY, 9 findings. All 
 - codex-plan r1 F7 a late "stop speaking" can wipe what "go on" queued => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
 - codex-plan r1 F8 "thank you" and "dziękuję" are dropped as noise before the check => fixed (spec/2026-12-30-280-stop-wait-thanks.md)
 - codex-plan r1 F9 the test of two stops at once can pass on a failed stop => fixed (plan/2026-12-30-280-stop-wait-thanks.md)
+
+Codex, diff review, 2026-12-30 (model not reported): NOT READY, 8 findings. Six were right; two ask for something the approved spec decides otherwise.
+
+- codex-diff r1: 8 findings
+- codex-diff r1 F1 [blocker] a bare "stop" ends a task although "Interrupt him by voice" is off => fixed (app/server.py)
+- codex-diff r1 F2 [blocker] a spoken mail notice can be paused and replayed => fixed (app/static/index.html)
+- codex-diff r1 F3 [blocker] typed "go on" reaches the agent while it has control => rejected: spec section 4 says anything but a paused answer goes on as today, and "continue" is a real message to an agent; the guide now says so
+- codex-diff r1 F4 [blocker] a meeting or hiding him during transcription does not stop the stop => fixed (app/server.py)
+- codex-diff r1 F5 a long number makes "go on" skip words => fixed (app/static/index.html)
+- codex-diff r1 F6 two stops at the same moment both run => fixed (app/server.py)
+- codex-diff r1 F7 a quick typed "go on" overtakes the pause => fixed (app/static/index.html)
+- codex-diff r1 F8 a typed stop of more than five words is a message => rejected: the five-word limit is in spec section 4

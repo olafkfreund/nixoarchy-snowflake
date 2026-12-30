@@ -6420,6 +6420,7 @@ class Wake:
     asleep = False                           # he's hidden: the mic stays closed until he's shown again
     paused_until = 0.0                       # "wait" paused his answer: "go on" works until then (#280)
     stopping = None                          # the thread that ends a task for a spoken or typed "stop"
+    stop_lock = threading.Lock()
 
     @classmethod
     def wanted(cls):
@@ -6448,9 +6449,10 @@ class Wake:
     @classmethod
     def stop_task(cls):
         """stop_all() off the wake loop (it can take ten seconds), one at a time."""
-        if not (cls.stopping and cls.stopping.is_alive()):
-            cls.stopping = threading.Thread(target=stop_all, daemon=True)
-            cls.stopping.start()
+        with cls.stop_lock:
+            if not (cls.stopping and cls.stopping.is_alive()):
+                cls.stopping = threading.Thread(target=stop_all, daemon=True)
+                cls.stopping.start()
         cls.paused_until = 0.0
 
     @classmethod
@@ -6488,10 +6490,13 @@ class Wake:
             cls.thread.start()
 
     @classmethod
+    def closed(cls):
+        """Hidden, a meeting, a call, a recording, a voice note or another voice: he must not listen."""
+        return cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked() or WaVoice.playing() or FLOOR.floor_overlaps(time.monotonic())
+
+    @classmethod
     def should_run(cls):
-        if cls.asleep or Ambient.meeting or Ambient.phone_call or Listen.lock.locked() or WaVoice.playing():      # (in a meeting, a call or a voice note the wake word is paused)
-            return False
-        if FLOOR.floor_overlaps(time.monotonic()):      # another voice has the floor: keep the mic closed
+        if cls.closed():
             return False
         if cls.speaking():                       # while he talks: only to catch "stop" / "hey Nixi" (barge-in)
             return bool(CFG.get("barge_in"))
@@ -6608,9 +6613,10 @@ class Wake:
             return
         transcript_ms = round((time.monotonic() - completed) * 1000)
         phrase = (text or "").strip(" .,!?").replace("\u2019", "'").casefold()
-        if only and not cls.should_run():        # hidden, a meeting, or nothing left to stop or resume
+        kind = voice_word(phrase, stages.lang_active()) if CFG.get("barge_in") else None
+        if only and not cls.should_run() or kind and cls.closed():        # changed while transcribing: hidden, a meeting, or nothing left to stop or resume
             return
-        talking, held, kind = cls.speaking(), cls.controlled(), voice_word(phrase, stages.lang_active())
+        talking, held = cls.speaking(), cls.controlled()
         if held and kind in ("stop", "wait"):
             if talking:
                 BUS.pub(t="barge", listen=False, text="")

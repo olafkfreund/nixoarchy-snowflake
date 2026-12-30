@@ -628,7 +628,7 @@ const acts = () => ev("return __acts.slice()");
   await reset();
 
   i=await begin('auto'); await ev("__delayQuick=true; send('Typed question?'); return 1");
-  check(await poll('!!__quickResolve'), 'send waits for quick answer');
+  check(await poll('!!window.__quickResolve'), 'send waits for quick answer');
   check(await ev("return rec===null && __posts.every(x=>x[0]!=='/api/ask')"), 'send drops mic before quick answer');
   await ev("__quickResolve(); __delayQuick=false; return 1");
   await poll("__posts.some(x=>x[0]==='/api/ask')"); await poll('!busy'); await close(i); await reset();

@@ -685,7 +685,7 @@ const words = await ev(`
   const json = o => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
   const until = async (fn, ms = 4000) => { for (const t = performance.now(); performance.now() - t < ms;) { if (fn()) return true; await W(20); } return false; };
   const fetch0 = window.fetch, native0 = info.voice_native, bridge0 = info.bridge, start0 = AudioBufferSourceNode.prototype.start;
-  let says = [], posts = [], word = () => ({}), feed = null, gate = null, held = null, bySize = new Map();
+  let slowPause = 0, serverPaused = false, says = [], posts = [], word = () => ({}), feed = null, gate = null, held = null, bySize = new Map();
   const wav = n => { const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
     s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true); return b; };
@@ -694,6 +694,7 @@ const words = await ev(`
     const b = typeof o.body === 'string' ? JSON.parse(o.body || '{}') : {};
     if (['/api/word', '/api/pause', '/api/stop', '/api/ask', '/api/say/stop'].includes(u)) posts.push([u, b]);
     if (u === '/api/word') { const w = word(b.text); if (!w) throw new Error('down'); return json(w); }
+    if (u === '/api/pause') { if (slowPause) await W(slowPause); serverPaused = b.on; }
     if (u === '/api/say') { says.push(b); return json({ ok: true }); }
     if (u === '/api/say/stop') { if (gate) await gate; says.wiped = says.length; return json({ ok: true }); }
     if (u === '/api/tts') { if (held && held.re.test(b.text)) await held.p; const ms = 900 + bySize.size; bySize.set(ms, b.text); return new Response(wav(ms * 8), { status: 200, headers: { 'X-Nixi-Engine': 'piper' } }); }
@@ -720,6 +721,11 @@ const words = await ev(`
     await begin(ABC, true); at(0, 3, 2.9); wait(); out.late = await goOn();
     await begin(ABC, true); wait(); out.notStarted = await goOn();
     await begin(ABC, true); at(0, 3, 3.5); wait(); out.over = [await goOn(), PAUSED];
+    // a number takes long to say: the word times count, not the length of the text; times that do not match the words give one too many
+    await begin('Call 1234567890. Then leave. Bye now. ', true);
+    onEvent({ t: 'spk', id: says[0].id, at: -4000, dur: 6, words: [[0, .4], [.4, 4.5], [4.6, 4.8], [4.8, 5], [5.1, 5.3], [5.3, 5.6]] }); wait(); out.timed = await goOn();
+    await begin('Call 1234567890. Then leave. Bye now. ', true);
+    onEvent({ t: 'spk', id: says[0].id, at: -4700, dur: 6, words: [[0, .4], [.4, 4.5], [4.6, 4.8], [4.8, 5], [5.1, 5.3], [5.3, 5.6]] }); wait(); out.timed2 = await goOn();
     // while the answer still arrives
     let { done } = await begin(ABC); at(0, 3, 1.5); wait(); feed.put({ t: 'delta', text: 'Delta is four. ' }); await W(60); out.quietWhilePaused = texts().length;
     out.more = await goOn(); feed.put({ t: 'delta', text: 'Echo is five. ' }); feed.end(); await done; await W(100); out.moreAfter = texts();
@@ -744,14 +750,16 @@ const words = await ev(`
     info.voice_native = true;
     // another agent's words are not kept; a recording started by his name keeps the pause
     dropPause(); shush(); enqueue('The other agent is done.', { strict: true }); await W(40); wait(); out.strict = !!PAUSED;
+    dropPause(); shush(); enqueue('New mail from Kari.', { follow: false }); await W(40); wait(); out.mail = !!PAUSED;
     await begin(ABC, true); at(0, 3, 1.5); wait(); agentStop(); out.recKeeps = !!PAUSED; out.recResumes = await goOn();
     // typed words
-    word = t => /^(hey nixi,? )?(stop|wait)$/i.test(t) ? { do: 'stop' } : /^go on$/i.test(t) && PAUSED ? { do: 'resume' } : {};
-    const typed = async t => { posts = []; says = []; await send(t); await W(120); return posts.map(p => p[0]).filter(p => p !== '/api/pause' && p !== '/api/say/stop'); };
+    word = t => /^(hey nixi,? )?(stop|wait)$/i.test(t) ? { do: 'stop' } : /^go on$/i.test(t) && serverPaused ? { do: 'resume' } : {};
+    const typed = async t => { posts = []; says = []; await Promise.race([send(t), W(3000)]); await W(120); return posts.map(p => p[0]).filter(p => p !== '/api/pause' && p !== '/api/say/stop'); };
     dropPause(); out.typedStop = await typed('stop');
     info.camera = true; out.typedStopCam = await typed('wait'); info.camera = false;
     atts = [{ kind: 'clip', label: 'x' }]; out.typedStopAtt = await typed('stop'); atts = [];
     await begin(ABC, true); at(0, 3, 1.5); wait(); out.typedGo = [await typed('go on'), texts()];
+    slowPause = 150; await begin(ABC, true); at(0, 3, 1.5); wait(); out.typedFast = [await typed('go on'), texts()]; slowPause = 0;
     info.bridge = 'fake'; info.steering = true; ({ done } = await begin(ABC)); out.cancel = await typed('cancel'); feed.end(); await done;
     word = () => null; ({ done } = await begin(ABC)); out.wordDown = await typed('stop'); feed.end(); await done; info.bridge = null; info.steering = false; word = () => ({});
     // ---- the page's own voice, three pieces
@@ -770,6 +778,7 @@ is("notStarted", ["Alpha is one. Bravo is two. Charlie is three."]); is("over", 
 is("more", ["Bravo is two. Charlie is three.", "Delta is four."]); is("moreAfter", ["Bravo is two. Charlie is three.", "Delta is four.", "Echo is five."]);
 is("twice", ["Charlie is three.", "Delta is four."]);
 is("heldBack", 0); is("afterGate", ["Bravo is two. Charlie is three."]); is("wiped", 0); is("kept", []);
+is("timed", ["Call 1234567890. Then leave. Bye now."]); is("timed2", ["Then leave. Bye now."]); is("mail", false); is("typedFast", [["/api/word"], ["Bravo is two. Charlie is three."]]);
 is("strict", false); is("recKeeps", true); is("recResumes", ["Bravo is two. Charlie is three."]);
 for (const k of ["typedStop", "typedStopCam", "typedStopAtt"]) is(k, ["/api/word"]);
 is("typedGo", [["/api/word"], ["Bravo is two. Charlie is three."]]); is("cancel", ["/api/word", "/api/stop"]); is("wordDown", ["/api/word", "/api/stop"]);

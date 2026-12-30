@@ -3319,24 +3319,26 @@ function ac(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContex
 // Speaker in server.py. We just say what to speak; the server tells us when each sentence actually starts.
 const spkMap=new Map(); let mailHearN=0, spkSeq=-Math.floor(Math.random()*2**52)-1e9, spkLv=[], spkGuard=0, sayChain=Promise.resolve(), sayEpoch=0;   // sayEpoch: bumped when you cut him off
 /* "wait" pauses his answer and "go on" continues it (#280). voiceQ: what his voice was given and has not finished; start and
-   dur are set once a piece plays. Another agent's words (strict) are never kept. */
+   dur are set once a piece plays. Another agent's words (strict) and what he says unasked (follow false: mail, calls) are never kept. */
 let voiceQ=[], PAUSED=null, RESUMED=null, pauseReq=Promise.resolve();
 const pausePost=on=>{ pauseReq=pauseReq.then(()=>post('/api/pause',{on})).catch(()=>{}); };   // in order
 const voiceOver=v=>v.start&&performance.now()>=v.start+v.dur*1000, voiceDrop=v=>{ voiceQ=voiceQ.filter(x=>x!==v); };
 function unsaid(v){   // the text from the sentence he is in: one too many at most, never one too few
-  const done=v.start?Math.max(0,(performance.now()-v.start)/(v.dur*1000))*.9*v.text.length:0; let at=0;
-  return (v.text.match(/[\s\S]*?[.!?:](?=\s|$)\s*|[\s\S]+$/g)||[]).filter(x=>(at+=x.length)>=done).join('').trim(); }
-function pauseVoice(){ const items=voiceQ.filter(v=>!voiceOver(v)).map(v=>({text:unsaid(v),reply:v.reply,follow:v.follow})).filter(v=>v.text);
+  const text=v.text.replace(/\s+/g,' '), sec=v.start?Math.max(0,(performance.now()-v.start)/1000):0, ts=v.words||[]; let at=0, done=sec/(v.dur||1)*.9*text.length;   // shortcut: a guess by length, only for a voice that gives no word times
+  if(ts.length){ const ws=text.split(' '), k=Math.floor((ts.filter(t=>t[0]<=sec).length-1)*ws.length/ts.length)-(ts.length===ws.length?0:1);   // the word he is on
+    done=k>0?ws.slice(0,k).join(' ').length+2:0; }
+  return (text.match(/[\s\S]*?[.!?:](?=\s|$)\s*|[\s\S]+$/g)||[]).filter(x=>(at+=x.length)>=done).join('').trim(); }
+function pauseVoice(){ const items=voiceQ.filter(v=>!voiceOver(v)).map(v=>({text:unsaid(v),reply:v.reply})).filter(v=>v.text);
   dropPause(); agentStop(); if(!items.length) return;
   PAUSED={items,reply:items[items.length-1].reply,timer:setTimeout(dropPause,120000)}; pausePost(true); }
 function dropPause(){ if(!PAUSED) return; clearTimeout(PAUSED.timer); PAUSED=null; pausePost(false); }
 function resumeVoice(){ if(!PAUSED) return; const {items,reply}=PAUSED; dropPause(); RESUMED={reply,ep:sayEpoch};
-  for(const v of items) enqueue(v.text,{reply:v.reply,follow:v.follow}); }   // (no caption: the words are on screen already)
+  for(const v of items) enqueue(v.text,{reply:v.reply}); }   // (no caption: the words are on screen already)
 function enqueue(text,o={}){
   text=(text||'').trim();
   const reply=o.reply||curReply;
   if(muted||quietSound()||!/[a-z0-9]/i.test(text)){ if(o.cap) karaNow(o.cap===true?text:o.cap,o.fresh,false,o.timing); return; }
-  voiceQ=voiceQ.filter(x=>!voiceOver(x)); const v=o.strict?null:{text,reply,follow:o.follow,start:0,dur:0}; if(v) voiceQ.push(v);
+  voiceQ=voiceQ.filter(x=>!voiceOver(x)); const v=o.strict||o.follow===false?null:{text,reply,start:0,dur:0}; if(v) voiceQ.push(v);
   if(info.voice_native){ const id=++spkSeq; spkMap.set(id,{v,timing:o.timing,cap:o.cap?(o.cap===true?text:o.cap):'',fresh:!!o.fresh});
     playing=true; spkGuard=performance.now();
     const ep=sayEpoch;      // sentences still queued when you cut him off must never be sent (or played) afterwards
@@ -3487,7 +3489,7 @@ async function pump(){
     src.start(when); srcs.push(src); nextAt=when+dur+(item.pause||.08);
     src.onended=()=>{ srcs=srcs.filter(x=>x!==src); if(g===gen) quietCheck(); };
     const delay=(when-a.currentTime+(a.outputLatency||a.baseLatency||0))*1000;
-    if(it.v){ it.v.start=performance.now()+delay; it.v.dur=dur; }
+    if(it.v){ it.v.start=performance.now()+delay; it.v.dur=dur; it.v.words=(item.words||[]).map(t=>[t[0]/r]); }
     audioTiming(it.timing,delay,()=>g===gen&&a.state==='running'&&srcs.includes(src)&&a.currentTime>=when);
     if(it.cap) capSpeak(it.cap,dur,it.fresh,performance.now()+delay,item.words,r,it.timing);
   }
@@ -3720,7 +3722,7 @@ function onEvent(ev){
   // ids from 1e9 are the server's mail summaries (#210): track them so mute and a click stop them
   else if(ev.t==='spk'){ const it=spkMap.get(ev.id)||(ev.id>=1e9?{cap:''}:null); if(!it) return; spkMap.delete(ev.id); spkGuard=performance.now()+ev.at+ev.dur*1000;
     playing=true; setSpkEngine(ev.engine||'');
-    if(it.v){ it.v.start=performance.now()+ev.at; it.v.dur=ev.dur; }
+    if(it.v){ it.v.start=performance.now()+ev.at; it.v.dur=ev.dur; it.v.words=ev.words; }
     const t0=performance.now()+ev.at, epoch=sayEpoch, generation=ttsGen;
     audioTiming(it.timing,ev.at,()=>epoch===sayEpoch&&(ev.engine!=='elevenlabs'||generation===ttsGen));
     if(ev.level) spkLv.push({t0,level:ev.level,step:ev.step||40}); if(spkLv.length>12) spkLv.shift();
@@ -5444,7 +5446,7 @@ async function send(text,opts={}){
   const steerRid=busy&&info.bridge&&info.steering&&text&&!opts.stage&&!opts.action&&!(opts.attach||[]).length&&!atts.length
     &&!(info.camera&&(camLiveOn()||lookCam(text,opts.follow)||LOOK_THIS.test(text)))?turnTiming?.id:null;
   if(text&&!opts.stage&&!opts.action&&text[0]!=='/'&&text.split(/\s+/).length<=5){   // typed "stop" or "go on": the server knows if an agent has control (#280)
-    let w={}; try{ w=await (await post('/api/word',{text})).json(); }catch(e){}
+    let w={}; await pauseReq; try{ w=await (await post('/api/word',{text})).json(); }catch(e){}
     if(!current()) return;
     if(w.do==='stop'){ dropPause(); agentStop(); return; }
     if(w.do==='resume'){ resumeVoice(); return; } }
