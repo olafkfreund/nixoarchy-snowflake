@@ -9141,7 +9141,7 @@ def _card(text):
     return False
 
 
-def _place(word):
+def _is_place(word):
     """A path or web address: it starts like one, or is plain words with a slash (a random key is not made of plain words)."""
     return _PLACE.match(word) or "/" in word and all(map(_WORD.fullmatch, re.split(r"[^A-Za-z0-9]+", word)))
 
@@ -9151,7 +9151,7 @@ def secret_note(*fields):
     Each field is read alone, and all of them together."""
     texts = [" ".join(str(f or "").split()) for f in fields]
     return any(EXPLICIT_SECRET.search(t) or _NOTE_SECRET.search(t) or _card(t)
-               or re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", " ".join(w for w in t.split() if not _place(w))))
+               or re.search(SECRET_SHAPES[-1][0], PLAIN.sub(" ", " ".join(w for w in t.split() if not _is_place(w))))
                for t in {*texts, " ".join(texts)})
 
 
