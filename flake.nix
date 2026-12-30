@@ -21,15 +21,17 @@
             revision = self.rev or self.dirtyRev or "unavailable";
           };
           nixi-status = pkgs.callPackage ./nix/status.nix { };
+          nixi-visit = pkgs.callPackage ./nix/visit.nix { };
           nixi-whatsapp-bridge = pkgs.callPackage ./nix/whatsapp-bridge.nix { };
         in
         {
-          inherit nixi-companion nixi-status nixi-whatsapp-bridge;
+          inherit nixi-companion nixi-status nixi-visit nixi-whatsapp-bridge;
           default = nixi-companion;
         }
       );
 
       nixosModules.status = import ./nix/status-module.nix self;
+      nixosModules.visit = import ./nix/visit-module.nix self;
 
       # lib.<system>.mkCompanionPlugin { src, pname }: a plugin folder whose manifest is checked at build time (#149)
       lib = forSystems (system: {
@@ -113,6 +115,56 @@
                 extra
               ];
             };
+          # the same for the door for visits (#291)
+          visitHost =
+            extra:
+            nixpkgs.lib.nixosSystem {
+              system = "x86_64-linux";
+              modules = [
+                self.nixosModules.visit
+                {
+                  services.tailscale.enable = true;
+                  services.nixi-visit = {
+                    enable = true;
+                    address = "100.118.96.32";
+                    user = "alice";
+                    callers = [ { name = "p620"; address = "100.69.100.115"; keyFile = "/run/agenix/nixi-visit-key"; } ];
+                  };
+                  users.users.alice.isNormalUser = true;
+                  fileSystems."/" = {
+                    device = "none";
+                    fsType = "tmpfs";
+                  };
+                  boot.loader.grub.enable = false;
+                  system.stateVersion = "25.05";
+                }
+                extra
+              ];
+            };
+          visitGood = visitHost { };
+          visitBad =
+            let
+              force = nixpkgs.lib.mkForce;
+              c = { name = "p620"; address = "100.69.100.115"; keyFile = "/run/agenix/nixi-visit-key"; };
+              callers = l: { services.nixi-visit.callers = force l; };
+            in
+            [
+              [ { services.nixi-visit.address = force null; } "address must be" ]
+              [ { services.nixi-visit.address = force "0.0.0.0"; } "address must be" ]
+              [ { services.nixi-visit.user = force null; } "user must be" ]
+              [ { services.nixi-visit.user = force "root"; } "user must be" ]
+              [ { services.nixi-visit.user = force "nobody-here"; } "user must be" ]
+              [ (callers [ ]) "must not be empty" ]
+              [ (callers [ (c // { address = "192.168.1.65"; }) ]) "callers addresses must be" ]
+              [ (callers [ c (c // { name = "p510"; keyFile = "/run/agenix/other"; }) ]) "of their own" ]
+              [ (callers [ c (c // { name = "p510"; address = "100.64.0.9"; }) ]) "of their own" ]
+              [ { services.tailscale.enable = force false; } "requires services.tailscale.enable" ]
+            ];
+          visitStore = builtins.tryEval (
+            builtins.deepSeq (visitHost {
+              services.nixi-visit.callers = nixpkgs.lib.mkForce [ { name = "p620"; address = "100.69.100.115"; keyFile = "${./flake.nix}"; } ];
+            }).config.systemd.services.nixi-visit.serviceConfig.LoadCredential true
+          );
           failed = c: map (a: a.message) (builtins.filter (a: !a.assertion) c.config.assertions);
           good = host { };
           fw = good.config.networking.firewall;
@@ -157,12 +209,33 @@
             assert badOk;
             pkgs.runCommand "status-module-assertions" { } "touch $out";
 
+          visit-module =
+            assert failed visitGood == [ ];
+            assert visitGood.config.networking.firewall.interfaces.tailscale0.allowedTCPPorts == [ 9189 ];
+            assert !(builtins.elem 9189 visitGood.config.networking.firewall.allowedTCPPorts);
+            assert nixpkgs.lib.all (
+              b:
+              let
+                msgs = failed (visitHost (builtins.elemAt b 0));
+              in
+              builtins.length msgs == 1 && nixpkgs.lib.hasInfix (builtins.elemAt b 1) (builtins.head msgs)
+            ) visitBad;
+            assert !visitStore.success;
+            pkgs.writeText "nixi-visit.service" visitGood.config.systemd.units."nixi-visit.service".text;
+
           # the wrapper's PATH carries what the plugin sandbox needs (#190); reads the recipe, so it doesn't build the package
           wrapper-has-sandbox-tools =
             assert nixpkgs.lib.all (
               p: nixpkgs.lib.hasInfix (builtins.unsafeDiscardStringContext (nixpkgs.lib.makeBinPath [ p ])) self.packages.${system}.nixi-companion.postFixup
             ) [ pkgs.bubblewrap pkgs.passt pkgs.iproute2 pkgs.hypridle ];
             pkgs.runCommand "wrapper-has-sandbox-tools" { } "touch $out";
+        }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
+          visit-door = import ./tests/visit_vm.nix {
+            inherit pkgs;
+            module = self.nixosModules.visit;
+            package = self.packages.${system}.nixi-visit;
+          };
         }
       );
 
