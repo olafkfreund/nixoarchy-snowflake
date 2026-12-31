@@ -170,7 +170,10 @@ None yet.
 
 ## Evidence
 
-None yet.
+- 1: 5b198db
+- 1 red: `run_tests.py test_visit_serve.py` before the code → errors in the new door tests, such as `test_a_listed_command_with_its_policy`
+- 1: `run_tests.py test_visit_serve.py test_visits.py` → 40 and 33 tests pass; the visit tests also run on a door with commands
+- 1: `nix build .#checks.x86_64-linux.visit-module` → builds
 
 ## Review triage
 
