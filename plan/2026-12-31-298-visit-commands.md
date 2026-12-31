@@ -189,6 +189,13 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - 6: `run_tests.py test_visit_two_commands.py test_visit_two.py test_showcase.py` → all pass, with a click after 30 seconds and a restart
 - 6: `nix build .#checks.x86_64-linux.visit-door` → passes: a listed command arrives with its policy, an unlisted one and both wrong keys get 403
 - Mutations: without the click check, either save before the start, the list check, the second key, or the page's own click check, a test fails each time (6 of 6)
+- O2: `run_tests.py test_visit_serve.py test_visit_commands.py` → 40 and 31 tests pass
+- O3: `run_tests.py test_visit_commands.py test_visit_command_ask.py test_visit_command_fit.py` → 31, 20 and 1 tests pass; `nix build .#checks.x86_64-linux.visit-module` → builds
+- O4: `run_tests.py test_visits.py test_visit_voice.py test_visit_fit.py` → pass, files unchanged
+- O5: `run_tests.py test_visit_commands.py test_visit_command_fit.py` → pass
+- O6: `nix build .#checks.x86_64-linux.visit-door` → passes
+- Full suite: 167 of 169 files passed at 87f35e9; `test_visit_command_ask.py` (its timing, fixed in 03a506b) passed 4 of 4 after that and `test_camera_fit.py` 2 of 2
+- Also: 17 of 17 slow character tests, 37 of 37 plugin sandbox tests and `nix flake check` pass
 
 ## Review triage
 
