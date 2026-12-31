@@ -7499,7 +7499,8 @@ def piper_run(model, text, out, length_scale):
 
 # ---- piper, loaded once and kept in memory. Running the piper CLI for every sentence reloads the voice model each
 # time (~1 s); the next sentence then isn't ready when the last one ends and his speech stutters.
-_PIPER = {}
+_PIPER = {}                                               # path → (its files as loaded, the voice), last used last
+_piper_warned = []
 _TTS_LOCK = threading.Lock()
 
 
@@ -7507,9 +7508,12 @@ def piper_inproc(model, text, length_scale):
     """Synthesize with the piper Python package (1.2 or 1.3 API). → wav bytes, or None if it isn't usable."""
     try:
         import piper as _pp
-        v = _PIPER.get(model)
-        if v is None:
-            v = _PIPER[model] = _pp.PiperVoice.load(model)
+        made = [(st.st_ino, st.st_mtime_ns, st.st_size) for st in map(os.stat, (model, model + ".json"))]
+        kept = _PIPER.pop(model, None)
+        v = kept[1] if kept and kept[0] == made else _pp.PiperVoice.load(model)       # (another file there now: not the old voice)
+        while len(_PIPER) > 1:                                    # yours and a guest's: each takes 110 to 160 MB
+            _PIPER.pop(next(iter(_PIPER)), None)
+        _PIPER[model] = (made, v)
         buf = io.BytesIO()
         with wave.open(buf, "wb") as wf:
             if hasattr(v, "synthesize_wav"):                      # piper-tts 1.3+
@@ -7524,8 +7528,8 @@ def piper_inproc(model, text, length_scale):
                 v.synthesize(text, wf, **({"length_scale": length_scale} if abs(length_scale - 1) > 0.01 else {}))
         return buf.getvalue()
     except Exception as e:  # noqa: BLE001
-        if not _PIPER.get("_warned"):
-            _PIPER["_warned"] = True
+        if not _piper_warned:
+            _piper_warned.append(True)
             print(f"[nixi] piper in-process unavailable ({e}); using the piper command instead", file=sys.stderr)
         return None
 

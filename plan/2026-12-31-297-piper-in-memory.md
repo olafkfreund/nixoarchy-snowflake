@@ -72,7 +72,10 @@ Revert the commit and deploy again; the command path is unchanged.
 
 ## Deviations
 
-None yet.
+- The design said `app/server.py` does not change. It does, after the diff review: the in-memory path had never run in the package, and
+  it kept every voice ever used (110 to 160 MB each) and went on using a voice whose file was replaced. `piper_inproc` now keeps two
+  voices, yours and a guest's, and loads again when the voice's files change. `tests/test_tts_engine.py` checks both.
+- The build check also turns a word into sounds, which fails when Piper's language data is missing.
 
 ## Evidence
 

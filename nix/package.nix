@@ -102,7 +102,12 @@ stdenvNoCC.mkDerivation {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
-    ${py}/bin/python -c 'import piper; piper.PiperVoice.synthesize_wav, piper.SynthesisConfig'
+    ${py}/bin/python - <<'EOF'
+    import piper
+    from piper.phonemize_espeak import EspeakPhonemizer
+    piper.PiperVoice.synthesize_wav, piper.SynthesisConfig
+    assert EspeakPhonemizer().phonemize("en-us", "Hello.")
+    EOF
     runHook postInstallCheck
   '';
 

@@ -1,6 +1,10 @@
 """#176 step 2: an explicit engine never swaps; auto keeps its swaps; the cloud voice needs on + key + voice."""
 import inspect
+import sys
+import tempfile
+import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from test_speakable import _ServerEnv
@@ -48,6 +52,34 @@ class EngineChoiceTest(_ServerEnv):
                 self.assertEqual(pi.call_args[0][0], "/x.onnx")
         with self.assertRaises(s.NoVoice):                       # piper_bin but no voice at all → engine is None
             s.synth("hi")
+
+    def test_piper_voices_stay_loaded_but_only_two(self):
+        s, loads = self.server, []
+
+        class Voice:
+            def __init__(self, path):
+                loads.append(Path(path).stem)
+
+            def synthesize_wav(self, text, wf, syn_config=None):
+                wf.setparams((1, 2, 22050, 0, "NONE", ""))
+                wf.writeframes(b"\0\0" * 10)
+        fake = types.SimpleNamespace(PiperVoice=types.SimpleNamespace(load=Voice), SynthesisConfig=dict)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, piper=fake), mock.patch.dict(s._PIPER, clear=True):
+            for n in "abc":
+                Path(d, n + ".onnx").write_bytes(b"x")
+                Path(d, n + ".onnx.json").write_bytes(b"{}")
+
+            def say(names):
+                loads.clear()
+                for n in names:
+                    self.assertTrue(s.piper_inproc(str(Path(d, n + ".onnx")), "hi", 1.0))
+                return "".join(loads)
+            self.assertEqual(say("aabab"), "ab")                  # you and a guest: each loaded once
+            self.assertEqual(say("ca"), "ca")                     # a third: the one unused longest (a) had to go
+            self.assertEqual(say("ac"), "")
+            for changed in ("c.onnx", "c.onnx.json"):             # replaced on disk: not the old voice again
+                Path(d, changed).write_bytes(b"another")
+                self.assertEqual(say("cc"), "c")
 
     def test_elevenlabs_needs_on_key_and_voice(self):
         s = self.server
