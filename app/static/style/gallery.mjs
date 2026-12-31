@@ -13,6 +13,7 @@ const ROOM = { dark: "#2b2a28", light: "#dcd2ae" };          // behind him, wher
 const SKULL = { character: "skull", body: "#8a1f2b", pupL: "#ff8a4c", pupR: "#ff8a4c", whiteL: "#ffe9d6", whiteR: "#ffe9d6", skin: "none" };
 const METERS = [{ label: "CPU", pct: 4, text: "8 of 32 threads busy", tone: "ok" }, { label: "Memory", pct: 41, text: "19 of 47 GB", tone: "ok" }, { label: "Disk", pct: 93, text: "120 GB free", tone: "bad" }];
 const LONG = "Sicherungskopie der Benutzerverzeichnisse und der Datenbank, bevor das neue System am Donnerstagabend eingeschaltet wird";
+const MAIL = [{ from: "Ada Lovelace", account: "ada@example.com", age: "5 min", subject: "Notes for Thursday", hear: "h1", reply: "r1" }, { from: "Grace Hopper", account: "ada@example.com", age: "2 h", subject: "Compiler review", hear: "h2", reply: "r2" }];
 const HOST = { name: "p620", state: "up", badges: [{ k: "gen", v: "412" }], meters: METERS, lists: [{ title: "Failed", items: ["backup.service"], tone: "bad" }] };
 const wa = o => ({ from_me: false, sender_name: "Clara Example", at: "14:18", text: "", kind: "text", caption: "", file_name: "", size: 0, edited: false, deleted: false, ...o });
 const stage = o => `onEvent(${JSON.stringify({ t: "stage", v: 1, trust: "mechanic", ...o })})`;
@@ -22,12 +23,16 @@ const tab = name => ({ open: `setEl.classList.add('on'); document.querySelector(
 const visit = e => `window.fetch=(f=>async(u,o)=>/api\\/(quick|say|tts|visit)/.test(u)?new Response(/quick/.test(u)?JSON.stringify({handled:true,visit:{id:JSON.parse(o.body).request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}):'{}',{status:/tts/.test(u)?204:200}):f(u,o))(window.styleFetch=window.fetch.bind(window)); muted=true; send('ask razer what the load is'); for(let i=0;i<100&&!visit;i++) await new Promise(r=>setTimeout(r,20)); onEvent({t:'visit',id:visit.id,machine:'razer',name:'Razer',q:'load',...${JSON.stringify(e)}}); clearInterval(visit.watch)`;   // it would close by itself, on a busy computer before the picture
 const unvisit = "visitEnd(); window.fetch=window.styleFetch; muted=false; himSet(''); setYou('')";
 
+const DAYLONG = { kind: "day", wd: "Donnerstag", md: "31. Dezember", at: "09:55", cal: "ok", next: { when: "10:40", title: LONG, in: "in 45 min", open: "n1", join: "j1" },
+  rows: [["today", "Today", "stale@09:30"], ["tasks", "Tasks", "ok"], ["github", "GitHub", "ok"]].map(([key, label, st]) => ({ key, label, st, n: 12, items: [1, 2, 3, 4, 5].map(i => ({ when: "overdue", title: LONG, bad: i < 2, open: "o" + key + i })) })) };
+const meeting = note => ({ open: `info.meetingai_on=info.ambient_calendar=true; window.fetch=(f=>async(u,o)=>u.includes('meeting/note')?new Response(JSON.stringify(${JSON.stringify(note)})):f(u,o))(window.styleFetch=window.fetch.bind(window)); ` + stage({ kind: "meeting_note", title: "Project review", ref: {} }), close: "stageClose(); window.fetch=window.styleFetch", box: "#stg" });
+
 // The key is the surface's name in surfaces.md, with _ for a colon; key__variant is one more picture of it.
 // The page hides some parts again at once while their feature is off: hold() keeps one on the screen, drop() lets go
 const hold = q => `{ const e=document.querySelector('${q}'); e.removeAttribute('hidden'); Object.defineProperty(e,'hidden',{get:()=>false,set(){},configurable:true}); }`;
 const drop = q => `{ const e=document.querySelector('${q}'); delete e.hidden; e.hidden=true; }`;
 // name -> how to open it (page JS), how to close it, and the element that is the surface. w, h: the window it is drawn in.
-// new: true while origin/main doesn't have it yet, so it has no picture from before
+// after: what to press once it has loaded. new: true while origin/main doesn't have it yet, so it has no picture from before
 export const SURFACES = {
   // these two first: they stay away for some seconds after an answer or an event
   code: { open: "info.bridge=false; info.code_panel=true; busy=true; CP.result({id:'c1',text:'all checks passed',is_error:false}); CP.tool({t:'tool',id:'c1',name:'Bash',input:{command:'nix flake check',description:'Check the flake'}}); await new Promise(r=>setTimeout(r,900))", close: "busy=false; CP.done(); await new Promise(r=>setTimeout(r,900))", box: "#code", w: 800 },
@@ -45,11 +50,17 @@ export const SURFACES = {
   video: card({ kind: "video", query: "cats", search: "s1", items: [1, 2, 3].map(i => ({ title: "A quiet morning with cats, part " + i, channel: "Channel", duration: "3:0" + i, play: "p" + i })) }),
   weather: card({ kind: "weather", source: "open-meteo", sky: "rain", heavy: true, temp: 4, feel: 1, wind: 14, dir: "SW", at: "14:32", day: true }),
   calendar: card({ kind: "calendar", open: "o1", at: "09:55", events: [{ when: "10:40", title: "Project review", join: "j1" }, { when: "Wed 11:00", title: "Stand-up", join: "j2" }, { when: "Wed 12:00", title: "Lunch with Clara" }] }),
+  calendar__long: card({ kind: "calendar", open: "o1", at: "09:55", has_prev: true, events: [1, 2, 3, 4].map(i => ({ when: "Donnerstag 1" + i + ":00", title: LONG, join: "j" + i })) }),
   status: card({ kind: "status", term: "t0", sys_on: true, failed: ["backup.service"], failed_n: 1, sessions: [{ title: "Fix the login page", status: "working", open: "s0" }, { title: "Write the release notes", status: "waiting", open: "s1" }] }),
+  status__long: card({ kind: "status", term: "t0", sys_on: true, failed: [1, 2, 3, 4, 5].map(i => `benutzerverzeichnis-synchronisierung-${i}.service`), failed_n: 9, sessions: [1, 2, 3, 4].map(i => ({ title: LONG, status: "waiting for an answer", open: "s" + i })) }),
+  day__long: card(DAYLONG),
+  day__list: { open: stage(DAYLONG) + "; document.querySelectorAll('#stg .rw')[1].click()", box: "#stg" },
   day: card({ kind: "day", wd: "Wednesday", md: "28 Sep", at: "09:55", cal: "ok", next: { when: "10:40", title: "Project review", in: "in 45 min", open: "n1", join: "j1" },
     rows: [["today", "Today", 2, "14:00", false], ["tasks", "Tasks", 3, "overdue", true], ["github", "GitHub", 1, "nixi#12", false]].map(([key, label, n, when, bad]) => ({ key, label, n, st: "ok", items: Array.from({ length: n }, (_, i) => ({ when, title: "Something to do " + (i + 1), bad: bad && i < 1, open: "o" + key + i })) })) }),
   headlines: card({ kind: "headlines", title: "News", source: "3 feeds \u00b7 1 couldn't be reached", copy: "c1", items: [{ title: "Kernel 6.19 released", source: "Hacker News", at: null, open: "h1" }, { title: "Storm crosses the north", source: "BBC News", at: null, open: "h2" }, { title: "Local council budget", source: "The Guardian", at: null }] }),
-  mail: card({ kind: "mail", has_prev: false, rows: [{ from: "Ada Lovelace", subject: "Notes for Thursday", at: "09:20", open: "m1" }, { from: "Grace Hopper", subject: "Compiler review", at: "08:02", open: "m2" }] }),
+  mail: card({ kind: "mail", has_prev: false, rows: MAIL }),
+  mail__long: card({ kind: "mail", rows: [1, 2, 3, 4].map(i => ({ from: "Verwaltung der Benutzerverzeichnisse <verwaltung@example.com>", account: "benutzerverzeichnis@example.com", age: "2 h", subject: LONG, hear: "h" + i, reply: "r" + i })) }),
+  mail__reply: { open: stage({ kind: "mail", rows: MAIL }) + `; document.querySelectorAll('#stg .it')[1].querySelectorAll('button')[1].click(); { const c=mailCard, d=c.el; c.ta.value='Yes, noon works.'; mailReview(c,d.querySelector('.mrev'),d.querySelector('.mmsg'),{draft:'d1',account:'ada@example.com',to:['reply@example.com'],cc:[],subject:'Re: Compiler review',body:'Yes, noon works.',from:'grace@example.com',reply_to_differs:true}); d.scrollIntoView(); document.activeElement.blur(); }`, box: "#stg" },
   phone_call_pick: card({ kind: "phone_call_pick", title: "Which number?", button: "Call", rows: [{ token: "pk1", name: "Ada Lovelace", label: "mobile", masked: "\u20261234" }, { token: "pk2", name: "Grace Hopper", label: "work", masked: "\u20265678" }] }),
   phone_call_confirm: card({ kind: "phone_call_confirm", title: "Call", token: "cf1", name: "Ada Lovelace", label: "mobile", number: "+4700001234", button: "Call" }),
   wa_chats: card({ kind: "wa_chats", card: "wc1", title: "WhatsApp chats", rows: [{ name: "Clara Example", is_group: false, last_at: "14:20", unread: 2, last_preview: "See you soon", open: "w1" }, { name: "Bram Sample", is_group: false, last_at: "12:05", unread: 0, last_preview: "Thanks!", open: "w2" }] }),
@@ -80,7 +91,9 @@ export const SURFACES = {
   cap: { open: "capShow(); setYou('is p620 ok?'); himSet('No failed services. On for 7 days.')", close: "himSet(''); setYou('')", box: "#cap" },
   chip: { open: "tick('14:05 P620 asked if all is well here.')", close: "clearTimeout(chipT); chip.className=''", box: "#chip" },
   stg: { ...card({ kind: "facts", title: "Tides", token: "f1", has_prev: true, points: ["Two highs a day"], source: "NOAA" }) },
-  meeting_note: { open: `info.meetingai_on=info.ambient_calendar=true; window.fetch=(f=>async(u,o)=>u.includes('meeting/note')?new Response(JSON.stringify({state:'ready',id:'m1',title:'Project review',text:'We agreed on the date. Ada writes the summary.',choices:[],items:[{id:1,text:'Send the summary',source_line:2}]})):f(u,o))(window.styleFetch=window.fetch.bind(window)); ` + stage({ kind: "meeting_note", title: "Project review", ref: {} }), close: "stageClose(); window.fetch=window.styleFetch", box: "#stg" },
+  meeting_note: meeting({ state: "ready", id: "m1", title: "Project review", text: "We agreed on the date. Ada writes the summary.", choices: [], items: [{ id: 1, text: "Send the summary", source_line: 2 }] }),
+  meeting_note__long: meeting({ state: "ready", id: "m1", title: LONG, text: (LONG + ". ").repeat(6), choices: [], sessions: [], items: [1, 2].map(i => ({ id: i, text: LONG, source_line: i })) }),
+  meeting_note__draft: { ...meeting({ state: "ready", id: "m1", title: "Project review", text: "We agreed on the date.", choices: [], sessions: ["review"], items: [{ id: 1, text: "Send the summary", source_line: 2 }] }), after: "[...document.querySelectorAll('#stg .sb')].find(b=>b.textContent==='Prepare draft').click()" },
   phone_pick: card({ kind: "phone_pick", title: "Which phone?", do: "ring", ring_label: "Ring", send_label: "Send", devices: [{ id: "d1", name: "Pixel" }, { id: "d2", name: "Tablet" }] }),
   phone_sms: card({ kind: "phone_sms", title: "New texts", reply_label: "Reply", rows: [{ name: "Ada Lovelace", last: "See you at ten", reply: "r1" }] }),
   phone_threads: card({ kind: "phone_threads", title: "Texts", reply_label: "Reply", open_label: "Open", rows: [{ name: "Ada Lovelace", last: "See you at ten", reply: "r1", open: "o1" }, { name: "Grace Hopper", last: "Thanks!", reply: "r2", open: "o2" }] }),
@@ -135,7 +148,7 @@ export async function connect(port, url, mode, still = true) {
     document.documentElement.style.background='${ROOM[mode]}'; const s=document.createElement('style'); s.textContent=${JSON.stringify(css)}; document.head.append(s); return 1`);
   // opens a surface and says where it is; `false`: this page has no such surface
   const open = async name => { const s = SURFACES[name]; await view(s.w || 340, s.h || 460); await ev("window.nixiLayout(0,0); stageClose(); return 1"); await sleep(260);
-    await ev(s.open + "; return 1"); await sleep(120);
+    await ev(s.open + "; return 1"); await sleep(120); if (s.after) await ev(s.after + "; return 1");
     if (/stgT?|handset/.test(s.box)) { const w = (await ev(`return ${s.want || "stageWant[0]"}`)) || 420; await view(340 + w); await ev("window.nixiLayout(0,0); return 1"); }
     await sleep(650);
     await ev(`document.querySelectorAll('.styled').forEach(e=>e.classList.remove('styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.classList.add('styled'); return 1`); await sleep(s.wait || 300);

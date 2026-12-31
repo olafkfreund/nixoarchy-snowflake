@@ -180,26 +180,23 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   check(await ev("return document.getElementById('stg').textContent.includes('couldn\\u2019t be read')"), "desk: calendar unread says so");
   check(await ev("const t=stageText({kind:'status',sessions:[],sys_on:true,failed:['a.service'],failed_n:3}), u=stageText({kind:'status',sessions:[],sys_on:false,failed:[]}); return t.includes('Failed services: a.service +2 more') && u.includes('Services not checked')"), "desk: status text has services");
   await show({ ...FIX.calendar, events: [{ when: "10:40", title: "<b>Stand-up</b>", join: "j1" }, { when: "Wed 11:00", title: "A" }, { when: "Wed 12:00", title: "B", join: "j3" }] }, w => 0);
-  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('b').length, f.querySelector('.pg .lb').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.tk').length, getComputedStyle(f.querySelector('.pg')).animationName]`);
-  check(c[0] && c[1] === 0 && c[2] === "<b>Stand-up</b>" && c[3] === "Join,Join,Open calendar" && c[4] === 2 && c[5] === "stgFlip", "desk: calendar", JSON.stringify(c));
+  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('b').length, f.querySelector('.pg .lb').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.tk').length]`);
+  check(c[0] && c[1] === 0 && c[2] === "<b>Stand-up</b>" && c[3] === "Join,Join,Open calendar" && c[4] === 2, "desk: calendar", JSON.stringify(c));
   await show(FIX["calendar (off)"], w => 0);
   check(await ev("return document.getElementById('stg').textContent.includes('Calendar is off') && [...document.querySelectorAll('#stg .sb')].map(b=>b.textContent).join()==='Open calendar'"), "desk: calendar off says so");
   await show(FIX.status, w => 0);
-  const t = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('.it').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelector('.src.bad').textContent]`);
+  const t = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('.it').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelector('.src.bad').textContent]`);
   check(t[0] && t[1] === 5 && t[2] === "Open session,Open terminal" && /\+2 more$/.test(t[3]), "desk: status", JSON.stringify(t));
   await show(FIX["status (empty)"], w => 0);
   check(await ev("const x=document.getElementById('stg').textContent; return x.includes('No herdr sessions running') && x.includes('Services not checked')"), "desk: empty status");
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(FIX.calendar, w => 0);
-  check(await ev("return getComputedStyle(document.querySelector('#stg .pg')).animationName") === "none", "desk: flip still under reduced motion");
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // the day desk: a date tab that flips once, a Next card with Join, three rows that open a detail view in the same frame
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   const D = FIX["day (full)"];
   await show({ ...D, wd: "<b>Wed</b>", next: { ...D.next, title: "<b>Stand-up</b>" }, rows: D.rows.map((r, i) => i ? r : { ...r, items: r.items.map(x => ({ ...x, title: "<i>t</i>" })) }) }, w => 0);
-  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('b,i').length, f.querySelector('.pgd').textContent, f.querySelector('.nxl').textContent, [...f.querySelectorAll('.nxa .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.rw').length, [...f.querySelectorAll('.rwc')].map(x=>x.textContent).join(), getComputedStyle(f.querySelector('.pg')).animationName, document.getElementById('stgT').textContent, document.getElementById('wtc').classList.contains('on'), f.querySelectorAll('.rw')[0].querySelectorAll('.rwl').length]`);
-  check(d[0] && d[1] === 0 && d[2] === "<b>Wed</b>" && d[3] === "<b>Stand-up</b>" && d[4] === "Join,Open" && d[5] === 3 && d[6] === "12,9,11" && d[7] === "stgFlip" && d[8] === "Your day" && d[9] && d[10] === 2, "day desk: layout and markup as text", JSON.stringify(d));
+  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('b,i').length, f.querySelector('.pgd').textContent, f.querySelector('.nxl').textContent, [...f.querySelectorAll('.nxa .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.rw').length, [...f.querySelectorAll('.rwc')].map(x=>x.textContent).join(), 0, document.getElementById('stgT').textContent, document.getElementById('wtc').classList.contains('on'), f.querySelectorAll('.rw')[0].querySelectorAll('.rwl').length]`);
+  check(d[0] && d[1] === 0 && d[2] === "<b>Wed</b>" && d[3] === "<b>Stand-up</b>" && d[4] === "Join,Open" && d[5] === 3 && d[6] === "12,9,11" && d[8] === "Your day" && d[9] && d[10] === 2, "day desk: layout and markup as text", JSON.stringify(d));
   await show({ ...D, rows: D.rows.map(r => ({ ...r, items: r.items.slice(0, 2).map(x => ({ ...x, title: "Short title" })) })), next: { ...D.next, title: "Stand-up" } }, w => 0);
   const nf = await ev("const b=document.querySelector('#stg .bd'); return [b.scrollHeight, b.clientHeight]");
   check(nf[0] <= nf[1], "day desk: a normal day shows all three rows without scrolling", JSON.stringify(nf));
@@ -208,7 +205,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   const v = await ev(`const f=document.getElementById('stg'), r=f.getBoundingClientRect(); return [f.querySelectorAll('.tk').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelectorAll('.tt.od').length, f.textContent.includes('+ 1 more'), r.height, f.querySelectorAll('.pg').length, f.querySelector('.bd').scrollHeight>=f.querySelector('.bd').clientHeight]`);
   check(v[0] === 8 && v[1] === "Open,\u2190 Day" && v[2] === 2 && v[3] && v[4] <= 440 && v[5] === 0, "day desk: detail view", JSON.stringify(v));
   await ev("[...document.querySelectorAll('#stg .sb')].find(b=>b.textContent.includes('Day')).click(); return 1"); await sleep(80);
-  check(await ev("const f=document.getElementById('stg'); return f.querySelectorAll('.rw').length===3 && getComputedStyle(f.querySelector('.pg')).animationName==='none'"), "day desk: back to the day, no second flip");
+  check(await ev("const f=document.getElementById('stg'); return f.querySelectorAll('.rw').length===3"), "day desk: back to the day");
   await show(FIX["day (stale and off)"], w => 0);
   const o = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.rwm')].map(x=>x.textContent).join('|'), [...f.querySelectorAll('.nxa .sb')].length, f.querySelectorAll('.rwc')[2].textContent]`);
   check(o[0] === "couldn\u2019t refresh \u00b7 09:30|couldn\u2019t refresh \u00b7 09:55|not set up" && o[1] === 0 && o[2] === "", "day desk: stale and off rows say so", JSON.stringify(o));
@@ -217,9 +214,6 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   check(await ev("return ['phone_call_gateway','phone_call_pick','phone_call_confirm'].every(k=>stageText({kind:k,title:'Call',rows:[{name:'Anna Test',masked:'…1234'}],name:'Anna Test',number:'+4700000000'})==='')"), "phone call cards: never in the text fallback");
   check(await ev("const t=stageText(" + JSON.stringify(FIX["day (stale and off)"]) + "); return t.includes('GitHub: not set up') && t.includes('Next: 10:40 Stand-up') && t.includes('Release day')"), "day desk: text fallback");
   check(await ev("const t=stageText({kind:'day',wd:'Wed',md:'4 Nov',next:{when:'now',title:'Stand-up',in:'now'},rows:[]}); return t.includes('Next: now Stand-up') && !t.includes('now)')"), "day desk: an event under way says now once");
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(D, w => 0);
-  check(await ev("return getComputedStyle(document.querySelector('#stg .pg')).animationName") === "none", "day desk: flip still under reduced motion");
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // trust notes and Run

@@ -348,29 +348,21 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 #stg.wa .wa-drop{border:1px dashed #8696a066;border-radius:10px;color:#8696a0;padding:10px;text-align:center;margin:6px 0}
 #stg.wa .wa-drop.over{border-color:var(--wag);color:var(--wag)}
 #stg.wa .pt1,#stg.wa .vm{color:#d1d7db}
-#stg .pg{margin:4px 0 8px;padding:8px 12px 10px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline);border-top:8px solid #b3261e;box-shadow:0 2px 0 var(--sline);transform-origin:50% 0}
-#stg .pgd{font:600 13px/1.2 "Inter",system-ui,sans-serif;color:#b3261e;text-transform:uppercase;letter-spacing:.06em}
-#stg .pg .lb{font-size:22px;overflow-wrap:anywhere;margin:2px 0 6px}
-#stg.desk.go .pg{animation:stgFlip .5s ease-out both}
-@keyframes stgFlip{from{transform:perspective(500px) rotateX(-75deg);opacity:.2}to{transform:none;opacity:1}}
-#stg .tk{display:flex;gap:8px;align-items:center;padding:6px 8px;margin:4px 0;border-radius:6px;border:1px dashed var(--sline)}
-#stg .tw{flex:none;font:600 12px var(--mono);color:var(--sdim);min-width:62px}
-#stg .tt{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
-#stg .src.bad{color:#b3261e}
-#stg.desk .pg.seen{animation:none}
-#stg .pg.dt{margin:0 0 6px;padding:3px 12px 4px;border-top-width:6px}
-#stg .rw{padding:2px 10px 3px;margin:3px 0}#stg.desk .bd{padding-bottom:0}#stg .nxl{margin:2px 0 0}#stg .nx{padding:5px 12px 6px}
-#stg .dt{display:flex;gap:8px;align-items:baseline}#stg .dt .pgd{flex:none}#stg .dt .lb{margin:0}
-#stg .nx{margin:0 0 6px;padding:7px 12px 8px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline);box-shadow:0 2px 0 var(--sline)}
-#stg .nxh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-#stg .nxt{font:700 20px/1.1 var(--mono)}#stg .nxi{font-size:13px;color:var(--sdim)}
-#stg .nxl{font-size:15px;overflow-wrap:anywhere;margin:3px 0 5px}
-#stg .nxa{display:flex;gap:6px;margin-left:auto;align-self:center}#stg .nxa .sb{padding:2px 9px}
-#stg .rw{display:block;width:100%;text-align:left;margin:4px 0;padding:5px 10px 6px;border-radius:8px;background:transparent;border:1px solid var(--sline);color:var(--sfg);cursor:pointer;font:13px/1.35 "Inter",system-ui,sans-serif}
-#stg .rw:hover{background:var(--sline)}
-#stg .rwh{display:flex;gap:8px;align-items:baseline;font-weight:600;font-size:14px}#stg .rwh .rwc{margin-left:auto;font:600 12px var(--mono);color:var(--sdim)}
-#stg .rwl{color:var(--sdim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#stg .od{color:#b3261e}#stg .rwm{font-size:12px;color:var(--sdim)}#stg .rwm.od{color:#b3261e}
+/* calendar, sessions, day, mail and meeting note */
+#stg.nw .lb{overflow-wrap:anywhere}#stg.nw :is(.vm,.src,.pgd,.nxi,.mall,.mmsg){color:var(--nw-dim);font-size:var(--fs);overflow-wrap:anywhere}
+#stg .tw{flex:none;min-width:66px;font:600 var(--fs)/1.45 var(--mono);color:var(--nw-acc)}#stg .tt{flex:1;min-width:0}
+#stg .od,#stg.nw .src.bad{color:var(--bad)}
+#stg .dt{display:flex;flex-wrap:wrap;gap:0 6px;padding-bottom:4px;color:var(--nw-dim);font-size:var(--fs)}
+#stg .nxh{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}#stg .nxt{font:700 var(--fs)/1.45 var(--mono);color:var(--nw-acc)}#stg .nx{padding-bottom:8px}
+#stg .nxl{overflow-wrap:anywhere}#stg .nxa{display:flex;gap:6px;margin-left:auto}#stg .nxa .sb{padding:4px 10px}
+#stg .rw{display:block;width:100%;padding:6px 0;border:0;border-top:1px solid var(--nw-line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}#stg .rw:hover{background:var(--nw-btn)}
+#stg .rwh{display:flex;gap:8px;font-weight:600}#stg .rwc{margin-left:auto;color:var(--nw-dim)}
+#stg .rwl,#stg .rwm{font-size:var(--fs)}#stg .rwl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#stg .rwl:not(.od){color:var(--nw-dim)}
+#stg .mst{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs)}#stg .mst:empty{display:none}#stg .mrev{margin-top:8px}
+#stg.nw .mcard{padding:8px 0}#stg.nw .mcard :is(textarea,input:not([type=checkbox]),select){display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:7px 10px;border:1px solid var(--nw-line);border-radius:var(--rad);background:var(--nw-well);color:var(--nw-ink);font:var(--fs)/1.45 var(--sans)}
+#stg.nw [hidden]{display:none!important}#stg.nw .mcard textarea{min-height:70px;resize:vertical}#stg.nw .mcard ::placeholder{color:var(--nw-dim);opacity:1}
+#stg.nw .mcard pre:not(.nw-code){margin:6px 0 10px;font:inherit}#stg.nw .mcard>.sb{margin:4px 6px 8px 0;max-width:100%;overflow-wrap:anywhere}
+#stg .mbody{max-height:120px;overflow:auto;margin:6px 0}#stg .mwarn{margin:4px 0;font-weight:600;color:var(--warn);overflow-wrap:anywhere}#stg.nw .mln{overflow-wrap:anywhere}
 #stg .sk{display:block;width:100%;height:auto}
 #stg .sk text{font:italic 14px MapInk,Georgia,serif;fill:var(--sfg)}
 #stg .sk .trail{fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round;stroke-dasharray:.025 .02}
@@ -466,7 +458,6 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 @keyframes stgUnfold{from{transform:perspective(600px) rotateX(70deg);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){#stg.press,#stg.press *{animation:none!important;transition:none!important}}
 #stg.bare{min-height:0}
-#stg .vm{font-size:12px;color:var(--sdim)}
 body.appr #stg{opacity:.35;pointer-events:none}
 #stg:where(:not(.nw)) header{display:flex;align-items:center;gap:8px;padding:8px 10px 2px}
 #stg:where(:not(.nw)) h2{flex:1;margin:0;font:600 25px/1.1 Chalk,"Segoe Print",cursive;letter-spacing:.01em;position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -488,21 +479,19 @@ body.appr #stg{opacity:.35;pointer-events:none}
 #stg:where(:not(.nw)) .st.bad{color:#ff8a7a}
 #stg:where(:not(.nw)) .st.ok{color:#7fe3a0}
 #stg .ab{flex:none;display:flex;flex-direction:column;gap:4px}
-#stg:where(:not(.nw)) .src{margin:4px 0 2px;font-size:12px;color:var(--sdim)}
 #stg:where(:not(.nw)) footer{padding:6px 12px 10px;border-top:1px solid var(--sline)}
 #stg:where(:not(.nw)) .fn{font-size:12px;color:var(--sdim);margin-bottom:6px;min-height:15px}
 #stg .acts{display:flex;gap:6px;flex-wrap:wrap}
 #stg:where(:not(.nw)) .sb{border:1.5px solid var(--acc);background:transparent;color:var(--sfg);border-radius:8px;padding:4px 11px;font:600 13px/1.3 "Inter",system-ui,sans-serif;cursor:pointer}
 #stg:where(:not(.nw)) .sb:hover:not(:disabled){background:var(--acc);color:#fff}
 #stg:where(:not(.nw)) .sb:disabled{opacity:.4;cursor:not-allowed}
-#stg .vm{font-size:12px;color:var(--sdim);overflow-wrap:anywhere}#stg .mst{font-size:13px;margin-top:3px;overflow-wrap:anywhere;white-space:pre-wrap}
-#stg .mcard{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline)}
+#stg:where(:not(.nw)) .vm{font-size:12px;color:var(--sdim);overflow-wrap:anywhere}
+#stg:where(:not(.nw)) .mcard{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline)}
 #stg .mcard pre{white-space:pre-wrap;overflow-wrap:anywhere}
-#stg .mcard textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;resize:vertical;font:13px/1.4 "Inter",system-ui,sans-serif;color:var(--sfg);background:#fff;border:1px solid var(--sline);border-radius:6px;padding:5px 7px}
-#stg .mall{display:block;font-size:12px;margin:5px 0;color:var(--sdim)}#stg .mact{display:flex;gap:8px;margin-top:6px}
-#stg .mln{font-size:12px;overflow-wrap:anywhere}#stg .mwarn{font-size:12px;font-weight:600;color:#b3261e;margin:3px 0;overflow-wrap:anywhere}
-#stg .mbody{margin:5px 0;padding:5px 7px;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 var(--mono);background:#fff;border:1px solid var(--sline);border-radius:6px}
-#stg .mmsg{font-size:12px;margin-top:5px;overflow-wrap:anywhere}
+#stg:where(:not(.nw)) .mcard textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;resize:vertical;font:13px/1.4 "Inter",system-ui,sans-serif;color:var(--sfg);background:#fff;border:1px solid var(--sline);border-radius:6px;padding:5px 7px}
+#stg .mall{display:block;margin:5px 0}#stg .mact{display:flex;gap:8px;margin-top:6px}
+#stg:where(:not(.nw)) .mln{font-size:12px;overflow-wrap:anywhere}
+#stg:where(:not(.nw)) .mmsg{font-size:12px;margin-top:5px;overflow-wrap:anywhere}
 #stg .wa-qr{display:block;width:168px;height:168px;margin:6px auto;padding:6px;border-radius:8px;background:#fff;border:1px solid var(--sline);object-fit:contain}
 #stg .wa-drop{margin:6px 0;padding:8px 10px;border:1.5px dashed var(--sline);border-radius:8px;text-align:center;font-size:12px;color:var(--sdim)}
 #stg .wa-drop.over{border-color:var(--acc);background:var(--accA)}
@@ -583,7 +572,7 @@ body.calm #handset,body.calm #callPill,body.bar #handset{display:none}
 #wtc.l{left:100px;--ox:calc(-53px * (var(--nk) - 1))}
 #wtc.on{opacity:1}
 body.bar #stg,body.hover #stg,body.calm #stg,body.bar #stgTab,body.hover #stgTab,body.calm #stgTab,body.bar #hat,body.hover #hat,body.calm #hat,body.bar #pop,body.hover #pop,body.calm #pop,body.bar #wtc,body.hover #wtc,body.calm #wtc{display:none}
-@media (prefers-reduced-motion:reduce){#stg,#stg.l,#stg.on,#stgTab,#stgTab.l,#stgTab.on{transform:none;transition:opacity .18s}#stg.go .ul path,#stg.go .sk .tm,#stg.cinema.go::before,#stg.cinema.go::after,#stg.desk.go .pg{animation:none}}
+@media (prefers-reduced-motion:reduce){#stg,#stg.l,#stg.on,#stgTab,#stgTab.l,#stgTab.on{transform:none;transition:opacity .18s}#stg.go .ul path,#stg.go .sk .tm,#stg.cinema.go::before,#stg.cinema.go::after{animation:none}}
 #cap.ntf #plate{pointer-events:auto;cursor:pointer;border:1px solid var(--line)}   /* a notification row is up: click opens it */
 #wk{position:absolute;left:50%;translate:-50% 0;max-width:316px;width:fit-content;padding:2px 8px;border-radius:999px;background:var(--cap-bg,#0b0b0be6);top:404px;text-align:center;font:11.5px var(--mono);color:var(--cap-dim,var(--dim));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}   /* nixi mode: what the agent is doing */
 #wk:empty{display:none}
@@ -4163,7 +4152,7 @@ function stageBuild(ev){
   const bd=$('#stgBd'), acts=$('#stgActs'), fn=$('#stgFn'); bd.textContent=''; acts.textContent=''; fn.textContent='';
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
   const ci=press&&ev.items?.length===1&&ev.items[0].ci;
-  const look=map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):cal||stat||dy||ev.kind==='meeting_note'||ev.kind==='mail'||ev.kind==='phone_pick'||ev.kind.startsWith('phone_')?'desk':wa?'wa':ci?'ci-card':press?'press':'nw'+(gau?' slim':'');
+  const look=map?'map':film?'cinema':sky?'sky bare '+(SIT.day?'day':'night'):ev.kind.startsWith('phone_')?'desk':wa?'wa':ci?'ci-card':press?'press':'nw'+(gau?' slim':'');
   mailCardDrop(true); waPairStop(); stageShell(ev.kind!=='visit'&&look.startsWith('nw'));
   if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
@@ -4501,7 +4490,7 @@ function stageWaNew(ev,bd,acts,fn){
 function stageMail(ev,bd,acts,fn){
   const rows=ev.rows||[];
   if(!rows.length) bd.appendChild(hx('div','pt1','No unread mail from the last three days'));
-  rows.forEach(r=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab'), sm=hx('div','mst');
+  rows.forEach(r=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab'), sm=hx('div','mst');
     tx.appendChild(hx('div','lb',r.subject)); tx.appendChild(hx('div','vm',[r.from,r.account,r.age].filter(Boolean).join(' \u00b7 '))); tx.appendChild(sm);
     if(r.hear&&r.reply){
       ab.appendChild(stageBtn('Hear',b=>{ b.disabled=true; mailHearN++; post('/api/mail/hear',{token:r.hear}).then(x=>x.json()).then(j=>{ sm.textContent=j.ok===false||j.error?"Couldn't read that one":(j.summary||j.subject||''); }).catch(()=>{ sm.textContent="Couldn't read that one"; }).finally(()=>{ b.disabled=false; mailHearN--; }); }));
@@ -4528,8 +4517,8 @@ function mailReview(card,rev,msg,d){ rev.textContent='';
   const line=(k,v)=>{ const p=hx('div','mln'); p.appendChild(hx('b',null,k+': ')); p.appendChild(document.createTextNode(v)); rev.appendChild(p); };
   line('Account',d.account); line('To',(d.to||[]).join(', ')); if((d.cc||[]).length) line('Cc',d.cc.join(', ')); line('Subject',d.subject);
   if(d.reply_to_differs) rev.appendChild(hx('div','mwarn','Replies go to '+(d.to||[])[0]+', not the sender '+d.from));
-  rev.appendChild(hx('pre','mbody',d.body));
-  const act=hx('div','mact'), send=hx('button','sb','Send'); send.type='button';
+  rev.appendChild(hx('pre','mbody nw-code',d.body));
+  const act=hx('div','mact'), send=hx('button',stgSb()+' p','Send'); send.type='button';
   const mailSent=r=>{ if(r&&r.need_click){ send.disabled=false; msg.textContent='That needs a click on Send here.'; return; }
     act.remove(); if(r&&(r.sent||r.unknown)) card.draft=null;
     msg.textContent=r&&r.sent?(r.other_thread?'Sent, but Gmail put it in a different thread':'Sent'):r&&r.unknown?"I don't know if it was sent, check Sent in Gmail":(r&&r.error)||'That reply is gone, review it again'; };
@@ -4622,7 +4611,7 @@ function meetingView(ev,bd,fn){
   load();
 }
 function meetingClick(label,act){
-  const b=hx('button','sb',label); b.type='button';
+  const b=hx('button',stgSb(),label); b.type='button';
   b.addEventListener('click',e=>{
     e.stopPropagation();
     if(e.isTrusted&&['mouse','touch','pen'].includes(e.pointerType)) act();
@@ -4645,7 +4634,7 @@ function meetingDraft(panel,text,source,sessions,live){
     }
     const destination=dest.value==='issue'?'GitHub issue · '+name:dest.selectedOptions[0].textContent;
     const content=body.value+'\n'+source;
-    panel.replaceChildren(hx('div','lb','Copy for '+destination),hx('pre','',content),
+    panel.replaceChildren(hx('div','lb','Copy for '+destination),hx('pre','nw-code',content),
       meetingClick('Copy reviewed draft',()=>{ if(live()) copy(content); }),
       stageBtn('Edit',()=>meetingDraft(panel,body.value,source,sessions,live)));
   }));
@@ -4655,27 +4644,27 @@ function stageCal(ev,bd,acts,fn){
   if(ev.off||ev.unread){ bd.appendChild(hx('div','pt1',ev.off?'Calendar is off':'Calendar couldn\u2019t be read')); if(ev.off) bd.appendChild(hx('div','src','Turn on Ambient calendar in Settings.')); return; }
   const E=ev.events||[]; fn.textContent=ev.at?'From your calendar \u00b7 as of '+ev.at:'';
   if(!E.length){ bd.appendChild(hx('div','pt1','Nothing coming up')); return; }
-  const join=e=>stageBtn('Join',b=>stageOpen(b,fn,e.join,'open','Couldn\'t open the link')), pg=hx('div','pg');
-  pg.appendChild(hx('div','pgd',E[0].when)); pg.appendChild(hx('div','lb',E[0].title)); meetingButton(pg,E[0]); if(E[0].join) pg.appendChild(join(E[0])); bd.appendChild(pg);
-  E.slice(1,4).forEach(e=>{ const t=hx('div','tk'); t.appendChild(hx('span','tw',e.when)); t.appendChild(hx('span','tt',e.title)); meetingButton(t,e); if(e.join) t.appendChild(join(e)); bd.appendChild(t); });
+  const join=e=>stageBtn('Join',b=>stageOpen(b,fn,e.join,'open','Couldn\'t open the link')), pg=hx('div','pg nw-r'), tx=hx('div','tx'), ab=hx('div','ab');
+  tx.append(hx('div','pgd',E[0].when),hx('div','lb nw-big',E[0].title)); meetingButton(ab,E[0]); if(E[0].join) ab.appendChild(join(E[0])); pg.append(tx,ab); bd.appendChild(pg);
+  E.slice(1,4).forEach(e=>{ const t=hx('div','tk nw-r'); t.appendChild(hx('span','tw',e.when)); t.appendChild(hx('span','tt',e.title)); meetingButton(t,e); if(e.join) t.appendChild(join(e)); bd.appendChild(t); });
 }
 function dayState(s){ s=String(s||'ok'); return s==='off'?'not set up':s.startsWith('stale@')?'couldn\u2019t refresh \u00b7 '+s.slice(6):''; }
 function stageDay(ev,bd,acts,fn){
   const R=ev.rows||[], nx=ev.next, pg=hx('div','pg dt');
-  pg.appendChild(hx('div','pgd',ev.wd)); pg.appendChild(hx('div','lb',ev.md));
+  pg.append(hx('span','pgd',ev.wd),hx('span',null,ev.md));
   const line=r=>[r.when,r.title].filter(Boolean).join(' ');
   const draw=key=>{ bd.textContent=''; acts.textContent='';
     const r=key&&R.find(x=>x.key===key);
-    if(r){ pg.classList.add('seen'); const why=dayState(r.st), I=r.items||[];   /* a return from a detail view is not a second flip */
-      bd.appendChild(hx('div','lb',r.label+' \u00b7 '+r.n)); if(why) bd.appendChild(hx('div','src bad',why));
+    if(r){ const why=dayState(r.st), I=r.items||[];
+      bd.appendChild(hx('div','lb nw-big',r.label+' \u00b7 '+r.n)); if(why) bd.appendChild(hx('div','src bad',why));
       if(!I.length) bd.appendChild(hx('div','pt1',r.st==='off'?'Not set up':'Nothing here'));
-      I.forEach(i=>{ const t=hx('div','tk'); t.appendChild(hx('span','tw',i.when)); t.appendChild(hx('span',i.bad?'tt od':'tt',i.title));
+      I.forEach(i=>{ const t=hx('div','tk nw-r'); t.appendChild(hx('span','tw',i.when)); t.appendChild(hx('span',i.bad?'tt od':'tt',i.title));
         meetingButton(t,i); if(i.open) t.appendChild(stageBtn('Open',b=>stageOpen(b,fn,i.open,'open'))); bd.appendChild(t); });
       if(r.n>I.length) bd.appendChild(hx('div','src','+ '+(r.n-I.length)+' more'));
       acts.appendChild(stageBtn('\u2190 Day',()=>draw(null))); return; }
     bd.appendChild(pg);
     const cd=hx('div','nx'), h=hx('div','nxh');
-    if(nx){ h.appendChild(hx('span','nxt',nx.when)); if(nx.in!==nx.when) h.appendChild(hx('span','nxi',nx.in)); cd.appendChild(h); cd.appendChild(hx('div','nxl',nx.title));
+    if(nx){ h.appendChild(hx('span','nxt',nx.when)); if(nx.in!==nx.when) h.appendChild(hx('span','nxi',nx.in)); cd.appendChild(h); cd.appendChild(hx('div','nxl nw-big',nx.title));
       const a=hx('div','nxa'); meetingButton(a,nx); if(nx.join) a.appendChild(stageBtn('Join',b=>stageOpen(b,fn,nx.join,'open',"Couldn't open the link")));
       if(nx.open) a.appendChild(stageBtn('Open',b=>stageOpen(b,fn,nx.open,'open'))); if(a.firstChild) h.appendChild(a); }
     else { h.appendChild(hx('span','nxi','Next')); cd.appendChild(h); cd.appendChild(hx('div','nxl',ev.cal==='off'?'Calendar not set up':'Nothing else timed today')); }
@@ -4689,7 +4678,7 @@ function stageDay(ev,bd,acts,fn){
 }
 function stageStat(ev,bd,acts,fn){
   const S=ev.sessions||[]; if(!S.length) bd.appendChild(hx('div','pt1','No herdr sessions running'));
-  S.forEach(x=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab'); tx.appendChild(hx('div','lb',x.title)); tx.appendChild(hx('div','vm',x.status));
+  S.forEach(x=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab'); tx.appendChild(hx('div','lb',x.title)); tx.appendChild(hx('div','vm',x.status));
     ab.appendChild(stageBtn('Open session',b=>stageOpen(b,fn,x.open,'session'))); row.appendChild(tx); row.appendChild(ab); bd.appendChild(row); });
   const F=ev.failed||[], more=(ev.failed_n||0)-F.length;
   bd.appendChild(hx('div',F.length?'src bad':'src',!ev.sys_on?'Services not checked (Ambient system is off)':F.length?'Failed services: '+F.join(', ')+(more>0?' +'+more+' more':''):'No failed services'));

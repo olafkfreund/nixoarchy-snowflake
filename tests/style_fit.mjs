@@ -46,8 +46,8 @@ for (const name of names) {
   const b = await page.open(name), mv = await ev("clearInterval(__mt); return [...__mv].join(', ')"); check(!!b, `${name} is on the screen`); check(!mv, `${name} opens without moving`, mv);
   // a card is the shared window, and nothing of its old look is left on it
   if (b && SURFACES[name].box === "#stg" && !name.startsWith("visit")) { const c = await ev(`const f=document.querySelector('#stg'), on=(q,c)=>{ const e=f.querySelector(q), r=e.getBoundingClientRect(); return e.classList.contains(c)&&r.width>0&&r.height>0; };
-      return {plate:on('#stgT','nw-plate'), room:on('#stgBd','nw-room'), sill:on('footer','nw-sill'), close:on('#stgX','nw-x'), buttons:[...f.querySelectorAll('.sb:not(.nw-b)')].length, cls:[...f.classList].filter(c=>!['nw','scene','slim','bare','on','go','l','styled'].includes(c)).join(), nw:f.classList.contains('nw'), scene:f.classList.contains('scene')}`);
-    check(c.nw && c.plate && c.room && c.sill && c.close && !c.buttons && !c.cls && c.scene === SCENES.includes(name.split("__")[0]), `${name} is the shared window`, JSON.stringify(c)); }
+      return {plate:on('#stgT','nw-plate'), room:on('#stgBd','nw-room'), sill:on('footer','nw-sill'), close:on('#stgX','nw-x'), buttons:[...f.querySelectorAll('.sb:not(.nw-b)')].length, cls:[...f.classList].filter(c=>!['nw','scene','slim','bare','on','go','l','styled'].includes(c)).join(), hidden:[...f.querySelectorAll('[hidden]')].filter(e=>e.getClientRects().length).length, nw:f.classList.contains('nw'), scene:f.classList.contains('scene')}`);
+    check(c.nw && c.plate && c.room && c.sill && c.close && !c.buttons && !c.hidden && !c.cls && c.scene === SCENES.includes(name.split("__")[0]), `${name} is the shared window`, JSON.stringify(c)); }
   if (b) { const bad = await audit(SURFACES[name].box); check(!bad.length, name, bad.join(" | ")); }
   await page.close(name);
 }

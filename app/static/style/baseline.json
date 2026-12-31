@@ -159,10 +159,10 @@
    "curve": 2
   },
   "#stg": {
-   "colour": 27,
-   "shadow": 3,
-   "corner": 15,
-   "size": 38
+   "colour": 18,
+   "shadow": 1,
+   "corner": 10,
+   "size": 21
   },
   "#stg.ci-card": {
    "colour": 11,

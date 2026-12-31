@@ -17,8 +17,8 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `commands` | Fits | Card; the first Run is the bright button | stages_fit |
 | `facts` | Fits | Card; numbered points, with the source on the sill | stages_fit |
 | `headlines` | Change | Card; the newspaper and the separate look of the CI card go | stages_fit |
-| `calendar`, `status`, `day` | Change | Card; the wooden desk and paper go, the order of the rows stays | stages_fit |
-| `mail`, `meeting_note` | Change | Card; as the desk, with room for long text | mail_fit |
+| `calendar`, `status`, `day` | Fits | Card; the next event is the one large line | stages_fit |
+| `mail`, `meeting_note` | Fits | Card; Send is the bright button, and only after the review | mail_fit |
 | `phone_pick`, `phone_sms`, `phone_threads`, `phone_thread`, `phone_notes`, `phone_note_draft`, `phone_missed`, `phone_draft` | Change | Card; as the desk | phone_fit |
 | `phone_call_gateway`, `phone_call_pick`, `phone_call_confirm` | Change | Question; the button that calls is the bright one | phone_fit |
 | `phone_screen` | Change | Scene; the phone's screen is the picture | phone_screen_fit |
