@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 298
 spec: spec/2026-12-31-298-visit-commands.md
 tiers:
