@@ -2,12 +2,14 @@
 
 Headless Chromium with the GPU switched off, never a desktop browser (#138). Skipped without node and chromium."""
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -23,18 +25,20 @@ FITS = [p for names, verdict, _ in check.rows((STYLE / "surfaces.md").read_text(
 
 @unittest.skipUnless(shutil.which("node") and (shutil.which("chromium") or shutil.which("chromium-browser")), "needs node and chromium")
 class StyleFit(unittest.TestCase):
-    def fit(self, theme):
-        self.assertIn("visit", FITS)
+    @staticmethod
+    def fit(theme, names):
         with gallery.page() as (cdp, url):
-            r = subprocess.run(["node", str(REPO / "tests/style_fit.mjs"), str(cdp), url, theme, *FITS],
+            r = subprocess.run(["node", str(REPO / "tests/style_fit.mjs"), str(cdp), url, theme, *names],
                                capture_output=True, text=True, timeout=240)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.returncode, r.stdout + r.stderr
 
-    def test_dark(self):
-        self.fit("dark")
-
-    def test_light(self):
-        self.fit("light")
+    def test_every_surface_that_fits(self):                 # both themes at once, each in two halves
+        self.assertIn("visit", FITS)
+        jobs = [(theme, FITS[i::2]) for theme in gallery.THEMES for i in (0, 1)]
+        with ThreadPoolExecutor(len(jobs) if (os.cpu_count() or 1) > 8 else 2) as pool:
+            for (theme, names), (code, out) in zip(jobs, pool.map(lambda j: self.fit(*j), jobs)):
+                with self.subTest(theme=theme, names=names):
+                    self.assertEqual(code, 0, out)
 
 
 def png(*rows):

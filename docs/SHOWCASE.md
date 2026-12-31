@@ -159,7 +159,7 @@ Most features have a setting, and the defaults are in the [settings](#settings) 
 ### Answers and captions
 
 - **Captions.** `full_text` shows everything you said, wrapped, instead of one cut-off line. `card_text` sets the text size from 0.6 to 2.0.
-- **Answer board.** `answer_stages` puts a board or notebook beside him for commands and facts. Off means captions only.
+- **Answer window.** `answer_stages` opens a window beside him with the commands, the facts or what else he looked up. Off means captions only.
 - **Code panel.** `code_panel` shows a mini terminal while the agent works. `code_face` picks which way it faces you.
 - **Spoken summaries.** Terminal agents can send a short spoken summary of a long turn through `agent-say`. `agent_voice_mute` silences the agents you name.
 
@@ -514,7 +514,7 @@ Settings are in Nixi's own window, in tabs such as Voice, Look, Camera, Plugins,
 | `pupil_style` | `"slit"` | The pupil shape: `slit`, `circle` or `dot`. |
 | `code_panel` | `true` | Shows the mini terminal while the agent works. |
 | `code_face` | `"you"` | Which way the terminal faces: `you` (readable) or `him` (mirrored). |
-| `answer_stages` | `true` | A board or notebook beside him for commands and facts. Off means captions only. |
+| `answer_stages` | `true` | A window beside him with the commands, the facts or what else he looked up. Off means captions only. |
 | `cpu_split` | `true` | Runs his face and his voice and brain on separate CPU cores. Needs four or more cores. |
 
 ### Phone and messages

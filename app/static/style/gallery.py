@@ -1,8 +1,9 @@
 """Photograph every surface of Nixi with made-up data, on this tree and on another one (#301).
 
-    nix develop .#ci -c python3 -B app/static/style/gallery.py <out-folder> [--base origin/main] [surface ...]
+    nix develop .#ci -c python3 -B app/static/style/gallery.py <out-folder> [--base origin/main] [--same] [surface ...]
 
-Writes <out>/after/*.png, <out>/before/*.png and <out>/index.html, the pairs side by side. Exit 1 when a pair is missing.
+Writes <out>/after/*.png, <out>/before/*.png and <out>/index.html, the pairs side by side. Exit 1 when a pair is missing,
+or with --same when a picture differs.
 A throwaway home and headless Chromium without a GPU, like the tests: never the live Nixi, never the desktop."""
 import argparse
 import contextlib
@@ -138,6 +139,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out", type=Path)
     ap.add_argument("--base", default="origin/main")
+    ap.add_argument("--same", action="store_true", help="nothing may look different")
     ap.add_argument("names", nargs="*", metavar="surface")
     a = ap.parse_args()
     known = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"import {{SURFACES}} from {json.dumps((HERE / 'gallery.mjs').as_uri())}; "
@@ -160,7 +162,7 @@ def main():
     lost = sorted(want - {p.name for p in (a.out / "after").glob("*.png")} | {n for n in alone if not known[n.rsplit('-', 1)[0]]})
     if lost:
         print("no pair:", ", ".join(lost))
-    return 1 if lost else 0
+    return 1 if lost or (a.same and changed) else 0
 
 
 if __name__ == "__main__":

@@ -52,6 +52,8 @@ const FIX = {
   "headlines (5 long)": { t: "stage", v: 1, kind: "headlines", title: long.slice(0, 80), source: long, copy: "c1", items: Array.from({ length: 5 }, (_, i) => ({ title: long, source: "Feed " + (i + 1), at: Math.floor(Date.now() / 1000) - (i + 1) * 3600, open: "h" + i })) },
   "headlines (5 stories, 3 clips)": { t: "stage", v: 1, kind: "headlines", title: long.slice(0, 80), source: long, copy: "c1", items: Array.from({ length: 5 }, (_, i) => ({ title: long, source: "Feed " + (i + 1), at: Math.floor(Date.now() / 1000) - (i + 1) * 3600, open: "h" + i })), clips: [1, 2, 3].map(i => ({ title: long, channel: "Chan " + i, duration: "3:0" + i, play: "p" + i, thumb: "th" + i })) },
 };
+// a see-through colour as it looks on the colour behind it
+const ON_TOP = "window.onTop=(c,b)=>{ const n=x=>x.match(/[\\d.]+/g).map(Number), [p,q]=[n(c),n(b)], a=p[3]??1; return 'rgb('+[0,1,2].map(i=>Math.round(p[i]*a+q[i]*(1-a))).join(', ')+')'; }; return [onTop('rgba(255, 255, 255, 0.9)','rgb(0, 0, 0)'),onTop('rgb(1, 2, 3)','rgb(0, 0, 0)'),onTop('rgba(0, 0, 0, 0)','rgb(4, 5, 6)')].join(';')";
 const show = async (fx, ox) => {                       // the frame as drawn once the window has grown the way the page asked
   await ev(`stageClose(); await new Promise(r=>setTimeout(r,320)); onEvent(${JSON.stringify(fx)}); return 1`);
   await sleep(60);
@@ -81,6 +83,8 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
       ...(known ? {open:"run1"} : {}),
     }]};
   };
+  const mixed = await ev(ON_TOP);
+  check(mixed === "rgb(230, 230, 230);rgb(1, 2, 3);rgb(4, 5, 6)", "a see-through colour is measured as it looks", mixed);
   for (const mode of ["dark", "light"]) {
     await ev(`applyThemeVars({mode:'${mode}',background:'${mode === "light" ? "#fff" : "#0d1117"}'}); return 1`);
     for (const [status,label,tone] of [["failure","Failed","bad"],["success","Passed","good"],
@@ -93,7 +97,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
         const r = await ev(`const f=$('#stg'), card=f.getBoundingClientRect(), bg=lumOf(getComputedStyle(f).backgroundColor);
           const nodes=[...f.querySelectorAll('.ci-label,.ci-icon,.ci-commit,.ci-source,.ci-age,.sb')];
           const measured=nodes.map(n=>{ const s=getComputedStyle(n), bbox=n.getBoundingClientRect();
-            const front=lumOf(s.color), own=s.backgroundColor==='rgba(0, 0, 0, 0)'?bg:lumOf(s.backgroundColor);
+            const front=lumOf(s.color), own=lumOf(onTop(s.backgroundColor,getComputedStyle(f).backgroundColor));
             return [(Math.max(front,own)+.05)/(Math.min(front,own)+.05),bbox.left>=card.left&&bbox.right<=card.right&&bbox.top>=card.top&&bbox.bottom<=card.bottom]; });
           return {label:f.querySelector('.ci-label')?.textContent,symbol:f.querySelector('.ci-icon')?.textContent,
             commit:f.querySelector('.ci-commit')?.textContent, age:f.querySelector('.ci-age')?.textContent,
@@ -102,7 +106,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
             contrast:Math.min(...measured.map(x=>x[0])), date:getComputedStyle($('#stgDt')).display};`);
         check(r.label===label && !!r.symbol && r.commit===(known?"abcdef0":undefined) &&
           r.age===(known?"Time unknown":undefined) && r.actions===(known?"View run,Copy":"Copy") &&
-          r.dark===(mode==="dark") && r.fits && r.contrast>=4.5 && r.date==="none",
+          r.dark && r.fits && r.contrast>=4.5 && r.date==="none",
         `CI ${mode}/${width}: ${label}, fits with contrast ≥ 4.5`, JSON.stringify(r));
       }
     }
@@ -120,7 +124,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   await show(ciCard("unavailable","CI status unavailable","neutral"), w => 0);
   check(await ev("return !$('#stg .ci-commit') && !$('#stg .ci-open')"), "CI: unavailable clears the commit and run action");
   await show(FIX.headlines, w => 0);
-  check(await ev("return $('#stg').classList.contains('press') && !$('#stg').classList.contains('ci-card') && getComputedStyle($('#stgDt')).display!=='none'"),
+  check(await ev("return $('#stg').classList.contains('nw') && !$('#stg .ci-status') && getComputedStyle($('#stgDt')).display!=='none'"),
     "CI: news restores its headline style and date");
   await ev("applyThemeVars(null); return 1");
 }
@@ -133,10 +137,19 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   const c = await ev(`const f=document.getElementById('stg'); return [f.querySelectorAll('b').length, f.querySelector('code').textContent]`);
   check(c[0] === 0 && c[1] === "echo '<b>c</b>'", "command markup shows as text", JSON.stringify(c)); }
 
+// a command looks exactly like what runs, spaces included; the phone cards keep their desk as it was
+{ const cmd = "cat 'quarter  one.txt'";
+  await show({ ...FIX["commands (guide)"], items: [{ label: "Read it", cmd, token: "t1" }] }, w => 0);
+  const seen = await ev("return document.querySelector('#stg code').innerText");
+  check(seen === cmd, "commands: two spaces show as two", JSON.stringify(seen));
+  await show({ t: "stage", v: 1, kind: "phone_messages", title: "Messages", rows: [{ name: "Ada", last: "Hi", token: "p1" }] }, w => 0);
+  const pad = await ev("return [document.getElementById('stg').classList.contains('desk'), getComputedStyle(document.getElementById('stgBd')).paddingBottom].join()");
+  check(pad === "true,0px", "phone cards: the desk keeps its room", pad); }
+
 // the map: fixed footnote, two buttons, the destination as text, a hat; the trail is drawn by dashoffset only under motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show({ ...FIX.place, dest: "<b>Oslo</b>" }, w => 0);
-  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('map'), f.querySelectorAll('b').length, f.querySelector('.dst').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent), document.getElementById('stgT').textContent, document.getElementById('hat').classList.contains('on'), getComputedStyle(f.querySelector('.tm')).animationName, getComputedStyle(f).fontFamily.length>0]`);
+  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), f.querySelectorAll('b').length, f.querySelector('.dst').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent), document.getElementById('stgT').textContent, document.getElementById('hat').classList.contains('on'), getComputedStyle(f.querySelector('.tm')).animationName, getComputedStyle(f).fontFamily.length>0]`);
   check(m[0] && m[1] === 0 && m[2] === "<b>Oslo</b>" && /^A sketch, not the route/.test(m[3]) && m[4].join() === "Open in Google Maps,Copy address" && m[5] === "Trip preview" && m[6] && m[7] === "stgTrail", "map set", JSON.stringify(m));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
   await show(FIX.place, w => 0);
@@ -147,25 +160,21 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
 // the cinema: numbered posters with Play, the search in the footer as text, popcorn; or the failure with a browser search
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show(FIX.video, w => 0);
-  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('cinema'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.pw').length, document.getElementById('pop').classList.contains('on'), getComputedStyle(f,'::before').animationName, getComputedStyle(f.querySelector('.pw'),'::before').content]`);
-  check(c[0] && c[1] === 0 && c[2] === "Searched YouTube for: <b>cats</b>" && c[3] === "Play,Play,Play" && c[4] === 3 && c[5] && c[6] === "stgCurL" && c[7].includes("▶"), "cinema set", JSON.stringify(c));
+  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.pw').length, document.getElementById('pop').classList.contains('on'), 0, getComputedStyle(f.querySelector('.pw'),'::before').content]`);
+  check(c[0] && c[1] === 0 && c[2] === "Searched YouTube for: <b>cats</b>" && c[3] === "Play,Play,Play" && c[4] === 3 && c[5] && c[7].includes("▶"), "cinema set", JSON.stringify(c));
   await show(FIX["video (failed)"], w => 0);
   check(await ev("return document.getElementById('stg').classList.contains('bare') && document.getElementById('stg').getBoundingClientRect().height < 250"), "cinema: empty state shrinks to its content");
   const e = await ev(`return [document.getElementById('stg').textContent.includes("Couldn't search right now"), [...document.querySelectorAll('#stg .sb')].map(b=>b.textContent).join()]`);
   check(e[0] && e[1] === "Search in browser", "cinema: failure offers a browser search", JSON.stringify(e));
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(FIX.video, w => 0);
-  const r3 = await ev(`return getComputedStyle(document.getElementById('stg'),'::before').animationName`);
-  check(r3 === "none", "cinema: curtains still under reduced motion", r3);
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // the sky: day and night by SIT.day, the source and time as text, no buttons; the desk: a flip page, Join only with a link, markup as text
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await ev("SIT.day=true; return 1"); await show({ ...FIX.weather, source: "<b>x</b>" }, w => 0);
-  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('sky'), f.classList.contains('night'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, f.querySelectorAll('.sb').length, f.querySelector('.tmp').textContent, f.textContent.includes('Wind 14 km/h SW')]`);
+  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), !!f.querySelector('.night'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, f.querySelectorAll('.sb').length, f.querySelector('.tmp').textContent, f.textContent.includes('Wind 14 km/h SW')]`);
   check(d[0] && !d[1] && d[2] === 0 && d[3] === "<b>x</b> \u00b7 as of 14:32" && d[4] === 0 && d[5] === "4\u00b0C" && d[6], "sky set (day)", JSON.stringify(d));
   await ev("SIT.day=false; return 1"); await show(FIX.weather, w => 0);
-  const n = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('night'), getComputedStyle(f).backgroundImage.includes('radial-gradient'), document.getElementById('stgFn').textContent]`);
+  const n = await ev(`const f=document.getElementById('stg'); return [!!f.querySelector('.skv.night'), f.querySelector('#stgSky stop').getAttribute('stop-color')==='#0b1233', document.getElementById('stgFn').textContent]`);
   check(n[0] && n[1] && n[2] === "Open-Meteo \u00b7 as of 14:32", "sky set (night)", JSON.stringify(n));
   await ev("SIT.day=true; return 1");
   await show(FIX["weather (empty)"], w => 0);
@@ -180,26 +189,23 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   check(await ev("return document.getElementById('stg').textContent.includes('couldn\\u2019t be read')"), "desk: calendar unread says so");
   check(await ev("const t=stageText({kind:'status',sessions:[],sys_on:true,failed:['a.service'],failed_n:3}), u=stageText({kind:'status',sessions:[],sys_on:false,failed:[]}); return t.includes('Failed services: a.service +2 more') && u.includes('Services not checked')"), "desk: status text has services");
   await show({ ...FIX.calendar, events: [{ when: "10:40", title: "<b>Stand-up</b>", join: "j1" }, { when: "Wed 11:00", title: "A" }, { when: "Wed 12:00", title: "B", join: "j3" }] }, w => 0);
-  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('b').length, f.querySelector('.pg .lb').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.tk').length, getComputedStyle(f.querySelector('.pg')).animationName]`);
-  check(c[0] && c[1] === 0 && c[2] === "<b>Stand-up</b>" && c[3] === "Join,Join,Open calendar" && c[4] === 2 && c[5] === "stgFlip", "desk: calendar", JSON.stringify(c));
+  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('b').length, f.querySelector('.pg .lb').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.tk').length]`);
+  check(c[0] && c[1] === 0 && c[2] === "<b>Stand-up</b>" && c[3] === "Join,Join,Open calendar" && c[4] === 2, "desk: calendar", JSON.stringify(c));
   await show(FIX["calendar (off)"], w => 0);
   check(await ev("return document.getElementById('stg').textContent.includes('Calendar is off') && [...document.querySelectorAll('#stg .sb')].map(b=>b.textContent).join()==='Open calendar'"), "desk: calendar off says so");
   await show(FIX.status, w => 0);
-  const t = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('.it').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelector('.src.bad').textContent]`);
+  const t = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('.it').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelector('.src.bad').textContent]`);
   check(t[0] && t[1] === 5 && t[2] === "Open session,Open terminal" && /\+2 more$/.test(t[3]), "desk: status", JSON.stringify(t));
   await show(FIX["status (empty)"], w => 0);
   check(await ev("const x=document.getElementById('stg').textContent; return x.includes('No herdr sessions running') && x.includes('Services not checked')"), "desk: empty status");
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(FIX.calendar, w => 0);
-  check(await ev("return getComputedStyle(document.querySelector('#stg .pg')).animationName") === "none", "desk: flip still under reduced motion");
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // the day desk: a date tab that flips once, a Next card with Join, three rows that open a detail view in the same frame
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   const D = FIX["day (full)"];
   await show({ ...D, wd: "<b>Wed</b>", next: { ...D.next, title: "<b>Stand-up</b>" }, rows: D.rows.map((r, i) => i ? r : { ...r, items: r.items.map(x => ({ ...x, title: "<i>t</i>" })) }) }, w => 0);
-  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('desk'), f.querySelectorAll('b,i').length, f.querySelector('.pgd').textContent, f.querySelector('.nxl').textContent, [...f.querySelectorAll('.nxa .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.rw').length, [...f.querySelectorAll('.rwc')].map(x=>x.textContent).join(), getComputedStyle(f.querySelector('.pg')).animationName, document.getElementById('stgT').textContent, document.getElementById('wtc').classList.contains('on'), f.querySelectorAll('.rw')[0].querySelectorAll('.rwl').length]`);
-  check(d[0] && d[1] === 0 && d[2] === "<b>Wed</b>" && d[3] === "<b>Stand-up</b>" && d[4] === "Join,Open" && d[5] === 3 && d[6] === "12,9,11" && d[7] === "stgFlip" && d[8] === "Your day" && d[9] && d[10] === 2, "day desk: layout and markup as text", JSON.stringify(d));
+  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('nw'), f.querySelectorAll('b,i').length, f.querySelector('.pgd').textContent, f.querySelector('.nxl').textContent, [...f.querySelectorAll('.nxa .sb')].map(b=>b.textContent).join(), f.querySelectorAll('.rw').length, [...f.querySelectorAll('.rwc')].map(x=>x.textContent).join(), 0, document.getElementById('stgT').textContent, document.getElementById('wtc').classList.contains('on'), f.querySelectorAll('.rw')[0].querySelectorAll('.rwl').length]`);
+  check(d[0] && d[1] === 0 && d[2] === "<b>Wed</b>" && d[3] === "<b>Stand-up</b>" && d[4] === "Join,Open" && d[5] === 3 && d[6] === "12,9,11" && d[8] === "Your day" && d[9] && d[10] === 2, "day desk: layout and markup as text", JSON.stringify(d));
   await show({ ...D, rows: D.rows.map(r => ({ ...r, items: r.items.slice(0, 2).map(x => ({ ...x, title: "Short title" })) })), next: { ...D.next, title: "Stand-up" } }, w => 0);
   const nf = await ev("const b=document.querySelector('#stg .bd'); return [b.scrollHeight, b.clientHeight]");
   check(nf[0] <= nf[1], "day desk: a normal day shows all three rows without scrolling", JSON.stringify(nf));
@@ -208,7 +214,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   const v = await ev(`const f=document.getElementById('stg'), r=f.getBoundingClientRect(); return [f.querySelectorAll('.tk').length, [...f.querySelectorAll('.sb')].map(b=>b.textContent).filter((x,i,a)=>a.indexOf(x)===i).join(), f.querySelectorAll('.tt.od').length, f.textContent.includes('+ 1 more'), r.height, f.querySelectorAll('.pg').length, f.querySelector('.bd').scrollHeight>=f.querySelector('.bd').clientHeight]`);
   check(v[0] === 8 && v[1] === "Open,\u2190 Day" && v[2] === 2 && v[3] && v[4] <= 440 && v[5] === 0, "day desk: detail view", JSON.stringify(v));
   await ev("[...document.querySelectorAll('#stg .sb')].find(b=>b.textContent.includes('Day')).click(); return 1"); await sleep(80);
-  check(await ev("const f=document.getElementById('stg'); return f.querySelectorAll('.rw').length===3 && getComputedStyle(f.querySelector('.pg')).animationName==='none'"), "day desk: back to the day, no second flip");
+  check(await ev("const f=document.getElementById('stg'); return f.querySelectorAll('.rw').length===3"), "day desk: back to the day");
   await show(FIX["day (stale and off)"], w => 0);
   const o = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.rwm')].map(x=>x.textContent).join('|'), [...f.querySelectorAll('.nxa .sb')].length, f.querySelectorAll('.rwc')[2].textContent]`);
   check(o[0] === "couldn\u2019t refresh \u00b7 09:30|couldn\u2019t refresh \u00b7 09:55|not set up" && o[1] === 0 && o[2] === "", "day desk: stale and off rows say so", JSON.stringify(o));
@@ -217,9 +223,6 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   check(await ev("return ['phone_call_gateway','phone_call_pick','phone_call_confirm'].every(k=>stageText({kind:k,title:'Call',rows:[{name:'Anna Test',masked:'…1234'}],name:'Anna Test',number:'+4700000000'})==='')"), "phone call cards: never in the text fallback");
   check(await ev("const t=stageText(" + JSON.stringify(FIX["day (stale and off)"]) + "); return t.includes('GitHub: not set up') && t.includes('Next: 10:40 Stand-up') && t.includes('Release day')"), "day desk: text fallback");
   check(await ev("const t=stageText({kind:'day',wd:'Wed',md:'4 Nov',next:{when:'now',title:'Stand-up',in:'now'},rows:[]}); return t.includes('Next: now Stand-up') && !t.includes('now)')"), "day desk: an event under way says now once");
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(D, w => 0);
-  check(await ev("return getComputedStyle(document.querySelector('#stg .pg')).animationName") === "none", "day desk: flip still under reduced motion");
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // trust notes and Run
@@ -288,18 +291,18 @@ const acts = () => ev("return __acts.slice()");
 // motion: the flourish runs normally, and not at all under reduced motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show(FIX["commands (mechanic)"], w => 0);
-  const on = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.querySelector('#stg .ul path')).animationName, getComputedStyle(document.getElementById('chalk')).display]`);
-  check(on[0] && on[1] === "stgUl" && on[2] !== "none", "flourish runs by default", JSON.stringify(on));
+  const on = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.getElementById('stg')).transitionDuration]`);
+  check(on[0] && on[1] === "0.34s, 0.2s", "a card opens with the shared movement", JSON.stringify(on));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await sleep(200);
   await show(FIX["commands (mechanic)"], w => 0);
-  const off = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.querySelector('#stg .ul path')).animationName, getComputedStyle(document.getElementById('chalk')).display, document.querySelectorAll('#stg .it.pt').length, getComputedStyle(document.getElementById('stg')).transform]`);
-  check(!off[0] && off[1] === "none" && off[2] === "none" && off[3] === 0 && (off[4] === "none" || off[4] === "matrix(1, 0, 0, 1, 0, 0)"), "reduced motion: a fade only", JSON.stringify(off));
+  const off = await ev(`return [document.getElementById('stg').classList.contains('go'), document.getElementById('stg').getAnimations({subtree:true}).length, getComputedStyle(document.getElementById('stg')).transitionProperty+getComputedStyle(document.getElementById('stg')).transitionDuration, getComputedStyle(document.getElementById('stg')).transform]`);
+  check(!off[0] && off[1] === 0 && /none|0s/.test(off[2]) && (off[3] === "none" || off[3] === "matrix(1, 0, 0, 1, 0, 0)"), "reduced motion: it simply appears", JSON.stringify(off));
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // Location (#152): the map card's unset and "From" states, and the settings section
 { await show({ ...FIX.place, dest: "@home", unset: "home", open: undefined, copy: undefined }, w => 0);
-  const u = await ev(`const f=document.getElementById('stg'); return [f.querySelector('.dst').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.classList.contains('map')]`);
+  const u = await ev(`const f=document.getElementById('stg'); return [f.querySelector('.dst').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.classList.contains('scene')]`);
   check(u[0] === "Set Home in Nixi\u2019s settings" && u[1] === "Settings" && u[2], "map: unset Home asks for settings, no Maps button", JSON.stringify(u));
   await ev(`[...document.querySelectorAll('#stg .sb')].find(b=>b.textContent==='Settings').click(); return 1`); await sleep(400);
   const o = await ev(`return [setEl.classList.contains('on'), document.querySelector('#set .tab[data-tab=voice]').classList.contains('on'), !!document.getElementById('locRow')]`);
@@ -331,8 +334,8 @@ const acts = () => ev("return __acts.slice()");
   const refs = () => ev("return __ref.length"), fast = ms => ev(`clearInterval(gaugeRef.t); gaugeRef.t=setInterval(gaugeLoop,${ms}); __ref.length=0; return 1`);
   await motion("no-preference");
   await show(G, w => 0);
-  const r = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.tmw'); return [f.classList.contains('term'), f.getBoundingClientRect().width, f.querySelectorAll('.tmh').length, f.querySelector('.tmn').textContent, w.getAttribute('aria-label'), w.getAttribute('role'), [...f.querySelectorAll('.tmv')].map(x=>x.textContent).join(), f.querySelector('.tms').getAttribute('aria-hidden'), f.querySelector('.tmli.bad .tmit').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), getComputedStyle(f).fontFamily.includes('JetBrains')||getComputedStyle(f).fontFamily.includes('monospace'), getComputedStyle(w).animationName, getComputedStyle(f.querySelector('.tmh')).animationName, getComputedStyle(f.querySelector('.tmbar i')).animationName]`);
-  check(r[0] && r[1] === 340 && r[2] === 1 && r[3] === "┤ p620 ├" && r[4] === "CPU 18 percent" && r[5] === "group" && r[6] === "18%,—,—" && r[7] === "true" && r[8] === "x.service" && r[9] === "Source: p620" && r[10] === "Copy" && r[11] && r[12] === "stgRow" && r[13] === "stgPow" && r[14] === "stgBar", "term: a gauges stage renders", JSON.stringify(r));
+  const r = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.tmw'); return [f.classList.contains('nw'), f.getBoundingClientRect().width, f.querySelectorAll('.tmh').length, f.querySelector('.tmn').textContent, w.getAttribute('aria-label'), w.getAttribute('role'), [...f.querySelectorAll('.tmv')].map(x=>x.textContent).join(), f.querySelector('.tms').getAttribute('aria-hidden'), f.querySelector('.tmli.bad .tmit').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelector('.tmbar i').style.width]`);
+  check(r[0] && r[1] === 340 && r[2] === 1 && r[3] === "p620" && r[4] === "CPU 18 percent" && r[5] === "group" && r[6] === "18%,—,—" && r[7] === "true" && r[8] === "x.service" && r[9] === "Source: p620" && r[10] === "Copy" && r[11] === "18%", "term: a gauges stage renders", JSON.stringify(r));
   check(await ev(`const t=stageText(${JSON.stringify(G)}); return t.includes('System status') && t.includes('CPU: 18% · 4 cores') && t.includes('MEM: n/a')`), "term: text fallback has a line per meter");
   check(await ev(`const t=stageText(${JSON.stringify(G)}); return t.includes('Failed: x.service')`), "term: text fallback keeps the failed-unit list");
   // in place: the same nodes, new numbers, no entrance, focus and timers untouched
@@ -396,20 +399,14 @@ const acts = () => ev("return __acts.slice()");
   // reduced motion: no animation at all
   await motion("reduce"); await sleep(200);
   await show(G, w => 0);
-  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), getComputedStyle(f.querySelector('.tmw')).animationName, getComputedStyle(f.querySelector('.tmh')).animationName, getComputedStyle(f.querySelector('.tmbar i')).animationName]`);
-  check(!m[0] && m[1] === "none" && m[2] === "none" && m[3] === "none", "term: reduced motion has no animation", JSON.stringify(m));
+  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.getAnimations({subtree:true}).length]`);
+  check(!m[0] && m[1] === 0, "term: reduced motion has no animation", JSON.stringify(m));
   await motion(null);
-  // colours: the fallbacks when the theme is off, the theme's when on
-  await ev("applyThemeVars(null); return 1"); await show(G, w => 0);
-  const col = () => ev(`const f=document.getElementById('stg'); return [getComputedStyle(f.querySelector('.tmli.bad .tmit')).color, getComputedStyle(f.querySelector('.tmn')).color, getComputedStyle(f).color, getComputedStyle(f).backgroundColor]`);
-  const c2 = await col();
-  check(c2[0] === "rgb(224, 108, 117)" && c2[1] === "rgb(97, 175, 239)" && c2[2] === "rgb(215, 218, 224)" && /0\.96|0\.9\d/.test(c2[3]), "term: fallback colours with the theme off", JSON.stringify(c2));
-  await ev("applyThemeVars({background:'#101010',foreground:'#eeeeee',darker_background:'#000000',accent:'#00ff00',red:'#ff0000',green:'#00ff00',yellow:'#ffff00'}); return 1");
-  const c3 = await col();
-  check(c3[0] === "rgb(255, 0, 0)" && c3[1] === "rgb(0, 255, 0)" && c3[2] === "rgb(238, 238, 238)", "term: the theme's colours with it on", JSON.stringify(c3));
-  await ev("applyThemeVars({background:'#fff',foreground:'#222',darker_background:'#fff',accent:'#36f',red:'#f66',green:'#6f6',yellow:'#ff6'}); return 1");
-  const c4 = await col();
-  check(c4[0] === "rgb(224, 108, 117)" && c4[2] === "rgb(215, 218, 224)" && await ev("return document.getElementById('stg').classList.contains('fixed')"), "term: a light theme gets the fixed dark palette", JSON.stringify(c4));
+  // the window is dark in every theme, and a failed service is readable in it
+  const col = () => ev(`const f=document.getElementById('stg'), bad=lumOf(getComputedStyle(f.querySelector('.tmli.bad .tmit')).color), bg=lumOf(getComputedStyle(f).backgroundColor); return [(bad+.05)/(bg+.05)>4.5, getComputedStyle(f).color, getComputedStyle(f).backgroundColor]`);
+  await ev("applyThemeVars(null); return 1"); await show(G, w => 0); const c2 = await col();
+  await ev("applyThemeVars({background:'#fff',foreground:'#222',darker_background:'#fff',accent:'#36f',red:'#f66',green:'#6f6',yellow:'#ff6'}); return 1"); const c4 = await col();
+  check(c2[0] && c2.join() === c4.join(), "term: dark in every theme, also when the theme changes while it is open", JSON.stringify([c2, c4]));
   await ev("applyThemeVars(null); stageClose(); return 1"); await sleep(320);
 
   // fleet board (#168): compact peer panels, expand, down/stale lines, ask line, Settings toggle, toast, stageText
@@ -448,7 +445,7 @@ const acts = () => ev("return __acts.slice()");
   };
   await show(F4, w => 0);
   const f4 = await ev(`const ps=[...document.querySelectorAll('#stg .tmh')]; return [ps[1].querySelectorAll('.tmw').length, ps[2].querySelectorAll('.tmw').length, ps[1].innerText.trim(), ps[2].innerText.trim(), ps[3].innerText.trim()]`);
-  check(f4[0] === 0 && f4[1] === 0 && f4[2] === "┤ p510 ├ asking…" && f4[3] === "┤ razer ├ unreachable · not seen yet" && f4[4] === "┤ t480 ├ unreachable · last seen 14:20", "fleet: down and stale hosts render as single lines with no meter rows", JSON.stringify(f4));
+  check(f4[0] === 0 && f4[1] === 0 && f4[2] === "p510 asking…" && f4[3] === "razer unreachable · not seen yet" && f4[4] === "t480 unreachable · last seen 14:20", "fleet: down and stale hosts render as single lines with no meter rows", JSON.stringify(f4));
   const st = await ev(`return stageText(${JSON.stringify(F4)})`);
   check(st.includes("p620 CPU: 18%") && st.includes("p510: asking…") && st.includes("razer: unreachable · not seen yet") && st.includes("t480: unreachable · last seen 14:20") && st.indexOf("p620") < st.indexOf("p510"), "fleet: stageText lists all hosts with down/stale as one line", st);
 
@@ -476,8 +473,8 @@ const acts = () => ev("return __acts.slice()");
   await motion("no-preference");
   reqs.length = 0;
   await show(H, w => 0);
-  const p = await ev(`const f=document.getElementById('stg'), r=f.querySelector('.prw'); return [f.classList.contains('press'), f.getBoundingClientRect().width, document.getElementById('stgT').textContent, document.getElementById('stgDt').textContent.length>0, getComputedStyle(f.querySelector('header')).borderBottomStyle, f.querySelectorAll('.prw').length, [...f.querySelectorAll('.prm')].map(x=>x.textContent).join('|'), getComputedStyle(f.querySelector('.prt')).fontFamily.includes('Georgia'), getComputedStyle(f.querySelector('.prm')).fontVariantCaps, document.getElementById('stgFn').textContent, getComputedStyle(f).animationName, getComputedStyle(f.querySelector('.bd')).animationName, getComputedStyle(r).animationName, f.querySelectorAll('.prws').length]`);
-  check(p[0] && p[1] === 340 && p[2] === "News" && p[3] && p[4] === "double" && p[5] === 3 && p[6] === "Hacker News \u00b7 2 h ago|BBC News \u00b7 5 min ago|The Guardian \u00b7 time unknown" && p[7] && p[8] === "small-caps" && p[9] === "3 feeds \u00b7 1 couldn't be reached" && p[10] === "stgSlip" && p[11] === "stgUnfold" && p[12] === "stgRow" && p[13] === 0, "press: a headlines stage renders with source and age per row", JSON.stringify(p));
+  const p = await ev(`const f=document.getElementById('stg'), r=f.querySelector('.prw'); return [f.classList.contains('nw'), f.getBoundingClientRect().width, document.getElementById('stgT').textContent, document.getElementById('stgDt').textContent.length>0, document.getElementById('stgDt').getClientRects().length>0, f.querySelectorAll('.prw').length, [...f.querySelectorAll('.prm')].map(x=>x.textContent).join('|'), document.getElementById('stgFn').textContent, f.querySelectorAll('.prws').length]`);
+  check(p[0] && p[1] === 340 && p[2] === "News" && p[3] && p[4] && p[5] === 3 && p[6] === "Hacker News \u00b7 2 h ago|BBC News \u00b7 5 min ago|The Guardian \u00b7 time unknown" && p[7] === "3 feeds \u00b7 1 couldn't be reached" && p[8] === 0, "press: a headlines stage renders with source and age per row", JSON.stringify(p));
   await show({ ...H, clips: [] }, w => 0);
   check(await ev("return document.querySelectorAll('#stg .prws, #stg .prwh').length") === 0, "press: clips:[] (or no clips) renders no Watch heading");
   await show(H, w => 0);
@@ -500,10 +497,8 @@ const acts = () => ev("return __acts.slice()");
   await ev("const b=document.querySelector('#stg .prw .sb'); b.focus(); window.__sRow=document.querySelector('#stg .prw'); stgUse=performance.now()-20000; window.__u0=stgUse; return 1");
   await ev(`onEvent(${JSON.stringify({ ...H, t: "stage_update", clips: CLIPS })}); return 1`);
   await sleep(120);
-  const cu = await ev(`const f=document.getElementById('stg'), cs=[...f.querySelectorAll('.pvc')]; return [f.querySelector('.prwh')?.textContent, getComputedStyle(f.querySelector('.prwh')).fontVariantCaps, cs.length, document.querySelector('#stg .prw')===__sRow, document.activeElement===__sRow.querySelector('.sb'), stgUse>__u0+10000, stg.clips?.length, cs.map(r=>r.querySelector('.prm').textContent).join('|'), cs.map(r=>r.querySelector('.sb').getAttribute('aria-label')).join('|'), cs.map(r=>getComputedStyle(r).animationDelay).join(','), cs.map(r=>getComputedStyle(r).animationName).join(','), cs.reduce((n,r)=>n+r.querySelectorAll('img.po').length,0), cs[0].querySelector('.pw').getBoundingClientRect().width, Math.round(cs[0].querySelector('.pw').getBoundingClientRect().height)]`);
-  check(cu[0] === "Watch" && cu[1] === "normal" && cu[2] === 3 && cu[3] && cu[4] && cu[5] && cu[6] === 3 && cu[7] === "BBC News \u00b7 4:12|Sky News|Channel 4 \u00b7 9:05" && cu[8] === "Play: World roundup|Play: Live briefing|Play: Evening report" && cu[9] === "0s,0.04s,0.08s" && cu[10] === "stgRow,stgRow,stgRow" && cu[11] === 0 && cu[12] === 96 && cu[13] === 54, "press: stage_update adds Watch clips, keeps focus, resets stgUse, hides 404 posters, omits separator for empty length", JSON.stringify(cu));
-  const cr2 = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.prws'), r=(a,b)=>{ const x=lumOf(a), y=lumOf(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); }, bg=getComputedStyle(w).backgroundColor, sb=getComputedStyle(f.querySelector('.pvc .sb')); return [r(getComputedStyle(f.querySelector('.prwh')).color,bg), r(getComputedStyle(f.querySelector('.pvc .prt')).color,bg), r(getComputedStyle(f.querySelector('.pvc .prm')).color,bg), r(sb.color,sb.backgroundColor), bg]`);
-  check(cr2.slice(0,4).every(x => x >= 4.5) && cr2[4] === "rgb(15, 15, 15)", "press: Watch is YouTube-dark with contrast >= 4.5:1 (Play text on its red)", JSON.stringify(cr2));
+  const cu = await ev(`const f=document.getElementById('stg'), cs=[...f.querySelectorAll('.pvc')]; return [f.querySelector('.prwh')?.textContent, 0, cs.length, document.querySelector('#stg .prw')===__sRow, document.activeElement===__sRow.querySelector('.sb'), stgUse>__u0+10000, stg.clips?.length, cs.map(r=>r.querySelector('.prm').textContent).join('|'), cs.map(r=>r.querySelector('.sb').getAttribute('aria-label')).join('|'), 0, 0, cs.reduce((n,r)=>n+r.querySelectorAll('img.po').length,0), cs[0].querySelector('.pw').getBoundingClientRect().width, Math.round(cs[0].querySelector('.pw').getBoundingClientRect().height)]`);
+  check(cu[0] === "Watch" && cu[2] === 3 && cu[3] && cu[4] && cu[5] && cu[6] === 3 && cu[7] === "BBC News \u00b7 4:12|Sky News|Channel 4 \u00b7 9:05" && cu[8] === "Play: World roundup|Play: Live briefing|Play: Evening report" && cu[11] === 0 && cu[12] === 96 && cu[13] === 54, "press: stage_update adds Watch clips, keeps focus, resets stgUse, hides 404 posters, omits separator for empty length", JSON.stringify(cu));
   await ev("document.querySelectorAll('#stg .prw:not(.pvc) .sb')[1].focus(); return 1");
   await key("Tab"); const p1 = await ev("return document.activeElement.getAttribute('aria-label')");
   await key("Tab"); const p2 = await ev("return document.activeElement.getAttribute('aria-label')");
@@ -534,8 +529,8 @@ const acts = () => ev("return __acts.slice()");
   await show({ ...H, items: [{ title: "<img src='https://feeds.bbci.co.uk/x.png'>", source: "<b>BBC News</b>", at: null, open: "h1" }], clips: [{ title: "<b>Clip</b>", channel: "<i>Ch</i>", duration: "1:00", play: "cp1", thumb: "ct1" }] }, w => 0);
   await ev(`onEvent(${JSON.stringify({ ...H, t: "stage_update", clips: [{ title: "<b>Clip</b>", channel: "<i>Ch</i>", duration: "1:00", play: "cp1", thumb: "ct1" }] })}); return 1`);
   await sleep(60);
-  const rm = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.querySelector('.prws').classList.contains('go'), getComputedStyle(f).animationName, getComputedStyle(f.querySelector('.bd')).animationName, getComputedStyle(f.querySelector('.prw')).animationName, getComputedStyle(f.querySelector('.pvc')).animationName, f.querySelectorAll('img,b,i').length]`);
-  check(!rm[0] && !rm[1] && rm[2] === "none" && rm[3] === "none" && rm[4] === "none" && rm[5] === "none" && rm[6] === 0, "press: reduced motion has no animation and markup stays text", JSON.stringify(rm));
+  const rm = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.getAnimations({subtree:true}).length, f.querySelectorAll('img,b,i').length]`);
+  check(!rm[0] && rm[1] === 0 && rm[2] === 0, "press: reduced motion has no animation and markup stays text", JSON.stringify(rm));
   const orig = new URL(url).origin + "/";
   const thumbReqs = reqs.filter(u => u.includes("/api/stage/thumb/"));
   const ext = reqs.filter(u => u && !u.startsWith(orig) && !u.startsWith("data:") && !u.startsWith("about:"));

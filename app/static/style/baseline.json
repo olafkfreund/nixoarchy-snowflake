@@ -32,11 +32,6 @@
   "#cap": {
    "colour": 1
   },
-  "#chalk": {
-   "colour": 3,
-   "shadow": 1,
-   "corner": 1
-  },
   "#chip": {
    "colour": 2,
    "shadow": 1,
@@ -164,46 +159,13 @@
    "curve": 2
   },
   "#stg": {
-   "colour": 27,
-   "shadow": 3,
-   "corner": 15,
-   "size": 38
-  },
-  "#stg.board": {
-   "colour": 4
-  },
-  "#stg.ci-card": {
-   "colour": 11,
+   "colour": 7,
    "shadow": 1,
-   "corner": 3,
-   "size": 6
-  },
-  "#stg.cinema": {
-   "colour": 9
+   "corner": 8,
+   "size": 12
   },
   "#stg.desk": {
    "colour": 7
-  },
-  "#stg.map": {
-   "colour": 8
-  },
-  "#stg.notebook": {
-   "colour": 8
-  },
-  "#stg.press": {
-   "colour": 24,
-   "shadow": 1,
-   "corner": 4,
-   "size": 9
-  },
-  "#stg.sky": {
-   "colour": 17
-  },
-  "#stg.term": {
-   "colour": 13,
-   "shadow": 1,
-   "corner": 3,
-   "size": 5
   },
   "#stg.wa": {
    "colour": 43,
@@ -347,7 +309,7 @@
    "size": 1
   },
   ":root": {
-   "colour": 12,
+   "colour": 2,
    "curve": 2
   },
   "@keyframes glint": {

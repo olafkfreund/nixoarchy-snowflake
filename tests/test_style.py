@@ -74,6 +74,12 @@ class Values(unittest.TestCase):
         self.assertEqual(judge(less), [])
         self.assertIn("--update", check.values(check.page_items(less), check.page_items(PAGE), {"counts": check.counts(check.page_items(PAGE))})[0])
 
+    def test_the_old_looks_are_gone(self):                   # windows plan O5; the desk stays behind the phone cards until they change too
+        counts = json.loads((REPO / "app/static/style/baseline.json").read_text())["counts"]
+        old = {".board", ".notebook", ".map", ".sky", ".term", ".cinema", ".press", ".ci-card"}
+        self.assertEqual([g for g in counts if g.startswith("#stg") and old & set(re.findall(r"\.[\w-]+", g))], [])
+        self.assertLess(sum(sum(c.values()) for c in counts.values()), 721)
+
     def test_an_exception_needs_a_reason_and_covers_one_value(self):
         page, e = PAGE.replace("</style>", "#a b{color:#abcdef}</style>"), {"where": "#a", "kind": "colour", "value": "#abcdef"}
         self.assertEqual(judge(page, exceptions=[{**e, "reason": "the brand colour of the phone"}]), [])

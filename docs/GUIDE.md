@@ -1078,7 +1078,7 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `pupil_style` | `"slit"` | Pupil shape (`"slit"`, `"circle"`, `"dot"`) |
 | `code_panel` | `true` | Show the mini terminal while the agent works |
 | `code_face` | `"you"` | Which way the terminal faces: `"you"` (readable) or `"him"` (you see the back, mirrored) |
-| `answer_stages` | `true` | A board or notebook beside him for commands and facts; off means captions only |
+| `answer_stages` | `true` | A window beside him with the commands, the facts or what else he looked up; off means captions only |
 | `peers_on` | `false` | Let plugins show your other machines' status (the **Other machines** switch in the Plugins tab) |
 | `visits_on` | `false` | Ask another machine's Nixi, and let other machines ask this one (see [Nixi visits](#nixi-visits)) |
 | `visits_off` | `[]` | The machines that may not ask this one |

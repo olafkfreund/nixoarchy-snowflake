@@ -37,7 +37,7 @@ PAINTS = re.compile(r"color|background|border(?!.*radius)|outline|shadow|fill|st
 CURVE = re.compile(r"(?:cubic-bezier|steps|linear)\([^()]*\)|(?<![\w-])step-(?:start|end)\b")
 OWN = r"var\(--[\w-]+\)|calc\(.*var\(.*\)|inherit|unset"        # a name from nixi.css, plain or in a sum
 # where the pictures of a surface come from: Nixi himself is hidden in them, and these are drawings on him
-ART = {"stage", "goo", "flash", "paint", "chalk", "hat", "pop", "wtc"}
+ART = {"stage", "goo", "flash", "paint", "hat", "pop", "wtc"}
 
 
 def split(value):
