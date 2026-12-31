@@ -30,11 +30,12 @@ await ev(`
     if(/\\/api\\/quick/.test(s)) return new Response(JSON.stringify(window.__quick||{}));
     if(/\\/api\\/settings/.test(s)){ window.__set.push(body); return new Response(JSON.stringify({...info,...body})); }
     const r=await f0(u,o); if(!/\\/api\\/state/.test(s)) return r;
-    const j=await r.json(); return new Response(JSON.stringify({...j,camera:info.camera,bridge:info.bridge,trust:info.trust,...(window.__qa?{quick_actions:window.__qa}:{})})); };
+    const j=await r.json(); r.json=async()=>({...j,camera:info.camera,bridge:info.bridge,trust:info.trust,...(window.__qa?{quick_actions:window.__qa}:{})}); return r; };   // read as late as possible: a test may switch the camera while this is on its way
   window.T=Date.now(); Date.now=()=>window.T;
   window.reset=()=>{ __ask.length=0; __cap.length=0; __said.length=0; __posts.length=0; atts=[]; setCamLive(false); setLive(false); busy=false; info.camera=true; info.bridge=false; };
   window.cams=()=>__ask.map(b=>(b.attach||[]).filter(a=>a.kind==='camera'));
   window.screenLive=()=>({on:liveOn(), tag:document.querySelector('#liveTag').getAttribute('display'), cap:__cap.length});
+  await new Promise(r=>setTimeout(r,500));   // a status request from before this still answers with the server's own camera setting
   return 1;`);
 
 export { ev, eq };
