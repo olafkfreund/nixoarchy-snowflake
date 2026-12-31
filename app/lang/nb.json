@@ -289,7 +289,9 @@
     "visit.card_at": "Lest {time}",
     "visit.asked_load": "{machine} spurte hvor travelt det er her.",
     "visit.asked_ok": "{machine} spurte om alt er i orden her.",
-    "visit.asked_version": "{machine} spurte hvilken versjon som kjører her."
+    "visit.asked_version": "{machine} spurte hvilken versjon som kjører her.",
+    "visit.asked_cmd_lock": "{machine} låste skjermen.",
+    "visit.asked_cmd_pause": "{machine} satte avspillingen på pause."
   },
   "phrases": {
     "wa_words": [

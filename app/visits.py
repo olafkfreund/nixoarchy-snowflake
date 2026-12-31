@@ -47,11 +47,11 @@ def collect(q, wait=ANSWER_IN):
 class Desk:
     """This machine's side: the socket the door asks on. It listens as long as Nixi runs, also with visits off, to say no."""
 
-    def __init__(self, folder, allowed, look, held, show):
+    def __init__(self, folder, allowed, look, held, show, commands=None):
         """allowed(name) → may this machine visit; look() → how he looks now; held() → a reason to show nothing, or None (asked only
-        after the answer is sent: it can be slow); show(event) → puts it on the page."""
+        after the answer is sent: it can be slow); show(event) → puts it on the page; commands: what another machine may start (#298)."""
         self.path = Path(folder, "nixi.sock")
-        self.allowed, self.look, self.held, self.show = allowed, look, held, show
+        self.allowed, self.look, self.held, self.show, self.commands = allowed, look, held, show, commands
         self.busy, self.slots, self.lock, self.stopping = threading.Lock(), threading.BoundedSemaphore(4), threading.Lock(), threading.Event()
         self.sock = self.made = self.thread = self.waiter = self.guard = None
         self.shown, self.kept = {}, []
@@ -177,9 +177,12 @@ class Desk:
                 if not isinstance(b, dict):
                     return
                 name = b.pop("from")
-                q, look = wire.clean_ask(b)
                 if not isinstance(name, str) or not 0 < len(name) <= 32:
                     return
+                if "id" in b:
+                    c.sendall(json.dumps(self.command(name, b)).encode() + b"\n")
+                    return
+                q, look = wire.clean_ask(b)
                 answer = self.answer(name, q)
                 c.sendall(json.dumps(answer).encode() + b"\n")
                 seen = answer["state"] == "answer" and (name, q, look)
@@ -200,8 +203,25 @@ class Desk:
         finally:
             self.busy.release()
 
+    def command(self, name, b):
+        """A command, or how one stands (#298). The door has looked at its list; whether visits are on is asked again."""
+        if not self.commands:
+            raise ValueError("no commands here")
+        if "cmd" in b:
+            policy = b.pop("policy")
+            cmd, cid, look = wire.clean_command(b)
+            if policy not in wire.COMMANDS[cmd]:
+                raise ValueError("policy")
+            state = self.commands.order(name, cmd, cid, look, policy)
+        else:
+            state = self.commands.status(name, *wire.clean_status(b))
+        return {"state": state, **({} if state in ("no", "foreign") else {"look": wire.clean_look(self.look())})}
+
     # ---- what this machine's own page shows
-    def _show(self, name, q, look):
+    def did(self, name, cmd, look):
+        self._show(name, "cmd_" + cmd, look, every=0)
+
+    def _show(self, name, q, look, every=SHOW_EVERY):
         hold, now = self.held(), time.time()
         with self.lock:
             if hold:
@@ -210,7 +230,7 @@ class Desk:
                     self.waiter = threading.Thread(target=self._wait, daemon=True)
                     self.waiter.start()
                 return
-            if now - self.shown.get(name, 0) < SHOW_EVERY:
+            if now - self.shown.get(name, 0) < every:
                 return
             self.shown[name] = now
         self.show({"from": name, "q": q, "look": look})

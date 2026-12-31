@@ -3,10 +3,14 @@
 import atexit
 import functools
 import json
+import os
 import queue
 import shutil
 import tempfile
 from pathlib import Path
+
+
+os.environ.setdefault("NIXI_COMMAND_LOG", os.devnull)      # (#298) no test ever locks, pauses, restarts or suspends this computer
 
 
 @functools.cache
@@ -21,7 +25,7 @@ def server_env(env, home):
     """Copy a server environment with a runtime folder inside its throwaway home."""
     run = Path(home) / "run"
     run.mkdir(mode=0o700, exist_ok=True)
-    return dict(env, XDG_RUNTIME_DIR=str(run), NIXI_VISIT_DIR=str(run / "visit"))      # (never the machine's own /run/nixi-visit)
+    return dict(env, XDG_RUNTIME_DIR=str(run), NIXI_VISIT_DIR=str(run / "visit"), NIXI_COMMAND_LOG=str(run / "commands"))      # (never the machine's own /run/nixi-visit)
 
 
 def check_floor_path(path):
