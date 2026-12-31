@@ -59,18 +59,22 @@ does them in one session. Line numbers are commit 3b49d55.
    start when two keys have the same content. Each key gets 403 on the other key's requests.
 4. **Two requests:** `POST /v1/command` `{cmd, id, look}`, and `POST /v1/command/status` `{id, cancel}`. The limits of visits apply; commands
    have their own "one every 2 seconds", status requests one per second.
-5. **An id runs once.** The record is written to disk before anything starts. If it can't be written, nothing runs.
+5. **An id runs once, for good.** The record is written to disk before anything starts. The list keeps 200 entries, but every id ever used stays
+   in a file of its own (33 bytes each). If either can't be read or written, nothing runs, and Settings says so.
 6. **`allow` runs at once**, also while the screen is locked or there is a meeting. **`ask` shows a card**; Allow needs a real mouse, pen or touch
-   click with the click key. No answer in 60 seconds counts as No.
+   click with the click key. No answer in 60 seconds counts as No. **One step decides**, under one lock: the card is still open, 60 seconds and
+   6 seconds have not passed by the clock, nobody holds, visits are still on and allowed for that machine. Only then is "authorised" recorded.
 7. **Nobody there:** locked, in a meeting or hidden, an `ask` command is refused at once. This is checked again at the click.
-8. **razer goes quiet** for 6 seconds: the card is withdrawn. "Stop" on razer withdraws it at once. What has started is not undone.
+8. **razer goes quiet** for 6 seconds: the card is withdrawn. "Stop" on razer withdraws it at once: a cancel is never refused for coming too
+   soon. What has started is not undone. An id belongs to the machine that sent it: another one can neither ask about it nor cancel it.
 9. **One command at a time** on p620; a second one gets "busy".
 10. **Done means seen:** lock when the screen is locked within 3 seconds, pause when no player plays, restart when the new Nixi finds the
     request in its record. Suspend is never claimed as done: "p620 is going to sleep".
-11. **Your words only.** Commands start from a sentence typed or spoken to Nixi on razer, as a full match in English, Norwegian or Polish, for a
-    machine with a command key. No agent tool, no automatic second try. A lost answer is "I don't know whether p620 did it."
+11. **Your words only.** Commands start from a sentence typed or spoken to Nixi on razer, or your click on a quick action you saved with that
+    sentence (the intent allows a click). A full match in English, Norwegian or Polish, for a machine with a command key. No agent tool, no automatic second try. A lost answer is "I don't know whether p620 did it."
 12. **Visits off**, or off for that machine, stops its commands too.
-13. **The record:** time, machine, command and result of the last 200, on p620. Settings shows the last 20.
+13. **The record:** time, machine, command and result of the last 200, on p620, with refused and withdrawn ones. Settings shows the last 20.
+    p620's Nixi first says what it will do ("I'll lock the screen"), then how it went.
 14. **Known limit:** an agent on razer runs as the owner and can read the key. It gets no further than locking and pausing.
 15. **Not in this version:** commands of your own, root, deploys, restarting the machine.
 
@@ -92,43 +96,54 @@ does them in one session. Line numbers are commit 3b49d55.
    second key from the credential `<name>.command` (a caller's name can't contain a dot), `--commands NAME=lock:allow,suspend:ask`, separate rate
    limits. `nix/visit-module.nix:27`: `commands` and `commandKeyFile` with their checks. → verify by `test_visit_serve.py` and the flake check
    `visit-module`: strangers, either key on the other's request, equal keys, unknown and unlisted names, extra fields, oversized bodies,
-   `allow` for suspend, commands without a key.
+   `allow` for suspend, commands without a key; a cancel straight after a status request gets through; a caller asking about another's id gets 403.
+   The module check also reads the arguments and credentials the module makes, not only that it builds.
    Deps: none
    Traps: the door is standard library only and reads nothing itself. A caller without commands must behave as today, byte for byte.
    Skills: none
 2. **Running it.** New `app/visit_commands.py`, imported by the server, without importing it: the record, the states, one at a time, the time limits and the
-   four commands with their checks. `app/visits.py:138` (`Desk._one`) passes command lines on. `app/server.py:13904`: what it needs is handed in: allowed, hold,
+   four commands with their checks. `app/visits.py:165` (`Desk._one`) passes command lines on. `app/server.py:13904`: what it needs is handed in: allowed, hold,
    locked (`:5409`), players, restart, suspend, number of running tasks.
    - Fixed argument lists, no shell, 10 seconds at most.
    - Quick results come with the first answer (up to 0.7 seconds); others with a status request.
-   - Restart: record, answer, then restart. At start, an open `restart-nixi` entry younger than two minutes becomes done; any other open
-     entry becomes "unknown"; a card still open becomes withdrawn.
+   - Restart: `restart_nixi()` (`app/server.py:14028`) refuses while the click key works, and keeps doing so for its own button. The part that starts
+     the launcher becomes a helper that both use. Order: record "authorised", answer, restart.
+   - At start: an "authorised" `restart-nixi` younger than two minutes becomes done; any other authorised entry becomes "unknown"; one that was
+     still waiting for a click becomes withdrawn and never runs.
+   - Players: a failed look at the players is "failed", not "nothing plays" (`media.players()` returns an empty list for both today).
    - Suspend: 2 seconds after razer has fetched the answer, at most 4 after the click.
    → verify by `test_visit_commands.py`, with stand-ins that count their runs: same id twice, at the same moment and across a restart; record not
-   writable; hold before and at the click; silence, cancel before, during and after the click; two at once; each failure.
+   writable or damaged; the first id again after 201 commands and a restart; hold, visits off and this machine switched off, each before and at
+   the click; a click just after 60 seconds; silence, cancel before, during and after the click; two at once; each failure; the record read again
+   from disk.
    Deps: 1
    Traps: tests must never lock, pause, restart or suspend this computer: the stand-ins are on by default in `tests/nixi_env.py`, and the module has
    no default that runs a real program. A test server needs its own `XDG_RUNTIME_DIR`.
    Skills: none
 3. **The click.** `app/server.py`, beside `/api/grant` (`:14960`): `/api/visit/allow` `{id, answer}`, the window's token only (not in `TOOL_PATHS`), Allow only with
    `_click()`. `app/static/index.html`: the card with the machine, the command, the number of running tasks, and for suspend that it can't be woken from
-   there. → verify by `test_visit_command_fit.py`: a script's click, the keyboard, a spoken "yes" and an old card allow nothing; a real click allows once.
+   there. → verify by `test_visit_command_fit.py`: a script's click, the keyboard, a spoken "yes" and an old card allow nothing; a real click allows once. The same against the server directly,
+   with a card open: no click key, a wrong one, and the tool token are refused, and the count of started programs stays zero.
    Deps: 2
    Traps: a waiting approval card goes first. The card must not take the keyboard focus. Text is set as text, never as HTML.
    Skills: none
 4. **Asking.** `app/peers.py:48` reads `command_key_file`. `app/visits.py:292` (`Asker`): send, ask for the result every 2 seconds, stop, and the sentences.
-   `app/quick.py:531`: the phrases, in `app/lang/*.json`. `STOP_HOOKS` cancels. → verify by `test_visit_phrases.py` and `test_visit_commands.py`: near misses are
-   ordinary speech; every state has a sentence in three languages; a lost answer is never sent again.
+   `app/quick.py:531`: the phrases, in `app/lang/*.json`. The page ends an unanswered
+   visit after 12 seconds (`app/static/index.html:4913`); one that waits for a click stays for 75. `/api/visit/end`, a click on the window and
+   `STOP_HOOKS` all send the same cancel. → verify by `test_visit_phrases.py` and `test_visit_commands.py`: near misses are
+   ordinary speech; every state has a sentence in three languages; a lost answer is never sent again; an agent's reply and a
+   phone message with the same words start nothing.
    Deps: 1
-   Traps: `quick.handle` has several callers; a command may come only from the typed or spoken one, so the others must not start it.
+   Traps: `quick.handle` has several callers (`app/media.py:250`, `app/server.py:15309`); only `/api/quick`, with the window's token, may start one.
    Skills: none
 5. **The scene and the record.** `app/static/index.html:4895`: the visit window with the result; p620's small scene says who did what; the last 20 in Settings under
    visits. → verify by `test_visit_command_fit.py`, with reduced motion and the notch layout as well.
    Deps: 3, 4
    Traps: headless Chromium with `--disable-gpu` only. Nothing is drawn behind the lock screen.
    Skills: none
-6. **Together.** `tests/test_visit_two.py`: two test Nixis and the real door run all four with stand-ins. `tests/visit_vm.nix`: the second key and an unlisted
-   command. `docs/GUIDE.md`, `docs/SHOWCASE.md`, `docs/media/coverage.py`, `docs/media/promo/inventory.md`. → verify by those tests, `nix flake check`, and
+6. **Together.** `tests/test_visit_two.py`: two test Nixis and the real door run all four with stand-ins, with both
+   sentences of the visitor, a click after 30 seconds, and "stop" straight after a status request. `tests/visit_vm.nix`: a listed command reaches
+   the desk with its policy first; then the wrong key and an unlisted command are refused. `docs/GUIDE.md`, `docs/SHOWCASE.md`, `docs/media/coverage.py`, `docs/media/promo/inventory.md`. → verify by those tests, `nix flake check`, and
    `test_showcase.py`.
    Deps: 1, 2, 3, 4, 5
    Traps: the guide states the known limit (decision 14) in plain words.
@@ -159,4 +174,11 @@ None yet.
 
 ## Review triage
 
-None yet.
+- codex-plan r1: 7 findings
+- codex-plan r1 F1 [blocker] an id could run again once its record is gone => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-plan r1 F2 [blocker] the restart helper refuses while the click key works, and recovery mixed up two states => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-plan r1 F3 [blocker] settings, time limits and the caller were not checked at the click => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-plan r1 F4 [blocker] the page ends a visit after 12 seconds, and a cancel could be refused as too soon => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-plan r1 F5 a saved quick action looks the same as typed words => rejected: the owner saved the sentence and clicks it, which the intent allows
+- codex-plan r1 F6 refusals could pass for the wrong reason => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-plan r1 F7 no check for the first sentence, the stored results and a failed look at the players => fixed (plan/2026-12-31-298-visit-commands.md)
