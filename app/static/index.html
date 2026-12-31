@@ -1344,7 +1344,8 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <div id="visitRow" hidden style="margin-bottom:8px">
           <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
-            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div></div>
+            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div>
+            <div id="visitDid" hidden><div class="h" style="margin:7px 0 3px">Asked to do here</div><div class="h" id="visitDidList"></div></div></div></div>
         <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:#e8836f"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
@@ -3726,6 +3727,8 @@ setInterval(()=>agentTick().catch(()=>{ agentCheck=false; }),250);
 function onEvent(ev){
   if(ev.t==='mirror'){ mirSet(ev); return; }
   if(ev.t==='grant'){ grantEvent(ev); return; }
+  if(ev.t==='visit_ask'){ visitAsk(ev); return; }
+  if(ev.t==='visit_ask_gone'){ approvalGone(ev.id); return; }
   if(ev.t==='grant_done'){ grantHeld.delete(ev.id); approvalGone(ev.id); grSet(); return; }
   if(ev.t==='grants'){ grSet(ev); return; }
   if(ev.t==='stop_all'){ dropPause(); grantsStopped(ev); signinEnd(null); return; }
@@ -4910,7 +4913,7 @@ function visitStart(q,text){
   capShow(); setYou(text); himSet('');
   if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
   if(visit.first&&visit.scene) visitLine('me',visit.call);
-  visitAt(12000,()=>{ if(!visit.told) visitEnd(); });                                 // (the server answers within three seconds)
+  visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
 // one sentence. The guest's is written in its window; without one it is a caption with its name
 function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
@@ -4918,14 +4921,16 @@ function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
   enqueue(text,{follow:false,cap:cap||undefined,fresh:!!cap&&v.left===1,visit:guest?v.id:undefined,vis:v.id,on:(delay,dur)=>{ if(visit!==v) return; const at=performance.now()+delay;
     v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
 function visitTold(ev){
-  if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told) return;
+  if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told&&!visit.more) return;
+  const again=visit.told, part=visit.part=(visit.part||0)+1; visit.more=ev.more===true;        // (a command is told in parts, #298)
   const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
   if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
-  if(v.scene){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
+  if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
     else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
     const m=visitGauge(v.card); if(m){ v.z.append(m); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
     if(v.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); }
-  lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
+  lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&!v.more&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
+  if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
 function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
@@ -4939,6 +4944,13 @@ function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=n
   if(stg&&stg.kind==='visit'&&stgState!=='closed') stageHide(false);
   if(v.z) setTimeout(()=>v.z.remove(),200);                                          // (once it has faded)
   return true; }
+// #298: what other machines asked this one to do, the newest first; also what was refused
+const DID_CMD={lock:'lock the screen',pause:'pause what is playing','restart-nixi':'restart Nixi',suspend:'go to sleep'},
+  DID_STATE={asking:'waiting for a click',authorised:'started',done:'done',failed:"didn't work",sleeping:'sleep was started',refused:'you said no',expired:'nobody answered',held:'nobody could click',withdrawn:'called off',unknown:'not known',busy:'refused, busy',no:'refused, visits are off'};
+function visitDid(){ const rows=Array.isArray(info.visit_commands)?info.visit_commands.slice(0,20):[], p=n=>String(n).padStart(2,'0');
+  $('#visitDid').hidden=!rows.length&&!info.visit_commands_broken;
+  $('#visitDidList').replaceChildren(...(info.visit_commands_broken?[hx('div',null,"The record of these is damaged or can't be written, so none will run. It is visit_commands.json and visit_command_ids in Nixi's data folder; delete both to start over, then restart Nixi.")]:[]),
+    ...rows.map(x=>{ const d=new Date(x.at*1000); return hx('div',null,`${p(d.getDate())}.${p(d.getMonth()+1)} ${p(d.getHours())}:${p(d.getMinutes())} · ${x.from} · ${DID_CMD[x.cmd]||x.cmd} · ${DID_STATE[x.state]||x.state}`); })); }
 const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); return t?t.who:''; };
 // where your own Nixi looks: at the guest's window, while it is open
 const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
@@ -5223,6 +5235,17 @@ function grantEvent(ev){ if(typeof ev.id!=='string'||grantIds().has(ev.id)) retu
     allow:ev.allow!==false&&(ev.scope==='agent-desktop'||ev.scope==='foreground')};   // the name is who, never agent: a.agent means an agent's own card
   if(ev.quiet||quietNow()||hiddenNow) grantHeld.set(a.id,a); else { restore(20000,true); queueApproval(a); }
   grSet(); }
+// #298: another machine asks for one of the four commands. Click-only as a grant is; the server ends it after a minute, or when nobody can see it.
+function visitAsk(ev){ if(typeof ev.id!=='string'||(pendingAppr&&pendingAppr.id===ev.id)||apprQ.some(x=>x.id===ev.id)) return;
+  restore(20000,true); queueApproval({id:ev.id,command:true,tool:'visit',confirm:'click',always:false,say:'',q:String(ev.q||'').slice(0,120),who:String(ev.name||'').slice(0,40),note:String(ev.note||'').slice(0,200),hint:String(ev.hint||'').slice(0,80)}); }
+async function visitAllow(a,ans,trusted,viaPointer){
+  const g=ans==='allow'?'allow':ans==='no'||ans==='deny'?'deny':null; if(!g) return;   // 'yes', 'always' and voice never answer it
+  if(g==='allow'&&!(trusted===true&&viaPointer===true)){ tick('Allow needs a click',true); return; }
+  a.sent=true;
+  const r=await post('/api/visit/allow',{id:a.id,answer:g},g==='allow'?{headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))}:undefined).catch(()=>null);
+  let j=null; try{ j=await r.json(); }catch(e){}
+  if(!j||(j.ok!==true&&!j.gone)){ a.sent=false; tick(r&&r.status===403?'That needs a click on Allow here':"Couldn't send that — try again",true); return; }
+  approvalGone(a.id); if(j.gone) tick('That one had already gone',true); else poke(g==='deny'?'sad':'joy',800); }
 function grantPump(){ if(!grantHeld.size||quietNow()) return;
   const q=[...grantHeld.values()].filter(a=>!hiddenNow||a.signin); if(!q.length) return;   // (hidden: grant cards wait; a sign-in card raises the window, nextApproval)
   for(const a of q) grantHeld.delete(a.id); restore(20000,true); for(const a of q) queueApproval(a); grSet(); }
@@ -5283,7 +5306,8 @@ function nextApproval(){
   armCard();
   if(hiddenNow) native('show');
   if(a.signin){ drawSignin(a); return; }   // never askAloud: not spoken, no microphone (#195)
-  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(a.grant?['allow','deny']:['always','no','yes']).includes(b.dataset.ans);
+  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(a.grant||a.command?['allow','deny']:['always','no','yes']).includes(b.dataset.ans);
+  if(a.command){ $('#apQ').textContent=a.q; $('#apWho').textContent=a.who; $('#apTerm').hidden=true; $('#apCmd').textContent=a.note; $('#apHint').textContent=a.hint; fitCard(); return; }   // never askAloud
   if(a.grant){ const known=a.scope==='agent-desktop'||a.scope==='foreground';
     $('#apQ').textContent=a.scope==='agent-desktop'?'Let the agent use its own desktop?':a.scope==='foreground'?'Let the agent control your screen?':"An agent asked for something Nixi doesn't know.";
     $('#apWho').textContent=(String(a.who||'').slice(0,40)||'An agent')+(a.life==='task'?' · until this task ends':' · this conversation');
@@ -5317,6 +5341,7 @@ async function askAloud(a,spoken){
 }
 async function answer(ans,trusted,viaPointer){ const a=pendingAppr; if(!a||a.sent) return;
   if(a.signin) return signinAnswer(a,ans,trusted,viaPointer);
+  if(a.command) return visitAllow(a,ans,trusted,viaPointer);
   if(a.grant) return grantAnswer(a,ans,trusted,viaPointer);
   if(ans==='always'&&a.always===false) ans='yes';      // commands that run other commands: only ever this once
   if(rec&&rec.mode==='approve') stopRec(true);
@@ -5348,7 +5373,7 @@ apEl.addEventListener('keydown',e=>{ if(!e.repeat&&(e.key==='Enter'||e.code==='S
 addEventListener('keyup',e=>{ if(e.key==='Enter'||e.code==='Space') setTimeout(()=>{ apKey=null; }); },true);   // only its own release ends the record (its click, if any, comes first)
 addEventListener('blur',()=>{ apKey=null; apPointers.clear(); });
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
-for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&(pendingAppr.grant||pendingAppr.signin)&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
+for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&(pendingAppr.grant||pendingAppr.command||pendingAppr.signin)&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
 apEl.addEventListener('click',e=>{ let p=null;
   if(e.detail>0){ p=apPointers.get(apPid(e))||null; apPointers.delete(apPid(e)); } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
   if(apHeld(e.timeStamp)||(p&&(p.card!==pendingAppr||apHeld(p.at)))) return;   // too soon, or the press began too soon or on a card that has gone (#224)
@@ -5721,8 +5746,8 @@ async function send(text,opts={}){
     if(m&&[...m.values()].some(s=>s.resp&&!s.answered)) tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it.")); }
   camLooking=false; camTag(); screenTag(false);
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
-  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant&&!apprQ[i].signin) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
-  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant&&!pendingAppr.signin){ pendingAppr=null; nextApproval(); }
+  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant&&!apprQ[i].command&&!apprQ[i].signin) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
+  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant&&!pendingAppr.command&&!pendingAppr.signin){ pendingAppr=null; nextApproval(); }
   if(declined){ sfx('pop'); poke('sad',1100); return; }
   if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing
@@ -6493,7 +6518,7 @@ function renderSettings(){
       d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
   $('#visitRow').hidden=!info.visits_possible; $('#visitMore').hidden=!info.visits_on;
-  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length;
+  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length; visitDid();
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
   $('#effortChips').innerHTML=['',...EFFORTS].map(e=>`<button data-eff="${e}" class="${(info.effort||'')===e?'on':''}">${e||'default'}</button>`).join('');
@@ -7402,7 +7427,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
   if(pendingAppr && !askOn && !typing && (e.key==='Enter'||e.key==='Escape'||k==='y'||k==='n')){
     if(e.repeat||apHeld(e.timeStamp)){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
-    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant||pendingAppr.signin)) return; }   // Enter on a focused button does what it says (a grant's Allow or a sign-in's Show me then says it needs a click)
+    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant||pendingAppr.command||pendingAppr.signin)) return; }   // Enter on a focused button does what it says (a grant's Allow or a sign-in's Show me then says it needs a click)
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
     if(menuOn) return menu(false);

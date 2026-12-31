@@ -10,10 +10,13 @@ CHARACTERS = ("snowflake", "terminal", "robot", "devil", "einstein", "skull",
 VOICES = ("girl", "cute", "guy", "deep", "british", "story", "robot")
 SKINS = ("none", "halo", "crown", "sprout", "bow")
 COLOURS = {"body": "#1b2a4a", "pupL": "#3e5993", "pupR": "#3e5993", "whiteL": "#ffffff", "whiteR": "#ffffff"}
+COMMANDS = {"lock": ("ask", "allow"), "pause": ("ask", "allow"), "restart-nixi": ("ask",), "suspend": ("ask",)}      # (#298) and what may be said of each
+COMMAND_STATES = ("asking", "running", "done", "failed", "sleeping", "refused", "expired", "held", "withdrawn", "unknown", "busy", "no", "away", "slow", "foreign")
 MAX_ASK, MAX_REPLY = 1024, 4096
 _HEX = re.compile(r"#[0-9a-f]{6}")
 _UNIT = re.compile(r"[A-Za-z0-9@:._\\-]{1,64}")
 _REV = re.compile(r"[0-9a-f]{7,64}(?:-dirty)?")
+_ID = re.compile(r"[0-9a-f]{32}")
 _DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
@@ -98,3 +101,32 @@ def clean_reply(q, value):
     if set(value) != {"state", "look", "readings"} or not isinstance(value["look"], dict):
         raise ValueError("answer")
     return {"state": "answer", "look": clean_look(value["look"]), "readings": clean_readings(q, value["readings"])}
+
+
+def _id(v):
+    if not isinstance(v, str) or not _ID.fullmatch(v):
+        raise ValueError("id")
+    return v
+
+
+def clean_command(value):
+    """→ (command, id, look), or ValueError (#298)."""
+    if not isinstance(value, dict) or set(value) != {"cmd", "id", "look"} or not isinstance(value["cmd"], str) or value["cmd"] not in COMMANDS or not isinstance(value["look"], dict):
+        raise ValueError("command")
+    return value["cmd"], _id(value["id"]), clean_look(value["look"])
+
+
+def clean_status(value):
+    """→ (id, cancel), or ValueError."""
+    if not isinstance(value, dict) or set(value) != {"id", "cancel"} or type(value["cancel"]) is not bool:
+        raise ValueError("status")
+    return _id(value["id"]), value["cancel"]
+
+
+def clean_command_reply(value):
+    """How a command stands, or ValueError: a state, and the look of who says so."""
+    if not isinstance(value, dict) or set(value) - {"look"} != {"state"} or not isinstance(value["state"], str) or value["state"] not in COMMAND_STATES:
+        raise ValueError("state")
+    if not isinstance(value.get("look", {}), dict):
+        raise ValueError("look")
+    return {"state": value["state"], **({"look": clean_look(value["look"])} if "look" in value else {})}

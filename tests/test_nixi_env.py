@@ -12,7 +12,7 @@ class NixiEnvTest(unittest.TestCase):
             env = {"XDG_RUNTIME_DIR": "original", "OTHER": "value"}
             server = nixi_env.server_env(env, home)
             run = Path(home) / "run"
-            self.assertEqual(server, {"XDG_RUNTIME_DIR": str(run), "NIXI_VISIT_DIR": str(run / "visit"), "OTHER": "value"})
+            self.assertEqual(server, {"XDG_RUNTIME_DIR": str(run), "NIXI_VISIT_DIR": str(run / "visit"), "NIXI_COMMAND_LOG": str(run / "commands"), "OTHER": "value"})
             self.assertEqual(env["XDG_RUNTIME_DIR"], "original")
             self.assertTrue(run.is_dir())
             self.assertEqual(run.stat().st_mode & 0o777, 0o700)

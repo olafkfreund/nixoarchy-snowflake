@@ -5,6 +5,7 @@ import fcntl
 import http.client
 import json
 import os
+import secrets
 import socket
 import stat
 import sys
@@ -18,6 +19,7 @@ import plugins
 import visit_wire as wire
 
 ANSWER_IN, ASK_IN, SHOW_EVERY, KEEP = 0.8, 2.0, 60, 5
+EVERY, COMMAND_IN = 2.0, 120           # how a command stands is asked this often, and for this long at most
 _PARTS = {"load": {"cpu_pct": lambda: plugins._rates()[0], "mem": plugins._mem},
           "ok": {"failed_system": plugins.failed_system, "disks": plugins._disks, "uptime_s": plugins._uptime},
           "version": {"rev": lambda: plugins.rev_built()[0], "built": lambda: plugins.rev_built()[1]}}
@@ -47,11 +49,11 @@ def collect(q, wait=ANSWER_IN):
 class Desk:
     """This machine's side: the socket the door asks on. It listens as long as Nixi runs, also with visits off, to say no."""
 
-    def __init__(self, folder, allowed, look, held, show):
+    def __init__(self, folder, allowed, look, held, show, commands=None):
         """allowed(name) → may this machine visit; look() → how he looks now; held() → a reason to show nothing, or None (asked only
-        after the answer is sent: it can be slow); show(event) → puts it on the page."""
+        after the answer is sent: it can be slow); show(event) → puts it on the page; commands: what another machine may start (#298)."""
         self.path = Path(folder, "nixi.sock")
-        self.allowed, self.look, self.held, self.show = allowed, look, held, show
+        self.allowed, self.look, self.held, self.show, self.commands = allowed, look, held, show, commands
         self.busy, self.slots, self.lock, self.stopping = threading.Lock(), threading.BoundedSemaphore(4), threading.Lock(), threading.Event()
         self.sock = self.made = self.thread = self.waiter = self.guard = None
         self.shown, self.kept = {}, []
@@ -151,6 +153,8 @@ class Desk:
                     print("[nixi] visits: another Nixi answers for this machine", file=sys.stderr)
                 self.stopping.wait(30)
                 continue
+            if self.commands:
+                self.commands.start()
             s = self.sock
             while not self.stopping.is_set():
                 try:
@@ -177,9 +181,12 @@ class Desk:
                 if not isinstance(b, dict):
                     return
                 name = b.pop("from")
-                q, look = wire.clean_ask(b)
                 if not isinstance(name, str) or not 0 < len(name) <= 32:
                     return
+                if "id" in b:
+                    c.sendall(json.dumps(self.command(name, b)).encode() + b"\n")
+                    return
+                q, look = wire.clean_ask(b)
                 answer = self.answer(name, q)
                 c.sendall(json.dumps(answer).encode() + b"\n")
                 seen = answer["state"] == "answer" and (name, q, look)
@@ -200,8 +207,25 @@ class Desk:
         finally:
             self.busy.release()
 
+    def command(self, name, b):
+        """A command, or how one stands (#298). The door has looked at its list; whether visits are on is asked again."""
+        if not self.commands:
+            raise ValueError("no commands here")
+        if "cmd" in b:
+            policy = b.pop("policy")
+            cmd, cid, look = wire.clean_command(b)
+            if policy not in wire.COMMANDS[cmd]:
+                raise ValueError("policy")
+            state = self.commands.order(name, cmd, cid, look, policy)
+        else:
+            state = self.commands.status(name, *wire.clean_status(b))
+        return {"state": state, **({} if state in ("no", "foreign") else {"look": wire.clean_look(self.look())})}
+
     # ---- what this machine's own page shows
-    def _show(self, name, q, look):
+    def did(self, name, cmd, look):
+        self._show(name, "cmd_" + cmd, look, every=0)
+
+    def _show(self, name, q, look, every=SHOW_EVERY):
         hold, now = self.held(), time.time()
         with self.lock:
             if hold:
@@ -210,7 +234,7 @@ class Desk:
                     self.waiter = threading.Thread(target=self._wait, daemon=True)
                     self.waiter.start()
                 return
-            if now - self.shown.get(name, 0) < SHOW_EVERY:
+            if now - self.shown.get(name, 0) < every:
                 return
             self.shown[name] = now
         self.show({"from": name, "q": q, "look": look})
@@ -228,8 +252,15 @@ class Desk:
 
 def _door(peer, q, look):
     """→ (case, reply or None). The cases: answer, busy, no, away, slow, key, unreadable, and gone when nothing answered at all."""
+    case, reply = _post(peer, "visit_key_file", "/v1/visit", {"q": q, "look": wire.clean_look(look)}, lambda b: wire.clean_reply(q, b))
+    return {"hung": "key"}.get(case, case), reply         # (hung up without a word: this machine is not on its list)
+
+
+def _post(peer, key_file, path, body, clean):
+    """One request to a machine's door → (its state, the reply) or (what went wrong, None): gone and away before anything was sent; key, busy,
+    unreadable, slow and hung after."""
     try:
-        key = Path(peer["visit_key_file"]).read_text().strip()
+        key = Path(peer[key_file]).read_text().strip()
     except (OSError, UnicodeError):
         key = ""
     if not key:
@@ -257,19 +288,19 @@ def _door(peer, q, look):
         timer.start()
         sock.settimeout(ASK_IN)
         try:
-            conn.request("POST", "/v1/visit", json.dumps({"q": q, "look": wire.clean_look(look)}), {"Authorization": "Bearer " + key})
+            conn.request("POST", path, json.dumps(body), {"Authorization": "Bearer " + key})
             r = conn.getresponse()
             if r.status != 200:
                 return {403: "key", 429: "busy"}.get(r.status, "unreadable"), None
-            body = r.read(wire.MAX_REPLY + 1)
-            if len(body) > wire.MAX_REPLY:
+            got = r.read(wire.MAX_REPLY + 1)
+            if len(got) > wire.MAX_REPLY:
                 raise ValueError("size")
-            reply = wire.clean_reply(q, json.loads(body))
+            reply = clean(json.loads(got))
             return reply["state"], reply
         except (ValueError, UnicodeError, RecursionError):
             return "slow" if late.is_set() else "unreadable", None
-        except (OSError, http.client.HTTPException):      # hung up without a word: this machine is not on its list
-            return "slow" if late.is_set() else "key", None
+        except (OSError, http.client.HTTPException):
+            return "slow" if late.is_set() else "hung", None
     finally:
         if timer:
             timer.cancel()
@@ -325,12 +356,89 @@ class Asker:
 
     def start(self, vid, peer, q):
         """Ask in the background; the answer goes to the page. False: that visit was ended before it began."""
+        return self._begin(vid, self._run, vid, peer, q)
+
+    def command(self, vid, peer, cmd):
+        """Ask for one of the four commands (#298). Never sent twice; what became of it is asked about until it is known."""
+        return self._begin(vid, self._command, peer, cmd)
+
+    def _begin(self, vid, run, *args):
         with self.lock:
             if vid in self.ended:
                 return False
-            self.current = {"id": vid}
-        threading.Thread(target=self._run, args=(vid, peer, q), daemon=True).start()
+            self._over()
+            self.current = {"id": vid, "stop": threading.Event()}
+            if run == self._command:
+                args = (self.current, *args)
+        threading.Thread(target=run, args=args, daemon=True).start()
         return True
+
+    def _over(self):
+        """Whatever runs is over (under the lock); a command that still waits is called off by its own thread."""
+        if self.current and "stop" in self.current:
+            self.current["stop"].set()
+            if "cancel" in self.current:                  # (its own thread may be waiting for an answer: not after that)
+                threading.Thread(target=self.current["cancel"], daemon=True).start()
+        self.current = None
+
+    def _command(self, me, peer, cmd):
+        cid = secrets.token_hex(16)
+
+        def post(path, body):
+            return _post(peer, "command_key_file", path, {"id": cid, **body}, wire.clean_command_reply)
+
+        def cancel():
+            post("/v1/command/status", {"cancel": True})
+        said, lost, state, end, notes = None, 0, None, time.monotonic() + COMMAND_IN, {}
+
+        def tell(state, more=False):
+            event = commanded({"id": me["id"], "machine": peer["name"], "cmd": cmd, "state": state, "said": said, "guest": "look" in me, "more": more,
+                               **({"look": me["look"]} if "look" in me else {}), **notes})
+            with self.lock:
+                if not more:                              # over: nothing left to call off
+                    me.pop("cancel", None)
+                if self.current is me:
+                    self.publish(event)
+        try:
+            look = wire.clean_look(self.look())
+            with self.lock:
+                if me["stop"].is_set():                   # stopped before anything was sent
+                    return
+                me["cancel"] = cancel
+            case, reply = post("/v1/command", {"cmd": cmd, "look": look})
+        except Exception as e:  # noqa: BLE001
+            print(f"[nixi] command: {type(e).__name__}", file=sys.stderr)
+            case, reply = "slow", None
+        if case == "gone":
+            notes["last"] = self._last(peer["name"])
+        else:
+            self._last(peer["name"], time.time())
+        state = case if reply or case in ("gone", "away", "key", "busy") else None      # None: nobody knows; it may have arrived
+        if state == "slow":
+            state = None
+        while True:
+            if reply and "look" in reply:
+                with self.lock:
+                    me["look"] = reply["look"]            # (guest() reads it for the voice)
+            if state in ("asking", "running"):
+                lost = 0
+                if state != said:
+                    tell(state, more=True)
+                    said = state
+            elif state:
+                return tell(state)
+            else:
+                lost += 1
+            # a restart takes a while, and nobody answers during it; otherwise three silent rounds are enough
+            if time.monotonic() > end or lost >= (15 if (said, cmd) == ("running", "restart-nixi") else 3):
+                return tell("unknown")
+            if me["stop"].wait(EVERY if state else 1.1):
+                cancel()                                  # (again: the first one can have been faster than the command itself)
+                return
+            case, reply = post("/v1/command/status", {"cancel": False})
+            state = reply["state"] if reply else state if case == "busy" else None      # (busy without a reply: asked too soon)
+            if state in ("away", "slow"):
+                state = None
 
     def _run(self, vid, peer, q):
         try:
@@ -360,7 +468,7 @@ class Asker:
             if vid is not None:
                 self.ended = [*self.ended, vid][-20:]
             if self.current and vid in (None, self.current["id"]):
-                self.current = None
+                self._over()
 
 
 # ---- what is said about it: every sentence is a template of this machine, in its own language
@@ -443,6 +551,27 @@ def told(ev, rev=None, now=None):
         out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
     if r:
         out["card"] = card(ev["machine"], ev["q"], r, now)
+    return out
+
+
+_MINE = ("withdrawn", "unknown", "gone", "away", "no", "key", "busy")       # said by this machine's own Nixi; the rest by the visitor
+
+
+def commanded(ev, now=None):
+    """The page's event for how a command stands (#298): what will be done, then how it went. `more`: another one follows."""
+    now, name, cmd, state = now or datetime.datetime.now(), shown(ev["machine"]), ev["cmd"], ev["state"]
+    if state in ("gone", "away", "no"):
+        return told({"id": ev["id"], "machine": ev["machine"], "q": cmd, "case": state, "last": ev.get("last")}, now=now)
+    keys = []
+    if state == "running" or state in ("done", "failed") and ev.get("said") != "running" and cmd != "suspend":
+        keys.append("will_" + cmd)
+    if state != "running":
+        keys.append({"done": "done_" + cmd, "failed": "failed_" + cmd, "key": "not_allowed", "busy": "busy_command"}.get(state, state))
+    guest = ev["guest"] and state not in _MINE
+    out = {"id": ev["id"], "machine": ev["machine"], "name": name, "q": cmd, "case": "answer" if guest else state, "more": ev["more"],
+           "lines": [{"who": "guest" if guest else "me", "text": lang.t("visit." + k, machine=name)} for k in keys]}
+    if guest:
+        out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
     return out
 
 

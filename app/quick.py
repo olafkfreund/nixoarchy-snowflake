@@ -526,21 +526,23 @@ def desk_phrase(text):
 
 
 visit_names = list          # the machines that can be asked, set by the server (none: these phrases are ordinary speech)
+command_names = list        # ... and those that this one has a key for commands to (#298)
 
 
 def visit_phrase(text):
-    """A question for another machine's Nixi (#291) → {"machine", "q"}, or None. The whole sentence, and a machine that is set up."""
-    names = {re.sub(r"[\s-]", "", n.lower()): n for n in visit_names()}
-    if not names:
+    """A question or a command for another machine's Nixi (#291, #298) → {"machine", "q" or "cmd"}, or None. The whole sentence, and a machine
+    that is set up for it. Only /api/quick acts on it: the owner's own words in the window."""
+    asks, does = ({re.sub(r"[\s-]", "", n.lower()): n for n in f()} for f in (visit_names, command_names))
+    if not asks and not does:
         return None
     t = " ".join(_norm(text).replace(",", " ").split())
-    for q in ("load", "ok", "version"):
+    for kind, q, names in [("q", q, asks) for q in ("load", "ok", "version")] + [("cmd", c, does) for c in ("lock", "pause", "restart-nixi", "suspend")]:
         for code in dict.fromkeys((lang.active, "en")):
             for phrase in lang.load(code).get("phrases", {}).get("visit_" + q, []):
                 m = re.fullmatch(re.escape(phrase).replace(r"\{machine\}", r"(?P<name>[\w .-]{1,40})"), t)
                 name = m and names.get(re.sub(r"[\s-]", "", m["name"]))
                 if name:
-                    return {"machine": name, "q": q}
+                    return {"machine": name, kind: q}
     return None
 
 

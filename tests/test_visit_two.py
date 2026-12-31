@@ -30,6 +30,7 @@ peers._RANGES = (ipaddress.ip_network("127.0.0.0/8"),)
 import server
 home = Path(os.environ["HOME"])
 server.held_reason = lambda: "meeting" if (home / "hold").exists() else None
+server.Desk.locked = staticmethod(lambda: "lock-session" in Path(os.environ["NIXI_COMMAND_LOG"]).read_text())      # (locked once it was asked to)
 server.tts_engine = lambda local=False: "piper"
 server.voice_ok = lambda name: True
 def synth(text, engine=None, local=False, preset=None):
@@ -60,8 +61,13 @@ class Nixi:
         (self.home / ".config/nixi-companion/peers.json").write_text(json.dumps({"peers": list(peers)}))
         env = nixi_env.server_env(dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"), PYTHONDONTWRITEBYTECODE="1",
                                        XDG_DATA_HOME=str(self.home / "data"), XDG_STATE_HOME=str(self.home / "state")), self.home)
-        self.log = open(self.home / "log", "w")
-        self.proc = subprocess.Popen([sys.executable, "-c", RUNNER, str(REPO / "app")], env=env, stdout=self.log, stderr=self.log)
+        self.env, self.started = env, Path(env["NIXI_COMMAND_LOG"])
+        self.started.touch()
+        self.start()
+
+    def start(self):
+        self.log = open(self.home / "log", "a")
+        self.proc = subprocess.Popen([sys.executable, "-c", RUNNER, str(REPO / "app")], env=self.env, stdout=self.log, stderr=self.log)
 
     def ready(self):
         runtime, end = self.home / "data/nixi-companion/runtime.json", time.monotonic() + 40
@@ -80,15 +86,15 @@ class Nixi:
                 for line in stream:
                     if line.startswith(b"data:"):
                         ev = json.loads(line[5:])
-                        if ev.get("t") in ("visit", "visited", "visit_end"):
+                        if ev.get("t") in ("visit", "visited", "visit_end", "visit_ask", "visit_ask_gone"):
                             self.events.put(ev)
             except (OSError, ValueError, AttributeError):
                 pass
         threading.Thread(target=read, daemon=True).start()
 
-    def post(self, path, body=None, timeout=15):
+    def post(self, path, body=None, timeout=15, **headers):
         r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", json.dumps(body or {}).encode(),
-                                   {"Content-Type": "application/json", "X-Nixi-Token": self.token})
+                                   {"Content-Type": "application/json", "X-Nixi-Token": self.token, **headers})
         return urllib.request.urlopen(r, timeout=timeout)
 
     def spoken(self):
@@ -105,20 +111,23 @@ class Nixi:
         self.log.close()
 
 
-class TwoNixis(unittest.TestCase):
+class Two(unittest.TestCase):
+    peer, door_args = {}, ()                  # what test_visit_two_commands adds to both sides
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="nixi-two-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         keys, door = self.tmp / "keys", _free_port()
         keys.mkdir()
         (keys / "p620").write_text(KEY)
-        razer = {"name": "razer", "address": "127.0.0.1", "port": _free_port(), "visit_port": door, "visit_key_file": str(keys / "p620")}
+        (keys / "p620.command").write_text(KEY[::-1])
+        razer = {"name": "razer", "address": "127.0.0.1", "port": _free_port(), "visit_port": door, "visit_key_file": str(keys / "p620"), **{k: v.format(keys=keys) for k, v in self.peer.items()}}
         self.razer = Nixi(self.tmp, "razer", visits_on=True, look={"character": "skull", "pupL": "#ff7a3d"})
         self.addCleanup(self.razer.stop)
         self.p620 = Nixi(self.tmp, "p620", [razer], visits_on=True, look={"character": "moth"})
         self.addCleanup(self.p620.stop)
         self.door = subprocess.Popen([sys.executable, "-B", str(REPO / "app/visit_serve.py"), "--address", "127.0.0.1", "--port", str(door), "--caller", "p620=127.0.0.1",
-                                      "--user", pwd.getpwuid(os.getuid()).pw_name, "--desk", str(self.razer.home / "run/visit")],
+                                      "--user", pwd.getpwuid(os.getuid()).pw_name, "--desk", str(self.razer.home / "run/visit"), *self.door_args],
                                      env=dict(os.environ, CREDENTIALS_DIRECTORY=str(keys)), stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (self.door.terminate(), self.door.wait()))
         self.razer.ready()
@@ -141,6 +150,8 @@ class TwoNixis(unittest.TestCase):
         with self.assertRaises(queue.Empty):
             self.fail(nixi.events.get(timeout=secs))
 
+
+class TwoNixis(Two):
     def test_a_day_of_visits(self):
         p620, razer = self.p620, self.razer
         # ---- a whole visit: razer's face and numbers, its sentence in another voice, and razer sees who asked

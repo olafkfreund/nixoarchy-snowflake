@@ -30,6 +30,7 @@ class Env(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, lang, "active", lang.active)
         self.enterContext(mock.patch.object(quick, "visit_names", lambda: ["razer", "p620", "home-server"]))
+        self.enterContext(mock.patch.object(quick, "command_names", lambda: ["razer", "p620", "home-server"]))
         lang.active = "en"
 
 
@@ -59,6 +60,36 @@ class PhraseTest(Env):
         self.assertEqual(quick.handle("status of razer"), {"session_status": "razer", "loose": True})
         with mock.patch.object(quick, "visit_names", list):
             self.assertIsNone(quick.handle("is razer ok"))
+
+
+class CommandPhraseTest(Env):
+    """#298: the four commands. A full sentence, for a machine there is a command key for."""
+
+    def test_every_phrase_in_every_language(self):
+        n = 0
+        for code in lang.LANGS:
+            lang.active = code
+            for cmd in visits.wire.COMMANDS:
+                phrases = lang.load(code)["phrases"]["visit_" + cmd]
+                self.assertGreater(len(phrases), 5)
+                for ph in phrases:
+                    for said, name in ((ph.format(machine="razer"), "razer"), ("Hey Nixi, " + ph.format(machine="Razer") + ".", "razer"), (ph.format(machine="home server").capitalize(), "home-server")):
+                        with self.subTest(code=code, said=said):
+                            self.assertEqual(quick.handle(said), {"visit": {"machine": name, "cmd": cmd}})
+                            n += 1
+        self.assertGreater(n, 200)
+
+    def test_near_misses_are_ordinary_speech(self):
+        for said in ("restart razer", "reboot razer", "ask razer to reboot", "shut down razer", "lock Anna", "don't lock razer", "do not suspend razer", "should I lock razer", "lock razer and p620", "lock razer in ten minutes",
+                     "ask razer to lock its screen; rm -rf /", "he said lock razer", "ask razer to run ls", "how do I put razer to sleep", "why did razer go to sleep", "ask razer to lock its screen " * 9):
+            self.assertIsNone(quick.visit_phrase(said), said)
+
+    def test_only_with_a_command_key(self):
+        with mock.patch.object(quick, "command_names", list):
+            self.assertIsNone(quick.visit_phrase("lock razer"))
+            self.assertEqual(quick.visit_phrase("is razer ok"), {"machine": "razer", "q": "ok"})
+        with mock.patch.object(quick, "command_names", lambda: ["p620"]):
+            self.assertIsNone(quick.visit_phrase("lock razer"))
 
 
 class SentenceTest(Env):

@@ -53,6 +53,7 @@ sys.path.insert(0, str(APP_DIR))
 import privacy  # noqa: E402
 import plugins  # noqa: E402
 import peers  # noqa: E402
+import visit_commands  # noqa: E402
 import visits  # noqa: E402
 import phone  # noqa: E402
 import whatsapp  # noqa: E402
@@ -13883,8 +13884,11 @@ def visit_start(r, vid):
     peer = next(p for p in PEERS if p["name"] == r["machine"])
     vid = vid or secrets.token_hex(8)
     name = visits.shown(peer["name"])
-    VISITS.start(vid, peer, r["q"])
-    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r["q"], "call": lang.t("visit.call", machine=name)}}
+    if "cmd" in r:
+        VISITS.command(vid, peer, r["cmd"])
+    else:
+        VISITS.start(vid, peer, r["q"])
+    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r.get("q") or r["cmd"], "call": lang.t("visit.call", machine=name)}}
 
 
 def visit_callers():
@@ -13908,10 +13912,63 @@ VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
 VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
                          lambda: {**look(), "voice": voice_key()}, visit_hold,
                          lambda ev: BUS.pub(t="visited", **visits.visited(ev)) if CFG.get("visit_scene") is not False else None)
+
+
+# ---- commands from another machine (#298): four, each a fixed argument list, never a shell
+def _command_run(argv):
+    """→ (exit code, output). With NIXI_COMMAND_LOG set (every test) it is only written down, never run."""
+    log = os.environ.get("NIXI_COMMAND_LOG")
+    if log:
+        with open(log, "a") as f:
+            f.write(json.dumps(argv) + "\n")
+        return 0, ""
+    try:
+        r = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=10)
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def visit_restart():
+    """Restart Nixi for another machine, after a click here. False when it can't (a server started by hand)."""
+    if os.environ.get("NIXI_COMMAND_LOG"):
+        return _command_run(["nixi-companion", "restart"])[0] == 0
+    if not _launcher_stops(Path("/proc/self/cmdline").read_text(errors="replace").replace("\0", " ")):
+        return False
+    with RESTART_LOCK:
+        if ST.lock.locked():
+            stop_all(announce=False)
+        return _launch_restart()
+
+
+def visit_command_show(ev):
+    if "ask" in ev:
+        BUS.pub(**visit_card(ev))
+    elif "gone" in ev:
+        BUS.pub(t="visit_ask_gone", id=ev["gone"])
+    else:
+        VISIT_DESK.did(ev["from"], ev["did"], ev["look"])
+
+
+def visit_card(ev):
+    """The page's event for an open card: its texts, in this machine's language."""
+    name, cmd = visits.shown(ev["from"]), ev["cmd"]
+    note = lang.t("visit.note_" + cmd, machine=name)
+    if ST.lock.locked() and cmd in ("restart-nixi", "suspend"):
+        note += " " + lang.t("visit.ask_busy")
+    return {"t": "visit_ask", "id": ev["ask"], "cmd": cmd, "name": name, "q": lang.t("visit.ask_" + cmd, machine=name), "note": note, "hint": lang.t("visit.ask_hint")}
+
+
+COMMANDS = visit_commands.Commands(DATA_DIR, VISIT_DESK.allowed, visit_hold, visit_command_show, {
+    "lock": lambda: visit_commands.lock(_command_run, Desk.locked), "pause": lambda: visit_commands.pause(_command_run),
+    "suspend": lambda: visit_commands.suspend(_command_run), "restart-nixi": visit_restart})
+VISIT_DESK.commands = COMMANDS
+STOP_HOOKS.insert(0, COMMANDS.dismiss)
 VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
+quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
 
 
 def state_info():
@@ -13963,7 +14020,7 @@ def state_info():
         "weather": {"sky": Ambient.sky, "cold": Ambient.cold, "windy": Ambient.windy, "lean": Ambient.lean,
                     "heavy": Ambient.heavy, "feel": Ambient.feel, "wind": Ambient.wspeed, "day": Ambient.day, "source": Ambient.wsrc},
         "follow_focus": bool(CFG.get("follow_focus")), "step_aside": CFG.get("step_aside", True) is not False, "answer_stages": CFG.get("answer_stages", True) is not False,
-        "visits_on": CFG.get("visits_on") is True, "visits_off": visits_off(), "visit_scene": CFG.get("visit_scene") is not False, "visit_callers": visit_callers(), "visits_possible": visits_possible(),
+        "visits_on": CFG.get("visits_on") is True, "visits_off": visits_off(), "visit_scene": CFG.get("visit_scene") is not False, "visit_callers": visit_callers(), "visits_possible": visits_possible(), "visit_commands": COMMANDS.recent(), "visit_commands_broken": COMMANDS.broken,
         "peers_on": CFG.get("peers_on") is True, "agent_approvals": CFG.get("agent_approvals") is True, "peers_asked": CFG.get("peers_asked") is True, "peers_configured": bool(PEERS),
         **{k: bool(CFG.get(k, k == "ambient_system")) for k in Ambient.FLAG.values()},
         "projects": quick.projects(),
@@ -14029,6 +14086,15 @@ def _restart_env():
     return env
 
 
+def _launch_restart():
+    try:
+        subprocess.Popen([_launcher(), "restart"], start_new_session=True, env=_restart_env(),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
+
+
 def restart_nixi(confirm):
     """The page's Restart Nixi, only while the click key is locked (#268) → (answer, status)."""
     if not CLICK["spoiled"]:
@@ -14044,10 +14110,7 @@ def restart_nixi(confirm):
             if not confirm:
                 return {"busy": True}, 409
             stop_all(announce=False)
-        try:
-            subprocess.Popen([_launcher(), "restart"], start_new_session=True, env=_restart_env(),
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
+        if not _launch_restart():
             return {"ok": True, "restart": False}, 200
         CLICK["restart"] = time.monotonic()
         return {"ok": True, "restart": True}, 200
@@ -14327,6 +14390,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 400)
                 VISITS.end(vid)
                 return self._json({"ok": True})
+            if p == "/api/visit/allow":              # the card of another machine's command (#298): the window's token only (not in TOOL_PATHS), Allow only with a real click
+                b = json.loads(self._body() or b"{}")
+                cid, ans = (b.get("id"), b.get("answer")) if isinstance(b, dict) else (None, None)
+                if not isinstance(cid, str) or ans not in ("allow", "deny"):
+                    return self._json({"ok": False}, 400)
+                if ans == "allow" and not self._click():
+                    return self._json({"ok": False}, 403)
+                return self._json({"ok": True} if COMMANDS.answer(cid, ans == "allow") else {"ok": False, "gone": True})
             if p == "/api/stage/act":
                 b = json.loads(self._body() or b"{}")
                 return self._json(stage_act(str(b.get("token") or ""), str(b.get("act") or "")))
@@ -15273,6 +15344,9 @@ class Handler(BaseHTTPRequestHandler):
             emit(t="grants", **GRANTS.snapshot())
             for ev in GRANTS.card_events():                  # (a reload still sees an open grant card)
                 emit(**ev)
+            card = COMMANDS.card()                           # (... and the card of another machine's command: #298)
+            if card:
+                emit(**visit_card(card))
             for ev in SIGNIN.card_events():                  # (... and an open sign-in card, in its phase: #195)
                 emit(**ev)
             current = Call.current_event()

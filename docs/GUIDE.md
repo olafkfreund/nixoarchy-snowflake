@@ -873,8 +873,9 @@ meeting, in fullscreen or on the lock screen nothing shows; one line about it fo
 
 **What crosses:** the name of the question, the numbers (processor and memory, the fullest disk, how long it has been on, its
 version, and up to three names of failed services) and how each Nixi looks (character, colours, the name of a built-in voice).
-**What never crosses:** sound, pictures, the clipboard, mail, messages, memory, window titles, files and commands. The answer is
-shown and spoken only: it never reaches your agent and approves nothing.
+**What never crosses:** sound, pictures, the clipboard, mail, messages, memory, window titles and files. The answer is
+shown and spoken only: it never reaches your agent and approves nothing. Four commands can cross as well, but only when the
+other machine's setup lists them: see [Asking another machine to do something](#asking-another-machine-to-do-something).
 
 **The machine that is visited** runs a small door of its own (`nixosModules.visit` in this flake). It listens on the tailnet only,
 answers only the callers on its list, and passes the question to Nixi through a local socket. Nixi itself stays on `127.0.0.1`.
@@ -912,6 +913,44 @@ the words and the card and leaves out the characters. **May ask this machine** h
 
 **To withdraw a machine's access,** switch it off under **May ask this machine**, or remove it from `callers` and delete the
 pair's key. The other pairs keep working.
+
+### Asking another machine to do something
+
+"Ask razer to lock its screen", "pause the music on razer", "restart nixi on razer", "put razer to sleep": razer's Nixi turns up,
+says what it will do, does it, and says how it went. These four are all there is. No other command, text or file can be sent.
+
+**Razer decides.** Nothing works until razer's own setup lists a command, with one of two settings:
+
+- `ask`: a card appears on razer, and only a real click on **Allow** starts it. A key press, a spoken "yes" or a program's click
+  doesn't. After a minute without an answer, or when nobody can click (locked, in a meeting, hidden), nothing happens.
+- `allow`: it runs at once, also while the screen is locked. Only `lock` and `pause` can have this.
+
+```nix
+services.nixi-visit.callers = [
+  {
+    name = "<other-host>";
+    address = "100.x.y.z";
+    keyFile = "/run/agenix/<the-pair's-key>";
+    commandKeyFile = "/run/agenix/<a-second-key>";   # another key than keyFile; the build checks it
+    commands = { lock = "allow"; pause = "allow"; restart-nixi = "ask"; suspend = "ask"; };
+  }
+];
+```
+
+The machine that asks gets `"command_key_file": "/run/agenix/<a-second-key>"` beside `visit_key_file` in its `peers.json`.
+Without it, these sentences are ordinary speech.
+
+Good to know:
+
+- "Stop", a click or a new question calls off a command that still waits for a click. What has started is not undone.
+- Each request runs at most once. If the answer gets lost, your Nixi says it doesn't know, and does not try again.
+- A machine that sleeps can't be woken from the other one.
+- Settings → **Plugins** → **Asked to do here** lists the last 20 requests, refused ones included. Nixi keeps the last 200.
+- Switching **Nixi visits** off, or off for one machine, stops its commands too.
+- **The limit of this:** only your own words in Nixi's window start a command, and an agent has no tool for it. But an agent or
+  program that runs as you on the asking machine can read the command key and send a request itself. With the settings above it
+  could lock the other screen or pause its music. Everything else still needs a click there. Use `ask` for all four, or list
+  none, if that is too much.
 
 ## Plugins
 

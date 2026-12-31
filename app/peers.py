@@ -48,6 +48,9 @@ def load(path=None):
             visit, key = entry.get("visit_port"), entry.get("visit_key_file")
             if type(visit) is int and 1 <= visit <= 65535 and isinstance(key, str) and key.startswith("/"):
                 peer.update(visit_port=visit, visit_key_file=key)          # its Nixi can be visited (#291)
+                key = entry.get("command_key_file")
+                if isinstance(key, str) and key.startswith("/"):
+                    peer["command_key_file"] = key                         # ... and be asked to do something (#298)
             peers.append(peer)
         except (KeyError, TypeError, ValueError, ipaddress.AddressValueError):
             continue
