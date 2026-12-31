@@ -4,6 +4,7 @@ Headless Chromium with the GPU switched off, never a desktop browser (#138). Ski
 import importlib.util
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zlib
@@ -11,15 +12,19 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 STYLE = REPO / "app/static/style"
-FITS = ["visit", "visit_long", "visit_away", "visit_gone", "visit_here"]                                                    # surfaces that follow the style
 spec = importlib.util.spec_from_file_location("nixi_gallery", STYLE / "gallery.py")
 gallery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gallery)
+sys.path.insert(0, str(STYLE))
+import check  # noqa: E402
+
+FITS = [p for _, verdict, _, shots in check.rows((STYLE / "surfaces.md").read_text()) if verdict == "Fits" for p in shots]
 
 
 @unittest.skipUnless(shutil.which("node") and (shutil.which("chromium") or shutil.which("chromium-browser")), "needs node and chromium")
 class StyleFit(unittest.TestCase):
     def fit(self, theme):
+        self.assertIn("visit", FITS)
         with gallery.page() as (cdp, url):
             r = subprocess.run(["node", str(REPO / "tests/style_fit.mjs"), str(cdp), url, theme, *FITS],
                                capture_output=True, text=True, timeout=240)
