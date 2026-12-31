@@ -25,7 +25,8 @@ const unvisit = "visitEnd(); window.fetch=window.styleFetch; muted=false; himSet
 
 const DAYLONG = { kind: "day", wd: "Donnerstag", md: "31. Dezember", at: "09:55", cal: "ok", next: { when: "10:40", title: LONG, in: "in 45 min", open: "n1", join: "j1" },
   rows: [["today", "Today", "stale@09:30"], ["tasks", "Tasks", "ok"], ["github", "GitHub", "ok"]].map(([key, label, st]) => ({ key, label, st, n: 12, items: [1, 2, 3, 4, 5].map(i => ({ when: "overdue", title: LONG, bad: i < 2, open: "o" + key + i })) })) };
-const meeting = note => ({ open: `info.meetingai_on=info.ambient_calendar=true; window.fetch=(f=>async(u,o)=>u.includes('meeting/note')?new Response(JSON.stringify(${JSON.stringify(note)})):f(u,o))(window.styleFetch=window.fetch.bind(window)); ` + stage({ kind: "meeting_note", title: "Project review", ref: {} }), close: "stageClose(); window.fetch=window.styleFetch", box: "#stg" });
+// the page asks for its state every 30 seconds, and a note closes when MeetingAI is off: that answer says it is on
+const meeting = note => ({ open: `info.meetingai_on=info.ambient_calendar=true; window.fetch=(f=>async(u,o)=>u.includes('meeting/note')?new Response(JSON.stringify(${JSON.stringify(note)})):/api\\/state/.test(u)?new Response(JSON.stringify({...await (await f(u,o)).json(),meetingai_on:true,ambient_calendar:true})):f(u,o))(window.styleFetch=window.fetch.bind(window)); ` + stage({ kind: "meeting_note", title: "Project review", ref: {} }), close: "stageClose(); window.fetch=window.styleFetch", box: "#stg" });
 
 // The key is the surface's name in surfaces.md, with _ for a colon; key__variant is one more picture of it.
 // The page hides some parts again at once while their feature is off: hold() keeps one on the screen, drop() lets go
@@ -46,6 +47,9 @@ export const SURFACES = {
     { ...HOST, badges: [{ k: "gen", v: "412" }, { k: "rev", v: "\u2260 f00baa1", tone: "warn" }], meters: [{ label: "Arbeitsspeicherauslastung", pct: 100, tone: "bad", text: "nur noch 120 MB von 64 GB frei" }, { label: "NET\u2193", pct: null, text: "1.2 kB/s" }, { label: "CPU", pct: 71, tone: "warn", text: "22 of 32 threads busy" }], lists: [{ title: "Failed", items: ["benutzerverzeichnis-synchronisierung-taeglich.service"], tone: "bad" }] },
     { ...HOST, name: "razer" }, { name: "p510", state: "stale", badges: [], meters: [], lists: [] }, { name: "t480", state: "down", badges: [{ k: "last", v: "14:20" }], meters: [], lists: [] }] }),
   headlines__ci: card({ kind: "headlines", title: "Checks", source: "GitHub", items: [{ title: "Checks failed on main", source: "nixi", at: null, open: "h1", ci: { status: "failure", label: "Failed", tone: "bad", commit: "4f2a9c1" } }] }),
+  headlines__ci_long: card({ kind: "headlines", title: LONG, has_prev: true, items: [{ title: LONG, source: "github.com/example/" + "a-very-long-name-".repeat(5), at: null, open: "h1", ci: { status: "running", label: LONG, tone: "pending", commit: "4f2a9c1" } }], copy: "c1" }),
+  headlines__long: card({ kind: "headlines", title: LONG, has_prev: true, source: LONG, copy: "c1", items: [1, 2, 3].map(i => ({ title: LONG, source: "Verwaltung der Nachrichten " + i, at: null, open: "h" + i })) }),
+  headlines__clips: card({ kind: "headlines", title: "News", source: "3 feeds", copy: "c1", items: [{ title: "Kernel 6.19 released", source: "Hacker News", at: null, open: "h1" }], clips: [1, 2].map(i => ({ title: i > 1 ? LONG : "World roundup", channel: "BBC News", duration: "4:1" + i, play: "p" + i, thumb: "none" })) }),
   place: card({ kind: "place", dest: "Central Station, Oslo", mode: "walking", open: "o1", copy: "c1" }),
   video: card({ kind: "video", query: "cats", search: "s1", items: [1, 2, 3].map(i => ({ title: "A quiet morning with cats, part " + i, channel: "Channel", duration: "3:0" + i, play: "p" + i })) }),
   weather: card({ kind: "weather", source: "open-meteo", sky: "rain", heavy: true, temp: 4, feel: 1, wind: 14, dir: "SW", at: "14:32", day: true }),

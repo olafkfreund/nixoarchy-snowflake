@@ -16,7 +16,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `gauges` | Fits | Card; one group for each machine, with a meter for each reading | stages_fit |
 | `commands` | Fits | Card; the first Run is the bright button | stages_fit |
 | `facts` | Fits | Card; numbered points, with the source on the sill | stages_fit |
-| `headlines` | Change | Card; the newspaper and the separate look of the CI card go | stages_fit |
+| `headlines` | Fits | Card; the headline first, then source and age. For CI the result is the large line | stages_fit |
 | `calendar`, `status`, `day` | Fits | Card; the next event is the one large line | stages_fit |
 | `mail`, `meeting_note` | Fits | Card; Send is the bright button, and only after the review | mail_fit |
 | `phone_pick`, `phone_sms`, `phone_threads`, `phone_thread`, `phone_notes`, `phone_note_draft`, `phone_missed`, `phone_draft` | Change | Card; as the desk | phone_fit |

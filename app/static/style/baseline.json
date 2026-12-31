@@ -159,16 +159,10 @@
    "curve": 2
   },
   "#stg": {
-   "colour": 18,
+   "colour": 16,
    "shadow": 1,
-   "corner": 10,
-   "size": 21
-  },
-  "#stg.ci-card": {
-   "colour": 11,
-   "shadow": 1,
-   "corner": 3,
-   "size": 6
+   "corner": 9,
+   "size": 20
   },
   "#stg.cinema": {
    "colour": 9
@@ -178,12 +172,6 @@
   },
   "#stg.map": {
    "colour": 8
-  },
-  "#stg.press": {
-   "colour": 24,
-   "shadow": 1,
-   "corner": 4,
-   "size": 9
   },
   "#stg.sky": {
    "colour": 17
@@ -330,7 +318,7 @@
    "size": 1
   },
   ":root": {
-   "colour": 12,
+   "colour": 2,
    "curve": 2
   },
   "@keyframes glint": {

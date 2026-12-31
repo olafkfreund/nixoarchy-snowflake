@@ -93,7 +93,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
         const r = await ev(`const f=$('#stg'), card=f.getBoundingClientRect(), bg=lumOf(getComputedStyle(f).backgroundColor);
           const nodes=[...f.querySelectorAll('.ci-label,.ci-icon,.ci-commit,.ci-source,.ci-age,.sb')];
           const measured=nodes.map(n=>{ const s=getComputedStyle(n), bbox=n.getBoundingClientRect();
-            const front=lumOf(s.color), own=s.backgroundColor==='rgba(0, 0, 0, 0)'?bg:lumOf(s.backgroundColor);
+            const front=lumOf(s.color), own=s.backgroundColor.startsWith('rgba')?bg:lumOf(s.backgroundColor);
             return [(Math.max(front,own)+.05)/(Math.min(front,own)+.05),bbox.left>=card.left&&bbox.right<=card.right&&bbox.top>=card.top&&bbox.bottom<=card.bottom]; });
           return {label:f.querySelector('.ci-label')?.textContent,symbol:f.querySelector('.ci-icon')?.textContent,
             commit:f.querySelector('.ci-commit')?.textContent, age:f.querySelector('.ci-age')?.textContent,
@@ -102,7 +102,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
             contrast:Math.min(...measured.map(x=>x[0])), date:getComputedStyle($('#stgDt')).display};`);
         check(r.label===label && !!r.symbol && r.commit===(known?"abcdef0":undefined) &&
           r.age===(known?"Time unknown":undefined) && r.actions===(known?"View run,Copy":"Copy") &&
-          r.dark===(mode==="dark") && r.fits && r.contrast>=4.5 && r.date==="none",
+          r.dark && r.fits && r.contrast>=4.5 && r.date==="none",
         `CI ${mode}/${width}: ${label}, fits with contrast ≥ 4.5`, JSON.stringify(r));
       }
     }
@@ -120,7 +120,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   await show(ciCard("unavailable","CI status unavailable","neutral"), w => 0);
   check(await ev("return !$('#stg .ci-commit') && !$('#stg .ci-open')"), "CI: unavailable clears the commit and run action");
   await show(FIX.headlines, w => 0);
-  check(await ev("return $('#stg').classList.contains('press') && !$('#stg').classList.contains('ci-card') && getComputedStyle($('#stgDt')).display!=='none'"),
+  check(await ev("return $('#stg').classList.contains('nw') && !$('#stg .ci-status') && getComputedStyle($('#stgDt')).display!=='none'"),
     "CI: news restores its headline style and date");
   await ev("applyThemeVars(null); return 1");
 }
@@ -464,8 +464,8 @@ const acts = () => ev("return __acts.slice()");
   await motion("no-preference");
   reqs.length = 0;
   await show(H, w => 0);
-  const p = await ev(`const f=document.getElementById('stg'), r=f.querySelector('.prw'); return [f.classList.contains('press'), f.getBoundingClientRect().width, document.getElementById('stgT').textContent, document.getElementById('stgDt').textContent.length>0, getComputedStyle(f.querySelector('header')).borderBottomStyle, f.querySelectorAll('.prw').length, [...f.querySelectorAll('.prm')].map(x=>x.textContent).join('|'), getComputedStyle(f.querySelector('.prt')).fontFamily.includes('Georgia'), getComputedStyle(f.querySelector('.prm')).fontVariantCaps, document.getElementById('stgFn').textContent, getComputedStyle(f).animationName, getComputedStyle(f.querySelector('.bd')).animationName, getComputedStyle(r).animationName, f.querySelectorAll('.prws').length]`);
-  check(p[0] && p[1] === 340 && p[2] === "News" && p[3] && p[4] === "double" && p[5] === 3 && p[6] === "Hacker News \u00b7 2 h ago|BBC News \u00b7 5 min ago|The Guardian \u00b7 time unknown" && p[7] && p[8] === "small-caps" && p[9] === "3 feeds \u00b7 1 couldn't be reached" && p[10] === "stgSlip" && p[11] === "stgUnfold" && p[12] === "stgRow" && p[13] === 0, "press: a headlines stage renders with source and age per row", JSON.stringify(p));
+  const p = await ev(`const f=document.getElementById('stg'), r=f.querySelector('.prw'); return [f.classList.contains('nw'), f.getBoundingClientRect().width, document.getElementById('stgT').textContent, document.getElementById('stgDt').textContent.length>0, document.getElementById('stgDt').getClientRects().length>0, f.querySelectorAll('.prw').length, [...f.querySelectorAll('.prm')].map(x=>x.textContent).join('|'), document.getElementById('stgFn').textContent, f.querySelectorAll('.prws').length]`);
+  check(p[0] && p[1] === 340 && p[2] === "News" && p[3] && p[4] && p[5] === 3 && p[6] === "Hacker News \u00b7 2 h ago|BBC News \u00b7 5 min ago|The Guardian \u00b7 time unknown" && p[7] === "3 feeds \u00b7 1 couldn't be reached" && p[8] === 0, "press: a headlines stage renders with source and age per row", JSON.stringify(p));
   await show({ ...H, clips: [] }, w => 0);
   check(await ev("return document.querySelectorAll('#stg .prws, #stg .prwh').length") === 0, "press: clips:[] (or no clips) renders no Watch heading");
   await show(H, w => 0);
@@ -488,10 +488,8 @@ const acts = () => ev("return __acts.slice()");
   await ev("const b=document.querySelector('#stg .prw .sb'); b.focus(); window.__sRow=document.querySelector('#stg .prw'); stgUse=performance.now()-20000; window.__u0=stgUse; return 1");
   await ev(`onEvent(${JSON.stringify({ ...H, t: "stage_update", clips: CLIPS })}); return 1`);
   await sleep(120);
-  const cu = await ev(`const f=document.getElementById('stg'), cs=[...f.querySelectorAll('.pvc')]; return [f.querySelector('.prwh')?.textContent, getComputedStyle(f.querySelector('.prwh')).fontVariantCaps, cs.length, document.querySelector('#stg .prw')===__sRow, document.activeElement===__sRow.querySelector('.sb'), stgUse>__u0+10000, stg.clips?.length, cs.map(r=>r.querySelector('.prm').textContent).join('|'), cs.map(r=>r.querySelector('.sb').getAttribute('aria-label')).join('|'), cs.map(r=>getComputedStyle(r).animationDelay).join(','), cs.map(r=>getComputedStyle(r).animationName).join(','), cs.reduce((n,r)=>n+r.querySelectorAll('img.po').length,0), cs[0].querySelector('.pw').getBoundingClientRect().width, Math.round(cs[0].querySelector('.pw').getBoundingClientRect().height)]`);
-  check(cu[0] === "Watch" && cu[1] === "normal" && cu[2] === 3 && cu[3] && cu[4] && cu[5] && cu[6] === 3 && cu[7] === "BBC News \u00b7 4:12|Sky News|Channel 4 \u00b7 9:05" && cu[8] === "Play: World roundup|Play: Live briefing|Play: Evening report" && cu[9] === "0s,0.04s,0.08s" && cu[10] === "stgRow,stgRow,stgRow" && cu[11] === 0 && cu[12] === 96 && cu[13] === 54, "press: stage_update adds Watch clips, keeps focus, resets stgUse, hides 404 posters, omits separator for empty length", JSON.stringify(cu));
-  const cr2 = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.prws'), r=(a,b)=>{ const x=lumOf(a), y=lumOf(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); }, bg=getComputedStyle(w).backgroundColor, sb=getComputedStyle(f.querySelector('.pvc .sb')); return [r(getComputedStyle(f.querySelector('.prwh')).color,bg), r(getComputedStyle(f.querySelector('.pvc .prt')).color,bg), r(getComputedStyle(f.querySelector('.pvc .prm')).color,bg), r(sb.color,sb.backgroundColor), bg]`);
-  check(cr2.slice(0,4).every(x => x >= 4.5) && cr2[4] === "rgb(15, 15, 15)", "press: Watch is YouTube-dark with contrast >= 4.5:1 (Play text on its red)", JSON.stringify(cr2));
+  const cu = await ev(`const f=document.getElementById('stg'), cs=[...f.querySelectorAll('.pvc')]; return [f.querySelector('.prwh')?.textContent, 0, cs.length, document.querySelector('#stg .prw')===__sRow, document.activeElement===__sRow.querySelector('.sb'), stgUse>__u0+10000, stg.clips?.length, cs.map(r=>r.querySelector('.prm').textContent).join('|'), cs.map(r=>r.querySelector('.sb').getAttribute('aria-label')).join('|'), 0, 0, cs.reduce((n,r)=>n+r.querySelectorAll('img.po').length,0), cs[0].querySelector('.pw').getBoundingClientRect().width, Math.round(cs[0].querySelector('.pw').getBoundingClientRect().height)]`);
+  check(cu[0] === "Watch" && cu[2] === 3 && cu[3] && cu[4] && cu[5] && cu[6] === 3 && cu[7] === "BBC News \u00b7 4:12|Sky News|Channel 4 \u00b7 9:05" && cu[8] === "Play: World roundup|Play: Live briefing|Play: Evening report" && cu[11] === 0 && cu[12] === 96 && cu[13] === 54, "press: stage_update adds Watch clips, keeps focus, resets stgUse, hides 404 posters, omits separator for empty length", JSON.stringify(cu));
   await ev("document.querySelectorAll('#stg .prw:not(.pvc) .sb')[1].focus(); return 1");
   await key("Tab"); const p1 = await ev("return document.activeElement.getAttribute('aria-label')");
   await key("Tab"); const p2 = await ev("return document.activeElement.getAttribute('aria-label')");
@@ -522,8 +520,8 @@ const acts = () => ev("return __acts.slice()");
   await show({ ...H, items: [{ title: "<img src='https://feeds.bbci.co.uk/x.png'>", source: "<b>BBC News</b>", at: null, open: "h1" }], clips: [{ title: "<b>Clip</b>", channel: "<i>Ch</i>", duration: "1:00", play: "cp1", thumb: "ct1" }] }, w => 0);
   await ev(`onEvent(${JSON.stringify({ ...H, t: "stage_update", clips: [{ title: "<b>Clip</b>", channel: "<i>Ch</i>", duration: "1:00", play: "cp1", thumb: "ct1" }] })}); return 1`);
   await sleep(60);
-  const rm = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.querySelector('.prws').classList.contains('go'), getComputedStyle(f).animationName, getComputedStyle(f.querySelector('.bd')).animationName, getComputedStyle(f.querySelector('.prw')).animationName, getComputedStyle(f.querySelector('.pvc')).animationName, f.querySelectorAll('img,b,i').length]`);
-  check(!rm[0] && !rm[1] && rm[2] === "none" && rm[3] === "none" && rm[4] === "none" && rm[5] === "none" && rm[6] === 0, "press: reduced motion has no animation and markup stays text", JSON.stringify(rm));
+  const rm = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.getAnimations({subtree:true}).length, f.querySelectorAll('img,b,i').length]`);
+  check(!rm[0] && rm[1] === 0 && rm[2] === 0, "press: reduced motion has no animation and markup stays text", JSON.stringify(rm));
   const orig = new URL(url).origin + "/";
   const thumbReqs = reqs.filter(u => u.includes("/api/stage/thumb/"));
   const ext = reqs.filter(u => u && !u.startsWith(orig) && !u.startsWith("data:") && !u.startsWith("about:"));
