@@ -18,7 +18,7 @@ spec.loader.exec_module(gallery)
 sys.path.insert(0, str(STYLE))
 import check  # noqa: E402
 
-FITS = [p for _, verdict, _, shots in check.rows((STYLE / "surfaces.md").read_text()) if verdict == "Fits" for p in shots]
+FITS = [p for names, verdict, _ in check.rows((STYLE / "surfaces.md").read_text()) if verdict == "Fits" for n in names for p in check.pictures(n, check.gallery())]
 
 
 @unittest.skipUnless(shutil.which("node") and (shutil.which("chromium") or shutil.which("chromium-browser")), "needs node and chromium")

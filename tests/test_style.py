@@ -50,7 +50,9 @@ class Values(unittest.TestCase):
 
     def test_one_new_value_of_each_kind_fails(self):         # O4
         for kind, css in (("colour", "color:#abcdef"), ("colour", "color:rgba(1, 2, 3, .5)"), ("shadow", "box-shadow:0 9px 9px var(--x)"), ("corner", "border-radius:9px"),
-                          ("size", "font-size:17px"), ("size", "font:600 17px/1.2 Inter,sans-serif"), ("curve", "transition:top 1s cubic-bezier(.5,.5,.5,1)")):
+                          ("size", "font-size:17px"), ("size", "font:600 17px/1.2 Inter,sans-serif"), ("curve", "transition:top 1s cubic-bezier(.5,.5,.5,1)"), ("curve", "transition:top 1s steps(3)"), ("colour", "color:red"),
+                          ("colour", "background:oklch(.5 .1 20)"), ("corner", "border-radius:10%"), ("corner", "border-radius:var(--rad) 1em"), ("size", "font-size:7vw"), ("size", "font-size:larger"),
+                          ("size", "font:italic 600 1.2em/1 Inter")):
             with self.subTest(css):
                 bad = judge(PAGE.replace("</style>", "#a b{" + css + "}</style>"))
                 self.assertTrue(any(f"new raw {kind}" in b for b in bad), bad)
@@ -79,7 +81,7 @@ class Values(unittest.TestCase):
         self.assertTrue(judge(page.replace("</style>", "#a u{color:#abcdef}</style>"), exceptions=[{**e, "reason": "only one of them"}]))
 
     def test_names_and_plain_rings_are_no_raw_values(self):
-        self.assertEqual(check.css_items("#a{color:var(--x);border-radius:0 50% 999px calc(var(--r) - 8px);font:600 var(--fs)/1.2 a;box-shadow:var(--s),inset 0 0 0 1.5px var(--x);"
+        self.assertEqual(check.css_items("#a{color:var(--x);border-radius:0 50% 999px calc(var(--r) - 8px);font:italic 600 var(--fs)/1.2 'Red Hat', a;color:currentColor;animation:red 1s linear;box-shadow:var(--s),inset 0 0 0 1.5px var(--x);"
                                          "transition:top 1s var(--ease);background:url(#abc)}"), Counter())
 
     def test_rules_inside_media_and_keyframes_count(self):
@@ -88,20 +90,23 @@ class Values(unittest.TestCase):
 
 
 class Surfaces(unittest.TestCase):
-    ROW = "| `a`, `b` | Change | It gets the card | | x |\n"
+    ROW = "| `a`, `b` | Change | It gets the card | x |\n"
 
     def test_the_list_is_whole(self):                        # O5
-        self.assertEqual(check.surfaces(self.ROW, {"a", "b"}), [])
+        self.assertEqual(check.surfaces(self.ROW, {"a", "b"}, ["a", "b", "b__long"]), [])
         for why, md, want in (("missing", self.ROW, {"a", "b", "c"}), ("stale", self.ROW, {"a"}), ("verdict", self.ROW.replace("Change", "Maybe"), {"a", "b"}),
                               ("reason", self.ROW.replace("It gets the card", ""), {"a", "b"}), ("twice", self.ROW + self.ROW, {"a", "b"}),
-                              ("fits without a picture", self.ROW.replace("Change", "Fits"), {"a", "b"})):
+                              ):
             with self.subTest(why):
-                self.assertTrue(check.surfaces(md, want))
+                self.assertTrue(check.surfaces(md, want, ["a", "b"]))
+        for why, known in (("a surface without a picture", ["a"]), ("a picture without a surface", ["a", "b", "c"])):    # O7
+            with self.subTest(why):
+                self.assertTrue(check.surfaces(self.ROW, {"a", "b"}, known))
 
     def test_a_new_surface_on_the_page_is_noticed(self):     # O5
         html = (REPO / "app/static/index.html").read_text()
         for old, new, name in (("function stageBuild(ev){", "function stageBuild(ev){ if(ev.kind==='novelty') return;", "novelty"), ('<div id="cap"', '<div id="novelty"></div>\n<div id="cap"', "novelty"),
-                               ("</style>", "#novelty{position:fixed;top:0}\n</style>", "novelty"), ('<button id="tab-more"', '<button id="tab-novelty"></button><button id="tab-more"', "set:novelty")):
+                               ("</style>", "#novelty{position:fixed;top:0}\n</style>", "novelty"), ("</style>", "#novelty{border-radius:1px;background:#000}\n</style>", "novelty"), ('<button id="tab-more"', '<button id="tab-novelty"></button><button id="tab-more"', "set:novelty")):
             with self.subTest(name):
                 self.assertIn(old, html)
                 self.assertIn(name, check.expected(html.replace(old, new, 1)))

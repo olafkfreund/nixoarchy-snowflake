@@ -12,7 +12,7 @@ Short on purpose. [README.md](README.md) explains it, and `check.py` and the pag
 6. Keep text at 4.5 to 1 against what is behind it, in a dark and in a light theme.
 7. Let long and translated text wrap or scroll. A label may be shortened, a number never.
 8. Show where the keyboard is, and give every button a name.
-9. Stand still with reduced motion. Drawing loops stop too.
+9. Move nothing with reduced motion; a short fade is fine. Drawing loops stop too.
 10. Show waiting, empty, failed and unreachable as four different states.
 11. Add the surface to `gallery.mjs` and `surfaces.md`, and look at the before and after pictures.
 

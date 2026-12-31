@@ -50,7 +50,7 @@
    "shadow": 4,
    "corner": 4,
    "size": 6,
-   "curve": 1
+   "curve": 2
   },
   "#consentCard": {
    "colour": 8,
@@ -82,7 +82,7 @@
    "shadow": 7,
    "corner": 14,
    "size": 1,
-   "curve": 1
+   "curve": 2
   },
   "#him": {
    "colour": 1,
@@ -234,6 +234,9 @@
   ".btn": {
    "colour": 3
   },
+  ".ce": {
+   "curve": 1
+  },
   ".chips": {
    "colour": 9,
    "shadow": 2
@@ -317,6 +320,9 @@
    "colour": 2,
    "shadow": 1,
    "corner": 1
+  },
+  ".tCursor": {
+   "curve": 1
   },
   ".tabs": {
    "colour": 1

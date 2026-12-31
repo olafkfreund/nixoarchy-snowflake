@@ -21,10 +21,23 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 PAGE = "app/static/index.html"
 KINDS = ("colour", "shadow", "corner", "size", "curve")
-VERDICTS = ("Fits", "Change", "Own look")
-COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^()]*\)", re.I)
-LENGTH = re.compile(r"(?<![\w.-])\d*\.?\d+(?:px|r?em|pt)\b")
-FAMILY = re.compile(r"\s/|/")
+VERDICTS = ("Fits", "Change", "Own look", "Part")
+NAMED = """aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral
+cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
+darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
+dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo
+ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink
+lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose
+moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff
+peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue
+slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen"""
+COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|(?<![\w-])(?:" + "|".join(NAMED.split()) + r")(?![\w(-])", re.I)
+PAINTS = re.compile(r"color|background|border(?!.*radius)|outline|shadow|fill|stroke|filter|image|mask|column-rule|text-decoration|^--")
+CURVE = re.compile(r"(?:cubic-bezier|steps|linear)\([^()]*\)|(?<![\w-])step-(?:start|end)\b")
+OWN = r"var\(--[\w-]+\)|calc\(.*var\(.*\)|inherit|unset"        # a name from nixi.css, plain or in a sum
+# where the pictures of a surface come from: Nixi himself is hidden in them, and these are drawings on him
+ART = {"stage", "goo", "flash", "paint", "chalk", "hat", "pop", "wtc"}
 
 
 def split(value):
@@ -40,24 +53,31 @@ def split(value):
     return [p.strip() for p in [*out, part]]
 
 
+def parts(value):
+    """The words of a value; a bracket stays one word."""
+    return re.findall(r"[\w-]+\((?:[^()]|\([^()]*\))*\)(?:/\S+)?|\S+", value)
+
+
 def raw(prop, value):
     """(kind, value) for every raw value in one declaration."""
     v = re.sub(r"url\([^)]*\)|\"[^\"]*\"|'[^']*'", "", value.replace("!important", "")).strip()
-    for c in COLOUR.findall(v):
+    for c in COLOUR.findall(v) if PAINTS.search(prop) else ():
         yield "colour", c.lower()
     if prop in ("box-shadow", "text-shadow"):
         for p in split(v):                                   # a name, nothing, or a plain ring in a named colour is fine
             if not re.fullmatch(r"none|inherit|var\(.*\)|(inset )?0 0 0 [\d.]+(px)? var\(--[\w-]+\)", p):
                 yield "shadow", p
     if re.fullmatch(r"border(-\w+)*-radius", prop):
-        for p in LENGTH.findall(re.sub(r"calc\([^;]*var\([^;]*\)|999px", "", v)):
-            yield "corner", p
-    if prop == "font-size":
-        for p in LENGTH.findall(v):
-            yield "size", p
-    if prop == "font" and (m := LENGTH.search(FAMILY.split(v)[0])):
-        yield "size", m[0]
-    for c in re.findall(r"cubic-bezier\([^)]*\)", v):
+        for p in parts(v):                                   # square, round, or named
+            if not re.fullmatch(rf"0(px)?|50%|999px|/|{OWN}", p):
+                yield "corner", p
+    if prop == "font-size" and not re.fullmatch(OWN, v):
+        yield "size", v
+    if prop == "font" and not re.fullmatch(r"inherit|unset", v):
+        size = next((p.split("/")[0] for p in parts(re.sub(r"\s*/\s*", "/", v)) if not re.fullmatch(r"normal|italic|oblique|small-caps|bold|bolder|lighter|\d00", p)), "")
+        if not re.fullmatch(OWN, size):
+            yield "size", size
+    for c in CURVE.findall(v) if re.search(r"transition|animation|^--", prop) else ():
         yield "curve", c.replace(" ", "")
 
 
@@ -141,30 +161,42 @@ def expected(html):
     alone = set(re.findall(r"^<(?:div|section|form|button|svg)[^>]*?\bid=\"([\w-]+)\"", body, re.M))
     panels = set(re.findall(r"openPanel\('(\w+)'\)", html)) | set(re.findall(r"kind==='(\w+)'", html.split("async function openPanel(kind){", 1)[1].split("\n}", 1)[0]))
     placed = set(re.findall(r"^#([\w-]+)\{[^}]*position:(?:absolute|fixed)", html.split("<style>", 1)[1].split("</style>", 1)[0], re.M))   # also what scripts add
-    return kinds | {"facts"} | alone | placed | {"panel:" + p for p in panels} | {"set:" + t for t in re.findall(r"id=\"tab-(\w+)\"", body)}
+    cards = {i for i, rule in re.findall(r"^#([\w-]+)\{([^}]*)\}", html.split("<style>", 1)[1].split("</style>", 1)[0], re.M)
+             if re.search(r"background:(?!none)", rule) and re.search(r"border-radius|box-shadow", rule)}   # a card inside another surface
+    return kinds | {"facts"} | alone | placed | cards | {"panel:" + p for p in panels} | {"set:" + t for t in re.findall(r"id=\"tab-(\w+)\"", body)}
 
 
 def rows(md):
-    """The rows of surfaces.md: (names, verdict, reason, pictures)."""
+    """The rows of surfaces.md: (names, verdict, reason)."""
     for line in md.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("| `") and len(cells) == 5:
-            yield re.findall(r"`([^`]+)`", cells[0]), cells[1], cells[2], re.findall(r"`([^`]+)`", cells[3])
+        if line.startswith("| `") and len(cells) == 4:
+            yield re.findall(r"`([^`]+)`", cells[0]), cells[1], cells[2]
 
 
-def surfaces(md, want):
+def gallery():
+    """The pictures gallery.mjs knows."""
+    return re.findall(r"^  (\w+): ", (HERE / "gallery.mjs").read_text().split("export const SURFACES = {\n", 1)[1].split("\n};\n", 1)[0], re.M)
+
+
+def pictures(name, known):
+    slug = name.replace(":", "_")
+    return [k for k in known if k == slug or k.startswith(slug + "__")]
+
+
+def surfaces(md, want, known):
     bad, seen = [], Counter()
-    for names, verdict, reason, shots in rows(md):
+    for names, verdict, reason in rows(md):
         seen.update(names)
         if verdict not in VERDICTS:
             bad.append(f"surfaces.md: {names[0]} has the verdict {verdict!r}, not one of {', '.join(VERDICTS)}")
         if len(reason) < 8:
             bad.append(f"surfaces.md: {names[0]} has no reason")
-        if verdict == "Fits" and not shots:
-            bad.append(f"surfaces.md: {names[0]} fits, so it needs a picture in gallery.mjs for the page test")
+        bad += [f"gallery.mjs: no picture of {n}" for n in names if verdict != "Part" and n not in ART and not pictures(n, known)]
+    named = {k for n in seen for k in pictures(n, known)}
     return bad + [f"surfaces.md: no row for {n}" for n in sorted(want - set(seen))] + [
-        f"surfaces.md: {n} is not on the page" for n in sorted(set(seen) - want)] + [f"surfaces.md: {n} is there twice" for n, c in seen.items() if c > 1]
-
+        f"surfaces.md: {n} is not on the page" for n in sorted(set(seen) - want)] + [
+        f"surfaces.md: {n} is there twice" for n, c in seen.items() if c > 1] + [f"gallery.mjs: {k} is no surface in surfaces.md" for k in known if k not in named]
 
 def on_main(ref):
     r = subprocess.run(["git", "show", f"{ref}:{PAGE}"], cwd=REPO, capture_output=True, text=True)
@@ -179,7 +211,7 @@ def main(argv):
         baseline["counts"] = counts(now)
         file.write_text(json.dumps(baseline, indent=1, ensure_ascii=False) + "\n")
     bad = values(now, base, baseline) + clean("nixi.css", css_items((HERE / "nixi.css").read_text()), (":root",))
-    bad += clean("template.html", page_items((HERE / "template.html").read_text())) + surfaces((HERE / "surfaces.md").read_text(), expected(html))
+    bad += clean("template.html", page_items((HERE / "template.html").read_text())) + surfaces((HERE / "surfaces.md").read_text(), expected(html), gallery())
     if base is None:
         print("no origin/main here: compared with baseline.json only")
         if os.environ.get("CI"):

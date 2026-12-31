@@ -39,7 +39,7 @@ They are at the top of [nixi.css](nixi.css), and only there. The page loads that
 
 1. Copy the shape you need from [template.html](template.html).
 2. Put it on the page with names from `nixi.css` only.
-3. Add it to `gallery.mjs` with made-up data, one of them long. While `main` doesn't have it, mark it `new: true`.
+3. Add it to `gallery.mjs` under its own name, with made-up data. Add a second one with long text (`name__long`). While `main` doesn't have it, mark it `new: true`.
 4. Add its row to [surfaces.md](surfaces.md). With the verdict "Fits", the page test checks it.
 5. Run the checks and look at the pictures.
 

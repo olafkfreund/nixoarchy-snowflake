@@ -4894,8 +4894,8 @@ function visitGauge(card){ const m=(card&&card.hosts&&card.hosts[0].meters||[]).
   sv('path',{class:'tr',d:'M14 44A28 28 0 0 1 70 44',fill:'none','stroke-width':7,'stroke-linecap':'round'},svg);
   sv('path',{class:'ar'+(pct>90?' bad':''),d:'M14 44A28 28 0 0 1 70 44',fill:'none','stroke-width':7,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':`${pct} 200`},svg);
   const n=sv('path',{class:'nd',d:'M42 44V22','stroke-width':3,'stroke-linecap':'round'},svg); sv('circle',{class:'hub',cx:42,cy:44,r:4},svg);
-  const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,'font-family':'system-ui,sans-serif'},svg), num=` ${Math.round(pct)}%`, lab=String(m.label), room=14-num.length;   // the label gives way, never the number
-  t.textContent=(lab.length>room?lab.slice(0,room-1)+'…':lab)+num;
+  const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,'font-family':'system-ui,sans-serif'},svg), num=` ${Math.round(pct)}%`, lab=String(m.label).slice(0,40); t.textContent=lab+num;
+  box.fit=()=>{ for(let k=lab.length;t.getComputedTextLength()>74&&k>0;) t.textContent=lab.slice(0,--k)+'…'+num; };   // once it is on the page: the label gives way, never the number
   box.point=()=>{ n.style.transform=`rotate(${pct*1.8-90}deg)`; }; return box; }
 function visitBuild(bd,ev){ const v=ev.look?ev:visit, z=hx('div','vz'), w=hx('div','vw nw scene'), plate=hx('div','vplate nw-plate',v.name), room=hx('div','vroom'), k=hx('div','vknock');
   for(const [x,y,s] of [[14,16,20],[80,10,13],[88,34,26],[7,44,12]]){ const l=hx('i','vlamp'); l.style.cssText=`left:${x}%;top:${y}%;width:${s}px;height:${s}px`; room.append(l); }
@@ -4929,7 +4929,7 @@ function visitTold(ev){
   if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
   if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--nw-acc',nwAcc(L.pupL)); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
     else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
-    const m=visitGauge(v.card); if(m){ v.z.append(m); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
+    const m=visitGauge(v.card); if(m){ v.z.append(m); m.fit(); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
     visitDraw(); }
   lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&!v.more&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
   if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
