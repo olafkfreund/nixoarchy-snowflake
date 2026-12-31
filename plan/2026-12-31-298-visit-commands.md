@@ -167,6 +167,7 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 ## Deviations
 
 - Step 3: the card says whether Nixi is working, not a number of tasks: Nixi runs one task at a time, so there is no count to show.
+- Steps 4 and 6: `tests/test_visit_command_ask.py` and `tests/test_visit_two_commands.py` are files of their own, so the slow parts run at the same time.
 
 ## Evidence
 
@@ -187,6 +188,7 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - 6: cd691bd
 - 6: `run_tests.py test_visit_two_commands.py test_visit_two.py test_showcase.py` → all pass, with a click after 30 seconds and a restart
 - 6: `nix build .#checks.x86_64-linux.visit-door` → passes: a listed command arrives with its policy, an unlisted one and both wrong keys get 403
+- Mutations: without the click check, either save before the start, the list check, the second key, or the page's own click check, a test fails each time (6 of 6)
 
 ## Review triage
 
@@ -198,3 +200,15 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - codex-plan r1 F5 a saved quick action looks the same as typed words => rejected: the owner saved the sentence and clicks it, which the intent allows
 - codex-plan r1 F6 refusals could pass for the wrong reason => fixed (plan/2026-12-31-298-visit-commands.md)
 - codex-plan r1 F7 no check for the first sentence, the stored results and a failed look at the players => fixed (plan/2026-12-31-298-visit-commands.md)
+- codex-diff r1: 11 findings
+- codex-diff r1 F1 [blocker] a second Nixi could write an old copy of the record => fixed (7928a24)
+- codex-diff r1 F2 [blocker] the desk doesn't check that the door is the one asking => rejected: only the desktop user and the door's group reach the socket, and a program running as that user can lock or suspend the machine and edit the record without Nixi
+- codex-diff r1 F3 [blocker] a status request after 6 silent seconds revived the card => fixed (7928a24)
+- codex-diff r1 F4 [blocker] stop was not looked at before sending, and waited for a request on its way => fixed (7928a24)
+- codex-diff r1 F5 [blocker] a missing or damaged list of ids was taken for a new one => fixed (7928a24)
+- codex-diff r1 F6 [blocker] a waiting card still ran after the record broke => fixed (7928a24)
+- codex-diff r1 F7 [blocker] whether somebody is there is looked up just before the lock, not under it => rejected: the look-up can take a second and must not block the door's answer; the click itself, on a card on the screen, shows that somebody is there
+- codex-diff r1 F8 stop here did nothing before the card was drawn => fixed (7928a24)
+- codex-diff r1 F9 200 refused requests could push the open command out of the list => fixed (7928a24)
+- codex-diff r1 F10 Settings said a machine went to sleep, which nobody saw => fixed (7928a24)
+- codex-diff r1 F11 two new test files are not in the plan's list => fixed (plan/2026-12-31-298-visit-commands.md)
