@@ -184,6 +184,9 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - 4: `run_tests.py test_visit_phrases.py test_visit_command_ask.py test_peers.py` → 14, 17 and 8 tests pass; the asking tests have a file of their own so both run at once
 - 5: 4975c35
 - 5: `run_tests.py test_visit_command_fit.py test_visit_fit.py` → both pass, the second unchanged
+- 6: cd691bd
+- 6: `run_tests.py test_visit_two_commands.py test_visit_two.py test_showcase.py` → all pass, with a click after 30 seconds and a restart
+- 6: `nix build .#checks.x86_64-linux.visit-door` → passes: a listed command arrives with its policy, an unlisted one and both wrong keys get 403
 
 ## Review triage
 
