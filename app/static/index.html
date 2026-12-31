@@ -1344,7 +1344,8 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
         <div id="visitRow" hidden style="margin-bottom:8px">
           <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
-            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div></div></div>
+            <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div>
+            <div id="visitDid" hidden><div class="h" style="margin:7px 0 3px">Asked to do here</div><div class="h" id="visitDidList"></div></div></div></div>
         <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:#e8836f"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
@@ -4920,14 +4921,16 @@ function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
   enqueue(text,{follow:false,cap:cap||undefined,fresh:!!cap&&v.left===1,visit:guest?v.id:undefined,vis:v.id,on:(delay,dur)=>{ if(visit!==v) return; const at=performance.now()+delay;
     v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
 function visitTold(ev){
-  if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told) return;
+  if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told&&!visit.more) return;
+  const again=visit.told, part=visit.part=(visit.part||0)+1; visit.more=ev.more===true;        // (a command is told in parts, #298)
   const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
   if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
-  if(v.scene){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
+  if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
     else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
     const m=visitGauge(v.card); if(m){ v.z.append(m); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
     if(v.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); }
-  lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
+  lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&!v.more&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
+  if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
 function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
@@ -4941,6 +4944,13 @@ function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=n
   if(stg&&stg.kind==='visit'&&stgState!=='closed') stageHide(false);
   if(v.z) setTimeout(()=>v.z.remove(),200);                                          // (once it has faded)
   return true; }
+// #298: what other machines asked this one to do, the newest first; also what was refused
+const DID_CMD={lock:'lock the screen',pause:'pause what is playing','restart-nixi':'restart Nixi',suspend:'go to sleep'},
+  DID_STATE={asking:'waiting for a click',authorised:'started',done:'done',failed:"didn't work",sleeping:'went to sleep',refused:'you said no',expired:'nobody answered',held:'nobody could click',withdrawn:'called off',unknown:'not known',busy:'refused, busy',no:'refused, visits are off'};
+function visitDid(){ const rows=Array.isArray(info.visit_commands)?info.visit_commands.slice(0,20):[], p=n=>String(n).padStart(2,'0');
+  $('#visitDid').hidden=!rows.length&&!info.visit_commands_broken;
+  $('#visitDidList').replaceChildren(...(info.visit_commands_broken?[hx('div',null,"The record of these can't be read or written, so none will run until Nixi restarts and can.")]:[]),
+    ...rows.map(x=>{ const d=new Date(x.at*1000); return hx('div',null,`${p(d.getDate())}.${p(d.getMonth()+1)} ${p(d.getHours())}:${p(d.getMinutes())} · ${x.from} · ${DID_CMD[x.cmd]||x.cmd} · ${DID_STATE[x.state]||x.state}`); })); }
 const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); return t?t.who:''; };
 // where your own Nixi looks: at the guest's window, while it is open
 const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
@@ -6508,7 +6518,7 @@ function renderSettings(){
       d.append(hx('span',null,k.replace(/_/g,' ')+' uses a local override'),b); sl.appendChild(d); } } }
   { const rr=$('#rootSw').closest('.row'); if(rr) rr.style.display=info.root_ok===false?'none':''; }
   $('#visitRow').hidden=!info.visits_possible; $('#visitMore').hidden=!info.visits_on;
-  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length;
+  $('#visitList').replaceChildren(...[...new Set([...(info.visit_callers||[]),...(info.visits_off||[])])].sort().map(n=>{ const l=hx('label','tg'), i=document.createElement('input'); i.type='checkbox'; i.dataset.visitor=n; i.checked=!(info.visits_off||[]).includes(n); l.append(i,hx('span','sw'),hx('span','l',n)); return l; })); $('#visitWho').hidden=!$('#visitList').children.length; visitDid();
   { const pr=$('#peersRow'); if(pr) pr.hidden=!info.peers_configured; }
   const cur=(info.model||'default');
   $('#effortChips').innerHTML=['',...EFFORTS].map(e=>`<button data-eff="${e}" class="${(info.effort||'')===e?'on':''}">${e||'default'}</button>`).join('');

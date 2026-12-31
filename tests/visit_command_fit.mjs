@@ -59,5 +59,37 @@ await ask("1", { q: "<img src=x onerror=window.bad=1>", name: "<b>x</b>", note: 
 check(await ev("return !window.bad&&!apEl.querySelector('img,b,i')&&$('#apQ').textContent.startsWith('<img')"), "its text is text"); await gone("1");
 check(await ev("return spoke.length") === 0, "it is never read out and never opens the microphone", await ev("return spoke"));
 
+// ---- asking another machine: told in parts, in one window
+await cdp("Emulation.setDeviceMetricsOverride", { width: 1140, height: 460, deviceScaleFactor: 1, mobile: false });
+await ev(`muted=true; info.visit_scene=true; nixiLayout(400,0); window.ends=0; const f=window.fetch; window.fetch=(u,o)=>{ if(new URL(u,location.href).pathname==='/api/visit/end'){ ends++; return Promise.resolve(new Response('{"ok":true}')); } return f(u,o); }; return 1`);
+const LOOK = { character: "skull", body: "#8a1f2b", pupL: "#ff8a4c", pupR: "#ff8a4c", whiteL: "#ffe9d6", whiteR: "#ffe9d6", skin: "none" };
+const begin = vid => ev(`visitEnd(); visitStart({id:'${vid}',machine:'p620',name:'P620',q:'lock',call:'P620?'},'lock p620'); return 1`);
+const tell = (vid, texts, extra = {}) => ev(`onEvent(${JSON.stringify({ t: "visit", id: vid, machine: "p620", name: "P620", q: "lock", case: "answer", look: LOOK, more: false, lines: texts.map(text => ({ who: extra.who || "guest", text })), ...extra })}); return 1`);
+const words = () => ev("return document.querySelector('.vt')?.textContent");
+for (const mode of ["", "reduced motion"]) {
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: mode ? "reduce" : "no-preference" }] });
+  const v = "v" + mode.length; await begin(v); await tell(v, ["Somebody has to click Allow here first."], { more: true });
+  check(await until("/click Allow/.test(document.querySelector('.vt')?.textContent)"), `${mode || "a command"}: the visitor says what it waits for`);
+  const n = await ev("return {g:!!visit.g,parts:document.querySelector('.vg').childElementCount}"); await sleep(3500);
+  check(await ev("return !!visit&&!!document.querySelector('.vz:not(.shut)')"), `${mode || "a command"}: and stays while it waits`);
+  await tell(v, ["I'll lock the screen.", "The screen is locked."]); check(await until("/is locked/.test(document.querySelector('.vt')?.textContent)"), `${mode || "a command"}: then how it went`, await words());
+  check(n.g && await ev("return document.querySelector('.vg')?.childElementCount") === n.parts, `${mode || "a command"}: one visitor, drawn once`, n);
+  check(await until("!visit&&stgState==='closed'", 9000), `${mode || "a command"}: and it leaves`);
+}
+await begin("w"); await tell("w", ["WAITS"], { more: true }); await until("visit?.told"); const before = await ev("return ends"); await ev("onEvent({t:'barge'}); return 1");
+await tell("w", ["LATE"]); await sleep(300); check(await ev("return !visit&&stgState==='closed'") && await ev("return ends") > before, "stop ends it while it waits, and the server is told");
+await begin("x"); await tell("x", ["WAITS"], { more: true }); await tell("x", ["I don't know whether P620 did it."], { who: "me", case: "unknown", look: undefined });
+check(await until("/know whether/.test(himEl.textContent)") && await ev("return !!visit?.g"), "what nobody knows is said by your own Nixi, with the visitor still there"); await until("!visit", 9000);
+await ev("document.body.classList.add('bar'); return 1"); await begin("y"); await tell("y", ["ONE"], { more: true }); await until("/ONE/.test(himEl.textContent)"); await tell("y", ["TWO"]);
+check(await until("/P620: TWO/.test(himEl.textContent)") && await ev("return visit?.scene===false"), "the notch: the same words without the window", await ev("return himEl.textContent")); await until("!visit", 9000);
+await ev("document.body.classList.remove('bar'); return 1");
+
+// ---- the machine that did it, and the list in Settings
+await ev("const b=document.body.classList; b.remove('bar','calm'); hiddenNow=false; onEvent({t:'visited',name:'Razer',line:'Razer locked the screen.',look:" + JSON.stringify(LOOK) + "}); return 1");
+check(await until("/locked the screen/.test(document.querySelector('.vt')?.textContent)"), "a small visitor says who did what"); await ev("stageHide(false); return 1");
+const L = await ev(`const at=new Date(2026,11,31,14,5).getTime()/1000; Object.assign(info,{visits_possible:true,visits_on:true,visit_commands:[{from:'razer',cmd:'lock',state:'done',at},{from:'<b>x',cmd:'suspend',state:'refused',at}],visit_commands_broken:false}); renderSettings();
+  const a=[...$('#visitDidList').children].map(x=>x.textContent), shown=!$('#visitDid').hidden, safe=!$('#visitDidList').querySelector('b'); info.visit_commands=[]; renderSettings(); const none=$('#visitDid').hidden; info.visit_commands_broken=true; renderSettings(); return {a,shown,safe,none,broken:!$('#visitDid').hidden&&/none will run/.test($('#visitDidList').textContent)};`);
+check(JSON.stringify(L.a) === JSON.stringify(["31.12 14:05 · razer · lock the screen · done", "31.12 14:05 · <b>x · go to sleep · you said no"]) && L.shown && L.safe && L.none && L.broken, "Settings lists who asked for what and how it went", L);
+
 check(!errors.length, "no errors on the page", errors.slice(0, 3));
 ws.close(); if (fails.length) { console.log("\nfailed: " + fails.join("; ")); process.exit(1); }
