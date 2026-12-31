@@ -3,6 +3,7 @@
 // The same audit runs on made-up windows first: a check that can't fail proves nothing. Headless Chromium without a GPU only.
 import { connect, sleep, SURFACES } from "../app/static/style/gallery.mjs";
 const [port, url, mode, ...names] = process.argv.slice(2), page = await connect(port, url, mode, false), { ev, cdp } = page;
+const SCENES = ["weather", "place", "video"];
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${mode} ${name}${ok || !extra ? "" : "  " + extra}`); if (!ok) fails.push(name); };
 
 // what is wrong with the surface at `sel`, as a list of sentences
@@ -17,7 +18,8 @@ async function audit(sel) {
         if(p.namespaceURI!=='http://www.w3.org/1999/xhtml') continue; const k=p.getBoundingClientRect();
         for(const [o,lo,hi] of [[s.overflowX,'left','right'],[s.overflowY,'top','bottom']]){ if(/auto|scroll/.test(o)){ b[lo]=Math.max(b[lo],k[lo]); b[hi]=Math.min(b[hi],k[hi]); }   // it scrolls there: from here on the scroller itself must be in view
           else if(/hidden|clip/.test(o)&&!(lo==='left'&&s.textOverflow==='ellipsis')&&(b[lo]<k[lo]-1.5||b[hi]>k[hi]+1.5)) out.push('cut: '+what); } }
-      if(!dis) for(const l of g.getClientRects()) texts.push({what,color:e.namespaceURI.endsWith('svg')?c.fill:c.color,op,l:l.left,t:l.top,w:l.width,h:l.height}); }
+      if(!dis) for(const l of g.getClientRects()){ const x=Math.max(l.left,b.left), y=Math.max(l.top,b.top);   // only the part that isn't scrolled away
+        texts.push({what,color:e.namespaceURI.endsWith('svg')?c.fill:c.color,op,l:x,t:y,w:Math.min(l.right,b.right)-x,h:Math.min(l.bottom,b.bottom)-y}); } }
     const s=document.createElement('style'); s.id='__a'; s.textContent='*{color:transparent!important;text-shadow:none!important;transition:none!important}svg text,svg tspan{fill:transparent!important}'; document.head.append(s); return 1`);
   await sleep(60); const png = (await cdp("Page.captureScreenshot", { format: "png" })).result.data;
   return ev(`document.getElementById('__a').remove(); const {out,texts}=window.__a, i=new Image(); i.src='data:image/png;base64,${png}'; await i.decode();
@@ -42,6 +44,10 @@ for (const name of names) {
   // what moves while it opens, not only once it has settled. A fade is fine
   await ev("window.__mv=new Set(); window.__mt=setInterval(()=>{ for(const a of document.getAnimations()) if(a.playState==='running'&&a.transitionProperty!=='opacity'&&a.effect.target.closest("+JSON.stringify(SURFACES[name].box)+")) __mv.add((a.animationName||a.transitionProperty)+' on '+(a.effect.target.id||a.effect.target.className?.baseVal||a.effect.target.className)); },8); return 1");
   const b = await page.open(name), mv = await ev("clearInterval(__mt); return [...__mv].join(', ')"); check(!!b, `${name} is on the screen`); check(!mv, `${name} opens without moving`, mv);
+  // a card is the shared window, and nothing of its old look is left on it
+  if (b && SURFACES[name].box === "#stg" && !name.startsWith("visit")) { const c = await ev(`const f=document.querySelector('#stg'), on=(q,c)=>{ const e=f.querySelector(q), r=e.getBoundingClientRect(); return e.classList.contains(c)&&r.width>0&&r.height>0; };
+      return {plate:on('#stgT','nw-plate'), room:on('#stgBd','nw-room'), sill:on('footer','nw-sill'), close:on('#stgX','nw-x'), buttons:[...f.querySelectorAll('.sb:not(.nw-b)')].length, cls:[...f.classList].filter(c=>!['nw','scene','slim','bare','on','go','l','styled'].includes(c)).join(), nw:f.classList.contains('nw'), scene:f.classList.contains('scene')}`);
+    check(c.nw && c.plate && c.room && c.sill && c.close && !c.buttons && !c.cls && c.scene === SCENES.includes(name.split("__")[0]), `${name} is the shared window`, JSON.stringify(c)); }
   if (b) { const bad = await audit(SURFACES[name].box); check(!bad.length, name, bad.join(" | ")); }
   await page.close(name);
 }

@@ -13,9 +13,9 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 |---|---|---|---|
 | `visit` | Fits | The scene the style comes from, with the small window for a visit here | visit_fit |
 | `stg` | Change | The shell of every card: its title becomes the plate, its footer the sill | stages_fit |
-| `gauges` | Change | Card; its flat terminal frame breaks with the window it follows | stages_fit |
-| `commands` | Change | Card; the chalkboard and `chalk` go | stages_fit |
-| `facts` | Change | Card; the notebook goes | stages_fit |
+| `gauges` | Fits | Card; one group for each machine, with a meter for each reading | stages_fit |
+| `commands` | Fits | Card; the first Run is the bright button | stages_fit |
+| `facts` | Fits | Card; numbered points, with the source on the sill | stages_fit |
 | `headlines` | Change | Card; the newspaper and the separate look of the CI card go | stages_fit |
 | `calendar`, `status`, `day` | Change | Card; the wooden desk and paper go, the order of the rows stays | stages_fit |
 | `mail`, `meeting_note` | Change | Card; as the desk, with room for long text | mail_fit |
@@ -41,7 +41,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `panel:history`, `panel:memory`, `panel:actions`, `panel:plugins`, `panel:reply` | Change | Panel; follows the desktop theme already, a few raw values are left | test_ui_tokens |
 | `set:look`, `set:voice`, `set:brain`, `set:plugins`, `set:phone`, `set:more` | Change | Panel; the language buttons can't be read in a light theme, and notes have colours in their markup | settings_fit |
 | `stage`, `goo`, `flash`, `paint` | Own look | Nixi himself, how he melts into the bar, and his effects | character_fit |
-| `chalk`, `hat`, `pop`, `wtc` | Own look | Things he holds or wears; they are drawings | accessories_fit |
+| `hat`, `pop`, `wtc` | Own look | Things he holds or wears; they are drawings | accessories_fit |
 | `barPill` | Own look | The notch belongs to the edge of the screen; a frame would cost the room for words | visit_fit |
 | `code` | Own look | A terminal with fixed colours, decided in #223 | code_trail_fit |
 | `hsLcd`, `hsPath` | Part | The screen and the line of the phone that rings | handset_fit |

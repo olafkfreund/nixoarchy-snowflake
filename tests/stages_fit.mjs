@@ -288,13 +288,13 @@ const acts = () => ev("return __acts.slice()");
 // motion: the flourish runs normally, and not at all under reduced motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show(FIX["commands (mechanic)"], w => 0);
-  const on = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.querySelector('#stg .ul path')).animationName, getComputedStyle(document.getElementById('chalk')).display]`);
-  check(on[0] && on[1] === "stgUl" && on[2] !== "none", "flourish runs by default", JSON.stringify(on));
+  const on = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.getElementById('stg')).transitionDuration]`);
+  check(on[0] && on[1] === "0.34s, 0.2s", "a card opens with the shared movement", JSON.stringify(on));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await sleep(200);
   await show(FIX["commands (mechanic)"], w => 0);
-  const off = await ev(`return [document.getElementById('stg').classList.contains('go'), getComputedStyle(document.querySelector('#stg .ul path')).animationName, getComputedStyle(document.getElementById('chalk')).display, document.querySelectorAll('#stg .it.pt').length, getComputedStyle(document.getElementById('stg')).transform]`);
-  check(!off[0] && off[1] === "none" && off[2] === "none" && off[3] === 0 && (off[4] === "none" || off[4] === "matrix(1, 0, 0, 1, 0, 0)"), "reduced motion: a fade only", JSON.stringify(off));
+  const off = await ev(`return [document.getElementById('stg').classList.contains('go'), document.getElementById('stg').getAnimations({subtree:true}).length, getComputedStyle(document.getElementById('stg')).transitionProperty+getComputedStyle(document.getElementById('stg')).transitionDuration, getComputedStyle(document.getElementById('stg')).transform]`);
+  check(!off[0] && off[1] === 0 && /none|0s/.test(off[2]) && (off[3] === "none" || off[3] === "matrix(1, 0, 0, 1, 0, 0)"), "reduced motion: it simply appears", JSON.stringify(off));
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // Location (#152): the map card's unset and "From" states, and the settings section
@@ -331,8 +331,8 @@ const acts = () => ev("return __acts.slice()");
   const refs = () => ev("return __ref.length"), fast = ms => ev(`clearInterval(gaugeRef.t); gaugeRef.t=setInterval(gaugeLoop,${ms}); __ref.length=0; return 1`);
   await motion("no-preference");
   await show(G, w => 0);
-  const r = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.tmw'); return [f.classList.contains('term'), f.getBoundingClientRect().width, f.querySelectorAll('.tmh').length, f.querySelector('.tmn').textContent, w.getAttribute('aria-label'), w.getAttribute('role'), [...f.querySelectorAll('.tmv')].map(x=>x.textContent).join(), f.querySelector('.tms').getAttribute('aria-hidden'), f.querySelector('.tmli.bad .tmit').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), getComputedStyle(f).fontFamily.includes('JetBrains')||getComputedStyle(f).fontFamily.includes('monospace'), getComputedStyle(w).animationName, getComputedStyle(f.querySelector('.tmh')).animationName, getComputedStyle(f.querySelector('.tmbar i')).animationName]`);
-  check(r[0] && r[1] === 340 && r[2] === 1 && r[3] === "┤ p620 ├" && r[4] === "CPU 18 percent" && r[5] === "group" && r[6] === "18%,—,—" && r[7] === "true" && r[8] === "x.service" && r[9] === "Source: p620" && r[10] === "Copy" && r[11] && r[12] === "stgRow" && r[13] === "stgPow" && r[14] === "stgBar", "term: a gauges stage renders", JSON.stringify(r));
+  const r = await ev(`const f=document.getElementById('stg'), w=f.querySelector('.tmw'); return [f.classList.contains('nw'), f.getBoundingClientRect().width, f.querySelectorAll('.tmh').length, f.querySelector('.tmn').textContent, w.getAttribute('aria-label'), w.getAttribute('role'), [...f.querySelectorAll('.tmv')].map(x=>x.textContent).join(), f.querySelector('.tms').getAttribute('aria-hidden'), f.querySelector('.tmli.bad .tmit').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelector('.tmbar i').style.width]`);
+  check(r[0] && r[1] === 340 && r[2] === 1 && r[3] === "p620" && r[4] === "CPU 18 percent" && r[5] === "group" && r[6] === "18%,—,—" && r[7] === "true" && r[8] === "x.service" && r[9] === "Source: p620" && r[10] === "Copy" && r[11] === "18%", "term: a gauges stage renders", JSON.stringify(r));
   check(await ev(`const t=stageText(${JSON.stringify(G)}); return t.includes('System status') && t.includes('CPU: 18% · 4 cores') && t.includes('MEM: n/a')`), "term: text fallback has a line per meter");
   check(await ev(`const t=stageText(${JSON.stringify(G)}); return t.includes('Failed: x.service')`), "term: text fallback keeps the failed-unit list");
   // in place: the same nodes, new numbers, no entrance, focus and timers untouched
@@ -396,20 +396,14 @@ const acts = () => ev("return __acts.slice()");
   // reduced motion: no animation at all
   await motion("reduce"); await sleep(200);
   await show(G, w => 0);
-  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), getComputedStyle(f.querySelector('.tmw')).animationName, getComputedStyle(f.querySelector('.tmh')).animationName, getComputedStyle(f.querySelector('.tmbar i')).animationName]`);
-  check(!m[0] && m[1] === "none" && m[2] === "none" && m[3] === "none", "term: reduced motion has no animation", JSON.stringify(m));
+  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('go'), f.getAnimations({subtree:true}).length]`);
+  check(!m[0] && m[1] === 0, "term: reduced motion has no animation", JSON.stringify(m));
   await motion(null);
-  // colours: the fallbacks when the theme is off, the theme's when on
-  await ev("applyThemeVars(null); return 1"); await show(G, w => 0);
-  const col = () => ev(`const f=document.getElementById('stg'); return [getComputedStyle(f.querySelector('.tmli.bad .tmit')).color, getComputedStyle(f.querySelector('.tmn')).color, getComputedStyle(f).color, getComputedStyle(f).backgroundColor]`);
-  const c2 = await col();
-  check(c2[0] === "rgb(224, 108, 117)" && c2[1] === "rgb(97, 175, 239)" && c2[2] === "rgb(215, 218, 224)" && /0\.96|0\.9\d/.test(c2[3]), "term: fallback colours with the theme off", JSON.stringify(c2));
-  await ev("applyThemeVars({background:'#101010',foreground:'#eeeeee',darker_background:'#000000',accent:'#00ff00',red:'#ff0000',green:'#00ff00',yellow:'#ffff00'}); return 1");
-  const c3 = await col();
-  check(c3[0] === "rgb(255, 0, 0)" && c3[1] === "rgb(0, 255, 0)" && c3[2] === "rgb(238, 238, 238)", "term: the theme's colours with it on", JSON.stringify(c3));
-  await ev("applyThemeVars({background:'#fff',foreground:'#222',darker_background:'#fff',accent:'#36f',red:'#f66',green:'#6f6',yellow:'#ff6'}); return 1");
-  const c4 = await col();
-  check(c4[0] === "rgb(224, 108, 117)" && c4[2] === "rgb(215, 218, 224)" && await ev("return document.getElementById('stg').classList.contains('fixed')"), "term: a light theme gets the fixed dark palette", JSON.stringify(c4));
+  // the window is dark in every theme, and a failed service is readable in it
+  const col = () => ev(`const f=document.getElementById('stg'), bad=lumOf(getComputedStyle(f.querySelector('.tmli.bad .tmit')).color), bg=lumOf(getComputedStyle(f).backgroundColor); return [(bad+.05)/(bg+.05)>4.5, getComputedStyle(f).color, getComputedStyle(f).backgroundColor]`);
+  await ev("applyThemeVars(null); return 1"); await show(G, w => 0); const c2 = await col();
+  await ev("applyThemeVars({background:'#fff',foreground:'#222',darker_background:'#fff',accent:'#36f',red:'#f66',green:'#6f6',yellow:'#ff6'}); return 1"); const c4 = await col();
+  check(c2[0] && c2.join() === c4.join(), "term: dark in every theme, also when the theme changes while it is open", JSON.stringify([c2, c4]));
   await ev("applyThemeVars(null); stageClose(); return 1"); await sleep(320);
 
   // fleet board (#168): compact peer panels, expand, down/stale lines, ask line, Settings toggle, toast, stageText
@@ -448,7 +442,7 @@ const acts = () => ev("return __acts.slice()");
   };
   await show(F4, w => 0);
   const f4 = await ev(`const ps=[...document.querySelectorAll('#stg .tmh')]; return [ps[1].querySelectorAll('.tmw').length, ps[2].querySelectorAll('.tmw').length, ps[1].innerText.trim(), ps[2].innerText.trim(), ps[3].innerText.trim()]`);
-  check(f4[0] === 0 && f4[1] === 0 && f4[2] === "┤ p510 ├ asking…" && f4[3] === "┤ razer ├ unreachable · not seen yet" && f4[4] === "┤ t480 ├ unreachable · last seen 14:20", "fleet: down and stale hosts render as single lines with no meter rows", JSON.stringify(f4));
+  check(f4[0] === 0 && f4[1] === 0 && f4[2] === "p510 asking…" && f4[3] === "razer unreachable · not seen yet" && f4[4] === "t480 unreachable · last seen 14:20", "fleet: down and stale hosts render as single lines with no meter rows", JSON.stringify(f4));
   const st = await ev(`return stageText(${JSON.stringify(F4)})`);
   check(st.includes("p620 CPU: 18%") && st.includes("p510: asking…") && st.includes("razer: unreachable · not seen yet") && st.includes("t480: unreachable · last seen 14:20") && st.indexOf("p620") < st.indexOf("p510"), "fleet: stageText lists all hosts with down/stale as one line", st);
 

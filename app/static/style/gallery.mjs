@@ -11,14 +11,15 @@ export const THEMES = {
 };
 const ROOM = { dark: "#2b2a28", light: "#dcd2ae" };          // behind him, where the desktop would be
 const SKULL = { character: "skull", body: "#8a1f2b", pupL: "#ff8a4c", pupR: "#ff8a4c", whiteL: "#ffe9d6", whiteR: "#ffe9d6", skin: "none" };
-const METERS = [{ label: "CPU", pct: 4, text: "8 of 32 threads busy" }, { label: "Memory", pct: 41, text: "19 of 47 GB" }, { label: "Disk", pct: 93, text: "120 GB free" }];
+const METERS = [{ label: "CPU", pct: 4, text: "8 of 32 threads busy", tone: "ok" }, { label: "Memory", pct: 41, text: "19 of 47 GB", tone: "ok" }, { label: "Disk", pct: 93, text: "120 GB free", tone: "bad" }];
+const LONG = "Sicherungskopie der Benutzerverzeichnisse und der Datenbank, bevor das neue System am Donnerstagabend eingeschaltet wird";
 const HOST = { name: "p620", state: "up", badges: [{ k: "gen", v: "412" }], meters: METERS, lists: [{ title: "Failed", items: ["backup.service"], tone: "bad" }] };
 const wa = o => ({ from_me: false, sender_name: "Clara Example", at: "14:18", text: "", kind: "text", caption: "", file_name: "", size: 0, edited: false, deleted: false, ...o });
 const stage = o => `onEvent(${JSON.stringify({ t: "stage", v: 1, trust: "mechanic", ...o })})`;
 const card = o => ({ open: stage(o), box: "#stg" });
 const panel = kind => ({ open: `await openPanel('${kind}')`, close: "closePanels()", box: "#panel" });
 const tab = name => ({ open: `setEl.classList.add('on'); document.querySelector('#tab-${name}').click()`, close: "closePanels()", box: "#set", w: 460, h: 560 });
-const visit = e => `window.fetch=(f=>async(u,o)=>/api\\/(quick|say|tts|visit)/.test(u)?new Response(/quick/.test(u)?JSON.stringify({handled:true,visit:{id:JSON.parse(o.body).request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}):'{}',{status:/tts/.test(u)?204:200}):f(u,o))(window.styleFetch=window.fetch.bind(window)); muted=true; send('ask razer what the load is'); for(let i=0;i<100&&!visit;i++) await new Promise(r=>setTimeout(r,20)); onEvent({t:'visit',id:visit.id,machine:'razer',name:'Razer',q:'load',...${JSON.stringify(e)}})`;
+const visit = e => `window.fetch=(f=>async(u,o)=>/api\\/(quick|say|tts|visit)/.test(u)?new Response(/quick/.test(u)?JSON.stringify({handled:true,visit:{id:JSON.parse(o.body).request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}):'{}',{status:/tts/.test(u)?204:200}):f(u,o))(window.styleFetch=window.fetch.bind(window)); muted=true; send('ask razer what the load is'); for(let i=0;i<100&&!visit;i++) await new Promise(r=>setTimeout(r,20)); onEvent({t:'visit',id:visit.id,machine:'razer',name:'Razer',q:'load',...${JSON.stringify(e)}}); clearInterval(visit.watch)`;   // it would close by itself, on a busy computer before the picture
 const unvisit = "visitEnd(); window.fetch=window.styleFetch; muted=false; himSet(''); setYou('')";
 
 // The key is the surface's name in surfaces.md, with _ for a colon; key__variant is one more picture of it.
@@ -32,8 +33,13 @@ export const SURFACES = {
   code: { open: "info.bridge=false; info.code_panel=true; busy=true; CP.result({id:'c1',text:'all checks passed',is_error:false}); CP.tool({t:'tool',id:'c1',name:'Bash',input:{command:'nix flake check',description:'Check the flake'}}); await new Promise(r=>setTimeout(r,900))", close: "busy=false; CP.done(); await new Promise(r=>setTimeout(r,900))", box: "#code", w: 800 },
   mailPop: { open: "mailPop({key:'k1',app:'mail',summary:'Notes for Thursday',category:'mail',title:'Ada Lovelace'}); await new Promise(r=>setTimeout(r,900))", close: "mailPopClear()", box: "#mailPop", w: 800 },
   commands: card({ kind: "commands", title: "Install Firefox", items: [{ label: "Install it", cmd: "nix profile install nixpkgs#firefox", token: "t1" }, { label: "Or just try it", cmd: "nix run nixpkgs#firefox", token: "t2" }] }),
+  commands__long: card({ kind: "commands", trust: "guide", has_prev: true, title: LONG, items: [1, 2, 3, 4].map(i => ({ label: LONG, cmd: "nix run github:example/" + "a-very-long-name-".repeat(6) + i + " -- --all", token: "t" + i })) }),
   facts: card({ kind: "facts", title: "Tides", token: "f1", points: ["Two highs a day", "Two lows a day", "Springs at new moon"], source: "NOAA" }),
+  facts__long: card({ kind: "facts", title: LONG, has_prev: true, token: "f1", points: [1, 2, 3, 4, 5].map(i => i + ". " + LONG), source: LONG }),
   gauges: card({ kind: "gauges", title: "System status", source: "p620", live: true, token: "c1", refresh: "r1", hosts: [HOST] }),
+  gauges__long: card({ kind: "gauges", title: LONG, has_prev: true, source: LONG, live: true, token: "c1", refresh: "r1", hosts: [
+    { ...HOST, badges: [{ k: "gen", v: "412" }, { k: "rev", v: "\u2260 f00baa1", tone: "warn" }], meters: [{ label: "Arbeitsspeicherauslastung", pct: 100, tone: "bad", text: "nur noch 120 MB von 64 GB frei" }, { label: "NET\u2193", pct: null, text: "1.2 kB/s" }, { label: "CPU", pct: 71, tone: "warn", text: "22 of 32 threads busy" }], lists: [{ title: "Failed", items: ["benutzerverzeichnis-synchronisierung-taeglich.service"], tone: "bad" }] },
+    { ...HOST, name: "razer" }, { name: "p510", state: "stale", badges: [], meters: [], lists: [] }, { name: "t480", state: "down", badges: [{ k: "last", v: "14:20" }], meters: [], lists: [] }] }),
   headlines__ci: card({ kind: "headlines", title: "Checks", source: "GitHub", items: [{ title: "Checks failed on main", source: "nixi", at: null, open: "h1", ci: { status: "failure", label: "Failed", tone: "bad", commit: "4f2a9c1" } }] }),
   place: card({ kind: "place", dest: "Central Station, Oslo", mode: "walking", open: "o1", copy: "c1" }),
   video: card({ kind: "video", query: "cats", search: "s1", items: [1, 2, 3].map(i => ({ title: "A quiet morning with cats, part " + i, channel: "Channel", duration: "3:0" + i, play: "p" + i })) }),
@@ -108,7 +114,7 @@ export const SURFACES = {
 };
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-// still: also switch transitions off, for pictures. The page test leaves them on and watches them
+// still: also switch transitions off and hold a guest's eyes still, for pictures. The page test leaves them on and watches them
 export async function connect(port, url, mode, still = true) {
   const t = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.addEventListener("open", r, { once: true }));
@@ -123,7 +129,7 @@ export async function connect(port, url, mode, still = true) {
   await cdp("Page.navigate", { url: url.replace("/#", "/?native=1#") });
   for (let i = 0; i < 60; i++) { await sleep(250); if (await ev("return typeof info==='object'&&!!info&&!!info.look&&typeof onEvent==='function'").catch(() => false)) break; }
   await sleep(1200);
-  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}" : ""}body:not(#x)>*:not(.styled){opacity:0!important}`;
+  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}.vg g:has([data-part^=pup]){transform:none!important}" : ""}body:not(#x)>*:not(.styled){opacity:0!important}`;
   await ev(`const T=${JSON.stringify(THEMES[mode])}; setInterval(()=>{ nextFidAt=1e15; info.theme=T; info.visit_scene=true; },20); await new Promise(r=>setTimeout(r,60));
     applyLook({...info.look,character:'skull',follow_theme:true}); clearTimeout(chipT); chip.className=''; if(window.setIdle) setIdle('full');
     document.documentElement.style.background='${ROOM[mode]}'; const s=document.createElement('style'); s.textContent=${JSON.stringify(css)}; document.head.append(s); return 1`);

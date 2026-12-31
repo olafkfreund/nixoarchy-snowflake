@@ -263,7 +263,7 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   await ev("stgSize(800); return 1");
   await reset();
 
-  // the other rooms a board or a mail pop asks for (width and height) are left out too, and the chalk hides with the board
+  // the other rooms a board or a mail pop asks for (width and height) are left out too, and what he holds hides with the board
   await show(B1); await ev("settings(true); return 1"); await clearMsgs();
   const rooms = [];
   for (const js of ["popWant=[260,0]", "popWant=[0,500]", "stageWant=[800,0]", "stageWant=[0,500]"]) {
@@ -271,10 +271,10 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
   await ev("popWant=[0,0]; stageWant=[0,0]; return 1");
   check(rooms.every(r => r === "size:244,266"), "#196 popWant and stageWant, width and height, add no room during Settings", JSON.stringify(rooms));
   await reset();
-  await show({ t: "stage", v: 1, kind: "commands", trust: "mechanic", title: "Cmds", items: [{ label: "x", cmd: "ls" }] });
-  const chalkOn = await ev("return chalkEl.classList.contains('on')&&getComputedStyle(chalkEl).display!=='none'");
+  await show({ t: "stage", v: 1, kind: "video", trust: "mechanic", query: "cats", search: "s1", items: [] });
+  const popOn = await ev("return popEl.classList.contains('on')&&getComputedStyle(popEl).display!=='none'");
   await ev("settings(true); return 1"); await sleep(300);
-  check(chalkOn && (await disp("#chalk")) === "none", "#196 the chalk hides while Settings is open", JSON.stringify({ chalkOn, d: await disp("#chalk") }));
+  check(popOn && (await disp("#pop")) === "none", "#196 the popcorn hides while Settings is open", JSON.stringify({ popOn, d: await disp("#pop") }));
   await reset();
 
   // a stage event during Settings: held, no caption, old board untouched; shown on close
