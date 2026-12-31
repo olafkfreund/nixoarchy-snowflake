@@ -130,7 +130,7 @@ for (const [name, js, quiet] of [["muted", "muted=true", true], ["in a meeting",
 // ---- what is missing
 for (const [c, text] of Object.entries({ gone: "I can't reach Razer.", no: "Razer isn't taking visits from this machine.", busy: "Razer has a visitor.", key: "Razer doesn't recognise this machine's key.", slow: "Razer's Nixi isn't answering right now.", unreadable: "Razer gave an answer I can't read." })) {
   await ask(true, { case: c, lines: [{ who: "me", text }] }); await until("visit.told"); await sleep(200);
-  check(await ev("return !!document.querySelector('.vz.dark')&&!document.querySelector('.vg').childElementCount&&!document.querySelector('.vm')"), `${c}: a dark window`);
+  check(await ev("return !!document.querySelector('.vz.dark')&&!document.querySelector('.vg').childElementCount&&!document.querySelector('.vgau')"), `${c}: a dark window`);
   check(await until("!visit&&stgState==='closed'") && (z => z.cap.includes(text) && z.said.every(x => !x[1]))(await state()) && await ev("return !localStorage.getItem('nixi.visit.razer')"), `${c}: your Nixi says so`, await state());
 }
 await ask(false, { case: "away", lines: [{ who: "me", text: "Razer is on, but its Nixi isn't running." }, { who: "me", text: TEXT }], card: CARD }); await until("visit.told"); await sleep(150);

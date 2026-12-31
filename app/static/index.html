@@ -282,14 +282,14 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 .vplate{position:absolute;left:50%;top:-9px;transform:translateX(-50%);z-index:5;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 14px;border-radius:0 0 9px 9px;background:#262b38;border:1.5px solid var(--va);border-top:0;font:700 13px/1.35 Inter,system-ui,sans-serif;letter-spacing:.04em;color:#fff}
 .vt{position:absolute;left:24px;right:24px;bottom:15px;height:72px;z-index:5;display:flex;align-items:center;justify-content:center;text-align:center;font:500 15px/1.35 Inter,system-ui,sans-serif;color:#f2f4fa;overflow:hidden;overflow-wrap:anywhere;pointer-events:none}
 .vt.long{font-size:12.5px;line-height:1.3}
-.vm{position:absolute;top:128px;width:84px;height:62px;z-index:4;right:22px;opacity:0;transform:translateY(20px) scale(.7);transition:transform .32s var(--ease),opacity .2s}
-#stg.l .vm{right:auto;left:22px}
-.vz.read .vm{opacity:1;transform:none}
-.vz.give .vm{transform:translate(calc(var(--dir)*330px),26px) scale(.8);opacity:0;transition:transform .5s cubic-bezier(.45,0,.75,.8),opacity .16s .34s}
-.vm .nd{transform-box:view-box;transform-origin:42px 44px;transform:rotate(-90deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+.vgau{position:absolute;top:128px;width:84px;height:62px;z-index:4;right:22px;opacity:0;transform:translateY(20px) scale(.7);transition:transform .32s var(--ease),opacity .2s}
+#stg.l .vgau{right:auto;left:22px}
+.vz.read .vgau{opacity:1;transform:none}
+.vz.give .vgau{transform:translate(calc(var(--dir)*330px),26px) scale(.8);opacity:0;transition:transform .5s cubic-bezier(.45,0,.75,.8),opacity .16s .34s}
+.vgau .nd{transform-box:view-box;transform-origin:42px 44px;transform:rotate(-90deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
 .vz.shut .vw,#stg.l .vz.shut .vw{transition:transform .24s ease-in,opacity .2s .06s ease-in}
 .vz.shut .vw{transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0}#stg.l .vz.shut .vw{transform:perspective(900px) rotateY(-82deg) scaleX(.2)}
-.vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vm{opacity:0;transition:opacity .12s}
+.vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vgau{opacity:0;transition:opacity .12s}
 .vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
 .vz.dark{filter:saturate(.35)}.vz.dark .vroom{opacity:0}
 /* a visit here (#291): the caller looks in for six seconds */
@@ -4888,7 +4888,7 @@ function guestNixi(svg,L){ miniNixi(svg,L,false); const eyes=[];
 function plainMachine(svg){ svg.innerHTML=''; const r=(x,y,w,h,fill,o={})=>sv('rect',{x,y,width:w,height:h,rx:8,fill,...o},svg);
   r(-62,-84,124,168,'#4b556d',{stroke:'#222838','stroke-width':4}); for(let i=0;i<3;i++){ r(-46,-66+i*38,92,26,'#2a3042'); sv('circle',{cx:32,cy:-53+i*38,r:4.5,fill:i?'#7f8aa3':'#7ec699'},svg); } r(-30,60,60,6,'#2a3042'); }
 function visitGauge(card){ const m=(card&&card.hosts&&card.hosts[0].meters||[]).find(x=>typeof x.pct==='number'); if(!m) return null;
-  const box=hx('div','vm'), svg=document.createElementNS(SVGNS,'svg'), pct=clamp(m.pct,0,100); svg.setAttribute('viewBox','0 0 84 62'); box.append(svg);
+  const box=hx('div','vgau'), svg=document.createElementNS(SVGNS,'svg'), pct=clamp(m.pct,0,100); svg.setAttribute('viewBox','0 0 84 62'); box.append(svg);
   sv('rect',{x:1,y:1,width:82,height:60,rx:12,fill:'#0c101a',stroke:'#ffffff40','stroke-width':1.5},svg);
   sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:'#ffffff26','stroke-width':7,'stroke-linecap':'round'},svg);
   sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:pct>90?'#ff7b72':'#7ec699','stroke-width':7,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':`${pct} 200`},svg);
