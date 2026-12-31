@@ -136,7 +136,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
 // the map: fixed footnote, two buttons, the destination as text, a hat; the trail is drawn by dashoffset only under motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show({ ...FIX.place, dest: "<b>Oslo</b>" }, w => 0);
-  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('map'), f.querySelectorAll('b').length, f.querySelector('.dst').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent), document.getElementById('stgT').textContent, document.getElementById('hat').classList.contains('on'), getComputedStyle(f.querySelector('.tm')).animationName, getComputedStyle(f).fontFamily.length>0]`);
+  const m = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), f.querySelectorAll('b').length, f.querySelector('.dst').textContent, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent), document.getElementById('stgT').textContent, document.getElementById('hat').classList.contains('on'), getComputedStyle(f.querySelector('.tm')).animationName, getComputedStyle(f).fontFamily.length>0]`);
   check(m[0] && m[1] === 0 && m[2] === "<b>Oslo</b>" && /^A sketch, not the route/.test(m[3]) && m[4].join() === "Open in Google Maps,Copy address" && m[5] === "Trip preview" && m[6] && m[7] === "stgTrail", "map set", JSON.stringify(m));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
   await show(FIX.place, w => 0);
@@ -147,25 +147,21 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
 // the cinema: numbered posters with Play, the search in the footer as text, popcorn; or the failure with a browser search
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await show(FIX.video, w => 0);
-  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('cinema'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.pw').length, document.getElementById('pop').classList.contains('on'), getComputedStyle(f,'::before').animationName, getComputedStyle(f.querySelector('.pw'),'::before').content]`);
-  check(c[0] && c[1] === 0 && c[2] === "Searched YouTube for: <b>cats</b>" && c[3] === "Play,Play,Play" && c[4] === 3 && c[5] && c[6] === "stgCurL" && c[7].includes("▶"), "cinema set", JSON.stringify(c));
+  const c = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.querySelectorAll('.pw').length, document.getElementById('pop').classList.contains('on'), 0, getComputedStyle(f.querySelector('.pw'),'::before').content]`);
+  check(c[0] && c[1] === 0 && c[2] === "Searched YouTube for: <b>cats</b>" && c[3] === "Play,Play,Play" && c[4] === 3 && c[5] && c[7].includes("▶"), "cinema set", JSON.stringify(c));
   await show(FIX["video (failed)"], w => 0);
   check(await ev("return document.getElementById('stg').classList.contains('bare') && document.getElementById('stg').getBoundingClientRect().height < 250"), "cinema: empty state shrinks to its content");
   const e = await ev(`return [document.getElementById('stg').textContent.includes("Couldn't search right now"), [...document.querySelectorAll('#stg .sb')].map(b=>b.textContent).join()]`);
   check(e[0] && e[1] === "Search in browser", "cinema: failure offers a browser search", JSON.stringify(e));
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }); await sleep(200);
-  await show(FIX.video, w => 0);
-  const r3 = await ev(`return getComputedStyle(document.getElementById('stg'),'::before').animationName`);
-  check(r3 === "none", "cinema: curtains still under reduced motion", r3);
   await send("Emulation.setEmulatedMedia", { features: [] }); }
 
 // the sky: day and night by SIT.day, the source and time as text, no buttons; the desk: a flip page, Join only with a link, markup as text
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await ev("SIT.day=true; return 1"); await show({ ...FIX.weather, source: "<b>x</b>" }, w => 0);
-  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('sky'), f.classList.contains('night'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, f.querySelectorAll('.sb').length, f.querySelector('.tmp').textContent, f.textContent.includes('Wind 14 km/h SW')]`);
+  const d = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('scene'), !!f.querySelector('.night'), f.querySelectorAll('b').length, document.getElementById('stgFn').textContent, f.querySelectorAll('.sb').length, f.querySelector('.tmp').textContent, f.textContent.includes('Wind 14 km/h SW')]`);
   check(d[0] && !d[1] && d[2] === 0 && d[3] === "<b>x</b> \u00b7 as of 14:32" && d[4] === 0 && d[5] === "4\u00b0C" && d[6], "sky set (day)", JSON.stringify(d));
   await ev("SIT.day=false; return 1"); await show(FIX.weather, w => 0);
-  const n = await ev(`const f=document.getElementById('stg'); return [f.classList.contains('night'), getComputedStyle(f).backgroundImage.includes('radial-gradient'), document.getElementById('stgFn').textContent]`);
+  const n = await ev(`const f=document.getElementById('stg'); return [!!f.querySelector('.skv.night'), f.querySelector('#stgSky stop').getAttribute('stop-color')==='#0b1233', document.getElementById('stgFn').textContent]`);
   check(n[0] && n[1] && n[2] === "Open-Meteo \u00b7 as of 14:32", "sky set (night)", JSON.stringify(n));
   await ev("SIT.day=true; return 1");
   await show(FIX["weather (empty)"], w => 0);
@@ -293,7 +289,7 @@ const acts = () => ev("return __acts.slice()");
 
 // Location (#152): the map card's unset and "From" states, and the settings section
 { await show({ ...FIX.place, dest: "@home", unset: "home", open: undefined, copy: undefined }, w => 0);
-  const u = await ev(`const f=document.getElementById('stg'); return [f.querySelector('.dst').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.classList.contains('map')]`);
+  const u = await ev(`const f=document.getElementById('stg'); return [f.querySelector('.dst').textContent, [...f.querySelectorAll('.sb')].map(b=>b.textContent).join(), f.classList.contains('scene')]`);
   check(u[0] === "Set Home in Nixi\u2019s settings" && u[1] === "Settings" && u[2], "map: unset Home asks for settings, no Maps button", JSON.stringify(u));
   await ev(`[...document.querySelectorAll('#stg .sb')].find(b=>b.textContent==='Settings').click(); return 1`); await sleep(400);
   const o = await ev(`return [setEl.classList.contains('on'), document.querySelector('#set .tab[data-tab=voice]').classList.contains('on'), !!document.getElementById('locRow')]`);

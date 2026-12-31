@@ -159,22 +159,13 @@
    "curve": 2
   },
   "#stg": {
-   "colour": 16,
+   "colour": 15,
    "shadow": 1,
    "corner": 9,
-   "size": 20
-  },
-  "#stg.cinema": {
-   "colour": 9
+   "size": 15
   },
   "#stg.desk": {
    "colour": 7
-  },
-  "#stg.map": {
-   "colour": 8
-  },
-  "#stg.sky": {
-   "colour": 17
   },
   "#stg.wa": {
    "colour": 43,

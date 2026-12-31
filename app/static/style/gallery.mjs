@@ -18,6 +18,7 @@ const HOST = { name: "p620", state: "up", badges: [{ k: "gen", v: "412" }], mete
 const wa = o => ({ from_me: false, sender_name: "Clara Example", at: "14:18", text: "", kind: "text", caption: "", file_name: "", size: 0, edited: false, deleted: false, ...o });
 const stage = o => `onEvent(${JSON.stringify({ t: "stage", v: 1, trust: "mechanic", ...o })})`;
 const card = o => ({ open: stage(o), box: "#stg" });
+const sky = (day, o) => ({ open: `window.__day=SIT.day; SIT.day=${day}; ` + stage({ kind: "weather", source: "open-meteo", at: "14:32", ...o }), close: "SIT.day=window.__day; stageClose()", box: "#stg" });
 const panel = kind => ({ open: `await openPanel('${kind}')`, close: "closePanels()", box: "#panel" });
 const tab = name => ({ open: `setEl.classList.add('on'); document.querySelector('#tab-${name}').click()`, close: "closePanels()", box: "#set", w: 460, h: 560 });
 const visit = e => `window.fetch=(f=>async(u,o)=>/api\\/(quick|say|tts|visit)/.test(u)?new Response(/quick/.test(u)?JSON.stringify({handled:true,visit:{id:JSON.parse(o.body).request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}):'{}',{status:/tts/.test(u)?204:200}):f(u,o))(window.styleFetch=window.fetch.bind(window)); muted=true; send('ask razer what the load is'); for(let i=0;i<100&&!visit;i++) await new Promise(r=>setTimeout(r,20)); onEvent({t:'visit',id:visit.id,machine:'razer',name:'Razer',q:'load',...${JSON.stringify(e)}}); clearInterval(visit.watch)`;   // it would close by itself, on a busy computer before the picture
@@ -52,7 +53,15 @@ export const SURFACES = {
   headlines__clips: card({ kind: "headlines", title: "News", source: "3 feeds", copy: "c1", items: [{ title: "Kernel 6.19 released", source: "Hacker News", at: null, open: "h1" }], clips: [1, 2].map(i => ({ title: i > 1 ? LONG : "World roundup", channel: "BBC News", duration: "4:1" + i, play: "p" + i, thumb: "none" })) }),
   place: card({ kind: "place", dest: "Central Station, Oslo", mode: "walking", open: "o1", copy: "c1" }),
   video: card({ kind: "video", query: "cats", search: "s1", items: [1, 2, 3].map(i => ({ title: "A quiet morning with cats, part " + i, channel: "Channel", duration: "3:0" + i, play: "p" + i })) }),
-  weather: card({ kind: "weather", source: "open-meteo", sky: "rain", heavy: true, temp: 4, feel: 1, wind: 14, dir: "SW", at: "14:32", day: true }),
+  place__long: card({ kind: "place", has_prev: true, dest: LONG + ", " + LONG, mode: "public transport", from: LONG, open: "o1", copy: "c1" }),
+  place__unset: card({ kind: "place", unset: "work" }),
+  video__long: card({ kind: "video", has_prev: true, query: LONG, search: "s1", items: [1, 2, 3].map(i => ({ title: LONG, channel: "Verwaltung der Nachrichten", duration: "1:03:0" + i, play: "p" + i })) }),
+  video__none: card({ kind: "video", query: "cats", search: "s1", items: [] }),
+  weather: sky(true, { sky: "partly", temp: 14, feel: 12, wind: 14, dir: "SW" }),
+  weather__night: sky(false, { sky: "clear", temp: 4, feel: 1, wind: 14, dir: "SW" }),
+  weather__long: sky(true, { sky: "rain", heavy: true, temp: -14, feel: -21, wind: 104, dir: "south-west", at: "Donnerstag, 31. Dezember, 14:32" }),
+  weather__snow: sky(false, { sky: "snow", temp: -4, feel: -11, wind: 24, dir: "N" }),
+  weather__none: { ...card({ kind: "weather", empty: true, off: true }) },
   calendar: card({ kind: "calendar", open: "o1", at: "09:55", events: [{ when: "10:40", title: "Project review", join: "j1" }, { when: "Wed 11:00", title: "Stand-up", join: "j2" }, { when: "Wed 12:00", title: "Lunch with Clara" }] }),
   calendar__long: card({ kind: "calendar", open: "o1", at: "09:55", has_prev: true, events: [1, 2, 3, 4].map(i => ({ when: "Donnerstag 1" + i + ":00", title: LONG, join: "j" + i })) }),
   status: card({ kind: "status", term: "t0", sys_on: true, failed: ["backup.service"], failed_n: 1, sessions: [{ title: "Fix the login page", status: "working", open: "s0" }, { title: "Write the release notes", status: "waiting", open: "s1" }] }),

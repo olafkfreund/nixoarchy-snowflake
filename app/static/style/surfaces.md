@@ -22,7 +22,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `phone_pick`, `phone_sms`, `phone_threads`, `phone_thread`, `phone_notes`, `phone_note_draft`, `phone_missed`, `phone_draft` | Change | Card; as the desk | phone_fit |
 | `phone_call_gateway`, `phone_call_pick`, `phone_call_confirm` | Change | Question; the button that calls is the bright one | phone_fit |
 | `phone_screen` | Change | Scene; the phone's screen is the picture | phone_screen_fit |
-| `weather`, `place`, `video` | Change | Scene; the sky, the map and the film stay as the picture inside the frame | stages_fit |
+| `weather`, `place`, `video` | Fits | Scene; the sky by day or by night, the sketch of the way, and the thumbnails are the picture | stages_fit |
 | `wa_pair`, `wa_chats`, `wa_thread`, `wa_draft`, `wa_file`, `wa_summary`, `wa_new` | Change | Card; the bubbles, read marks and the white edge around the QR code stay | stages_fit |
 | `stgTab` | Change | The small shape of a card: the plate alone | stages_fit |
 | `cap`, `wk`, `moreB`, `nixiB` | Change | Captions keep their own contrast floor; corners and sizes get names | caption_fit |
