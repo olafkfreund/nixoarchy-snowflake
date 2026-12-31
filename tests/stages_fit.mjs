@@ -59,6 +59,9 @@ const show = async (fx, ox) => {                       // the frame as drawn onc
   await view(340 + want);
   await ev(`window.nixiLayout(${ox(want)},0); return 1`);
   await sleep(700);
+  // a line with words that takes up room but can't be seen: a class name used twice did that to every message (#302)
+  const gone = await ev("return [...document.querySelectorAll('#stg .bd *')].filter(e=>[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim())&&e.getClientRects().length&&!e.checkVisibility({opacityProperty:true,visibilityProperty:true})).map(e=>e.className+': '+e.textContent.slice(0,40))");
+  if (gone.length) check(false, `${fx.kind}: every line can be seen`, gone.join(" | "));
   return { want, box: await ev(`const r=document.getElementById('stg').getBoundingClientRect(); return [r.left,r.top,r.right,r.bottom,innerWidth,innerHeight]`) };
 };
 const POS = { "Nixi at the left edge": w => 0, "Nixi in the middle": w => w / 2, "Nixi at the right edge": w => w };
