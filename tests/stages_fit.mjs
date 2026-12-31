@@ -52,6 +52,8 @@ const FIX = {
   "headlines (5 long)": { t: "stage", v: 1, kind: "headlines", title: long.slice(0, 80), source: long, copy: "c1", items: Array.from({ length: 5 }, (_, i) => ({ title: long, source: "Feed " + (i + 1), at: Math.floor(Date.now() / 1000) - (i + 1) * 3600, open: "h" + i })) },
   "headlines (5 stories, 3 clips)": { t: "stage", v: 1, kind: "headlines", title: long.slice(0, 80), source: long, copy: "c1", items: Array.from({ length: 5 }, (_, i) => ({ title: long, source: "Feed " + (i + 1), at: Math.floor(Date.now() / 1000) - (i + 1) * 3600, open: "h" + i })), clips: [1, 2, 3].map(i => ({ title: long, channel: "Chan " + i, duration: "3:0" + i, play: "p" + i, thumb: "th" + i })) },
 };
+// a see-through colour as it looks on the colour behind it
+const ON_TOP = "window.onTop=(c,b)=>{ const n=x=>x.match(/[\\d.]+/g).map(Number), [p,q]=[n(c),n(b)], a=p[3]??1; return 'rgb('+[0,1,2].map(i=>Math.round(p[i]*a+q[i]*(1-a))).join(', ')+')'; }; return [onTop('rgba(255, 255, 255, 0.9)','rgb(0, 0, 0)'),onTop('rgb(1, 2, 3)','rgb(0, 0, 0)'),onTop('rgba(0, 0, 0, 0)','rgb(4, 5, 6)')].join(';')";
 const show = async (fx, ox) => {                       // the frame as drawn once the window has grown the way the page asked
   await ev(`stageClose(); await new Promise(r=>setTimeout(r,320)); onEvent(${JSON.stringify(fx)}); return 1`);
   await sleep(60);
@@ -81,6 +83,8 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
       ...(known ? {open:"run1"} : {}),
     }]};
   };
+  const mixed = await ev(ON_TOP);
+  check(mixed === "rgb(230, 230, 230);rgb(1, 2, 3);rgb(4, 5, 6)", "a see-through colour is measured as it looks", mixed);
   for (const mode of ["dark", "light"]) {
     await ev(`applyThemeVars({mode:'${mode}',background:'${mode === "light" ? "#fff" : "#0d1117"}'}); return 1`);
     for (const [status,label,tone] of [["failure","Failed","bad"],["success","Passed","good"],
@@ -93,7 +97,7 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
         const r = await ev(`const f=$('#stg'), card=f.getBoundingClientRect(), bg=lumOf(getComputedStyle(f).backgroundColor);
           const nodes=[...f.querySelectorAll('.ci-label,.ci-icon,.ci-commit,.ci-source,.ci-age,.sb')];
           const measured=nodes.map(n=>{ const s=getComputedStyle(n), bbox=n.getBoundingClientRect();
-            const front=lumOf(s.color), own=s.backgroundColor.startsWith('rgba')?bg:lumOf(s.backgroundColor);
+            const front=lumOf(s.color), own=lumOf(onTop(s.backgroundColor,getComputedStyle(f).backgroundColor));
             return [(Math.max(front,own)+.05)/(Math.min(front,own)+.05),bbox.left>=card.left&&bbox.right<=card.right&&bbox.top>=card.top&&bbox.bottom<=card.bottom]; });
           return {label:f.querySelector('.ci-label')?.textContent,symbol:f.querySelector('.ci-icon')?.textContent,
             commit:f.querySelector('.ci-commit')?.textContent, age:f.querySelector('.ci-age')?.textContent,
@@ -132,6 +136,15 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   await show({ ...FIX["commands (mechanic)"], items: [{ label: "<b>l</b>", cmd: "echo '<b>c</b>'", token: "t1" }] }, w => 0);
   const c = await ev(`const f=document.getElementById('stg'); return [f.querySelectorAll('b').length, f.querySelector('code').textContent]`);
   check(c[0] === 0 && c[1] === "echo '<b>c</b>'", "command markup shows as text", JSON.stringify(c)); }
+
+// a command looks exactly like what runs, spaces included; the phone cards keep their desk as it was
+{ const cmd = "cat 'quarter  one.txt'";
+  await show({ ...FIX["commands (guide)"], items: [{ label: "Read it", cmd, token: "t1" }] }, w => 0);
+  const seen = await ev("return document.querySelector('#stg code').innerText");
+  check(seen === cmd, "commands: two spaces show as two", JSON.stringify(seen));
+  await show({ t: "stage", v: 1, kind: "phone_messages", title: "Messages", rows: [{ name: "Ada", last: "Hi", token: "p1" }] }, w => 0);
+  const pad = await ev("return [document.getElementById('stg').classList.contains('desk'), getComputedStyle(document.getElementById('stgBd')).paddingBottom].join()");
+  check(pad === "true,0px", "phone cards: the desk keeps its room", pad); }
 
 // the map: fixed footnote, two buttons, the destination as text, a hat; the trail is drawn by dashoffset only under motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
