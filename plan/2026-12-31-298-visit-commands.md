@@ -166,7 +166,7 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 
 ## Deviations
 
-None yet.
+- Step 3: the card says whether Nixi is working, not a number of tasks: Nixi runs one task at a time, so there is no count to show.
 
 ## Evidence
 
@@ -174,6 +174,9 @@ None yet.
 - 1 red: `run_tests.py test_visit_serve.py` before the code → errors in the new door tests, such as `test_a_listed_command_with_its_policy`
 - 1: `run_tests.py test_visit_serve.py test_visits.py` → 40 and 33 tests pass; the visit tests also run on a door with commands
 - 1: `nix build .#checks.x86_64-linux.visit-module` → builds
+- 2: 2162ef2
+- 2 red: `run_tests.py test_visit_commands.py` on the first version → a damaged record raised TypeError instead of refusing
+- 2: `run_tests.py test_visit_commands.py` → 31 tests pass, with programs only written down
 
 ## Review triage
 
