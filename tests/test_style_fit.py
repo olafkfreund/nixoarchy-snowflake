@@ -11,7 +11,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 STYLE = REPO / "app/static/style"
-FITS = []                                                    # surfaces that follow the style
+FITS = ["visit", "visit_long", "visit_away", "visit_gone", "visit_here"]                                                    # surfaces that follow the style
 spec = importlib.util.spec_from_file_location("nixi_gallery", STYLE / "gallery.py")
 gallery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gallery)

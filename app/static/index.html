@@ -253,38 +253,39 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
   --sbg:#1d2a27;--sfg:#eef3ee;--sdim:#9fb2a8;--sline:#ffffff22;background:var(--sbg);color:var(--sfg);box-shadow:0 10px 28px #000a,0 0 0 2px var(--acc);user-select:text;-webkit-user-select:text}
 #stg.l{left:calc(-400px + var(--stgIn,0px));transform:translateX(14px) scale(.97)}
 #stg.on{opacity:1;transform:none;pointer-events:auto;transition-duration:.22s}
-/* another machine's Nixi in a small lit window (#291). --va: its accent, --vb: its body colour, both checked before they get here */
-#stg.visit{--va:#7f8aa3;--vb:#39415a;overflow:visible;background:none;box-shadow:none;border:0;width:374px;min-height:300px;height:300px;color:#f2f4fa;cursor:pointer;user-select:none;-webkit-user-select:none}
+/* another machine's Nixi in a small lit window (#291). The frame, plate and sill are the shared ones (style/nixi.css).
+   --nw-acc: its accent, made light enough by nwAcc; --vb: its body colour; both checked before they get here */
+#stg.visit{--nw-acc:var(--nw-dim);--vb:var(--nw-frame);overflow:visible;background:none;box-shadow:none;border:0;width:374px;min-height:300px;height:300px;color:var(--nw-ink);cursor:pointer;user-select:none;-webkit-user-select:none}
 #stg.visit>header h2,#stg.visit #stgBack,#stg.visit #stgDt{display:none}
 #stg.visit>header{position:absolute;right:6px;top:6px;z-index:6;padding:0;border:0;background:none}
-#stg.visit #stgX{color:#fff;opacity:.75}#stg.visit #stgX:hover,#stg.visit #stgX:focus-visible{opacity:1}
+#stg.visit #stgX{color:var(--nw-ink)}#stg.visit #stgX:focus-visible{outline:2px solid var(--nw-ink);outline-offset:-2px;border-radius:var(--rad-s)}
 #stg.visit .bd{position:absolute;inset:0;overflow:visible;padding:0;margin:0}
 .vz{position:absolute;inset:0;--dir:-1}#stg.l .vz{--dir:1}        /* --dir: which way your own Nixi is */
-.vw{position:absolute;inset:0;border-radius:16px;overflow:hidden;border:9px solid #262b38;transform-origin:0 50%;transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0;transition:transform .34s cubic-bezier(.2,1.25,.4,1),opacity .12s;
-  box-shadow:0 14px 34px #000b,0 0 0 1.5px #0d1018,inset 0 0 0 1.5px var(--va);background:#0a0d15}
+.vw{position:absolute;inset:0;overflow:hidden;transform-origin:0 50%;transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0;transition:transform var(--dur-in) var(--spring),opacity .12s}
 #stg.l .vw{transform-origin:100% 50%;transform:perspective(900px) rotateY(-82deg) scaleX(.2)}
 .vz.open .vw,#stg.l .vz.open .vw{transform:none;opacity:1}
-.vroom{position:absolute;inset:0;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse 75% 62% at 50% 34%,color-mix(in srgb,var(--va) 42%,transparent),transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--vb) 46%,#0c1020),color-mix(in srgb,var(--vb) 20%,#080a12))}
+.vroom{position:absolute;inset:0;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse 75% 62% at 50% 34%,color-mix(in srgb,var(--nw-acc) 42%,transparent),transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--vb) 46%,var(--nw-room2)),color-mix(in srgb,var(--vb) 20%,var(--nw-room)))}
 .vz.lit .vroom{opacity:1}
-.vlamp{position:absolute;border-radius:50%;background:var(--va);opacity:.3;filter:blur(2px)}
+.vlamp{position:absolute;border-radius:50%;background:var(--nw-acc);opacity:.3;filter:blur(2px)}
 .vknock{position:absolute;left:50%;top:38%;display:flex;gap:9px;transform:translateX(-50%);transition:opacity .2s}
-.vknock i{width:8px;height:8px;border-radius:50%;background:#8f9ab5;animation:vKnock 1s infinite ease-in-out}.vknock i:nth-child(2){animation-delay:.15s}.vknock i:nth-child(3){animation-delay:.3s}
+.vknock i{width:8px;height:8px;border-radius:50%;background:var(--nw-dim);animation:vKnock 1s infinite ease-in-out}.vknock i:nth-child(2){animation-delay:.15s}.vknock i:nth-child(3){animation-delay:.3s}
 @keyframes vKnock{0%,70%,100%{opacity:.25;transform:none}35%{opacity:1;transform:translateY(-4px)}}
 .vz.told .vknock{opacity:0}.vz.told .vknock i{animation:none}
-.vg{position:absolute;left:50%;top:12px;width:226px;height:226px;margin-left:-113px;z-index:2;overflow:visible;transform:translateY(150px) scale(.8);opacity:0;transition:transform .42s cubic-bezier(.2,1.35,.45,1),opacity .16s;filter:drop-shadow(0 8px 12px #0008)}
+.vg{position:absolute;left:50%;top:12px;width:226px;height:226px;margin-left:-113px;z-index:2;overflow:visible;transform:translateY(150px) scale(.8);opacity:0;transition:transform .42s var(--spring),opacity .16s;filter:drop-shadow(0 8px 12px var(--nw-shade))}
 .vz.up .vg{transform:none;opacity:1}
 .vz.up.lean .vg{z-index:4;transform:translate(calc(var(--dir)*128px),-8px) rotate(calc(var(--dir)*15deg)) scale(1.08)}
 .vz.bye .vg{transform:translateY(24px) scale(.94);z-index:2}
-.vsill{position:absolute;left:9px;right:9px;bottom:9px;height:84px;z-index:3;border-radius:0 0 8px 8px;border-top:3px solid color-mix(in srgb,var(--va) 65%,#10131c);background:linear-gradient(180deg,#1b2030,#10141f)}
-.vplate{position:absolute;left:50%;top:-9px;transform:translateX(-50%);z-index:5;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 14px;border-radius:0 0 9px 9px;background:#262b38;border:1.5px solid var(--va);border-top:0;font:700 13px/1.35 Inter,system-ui,sans-serif;letter-spacing:.04em;color:#fff}
-.vt{position:absolute;left:24px;right:24px;bottom:15px;height:72px;z-index:5;display:flex;align-items:center;justify-content:center;text-align:center;font:500 15px/1.35 Inter,system-ui,sans-serif;color:#f2f4fa;overflow:hidden;overflow-wrap:anywhere;pointer-events:none}
-.vt.long{font-size:12.5px;line-height:1.3}
+.vsill{position:absolute;left:9px;right:9px;bottom:9px;height:84px;z-index:3;margin:0}
+.vt{position:absolute;left:24px;right:20px;bottom:15px;height:72px;z-index:5;display:flex;flex-direction:column;text-align:center;font:500 var(--fs-l)/1.35 var(--sans);overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}
+.vt::before,.vt::after{content:"";margin:auto}                    /* in the middle, and still whole when it has to scroll */
+.vt.long{font-size:var(--fs);line-height:1.3}
 .vgau{position:absolute;top:128px;width:84px;height:62px;z-index:4;right:22px;opacity:0;transform:translateY(20px) scale(.7);transition:transform .32s var(--ease),opacity .2s}
 #stg.l .vgau{right:auto;left:22px}
 .vz.read .vgau{opacity:1;transform:none}
-.vz.give .vgau{transform:translate(calc(var(--dir)*330px),26px) scale(.8);opacity:0;transition:transform .5s cubic-bezier(.45,0,.75,.8),opacity .16s .34s}
-.vgau .nd{transform-box:view-box;transform-origin:42px 44px;transform:rotate(-90deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
-.vz.shut .vw,#stg.l .vz.shut .vw{transition:transform .24s ease-in,opacity .2s .06s ease-in}
+.vz.give .vgau{transform:translate(calc(var(--dir)*330px),26px) scale(.8);opacity:0;transition:transform .5s ease-in,opacity .16s .34s}
+.vgau .nd{transform-box:view-box;transform-origin:42px 44px;transform:rotate(-90deg);transition:transform .7s var(--spring)}
+.vgau .bg{fill:var(--nw-well);stroke:var(--nw-line)}.vgau .tr{stroke:var(--nw-line)}.vgau .ar{stroke:var(--ok)}.vgau .ar.bad{stroke:var(--bad)}.vgau .nd{stroke:var(--nw-ink)}.vgau .hub,.vgau text{fill:var(--nw-ink)}
+.vz.shut .vw,#stg.l .vz.shut .vw{transition:transform var(--dur-out) ease-in,opacity .2s .06s ease-in}
 .vz.shut .vw{transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0}#stg.l .vz.shut .vw{transform:perspective(900px) rotateY(-82deg) scaleX(.2)}
 .vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vgau{opacity:0;transition:opacity .12s}
 .vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
@@ -292,8 +293,8 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 /* a visit here (#291): the caller looks in for six seconds */
 #stg.visit.small{width:250px;min-height:206px;height:206px}#stg.visit.small.l{left:calc(-260px + var(--stgIn,0px))}
 #stg.visit.small .vg{width:150px;height:150px;margin-left:-75px;top:10px}#stg.visit.small .vsill{height:58px}
-#stg.visit.small .vt{left:16px;right:16px;bottom:12px;height:50px;font-size:13px}
-.vz.still,.vz.still *{animation:none!important;transition:none!important}
+#stg.visit.small .vt{left:16px;right:16px;bottom:12px;height:50px;font-size:var(--fs)}
+@media (prefers-reduced-motion:reduce){.vz,.vz *{animation:none!important;transition:none!important}}
 #stg.board{background:repeating-linear-gradient(115deg,#ffffff06 0 2px,transparent 2px 7px),linear-gradient(160deg,#25352f,#1b2623);border:6px solid #6b4a2b}
 #stg.notebook{--sbg:#f6f0e0;--sfg:#2a2620;--sdim:#7a705e;--sline:#2a262026;background:repeating-linear-gradient(180deg,transparent 0 27px,#4d6fb71f 27px 28px),#f6f0e0;border-left:14px solid var(--acc)}
 #stg.map{--sbg:#efe1bb;--sfg:#3b2a14;--sdim:#7a6440;--sline:#3b2a1430;background:radial-gradient(ellipse at 30% 20%,#f7ecca,transparent 60%),radial-gradient(ellipse at 85% 90%,#d9c28c88,transparent 55%),#efe1bb;border:3px double #8a6a3a}
@@ -1488,6 +1489,9 @@ function capColors(){
   st.setProperty('--cap-text',text); st.setProperty('--cap-dim',dim); st.setProperty('--cap-err',err); st.setProperty('--cap-code',code);
   return {a,text,dim,err,code};
 }
+// an accent for the lit window (style/nixi.css): light enough to read on its frame
+function nwAcc(c){ const f=getComputedStyle(document.documentElement).getPropertyValue('--nw-frame').trim(); if(!okHex(f)) return c;
+  for(let n=0;n<=10;n++){ const v=lerpHex(c,'#ffffff',n/10); if(contrast(v,f)>=4.5) return v; } return '#ffffff'; }
 // the ball's glassy gradient from one body colour: a soft highlight, the colour, a deep edge
 function bodyStops(c){ const l=lum(c); return l<.12?[shade(c,.07),c,shade(c,-.05)]:[shade(c,.1,-.05),c,shade(c,-Math.min(.3,l*.55))]; }
 function applyAccent(hex){
@@ -1496,7 +1500,7 @@ function applyAccent(hex){
   const acc=hsl2hex(h,s?Math.max(s,.45):0,clamp(l,.42,.58)), hot=hsl2hex(h,s?Math.max(s,.5):0,clamp(l+.22,.62,.78));
   Object.assign(EC,{eye:hex,acc,hot});
   const v={'--acc':acc,'--hot':hot,'--edge':hsl2hex(h,s*.55,.15),'--edge2':hsl2hex(h,s*.6,.28),'--deep':hsl2hex(h,s*.6,.09),
-    '--tint':hsl2hex(h,s?.55:0,.86),'--accA':acc+'1f','--accB':acc+'59'};
+    '--tint':hsl2hex(h,s?.55:0,.86),'--accA':acc+'1f','--accB':acc+'59','--nw-acc':nwAcc(acc)};
   for(const k in v) st.setProperty(k,v[k]);
 }
 // the Omarchy theme paints the face while look.follow_theme is on (and he isn't rolling random colours)
@@ -4886,19 +4890,20 @@ function plainMachine(svg){ svg.innerHTML=''; const r=(x,y,w,h,fill,o={})=>sv('r
   r(-62,-84,124,168,'#4b556d',{stroke:'#222838','stroke-width':4}); for(let i=0;i<3;i++){ r(-46,-66+i*38,92,26,'#2a3042'); sv('circle',{cx:32,cy:-53+i*38,r:4.5,fill:i?'#7f8aa3':'#7ec699'},svg); } r(-30,60,60,6,'#2a3042'); }
 function visitGauge(card){ const m=(card&&card.hosts&&card.hosts[0].meters||[]).find(x=>typeof x.pct==='number'); if(!m) return null;
   const box=hx('div','vgau'), svg=document.createElementNS(SVGNS,'svg'), pct=clamp(m.pct,0,100); svg.setAttribute('viewBox','0 0 84 62'); box.append(svg);
-  sv('rect',{x:1,y:1,width:82,height:60,rx:12,fill:'#0c101a',stroke:'#ffffff40','stroke-width':1.5},svg);
-  sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:'#ffffff26','stroke-width':7,'stroke-linecap':'round'},svg);
-  sv('path',{d:'M14 44A28 28 0 0 1 70 44',fill:'none',stroke:pct>90?'#ff7b72':'#7ec699','stroke-width':7,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':`${pct} 200`},svg);
-  const n=sv('path',{class:'nd',d:'M42 44V22',stroke:'#fff','stroke-width':3,'stroke-linecap':'round'},svg); sv('circle',{cx:42,cy:44,r:4,fill:'#fff'},svg);
-  const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,fill:'#fff','font-family':'system-ui,sans-serif'},svg); t.textContent=`${m.label} ${Math.round(pct)}%`.slice(0,16);
+  sv('rect',{x:1,y:1,width:82,height:60,rx:12,class:'bg','stroke-width':1.5},svg);
+  sv('path',{class:'tr',d:'M14 44A28 28 0 0 1 70 44',fill:'none','stroke-width':7,'stroke-linecap':'round'},svg);
+  sv('path',{class:'ar'+(pct>90?' bad':''),d:'M14 44A28 28 0 0 1 70 44',fill:'none','stroke-width':7,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':`${pct} 200`},svg);
+  const n=sv('path',{class:'nd',d:'M42 44V22','stroke-width':3,'stroke-linecap':'round'},svg); sv('circle',{class:'hub',cx:42,cy:44,r:4},svg);
+  const t=sv('text',{x:42,y:57,'text-anchor':'middle','font-size':10,'font-weight':700,'font-family':'system-ui,sans-serif'},svg), num=` ${Math.round(pct)}%`, lab=String(m.label), room=14-num.length;   // the label gives way, never the number
+  t.textContent=(lab.length>room?lab.slice(0,room-1)+'…':lab)+num;
   box.point=()=>{ n.style.transform=`rotate(${pct*1.8-90}deg)`; }; return box; }
-function visitBuild(bd,ev){ const v=ev.look?ev:visit, z=hx('div','vz'+(REDUCED.matches?' still':'')), w=hx('div','vw'), room=hx('div','vroom'), k=hx('div','vknock');
+function visitBuild(bd,ev){ const v=ev.look?ev:visit, z=hx('div','vz'), w=hx('div','vw nw scene'), plate=hx('div','vplate nw-plate',v.name), room=hx('div','vroom'), k=hx('div','vknock');
   for(const [x,y,s] of [[14,16,20],[80,10,13],[88,34,26],[7,44,12]]){ const l=hx('i','vlamp'); l.style.cssText=`left:${x}%;top:${y}%;width:${s}px;height:${s}px`; room.append(l); }
   k.append(hx('i'),hx('i'),hx('i')); w.append(room,k);
   const g=document.createElementNS(SVGNS,'svg'); g.setAttribute('class','vg'); g.setAttribute('viewBox','-125 -132 250 250'); g.setAttribute('aria-hidden','true');
   const t=hx('div','vt'); t.setAttribute('aria-live','polite');
-  z.append(w,g,hx('div','vsill'),hx('div','vplate',v.name),t); bd.replaceChildren(z); $('#stgT').textContent=v.name; stgEl.className='visit'+(ev.look?' small':'')+(stgEl.classList.contains('l')?' l':'');
-  stgEl.style.removeProperty('--va'); stgEl.style.removeProperty('--vb'); Object.assign(v,{z,svg:g,text:t}); if(v===visit) visitCls('open',120); }
+  plate.title=v.name; z.append(w,g,hx('div','vsill nw-sill'),plate,t); bd.replaceChildren(z); $('#stgT').textContent=v.name; stgEl.className='visit'+(ev.look?' small':'')+(stgEl.classList.contains('l')?' l':'');
+  stgEl.style.removeProperty('--nw-acc'); stgEl.style.removeProperty('--vb'); Object.assign(v,{z,svg:g,text:t}); if(v===visit) visitCls('open',120); }
 const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(...c.split(' '))); };
 function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
 function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
@@ -4916,16 +4921,16 @@ function visitStart(q,text){
 function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
   const cap=v.scene&&guest?'':guest?v.name+': '+text:text;
   enqueue(text,{follow:false,cap:cap||undefined,fresh:!!cap&&v.left===1,visit:guest?v.id:undefined,vis:v.id,on:(delay,dur)=>{ if(visit!==v) return; const at=performance.now()+delay;
-    v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
+    v.talk.push({who,from:at,to:at+dur*1000}); visitAt(delay,()=>{ v.left--; visitDraw(); if(!dur) v.silent=(v.silent?v.silent+' ':'')+text; if(guest) visitSay(dur?text:v.silent); on&&on(dur); if(!dur) v.hold=performance.now()+1300+v.silent.length*45; }); }}); }
 function visitTold(ev){
   if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told&&!visit.more) return;
   const again=visit.told, part=visit.part=(visit.part||0)+1; visit.more=ev.more===true;        // (a command is told in parts, #298)
   const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
   if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
-  if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--va',L.pupL); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
+  if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--nw-acc',nwAcc(L.pupL)); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
     else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
     const m=visitGauge(v.card); if(m){ v.z.append(m); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
-    if(v.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); }
+    visitDraw(); }
   lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&!v.more&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
   if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
@@ -4956,17 +4961,20 @@ const visitPupil=(s,x)=>clamp(s*10.5+x,s<0?-46:3,s<0?-3:46)-s*10.5;
 function visitedShow(ev){ const line=String(ev.line);
   if(!ev.look||visit||stgState!=='closed'||!visitDraws()) return tick(line);
   const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z) return tick(line);
-  stgEl.style.setProperty('--va',e.look.pupL); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
+  stgEl.style.setProperty('--nw-acc',nwAcc(e.look.pupL)); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
   setTimeout(()=>{ const x=visitPupil, dir=stgSide==='r'?-1:1; for(const {s,g} of guestNixi(e.svg,e.look).eyes) g.setAttribute('transform',`translate(${x(s,dir*22).toFixed(1)} 1)`); e.z.classList.add('open','told','lit','up'); },120);
   setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); }
+const visitDraw=()=>{ if(visit&&visit.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); };
+REDUCED.addEventListener('change',visitDraw);
 function visitFrame(ts){ const v=visit; if(!v||!v.g){ visitRaf=0; return; } const g=v.g, still=REDUCED.matches, dir=stgSide==='r'?-1:1, who=visitSpeaker(ts), told=v.talk.some(t=>t.who==='guest'&&ts>=t.from);
   const [tx,ty]=told||who==='me'?[dir*22,1]:[-dir*14,13];                              // the gauge first, then your Nixi
-  g.x+=(tx-g.x)*.16; g.y+=(ty-g.y)*.16; g.lv+=((who==='guest'?lvl:0)-g.lv)*.5; const wide=1+g.lv*.09;
+  if(still){ g.x=tx; g.y=ty; g.lv=0; } else { g.x+=(tx-g.x)*.16; g.y+=(ty-g.y)*.16; g.lv+=((who==='guest'?lvl:0)-g.lv)*.5; } const wide=1+g.lv*.09;
   if(!still&&ts>g.blink+150) g.blink=ts+2200+Math.random()*3000; const b=still||ts<g.blink?1:Math.max(.06,Math.abs((ts-g.blink)/75-1));
   for(const {s,e,g:p} of g.eyes){ const cx=s*EYE.cx, cy=EYE.cy, x=visitPupil(s,g.x);
     e.setAttribute('transform',`translate(${cx} ${cy}) scale(${wide.toFixed(3)} ${(wide*b).toFixed(3)}) translate(${-cx} ${-cy})`); p.setAttribute('transform',`translate(${x.toFixed(2)} ${g.y.toFixed(2)})`); }
   if(g.jaw){ g.jaw.style.animation='none'; g.jaw.style.transform=`translateY(${(g.lv*13).toFixed(1)}px)`; }
-  if(!still) g.svg.style.setProperty('scale',`${(1+g.lv*.035).toFixed(3)} ${(1-g.lv*.05+Math.sin(ts/900)*.006).toFixed(3)}`);
+  if(still){ g.svg.style.removeProperty('scale'); visitRaf=0; return; }                     // one picture; the next sentence draws the next
+  g.svg.style.setProperty('scale',`${(1+g.lv*.035).toFixed(3)} ${(1-g.lv*.05+Math.sin(ts/900)*.006).toFixed(3)}`);
   visitRaf=requestAnimationFrame(visitFrame); }
 stgEl.addEventListener('click',()=>{ if(stg&&stg.kind==='visit') visitEnd()||stageHide(false); });
 

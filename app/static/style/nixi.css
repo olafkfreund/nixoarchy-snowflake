@@ -9,7 +9,7 @@
   --faint:#6e6e6e;--fs-s:11px;--fs:12.5px;--fs-h:14px;--rad-s:6px;--rad:10px;--rad-l:14px;--rad-xl:18px;--dur:.2s;--bad:#ff9b9b;
   /* the lit window: always dark, on a light desktop too. --nw-acc is its one accent; the page keeps it at 4.5 to 1 on the frame */
   --nw-acc:#8fb0f0;--nw-frame:#262b38;--nw-edge:#0d1018;--nw-room:#0a0d15;--nw-room2:#141929;--nw-well:#05070c;--nw-sill:#1b2030;--nw-sill2:#10141f;
-  --nw-ink:#f2f4fa;--nw-dim:#aeb6c9;--nw-line:#ffffff1f;--nw-btn:#ffffff14;--nw-rad:16px;--nw-shadow:0 14px 34px #000b;--fs-l:15px;--fs-xl:18px;
+  --nw-ink:#f2f4fa;--nw-dim:#aeb6c9;--nw-line:#ffffff1f;--nw-btn:#ffffff14;--nw-rad:16px;--nw-shadow:0 14px 34px #000b;--nw-shade:#0008;--fs-l:15px;--fs-xl:18px;
   --ok:#7ec699;--warn:#f2b84b;--spring:cubic-bezier(.2,1.25,.4,1);--dur-in:.34s;--dur-out:.24s}
 
 /* frame. A card has a thin one; .scene, for a character or a picture, a thick one */
