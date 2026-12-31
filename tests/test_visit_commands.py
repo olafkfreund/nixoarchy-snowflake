@@ -354,7 +354,10 @@ class ServerCommandTest(_ServerEnv):
     def test_only_a_real_click(self):
         s = self.server
         self.assertEqual(s.COMMANDS.order("razer", "suspend", A, {}, "ask"), "asking")
-        self.assertEqual(self.event("visit_ask"), {"t": "visit_ask", "id": A, "cmd": "suspend", "name": "Razer", "busy": False})
+        self.assertEqual(self.event("visit_ask"), {"t": "visit_ask", "id": A, "cmd": "suspend", "name": "Razer", "q": "Razer asks: put this computer to sleep?",
+                                                   "note": "Razer can't wake it again. You do that here.", "hint": "Click Allow or Deny within a minute"})
+        with s.ST.lock:
+            self.assertTrue(s.visit_card(s.COMMANDS.card())["note"].endswith("I'm in the middle of something."))
         self.assertNotIn("/api/visit/allow", s.TOOL_PATHS)
         key = self.post("/api/click-key", {})[1]["key"]
         yes = {"id": A, "answer": "allow"}

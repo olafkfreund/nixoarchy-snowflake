@@ -352,7 +352,17 @@
     "visit.asked_ok": "{machine} pyta, czy wszystko tu działa.",
     "visit.asked_version": "{machine} pyta, jaka wersja tu działa.",
     "visit.asked_cmd_lock": "{machine} blokuje ekran.",
-    "visit.asked_cmd_pause": "{machine} wstrzymuje odtwarzanie."
+    "visit.asked_cmd_pause": "{machine} wstrzymuje odtwarzanie.",
+    "visit.ask_lock": "{machine} pyta: zablokować ten ekran?",
+    "visit.ask_pause": "{machine} pyta: wstrzymać odtwarzanie?",
+    "visit.ask_restart-nixi": "{machine} pyta: uruchomić tu Nixi ponownie?",
+    "visit.ask_suspend": "{machine} pyta: uśpić ten komputer?",
+    "visit.note_lock": "Odblokujesz go swoim hasłem.",
+    "visit.note_pause": "Wszystko, co tu gra, na razie się zatrzyma.",
+    "visit.note_restart-nixi": "Zniknę na kilka sekund i zaraz wrócę.",
+    "visit.note_suspend": "{machine} nie może go potem obudzić. Zrobisz to tutaj.",
+    "visit.ask_busy": "Jestem w trakcie pracy.",
+    "visit.ask_hint": "Kliknij Allow lub Deny w ciągu minuty"
   },
   "phrases": {
     "wa_words": [

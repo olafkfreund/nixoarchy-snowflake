@@ -291,7 +291,17 @@
     "visit.asked_ok": "{machine} asked if all is well here.",
     "visit.asked_version": "{machine} asked which version runs here.",
     "visit.asked_cmd_lock": "{machine} locked the screen.",
-    "visit.asked_cmd_pause": "{machine} paused what was playing."
+    "visit.asked_cmd_pause": "{machine} paused what was playing.",
+    "visit.ask_lock": "{machine} asks: lock this screen?",
+    "visit.ask_pause": "{machine} asks: pause what is playing?",
+    "visit.ask_restart-nixi": "{machine} asks: restart Nixi here?",
+    "visit.ask_suspend": "{machine} asks: put this computer to sleep?",
+    "visit.note_lock": "You open it again with your password.",
+    "visit.note_pause": "Everything that plays here stops for now.",
+    "visit.note_restart-nixi": "I'm gone for a few seconds, then I'm back.",
+    "visit.note_suspend": "{machine} can't wake it again. You do that here.",
+    "visit.ask_busy": "I'm in the middle of something.",
+    "visit.ask_hint": "Click Allow or Deny within a minute"
   },
   "phrases": {
     "wa_words": [

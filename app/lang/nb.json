@@ -291,7 +291,17 @@
     "visit.asked_ok": "{machine} spurte om alt er i orden her.",
     "visit.asked_version": "{machine} spurte hvilken versjon som kjører her.",
     "visit.asked_cmd_lock": "{machine} låste skjermen.",
-    "visit.asked_cmd_pause": "{machine} satte avspillingen på pause."
+    "visit.asked_cmd_pause": "{machine} satte avspillingen på pause.",
+    "visit.ask_lock": "{machine} spør: låse denne skjermen?",
+    "visit.ask_pause": "{machine} spør: sette avspillingen på pause?",
+    "visit.ask_restart-nixi": "{machine} spør: starte Nixi på nytt her?",
+    "visit.ask_suspend": "{machine} spør: sette denne maskinen i dvale?",
+    "visit.note_lock": "Du åpner den igjen med passordet ditt.",
+    "visit.note_pause": "Alt som spilles av her, stopper inntil videre.",
+    "visit.note_restart-nixi": "Jeg er borte noen sekunder, så er jeg tilbake.",
+    "visit.note_suspend": "{machine} kan ikke vekke den igjen. Det gjør du her.",
+    "visit.ask_busy": "Jeg holder på med noe.",
+    "visit.ask_hint": "Klikk Allow eller Deny innen ett minutt"
   },
   "phrases": {
     "wa_words": [

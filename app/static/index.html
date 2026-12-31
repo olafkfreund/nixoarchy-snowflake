@@ -3726,6 +3726,8 @@ setInterval(()=>agentTick().catch(()=>{ agentCheck=false; }),250);
 function onEvent(ev){
   if(ev.t==='mirror'){ mirSet(ev); return; }
   if(ev.t==='grant'){ grantEvent(ev); return; }
+  if(ev.t==='visit_ask'){ visitAsk(ev); return; }
+  if(ev.t==='visit_ask_gone'){ approvalGone(ev.id); return; }
   if(ev.t==='grant_done'){ grantHeld.delete(ev.id); approvalGone(ev.id); grSet(); return; }
   if(ev.t==='grants'){ grSet(ev); return; }
   if(ev.t==='stop_all'){ dropPause(); grantsStopped(ev); signinEnd(null); return; }
@@ -5223,6 +5225,17 @@ function grantEvent(ev){ if(typeof ev.id!=='string'||grantIds().has(ev.id)) retu
     allow:ev.allow!==false&&(ev.scope==='agent-desktop'||ev.scope==='foreground')};   // the name is who, never agent: a.agent means an agent's own card
   if(ev.quiet||quietNow()||hiddenNow) grantHeld.set(a.id,a); else { restore(20000,true); queueApproval(a); }
   grSet(); }
+// #298: another machine asks for one of the four commands. Click-only as a grant is; the server ends it after a minute, or when nobody can see it.
+function visitAsk(ev){ if(typeof ev.id!=='string'||(pendingAppr&&pendingAppr.id===ev.id)||apprQ.some(x=>x.id===ev.id)) return;
+  restore(20000,true); queueApproval({id:ev.id,command:true,tool:'visit',confirm:'click',always:false,say:'',q:String(ev.q||'').slice(0,120),who:String(ev.name||'').slice(0,40),note:String(ev.note||'').slice(0,200),hint:String(ev.hint||'').slice(0,80)}); }
+async function visitAllow(a,ans,trusted,viaPointer){
+  const g=ans==='allow'?'allow':ans==='no'||ans==='deny'?'deny':null; if(!g) return;   // 'yes', 'always' and voice never answer it
+  if(g==='allow'&&!(trusted===true&&viaPointer===true)){ tick('Allow needs a click',true); return; }
+  a.sent=true;
+  const r=await post('/api/visit/allow',{id:a.id,answer:g},g==='allow'?{headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))}:undefined).catch(()=>null);
+  let j=null; try{ j=await r.json(); }catch(e){}
+  if(!j||(j.ok!==true&&!j.gone)){ a.sent=false; tick(r&&r.status===403?'That needs a click on Allow here':"Couldn't send that — try again",true); return; }
+  approvalGone(a.id); if(j.gone) tick('That one had already gone',true); else poke(g==='deny'?'sad':'joy',800); }
 function grantPump(){ if(!grantHeld.size||quietNow()) return;
   const q=[...grantHeld.values()].filter(a=>!hiddenNow||a.signin); if(!q.length) return;   // (hidden: grant cards wait; a sign-in card raises the window, nextApproval)
   for(const a of q) grantHeld.delete(a.id); restore(20000,true); for(const a of q) queueApproval(a); grSet(); }
@@ -5283,7 +5296,8 @@ function nextApproval(){
   armCard();
   if(hiddenNow) native('show');
   if(a.signin){ drawSignin(a); return; }   // never askAloud: not spoken, no microphone (#195)
-  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(a.grant?['allow','deny']:['always','no','yes']).includes(b.dataset.ans);
+  for(const b of apEl.querySelectorAll('[data-ans]')) b.hidden=!(a.grant||a.command?['allow','deny']:['always','no','yes']).includes(b.dataset.ans);
+  if(a.command){ $('#apQ').textContent=a.q; $('#apWho').textContent=a.who; $('#apTerm').hidden=true; $('#apCmd').textContent=a.note; $('#apHint').textContent=a.hint; fitCard(); return; }   // never askAloud
   if(a.grant){ const known=a.scope==='agent-desktop'||a.scope==='foreground';
     $('#apQ').textContent=a.scope==='agent-desktop'?'Let the agent use its own desktop?':a.scope==='foreground'?'Let the agent control your screen?':"An agent asked for something Nixi doesn't know.";
     $('#apWho').textContent=(String(a.who||'').slice(0,40)||'An agent')+(a.life==='task'?' · until this task ends':' · this conversation');
@@ -5317,6 +5331,7 @@ async function askAloud(a,spoken){
 }
 async function answer(ans,trusted,viaPointer){ const a=pendingAppr; if(!a||a.sent) return;
   if(a.signin) return signinAnswer(a,ans,trusted,viaPointer);
+  if(a.command) return visitAllow(a,ans,trusted,viaPointer);
   if(a.grant) return grantAnswer(a,ans,trusted,viaPointer);
   if(ans==='always'&&a.always===false) ans='yes';      // commands that run other commands: only ever this once
   if(rec&&rec.mode==='approve') stopRec(true);
@@ -5348,7 +5363,7 @@ apEl.addEventListener('keydown',e=>{ if(!e.repeat&&(e.key==='Enter'||e.code==='S
 addEventListener('keyup',e=>{ if(e.key==='Enter'||e.code==='Space') setTimeout(()=>{ apKey=null; }); },true);   // only its own release ends the record (its click, if any, comes first)
 addEventListener('blur',()=>{ apKey=null; apPointers.clear(); });
 apEl.addEventListener('keydown',e=>{ if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest('button')) e.preventDefault(); });
-for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&(pendingAppr.grant||pendingAppr.signin)&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
+for(const k of ['keydown','keyup']) apEl.addEventListener(k,e=>{ if(e.code==='Space'&&pendingAppr&&(pendingAppr.grant||pendingAppr.command||pendingAppr.signin)&&e.target.closest('button')) e.stopPropagation(); });   // a grant card's button keeps its Space: not push-to-talk (#253)
 apEl.addEventListener('click',e=>{ let p=null;
   if(e.detail>0){ p=apPointers.get(apPid(e))||null; apPointers.delete(apPid(e)); } else if(apKey){ p=apKey; apKey=null; }   // (no press at all: an assistive click, time only)
   if(apHeld(e.timeStamp)||(p&&(p.card!==pendingAppr||apHeld(p.at)))) return;   // too soon, or the press began too soon or on a card that has gone (#224)
@@ -5721,8 +5736,8 @@ async function send(text,opts={}){
     if(m&&[...m.values()].some(s=>s.resp&&!s.answered)) tick(pageLine('page.steer_unsure',"I'm not sure that reached me in time — say it again if I missed it.")); }
   camLooking=false; camTag(); screenTag(false);
   turnTiming=null; busy=false; idleHoldUntil=performance.now()+15000; $('#wk').textContent=''; toolMood=null; wake(); capQuiet(); document.body.classList.remove('busy'); workChip(); CP.done();
-  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant&&!apprQ[i].signin) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
-  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant&&!pendingAppr.signin){ pendingAppr=null; nextApproval(); }
+  for(let i=apprQ.length-1;i>=0;i--) if(!apprQ[i].agent&&!apprQ[i].grant&&!apprQ[i].command&&!apprQ[i].signin) apprQ.splice(i,1);   // an agent's card outlives Nixi's turn (#211, Codex)
+  if(pendingAppr&&!pendingAppr.agent&&!pendingAppr.grant&&!pendingAppr.command&&!pendingAppr.signin){ pendingAppr=null; nextApproval(); }
   if(declined){ sfx('pop'); poke('sad',1100); return; }
   if(timing.cancelled && !ignored && !stopped) return;
   if(ignored){ setYou(''); himSet(''); cap.classList.add('off'); capOn=false; return; }   // you weren't talking to him: say and show nothing
@@ -7402,7 +7417,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(pendingConsent && !typing){ if(e.key==='Escape'){ e.preventDefault(); return consentAnswer('no'); } if(e.code==='Space'||e.key==='Enter'||e.key==='/') return; }
   if(pendingAppr && !askOn && !typing && (e.key==='Enter'||e.key==='Escape'||k==='y'||k==='n')){
     if(e.repeat||apHeld(e.timeStamp)){ e.preventDefault(); return; }   // a held key, or one meant for the card before (#224)
-    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant||pendingAppr.signin)) return; }   // Enter on a focused button does what it says (a grant's Allow or a sign-in's Show me then says it needs a click)
+    if(e.key==='Enter'&&document.activeElement.closest('#appr button')&&(pendingAppr.confirm!=='click'||pendingAppr.grant||pendingAppr.command||pendingAppr.signin)) return; }   // Enter on a focused button does what it says (a grant's Allow or a sign-in's Show me then says it needs a click)
   if(pendingAppr && !askOn && !typing){ if((e.key==='Enter'||k==='y')&&pendingAppr.confirm==='click'){ e.preventDefault(); return; } if(e.key==='Enter'||k==='y'){ e.preventDefault(); return answer('yes'); } if(e.key==='Escape'||k==='n'){ e.preventDefault(); return answer('no'); } }
   if(e.key==='Escape'){ e.preventDefault();
     if(menuOn) return menu(false);

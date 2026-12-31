@@ -13944,7 +13944,12 @@ def visit_command_show(ev):
 
 
 def visit_card(ev):
-    return {"t": "visit_ask", "id": ev["ask"], "cmd": ev["cmd"], "name": visits.shown(ev["from"]), "busy": ST.lock.locked()}
+    """The page's event for an open card: its texts, in this machine's language."""
+    name, cmd = visits.shown(ev["from"]), ev["cmd"]
+    note = lang.t("visit.note_" + cmd, machine=name)
+    if ST.lock.locked() and cmd in ("restart-nixi", "suspend"):
+        note += " " + lang.t("visit.ask_busy")
+    return {"t": "visit_ask", "id": ev["ask"], "cmd": cmd, "name": name, "q": lang.t("visit.ask_" + cmd, machine=name), "note": note, "hint": lang.t("visit.ask_hint")}
 
 
 COMMANDS = visit_commands.Commands(DATA_DIR, VISIT_DESK.allowed, visit_hold, visit_command_show, {
