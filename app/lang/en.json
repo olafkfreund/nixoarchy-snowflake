@@ -301,7 +301,26 @@
     "visit.note_restart-nixi": "I'm gone for a few seconds, then I'm back.",
     "visit.note_suspend": "{machine} can't wake it again. You do that here.",
     "visit.ask_busy": "I'm in the middle of something.",
-    "visit.ask_hint": "Click Allow or Deny within a minute"
+    "visit.ask_hint": "Click Allow or Deny within a minute",
+    "visit.will_lock": "I'll lock the screen.",
+    "visit.will_pause": "I'll pause what is playing.",
+    "visit.will_restart-nixi": "I'll restart now.",
+    "visit.asking": "Somebody has to click Allow here first.",
+    "visit.done_lock": "The screen is locked.",
+    "visit.done_pause": "Nothing is playing now.",
+    "visit.done_restart-nixi": "I'm back.",
+    "visit.sleeping": "I'm going to sleep now.",
+    "visit.failed_lock": "I can't see that the screen is locked.",
+    "visit.failed_pause": "I couldn't pause everything.",
+    "visit.failed_restart-nixi": "The restart didn't work.",
+    "visit.failed_suspend": "I couldn't go to sleep.",
+    "visit.refused": "The answer here was no.",
+    "visit.expired": "Nobody answered here within a minute, so I left it.",
+    "visit.held": "Nobody can click here right now, so I left it.",
+    "visit.withdrawn": "{machine} called it off.",
+    "visit.busy_command": "{machine} is still busy with another request. Try again in a moment.",
+    "visit.not_allowed": "{machine} doesn't let this machine do that.",
+    "visit.unknown": "I don't know whether {machine} did it."
   },
   "phrases": {
     "wa_words": [
@@ -542,6 +561,47 @@
       "ask {machine} which version it's on",
       "ask {machine} what version it is on",
       "ask {machine} what version it's on"
+    ],
+    "visit_lock": [
+      "ask {machine} to lock its screen",
+      "ask {machine} to lock the screen",
+      "ask {machine} to lock",
+      "lock {machine}",
+      "lock {machine}'s screen",
+      "lock the screen on {machine}",
+      "lock the screen of {machine}",
+      "tell {machine} to lock its screen",
+      "tell {machine} to lock the screen"
+    ],
+    "visit_pause": [
+      "ask {machine} to pause",
+      "ask {machine} to pause the music",
+      "ask {machine} to pause what is playing",
+      "ask {machine} to stop the music",
+      "pause {machine}",
+      "pause the music on {machine}",
+      "stop the music on {machine}",
+      "tell {machine} to pause",
+      "tell {machine} to pause the music"
+    ],
+    "visit_restart-nixi": [
+      "ask {machine} to restart nixi",
+      "ask {machine} to restart its nixi",
+      "restart nixi on {machine}",
+      "restart {machine}'s nixi",
+      "restart the nixi on {machine}",
+      "tell {machine} to restart nixi",
+      "tell {machine} to restart its nixi"
+    ],
+    "visit_suspend": [
+      "ask {machine} to go to sleep",
+      "ask {machine} to sleep",
+      "ask {machine} to suspend",
+      "put {machine} to sleep",
+      "suspend {machine}",
+      "send {machine} to sleep",
+      "tell {machine} to go to sleep",
+      "tell {machine} to suspend"
     ]
   }
 }

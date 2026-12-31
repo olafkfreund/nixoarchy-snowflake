@@ -301,7 +301,26 @@
     "visit.note_restart-nixi": "Jeg er borte noen sekunder, så er jeg tilbake.",
     "visit.note_suspend": "{machine} kan ikke vekke den igjen. Det gjør du her.",
     "visit.ask_busy": "Jeg holder på med noe.",
-    "visit.ask_hint": "Klikk Allow eller Deny innen ett minutt"
+    "visit.ask_hint": "Klikk Allow eller Deny innen ett minutt",
+    "visit.will_lock": "Jeg låser skjermen.",
+    "visit.will_pause": "Jeg setter avspillingen på pause.",
+    "visit.will_restart-nixi": "Jeg starter på nytt nå.",
+    "visit.asking": "Noen må klikke Allow her først.",
+    "visit.done_lock": "Skjermen er låst.",
+    "visit.done_pause": "Ingenting spilles av nå.",
+    "visit.done_restart-nixi": "Jeg er tilbake.",
+    "visit.sleeping": "Jeg går i dvale nå.",
+    "visit.failed_lock": "Jeg kan ikke se at skjermen er låst.",
+    "visit.failed_pause": "Jeg fikk ikke satt alt på pause.",
+    "visit.failed_restart-nixi": "Omstarten virket ikke.",
+    "visit.failed_suspend": "Jeg fikk ikke gått i dvale.",
+    "visit.refused": "Svaret her var nei.",
+    "visit.expired": "Ingen svarte her innen ett minutt, så jeg lot det være.",
+    "visit.held": "Ingen kan klikke her akkurat nå, så jeg lot det være.",
+    "visit.withdrawn": "{machine} avlyste det.",
+    "visit.busy_command": "{machine} holder fortsatt på med noe annet. Prøv igjen om litt.",
+    "visit.not_allowed": "{machine} lar ikke denne maskinen gjøre det.",
+    "visit.unknown": "Jeg vet ikke om {machine} gjorde det."
   },
   "phrases": {
     "wa_words": [
@@ -524,6 +543,38 @@
       "spør {machine} hvilken versjon den er på",
       "spør {machine} hvilken versjon den har",
       "spør {machine} hvilken versjon den kjører"
+    ],
+    "visit_lock": [
+      "be {machine} låse skjermen",
+      "be {machine} om å låse skjermen",
+      "lås {machine}",
+      "lås skjermen på {machine}",
+      "spør {machine} om å låse skjermen",
+      "si til {machine} at den skal låse skjermen"
+    ],
+    "visit_pause": [
+      "be {machine} ta pause",
+      "be {machine} sette musikken på pause",
+      "be {machine} om å stoppe musikken",
+      "sett musikken på pause på {machine}",
+      "stopp musikken på {machine}",
+      "pause musikken på {machine}"
+    ],
+    "visit_restart-nixi": [
+      "be {machine} starte nixi på nytt",
+      "be {machine} om å starte nixi på nytt",
+      "start nixi på nytt på {machine}",
+      "omstart nixi på {machine}",
+      "si til {machine} at den skal starte nixi på nytt",
+      "restart nixi på {machine}"
+    ],
+    "visit_suspend": [
+      "be {machine} gå i dvale",
+      "be {machine} om å gå i dvale",
+      "sett {machine} i dvale",
+      "be {machine} sove",
+      "legg {machine} i dvale",
+      "si til {machine} at den skal gå i dvale"
     ]
   },
   "_review": [

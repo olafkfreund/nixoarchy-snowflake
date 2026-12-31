@@ -13880,8 +13880,11 @@ def visit_start(r, vid):
     peer = next(p for p in PEERS if p["name"] == r["machine"])
     vid = vid or secrets.token_hex(8)
     name = visits.shown(peer["name"])
-    VISITS.start(vid, peer, r["q"])
-    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r["q"], "call": lang.t("visit.call", machine=name)}}
+    if "cmd" in r:
+        VISITS.command(vid, peer, r["cmd"])
+    else:
+        VISITS.start(vid, peer, r["q"])
+    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r.get("q") or r["cmd"], "call": lang.t("visit.call", machine=name)}}
 
 
 def visit_callers():
@@ -13961,6 +13964,7 @@ VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.p
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
+quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
 
 
 def state_info():

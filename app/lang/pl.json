@@ -362,7 +362,26 @@
     "visit.note_restart-nixi": "Zniknę na kilka sekund i zaraz wrócę.",
     "visit.note_suspend": "{machine} nie może go potem obudzić. Zrobisz to tutaj.",
     "visit.ask_busy": "Jestem w trakcie pracy.",
-    "visit.ask_hint": "Kliknij Allow lub Deny w ciągu minuty"
+    "visit.ask_hint": "Kliknij Allow lub Deny w ciągu minuty",
+    "visit.will_lock": "Zablokuję ekran.",
+    "visit.will_pause": "Wstrzymam odtwarzanie.",
+    "visit.will_restart-nixi": "Uruchamiam się ponownie.",
+    "visit.asking": "Najpierw ktoś musi tu kliknąć Allow.",
+    "visit.done_lock": "Ekran jest zablokowany.",
+    "visit.done_pause": "Teraz nic nie gra.",
+    "visit.done_restart-nixi": "Już jestem.",
+    "visit.sleeping": "Idę teraz spać.",
+    "visit.failed_lock": "Nie widzę, żeby ekran był zablokowany.",
+    "visit.failed_pause": "Nie udało mi się wszystkiego wstrzymać.",
+    "visit.failed_restart-nixi": "Ponowne uruchomienie się nie udało.",
+    "visit.failed_suspend": "Nie udało mi się zasnąć.",
+    "visit.refused": "Tutaj odpowiedź brzmiała: nie.",
+    "visit.expired": "Nikt tu nie odpowiedział przez minutę, więc nic nie robię.",
+    "visit.held": "Nikt nie może tu teraz kliknąć, więc nic nie robię.",
+    "visit.withdrawn": "{machine} odwołuje prośbę.",
+    "visit.busy_command": "{machine} jest jeszcze w trakcie innej prośby. Spróbuj za chwilę.",
+    "visit.not_allowed": "{machine} nie pozwala na to temu komputerowi.",
+    "visit.unknown": "Nie wiem, czy {machine} to zrobił."
   },
   "phrases": {
     "wa_words": [
@@ -582,6 +601,38 @@
       "na jakiej wersji działa {machine}",
       "zapytaj {machine} jaką ma wersję",
       "spytaj {machine} jaką ma wersję"
+    ],
+    "visit_lock": [
+      "poproś {machine} o zablokowanie ekranu",
+      "poproś {machine} żeby zablokował ekran",
+      "zablokuj {machine}",
+      "zablokuj ekran na {machine}",
+      "powiedz {machine} żeby zablokował ekran",
+      "zablokuj ekran {machine}"
+    ],
+    "visit_pause": [
+      "poproś {machine} o pauzę",
+      "poproś {machine} o zatrzymanie muzyki",
+      "zatrzymaj muzykę na {machine}",
+      "wstrzymaj muzykę na {machine}",
+      "wstrzymaj odtwarzanie na {machine}",
+      "powiedz {machine} żeby zatrzymał muzykę"
+    ],
+    "visit_restart-nixi": [
+      "poproś {machine} o ponowne uruchomienie nixi",
+      "uruchom ponownie nixi na {machine}",
+      "zrestartuj nixi na {machine}",
+      "poproś {machine} o restart nixi",
+      "powiedz {machine} żeby zrestartował nixi",
+      "uruchom nixi ponownie na {machine}"
+    ],
+    "visit_suspend": [
+      "uśpij {machine}",
+      "poproś {machine} żeby poszedł spać",
+      "poproś {machine} o uśpienie",
+      "powiedz {machine} żeby poszedł spać",
+      "wyślij {machine} spać",
+      "przełącz {machine} w stan uśpienia"
     ]
   },
   "_review": [

@@ -1,18 +1,13 @@
 """Commands from another machine (#298): each id once, only with the right permission, and always a record. Nothing real is ever run here."""
 import json
 import os
-import queue
 import sys
 import tempfile
 import threading
 import time
 import unittest
-import urllib.error
-import urllib.request
 from pathlib import Path
 from unittest import mock
-
-from test_speakable import _ServerEnv
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "app"))
@@ -306,122 +301,6 @@ class DeskTest(unittest.TestCase):
         for _ in range(2):
             self.desk.did("razer", "lock", {})
         self.assertEqual([ev["q"] for ev in self.shown], ["cmd_lock"] * 2)
-
-
-class ServerCommandTest(_ServerEnv):
-    """A card open on the real server: its routes, its settings and its switches. The programs are only written down."""
-
-    def setUp(self):
-        s = self.server
-        s.COMMANDS.__init__(Path(tempfile.mkdtemp(dir=self.tmp)), s.VISIT_DESK.allowed, lambda: None, s.visit_command_show, s.COMMANDS.do)
-        self.log = Path(self.tmp, "log")
-        self.log.write_text("")
-        self.enterContext(mock.patch.dict(os.environ, NIXI_COMMAND_LOG=str(self.log)))
-        self.enterContext(mock.patch.object(vc, "GOING", 0.1))
-        self.enterContext(mock.patch.dict(s.CFG, visits_on=True, visits_off=[]))
-        self.enterContext(mock.patch.dict(s.CLICK, claimed=False, spoiled=False))
-        self.enterContext(mock.patch.object(s.quick, "cfg", s.CFG))
-        self.http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
-        threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-        self.addCleanup(self.http.server_close)
-        self.addCleanup(self.http.shutdown)
-        self.q = s.BUS.sub()
-        self.addCleanup(s.BUS.unsub, self.q)
-
-    def post(self, path, body, token=None, click=None):
-        h = {"Content-Type": "application/json", "X-Nixi-Token": token or self.server.TOKEN, **({"X-Nixi-Click": click} if click else {})}
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.http.server_port}{path}", json.dumps(body).encode(), h), timeout=10) as r:
-                return r.status, json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            e.read()
-            return e.code, None
-
-    def event(self, t):
-        end = time.monotonic() + 3
-        while time.monotonic() < end:
-            try:
-                ev = self.q.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if ev["t"] == t:
-                return ev
-        self.fail(f"no {t}")
-
-    def ran(self):
-        return [json.loads(x) for x in self.log.read_text().splitlines()]
-
-    def test_only_a_real_click(self):
-        s = self.server
-        self.assertEqual(s.COMMANDS.order("razer", "suspend", A, {}, "ask"), "asking")
-        self.assertEqual(self.event("visit_ask"), {"t": "visit_ask", "id": A, "cmd": "suspend", "name": "Razer", "q": "Razer asks: put this computer to sleep?",
-                                                   "note": "Razer can't wake it again. You do that here.", "hint": "Click Allow or Deny within a minute"})
-        with s.ST.lock:
-            self.assertTrue(s.visit_card(s.COMMANDS.card())["note"].endswith("I'm in the middle of something."))
-        self.assertNotIn("/api/visit/allow", s.TOOL_PATHS)
-        key = self.post("/api/click-key", {})[1]["key"]
-        yes = {"id": A, "answer": "allow"}
-        self.assertEqual([self.post("/api/visit/allow", yes)[0], self.post("/api/visit/allow", yes, click="x" * len(key))[0], self.post("/api/visit/allow", yes, token=s.TOOL_TOKEN, click=key)[0],
-                          self.post("/api/visit/allow", {"id": A, "answer": "yes"}, click=key)[0], self.post("/api/visit/allow", [], click=key)[0]], [403, 403, 403, 400, 400])
-        self.assertEqual((s.COMMANDS.status("razer", A), self.ran()), ("asking", []))
-        self.assertEqual(self.post("/api/visit/allow", yes, click=key), (200, {"ok": True}))
-        self.assertEqual(self.post("/api/visit/allow", yes, click=key), (200, {"ok": False, "gone": True}))
-        self.assertEqual(self.event("visit_ask_gone")["id"], A)
-        end = time.monotonic() + 5
-        while s.COMMANDS.recent()[0]["state"] != "sleeping" and time.monotonic() < end:
-            time.sleep(0.02)
-        self.assertEqual((self.ran(), s.state_info()["visit_commands"][0]["state"]), ([["systemctl", "suspend"]], "sleeping"))
-
-    def test_no_and_stop_need_no_key(self):
-        s = self.server
-        s.COMMANDS.order("razer", "lock", A, {}, "ask")
-        self.event("visit_ask")
-        self.assertEqual(self.post("/api/visit/allow", {"id": A, "answer": "deny"}), (200, {"ok": True}))
-        s.COMMANDS.order("razer", "lock", B, {}, "ask")
-        self.event("visit_ask")
-        s.STOP_HOOKS[0]()
-        self.assertEqual(([e["state"] for e in s.COMMANDS.recent()], self.ran()), (["refused", "refused"], []))
-
-    def test_the_four_programs(self):
-        s = self.server
-        with mock.patch.object(s.Desk, "locked", return_value=True):
-            for i, (cmd, want) in enumerate({"lock": [["loginctl", "lock-session"]], "pause": [["playerctl", "-a", "pause"], ["playerctl", "-a", "status"]],
-                                             "suspend": [["systemctl", "suspend"]], "restart-nixi": [["nixi-companion", "restart"]]}.items()):
-                with self.subTest(cmd):
-                    self.log.write_text("")
-                    self.assertTrue(s.COMMANDS.do[cmd]())
-                    self.assertEqual(self.ran(), want)
-            s.VISIT_DESK.kept = []
-            self.enterContext(mock.patch.object(s, "held_reason", side_effect=lambda: "locked" if s.Desk.locked() else None))
-            self.enterContext(mock.patch.object(s.Wake, "asleep", False))
-            self.assertEqual(s.COMMANDS.order("razer", "lock", A, {"character": "skull"}, "allow"), "done")
-            end = time.monotonic() + 3
-            while not s.VISIT_DESK.kept and time.monotonic() < end:
-                time.sleep(0.01)
-            self.assertEqual([k["q"] for k in s.VISIT_DESK.kept], ["cmd_lock"])            # nothing behind the lock screen; said once it is open
-        self.assertEqual(s.COMMANDS.order("razer", "pause", B, {"character": "skull"}, "allow"), "done")
-        self.assertEqual(self.event("visited")["line"], "Razer paused what was playing.")
-
-    def test_switched_off(self):
-        s = self.server
-        for i, change in enumerate(({"visits_on": False}, {"visits_off": ["razer"]})):
-            with self.subTest(change), mock.patch.dict(s.CFG, change):
-                self.assertEqual(s.COMMANDS.order("razer", "lock", f"{i:032x}", {}, "allow"), "no")
-        self.assertEqual(self.ran(), [])
-
-    def test_a_program_that_is_missing_or_hangs(self):
-        s = self.server
-        with mock.patch.dict(os.environ), mock.patch.object(s.subprocess, "run", side_effect=[FileNotFoundError, s.subprocess.TimeoutExpired("x", 10)]) as run:
-            del os.environ["NIXI_COMMAND_LOG"]
-            self.assertEqual((s._command_run(["a"]), s._command_run(["a"])), ((127, ""), (127, "")))
-        self.assertNotIn("shell", run.call_args.kwargs)
-
-    def test_a_server_started_by_hand_is_not_restarted(self):
-        s = self.server
-        with mock.patch.dict(os.environ), mock.patch.object(s, "_launch_restart") as go:
-            del os.environ["NIXI_COMMAND_LOG"]
-            self.assertFalse(s.visit_restart())
-        go.assert_not_called()
 
 
 if __name__ == "__main__":

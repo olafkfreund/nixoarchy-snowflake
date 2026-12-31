@@ -164,7 +164,8 @@ class PeerTests(unittest.TestCase):
     def test_a_visit_needs_a_port_and_a_key_file(self):
         base, key = {"name": "a", "address": "127.0.0.1", "port": 1}, "/run/agenix/k"
         for extra, kept in (({"visit_port": 9189, "visit_key_file": key}, True), ({"visit_port": 9189}, False), ({"visit_key_file": key}, False), ({}, False),
-                            ({"visit_port": True, "visit_key_file": key}, False), ({"visit_port": 0, "visit_key_file": key}, False), ({"visit_port": 9189, "visit_key_file": "k"}, False)):
+                            ({"visit_port": True, "visit_key_file": key}, False), ({"visit_port": 0, "visit_key_file": key}, False), ({"visit_port": 9189, "visit_key_file": "k"}, False),
+                            ({"visit_port": 9189, "visit_key_file": key, "command_key_file": "/run/agenix/c"}, True), ({"command_key_file": "/run/agenix/c"}, False)):
             with self.subTest(extra=extra):
                 self.path.write_text(json.dumps({"token_file": str(self.token), "peers": [{**base, **extra}]}))
                 self.assertEqual(peers.load(self.path), [{**base, **(extra if kept else {})}])
