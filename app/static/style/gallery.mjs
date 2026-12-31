@@ -28,8 +28,9 @@ const drop = q => `{ const e=document.querySelector('${q}'); delete e.hidden; e.
 // name -> how to open it (page JS), how to close it, and the element that is the surface. w, h: the window it is drawn in.
 // new: true while origin/main doesn't have it yet, so it has no picture from before
 export const SURFACES = {
-  // first: the terminal steps aside for some seconds after an event
+  // these two first: they stay away for some seconds after an answer or an event
   code: { open: "info.bridge=false; info.code_panel=true; busy=true; CP.result({id:'c1',text:'all checks passed',is_error:false}); CP.tool({t:'tool',id:'c1',name:'Bash',input:{command:'nix flake check',description:'Check the flake'}}); await new Promise(r=>setTimeout(r,900))", close: "busy=false; CP.done(); await new Promise(r=>setTimeout(r,900))", box: "#code", w: 800 },
+  mailPop: { open: "mailPop({key:'k1',app:'mail',summary:'Notes for Thursday',category:'mail',title:'Ada Lovelace'}); await new Promise(r=>setTimeout(r,900))", close: "mailPopClear()", box: "#mailPop", w: 800 },
   commands: card({ kind: "commands", title: "Install Firefox", items: [{ label: "Install it", cmd: "nix profile install nixpkgs#firefox", token: "t1" }, { label: "Or just try it", cmd: "nix run nixpkgs#firefox", token: "t2" }] }),
   facts: card({ kind: "facts", title: "Tides", token: "f1", points: ["Two highs a day", "Two lows a day", "Springs at new moon"], source: "NOAA" }),
   gauges: card({ kind: "gauges", title: "System status", source: "p620", live: true, token: "c1", refresh: "r1", hosts: [HOST] }),
@@ -101,7 +102,6 @@ export const SURFACES = {
   wk: { open: "capShow(); himSet('One moment.'); document.querySelector('#wk').textContent='working: Bash'", close: "document.querySelector('#wk').textContent=''; himSet('')", box: "#wk" },
   moreB: { open: "busy=true; capShow(); himSet('Two highs a day.'); moreEl.classList.add('on')", close: "busy=false; moreEl.classList.remove('on'); himSet('')", box: "#moreB" },
   nixiB: { open: "busy=true; document.body.classList.add('nixi'); capShow(); himSet('Two highs a day.'); nixiEl.classList.add('on')", close: "busy=false; document.body.classList.remove('nixi'); nixiEl.classList.remove('on'); himSet('')", box: "#nixiB" },
-  mailPop: { open: "mailPop({key:'k1',app:'mail',summary:'Notes for Thursday',category:'mail',title:'Ada Lovelace'}); await new Promise(r=>setTimeout(r,900))", close: "mailPopClear()", box: "#mailPop", w: 800 },
   mirBar: { open: "document.querySelector('#mirBar').style.cssText='display:flex;left:20px;top:200px;width:300px'", close: "document.querySelector('#mirBar').style.cssText=''", box: "#mirBar" },
   barPill: { open: "document.body.classList.add('bar','e-top')", close: "document.body.classList.remove('bar','e-top')", box: "#barPill" },
   callPill: { open: "document.body.classList.add('bar'); onEvent({t:'call',id:'c2',gen:1,phase:'ringing',path:'host',who:'Ada Lovelace',number:null,answered_at:null,audio_here:false,muted:false,volume:null,keys:['answer','reject'],note:''})", close: "onEvent({t:'call',id:'c2',gen:2,phase:'ended',path:'host',who:'Ada Lovelace',number:null,answered_at:null,audio_here:false,muted:false,volume:null,keys:[],note:''}); await new Promise(r=>setTimeout(r,2600)); document.body.classList.remove('bar')", box: "#callPill" },
