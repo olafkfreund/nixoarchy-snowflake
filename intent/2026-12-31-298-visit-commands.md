@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 298
 author: olafkfreund
 ---
@@ -34,6 +34,7 @@ p620 and razer, their visit doors, and Nixi's approval card. p510 has no desktop
 
 ## Open questions
 
-1. **May some commands run without a click?** With a click on every command, someone must sit at the other machine, so from razer
-   away from home you could run nothing on p620. Suggested: yes, only for harmless ones you mark yourself.
-2. **Which commands first?** Suggested without a click: lock the screen, pause the music. With a click: restart Nixi, suspend.
+None. The owner answered both on 31 December 2026:
+
+1. Some commands may run without a click: only harmless ones the owner marks on the machine that runs them.
+2. First commands: lock the screen and pause the music without a click; restart Nixi and suspend with a click.
