@@ -56,6 +56,9 @@ await send("Page.enable");
 await send("Runtime.enable");
 await view(700, 800);
 await send("Page.navigate", { url });
+let faint = "";                                      // the shared stylesheet arrives with the page (#301)
+for (let i = 0; i < 40 && !faint; i++) { await sleep(100); faint = await ev("return getComputedStyle(document.documentElement).getPropertyValue('--faint').trim()").catch(() => ""); }
+if (faint !== "#6e6e6e") throw new Error("style/nixi.css did not load: --faint is '" + faint + "'");
 
 for (let i = 0; i < 60; i++) {
   const ready = await ev("return typeof settings==='function' && typeof send==='function' && !!(info && info.turn_wait)");
@@ -221,6 +224,8 @@ def _start_stub():
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
                 return self._send(200, page_bytes, "text/html; charset=utf-8")
+            if path == "/style/nixi.css":
+                return self._send(200, (REPO / "app/static/style/nixi.css").read_bytes(), "text/css; charset=utf-8")
             if path == "/api/state":
                 with lock:
                     return self._send(200, dict(state))

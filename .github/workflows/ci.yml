@@ -53,6 +53,15 @@ jobs:
       - run: nix develop .#ci -c python3 -B .github/ci/run_tests.py --deadline 1800 test_character_fit.py test_accessories_fit.py test_new_character_fit.py
         env:
           NIXI_FIT_ARTIFACTS: ${{ runner.temp }}/fit-artifacts   # what a failing pixel, eye or tie check saw (#179)
+      # every surface before and after, for the reviewer (#301): a missing picture fails, a changed one doesn't
+      - run: nix develop .#ci -c python3 -B app/static/style/gallery.py "$RUNNER_TEMP/style-pictures"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: style-pictures
+          path: ${{ runner.temp }}/style-pictures
+          retention-days: 14
+          if-no-files-found: ignore
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

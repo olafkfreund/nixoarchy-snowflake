@@ -303,6 +303,8 @@ In Nixi mode, **Desktop agent** in settings has a switch per installed desktop a
 
 ## Working on it
 
+Everything Nixi shows has one look. [The style guide](app/static/style/README.md) has the rules, the colours, a template and the checks.
+
 Run the full test suite with the CI runner. It runs each test file in its own process, with its own HOME and runtime folder, and without your display or session bus:
 
 ```bash

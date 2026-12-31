@@ -48,7 +48,8 @@ Each entry in
 
 The program must exit with code `0` and print a single JSON object on stdout
 (at most 64 KiB; `app/plugins.py:582`, `:976–991`). Only three `kind` values
-are accepted from a stage plugin (`app/plugins.py:989`, `app/stages.py:138–245`):
+are accepted from a stage plugin (`app/plugins.py:989`, `app/stages.py:138–245`). Nixi draws them in his own style
+(`app/static/style/README.md`), so a plugin sends words and numbers, never colours or markup:
 
 ### 1. `facts`
 

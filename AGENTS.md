@@ -4,6 +4,10 @@ This file is for coding agents (Codex, agy, Claude Code) and for people new to t
 repo. It says how to make your own Nixi plugin and how to change Nixi himself. It links
 to the detailed guides and does not repeat them.
 
+**Anything people see has one style.** Before you draw or change a window, card, button,
+colour or text size, read [the style guide](app/static/style/README.md). It has the rules,
+the colours, a template to copy and the checks to run.
+
 ## What this repo is
 
 Nixi companion is a small desktop character who talks, listens, shows notifications and
@@ -110,7 +114,11 @@ Traps:
      must say so. A change to the wrapper's PATH also needs
      `nix build .#checks.x86_64-linux.wrapper-has-sandbox-tools`.
    - For a bug, show the test failing on the commit before the fix.
-5. **Open the PR.** Link the issue and the plan, paste the plan's evidence, and say
+5. **Follow the style** for anything people see: start from
+   [app/static/style/README.md](app/static/style/README.md), use the names in `nixi.css`,
+   run `python3 app/static/style/check.py`, and look at the before and after pictures
+   from `gallery.py`. A change without its row in `surfaces.md` fails the tests.
+6. **Open the PR.** Link the issue and the plan, paste the plan's evidence, and say
    which tests ran. Don't merge your own PR. Hosts get the change when the owner bumps
    nixi in their system flake and deploys.
 

@@ -154,10 +154,23 @@ check((await state()).stg === "gauges" && await chip() === VISITED.line, "an ope
 await reset(); await ev("chip.className=''; onEvent({t:'visited',line:'14:05 P620 asked if all is well here. +1'}); return 1"); await sleep(200);
 check((await state()).stg === null && /^14:05 P620.*\+1$/.test(await chip()), "what was kept during a hold is one line");
 
+// ---- the style's own rules (#301): long words, a dark accent, the keyboard
+{ const LONG = "Drei Dienste sind ausgefallen: datensicherung-taeglich.service, zertifikatserneuerung.service und benutzerverzeichnis-synchronisierung.service. Der Rechner ist seit siebzehn Tagen eingeschaltet, und die Festplatte ist zu dreiundneunzig Prozent belegt. Ende.";
+  await ask(false, { ...ANSWER, look: { ...LOOK, pupL: "#1c2230" }, lines: [{ who: "guest", text: LONG }], card: { ...CARD, hosts: [{ ...CARD.hosts[0], meters: [{ label: "WWWWWWWWWWWWWWWW", pct: 93 }] }] } });
+  await until("document.querySelector('.vt')?.textContent.includes('Ende.')"); await sleep(500);
+  const l = await ev(`const e=document.querySelector('.vt'), b=e.getBoundingClientRect(), n=[...e.childNodes].find(n=>n.nodeType===3), at=i=>{ const g=document.createRange(); g.setStart(n,i); g.setEnd(n,i+1); return g.getBoundingClientRect(); };
+    const first=at(0).top>=b.top-1, more=e.scrollHeight>e.clientHeight+4; e.scrollTop=9999; return {first,more,last:at(n.length-1).bottom<=b.bottom+1,gauge:document.querySelector('.vz .vgau text').textContent,fits:(t=>t.getComputedTextLength()<=80&&t.getBBox().x>=1)(document.querySelector('.vz .vgau text')),
+      acc:contrast(rgb2hex(getComputedStyle(document.querySelector('.vplate')).borderBottomColor.match(/\\d+/g).slice(0,3).map(v=>v/255)),'#262b38'),plate:document.querySelector('.vplate').title};`);
+  check(l.first && l.more && l.last, "long words: the first and the last can both be read", l);
+  check(l.fits && /^W+\u2026 93%$/.test(l.gauge), "a long label never costs the number", l.gauge);
+  check(l.acc >= 4.5, "a dark accent is made light enough", l.acc); check(l.plate === "Razer", "the plate gives the full name", l.plate);
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }); await ev("$('#stgX').focus({focusVisible:true}); return 1"); check(await ev("return getComputedStyle($('#stgX')).outlineStyle==='solid'"), "the close button shows where the keyboard is"); }
+
 // ---- reduced motion
 await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await ask(true); await until("visit.talk.some(t=>t.who==='guest')"); await sleep(200);
-check(await ev("return !!document.querySelector('.vz.still')&&!document.querySelector('.vz.lean')&&getComputedStyle(document.querySelector('.vg')).transitionDuration==='0s'&&!document.querySelector('.vg').style.scale"), "reduced motion: no folding, no leaning");
+check(await ev("return !!visit&&!visitRaf&&/translate\\((?!0\\.00)/.test(document.querySelector('.vg [data-part=pupL]').parentNode.getAttribute('transform'))"), "reduced motion: one picture of the guest, and no drawing loop");
+check(await ev("return !!document.querySelector('.vz')&&!document.querySelector('.vz.lean')&&getComputedStyle(document.querySelector('.vg')).transitionDuration==='0s'&&!document.querySelector('.vg').style.scale"), "reduced motion: no folding, no leaning");
 check(await until("stgState==='open'&&stg.kind==='gauges'"), "reduced motion: the card");
 check(!errors.length, "no errors on the page", errors.slice(0, 3));
 console.log(fails.length ? `${fails.length} failed` : "all ok"); process.exit(fails.length ? 1 : 0);
