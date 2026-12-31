@@ -21,6 +21,16 @@ class TwoWithCommands(two.Two):
         self.assertEqual((ev["t"], ev["id"]), ("visit", vid))
         return ev.get("more", False), ev["case"], [x["text"] for x in ev["lines"]]
 
+    def all_of(self, vid):
+        """Every part until the last: a busy computer tells it in two."""
+        said = []
+        while True:
+            more, case, lines = self.told(vid)
+            self.assertEqual(case, "answer")
+            said += lines
+            if not more:
+                return said
+
     def asks(self):
         ev = self.razer.events.get(timeout=5)
         self.assertEqual(ev["t"], "visit_ask")
@@ -37,9 +47,9 @@ class TwoWithCommands(two.Two):
     def test_the_four(self):
         razer, p620 = self.razer, self.p620
         # ---- allowed there: both sentences at once, and razer says who did it
-        self.assertEqual(self.told(self.say("ask razer to lock its screen")), (False, "answer", ["I'll lock the screen.", "The screen is locked."]))
+        self.assertEqual(self.all_of(self.say("ask razer to lock its screen")), ["I'll lock the screen.", "The screen is locked."])
         self.assertEqual(razer.events.get(timeout=5)["line"], "P620 locked the screen.")
-        self.assertEqual(self.told(self.say("pause the music on razer")), (False, "answer", ["I'll pause what is playing.", "Nothing is playing now."]))
+        self.assertEqual(self.all_of(self.say("pause the music on razer")), ["I'll pause what is playing.", "Nothing is playing now."])
         self.assertEqual(razer.events.get(timeout=5)["line"], "P620 paused what was playing.")
         self.assertEqual(self.ran(), [["loginctl", "lock-session"], ["playerctl", "-a", "pause"], ["playerctl", "-a", "status"]])
         razer.started.write_text("")
@@ -63,7 +73,7 @@ class TwoWithCommands(two.Two):
 
         # ---- stop, straight after a status request
         vid = self.say("suspend razer")
-        self.assertTrue(self.told(vid)[0])
+        self.assertEqual(self.told(vid), (True, "answer", ["Somebody has to click Allow here first."]))
         self.asks()
         time.sleep(2.05)
         p620.post("/api/mirror/off")
@@ -72,7 +82,7 @@ class TwoWithCommands(two.Two):
 
         # ---- a restart: the new Nixi finds it in its record
         vid = self.say("restart nixi on razer")
-        self.assertTrue(self.told(vid)[0])
+        self.assertEqual(self.told(vid), (True, "answer", ["Somebody has to click Allow here first."]))
         self.click(self.asks())
         self.assertEqual(self.told(vid), (True, "answer", ["I'll restart now."]))
         end = time.monotonic() + 6

@@ -33,6 +33,7 @@ class AskingTest(unittest.TestCase):
         self.tmp, self.ran, self.cards, self.events, self.posts = Path(tmp.name), [], [], queue.Queue(), []
         self.on, self.hold, self.ok, self.gate = True, None, True, threading.Event()
         self.gate.set()
+        self.enterContext(mock.patch.object(vc.os, "fsync"))              # (a busy disk must not decide what comes first)
         for m, k, v in ((vc, "GOING", 0.3), (visits, "EVERY", 0.1), (visit_serve, "EVERY", 0), (visit_serve, "STATUS_EVERY", 0)):
             self.enterContext(mock.patch.object(m, k, v))
         (self.tmp / "key").write_text("the-command-key-of-this-pair")
@@ -92,8 +93,9 @@ class AskingTest(unittest.TestCase):
         ev = self.events.get(timeout=5)
         self.assertEqual((ev["id"], ev["machine"], ev["name"], ev["q"], ev["case"], ev["more"], ev["look"]["character"], "voice" in ev["look"]), ("v1", "p620", "P620", "lock", "answer", False, "moth", False))
         self.assertEqual((ev["lines"], self.asker.guest("v1")["voice"]), ([{"who": "guest", "text": "I'll lock the screen."}, {"who": "guest", "text": "The screen is locked."}], "guy"))
+        self.asker.end("v1")                                                # over: there is nothing to call off
         self.silent()
-        self.assertEqual((self.ran, self.sent()), (["lock"], 1))
+        self.assertEqual((self.ran, [p for p, _b in self.posts]), (["lock"], ["/v1/command"]))
 
     def test_a_click_first(self):
         self.go("pause")
@@ -148,10 +150,15 @@ class AskingTest(unittest.TestCase):
         self.drop = 1
         self.go("lock")
         self.assertEqual(self.next(), (False, "answer", ["I'll lock the screen.", "The screen is locked."]))
+        self.drop = 2                                                       # (its disk is busy: two silent rounds are not the end)
+        self.go("pause", "v3")
+        self.assertEqual(self.next(8), (True, "answer", ["Somebody has to click Allow here first."]))
+        self.click(False)
+        self.next()
         self.drop = 99
         self.go("lock", "v2")
-        self.assertEqual(self.next(8), (False, "unknown", ["I don't know whether P620 did it."]))
-        self.assertEqual((self.ran, self.sent()), (["lock", "lock"], 2))
+        self.assertEqual(self.next(10), (False, "unknown", ["I don't know whether P620 did it."]))
+        self.assertEqual((self.ran, self.sent()), (["lock", "lock"], 3))
 
     def test_stop_calls_it_off(self):
         for i, stop in enumerate((lambda: self.asker.end(), lambda: self.asker.end("v1"), lambda: self.asker.start("v9", {**self.peer, "visit_key_file": "/nowhere"}, "load"))):
@@ -164,7 +171,41 @@ class AskingTest(unittest.TestCase):
                 while self.commands.recent()[0]["state"] != "withdrawn" and time.monotonic() < end:
                     time.sleep(0.01)
                 self.assertEqual((self.commands.recent()[0]["state"], self.commands.answer(self.cards.pop(), True), self.ran), ("withdrawn", False, []))
-        self.assertEqual([p for p, b in self.posts if b.get("cancel")], ["/v1/command/status"] * 3)
+        self.assertGreaterEqual(sum(bool(b.get("cancel")) for _p, b in self.posts), 3)
+
+    def test_stop_before_anything_is_sent(self):
+        look, go = self.asker.look, threading.Event()
+        self.asker.look = lambda: (go.wait(5), look())[1]
+        self.go("lock")
+        self.asker.end("v1")
+        go.set()
+        self.silent(0.5)
+        self.assertEqual((self.sent(), self.ran), (0, []))
+
+    def test_stop_does_not_wait_for_an_answer_on_its_way(self):
+        self.go("suspend")
+        self.next()
+        self.cards.clear()
+        go, real = threading.Event(), visits._post
+        self.enterContext(mock.patch.object(visits, "_post", lambda *a: (a[3].get("cancel") or go.wait(5), real(*a))[1]))
+        time.sleep(0.3)                                                      # (its status request hangs now)
+        self.asker.end()
+        end = time.monotonic() + 2
+        while self.commands.recent()[0]["state"] != "withdrawn" and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(self.commands.recent()[0]["state"], "withdrawn")
+        go.set()
+
+    def test_the_desk_reads_the_record_before_it_answers(self):
+        with mock.patch.object(self.commands, "start") as start:
+            self.desk.stop()
+            d = visits.Desk(self.tmp, lambda n: True, dict, lambda: None, lambda ev: None, self.commands)
+            d.start()
+            self.addCleanup(d.stop)
+            end = time.monotonic() + 3
+            while not start.called and time.monotonic() < end:
+                time.sleep(0.01)
+        start.assert_called_once_with()
 
     def test_stop_before_the_first_answer(self):
         self.go("pause")

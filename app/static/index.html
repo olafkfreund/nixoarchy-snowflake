@@ -4913,7 +4913,7 @@ function visitStart(q,text){
   capShow(); setYou(text); himSet('');
   if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
   if(visit.first&&visit.scene) visitLine('me',visit.call);
-  visitAt(12000,()=>{ if(!visit.told) visitEnd(); });                                 // (the server answers within three seconds)
+  visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
 // one sentence. The guest's is written in its window; without one it is a caption with its name
 function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
@@ -4946,10 +4946,10 @@ function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=n
   return true; }
 // #298: what other machines asked this one to do, the newest first; also what was refused
 const DID_CMD={lock:'lock the screen',pause:'pause what is playing','restart-nixi':'restart Nixi',suspend:'go to sleep'},
-  DID_STATE={asking:'waiting for a click',authorised:'started',done:'done',failed:"didn't work",sleeping:'went to sleep',refused:'you said no',expired:'nobody answered',held:'nobody could click',withdrawn:'called off',unknown:'not known',busy:'refused, busy',no:'refused, visits are off'};
+  DID_STATE={asking:'waiting for a click',authorised:'started',done:'done',failed:"didn't work",sleeping:'sleep was started',refused:'you said no',expired:'nobody answered',held:'nobody could click',withdrawn:'called off',unknown:'not known',busy:'refused, busy',no:'refused, visits are off'};
 function visitDid(){ const rows=Array.isArray(info.visit_commands)?info.visit_commands.slice(0,20):[], p=n=>String(n).padStart(2,'0');
   $('#visitDid').hidden=!rows.length&&!info.visit_commands_broken;
-  $('#visitDidList').replaceChildren(...(info.visit_commands_broken?[hx('div',null,"The record of these can't be read or written, so none will run until Nixi restarts and can.")]:[]),
+  $('#visitDidList').replaceChildren(...(info.visit_commands_broken?[hx('div',null,"The record of these is damaged or can't be written, so none will run. It is visit_commands.json and visit_command_ids in Nixi's data folder; delete both to start over, then restart Nixi.")]:[]),
     ...rows.map(x=>{ const d=new Date(x.at*1000); return hx('div',null,`${p(d.getDate())}.${p(d.getMonth()+1)} ${p(d.getHours())}:${p(d.getMinutes())} · ${x.from} · ${DID_CMD[x.cmd]||x.cmd} · ${DID_STATE[x.state]||x.state}`); })); }
 const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); return t?t.who:''; };
 // where your own Nixi looks: at the guest's window, while it is open

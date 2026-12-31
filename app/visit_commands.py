@@ -2,6 +2,7 @@
 list says so. Nothing here imports the server or runs a program by itself; the server hands in how each command is done."""
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -23,8 +24,13 @@ class Commands:
         self._recover()
 
     def start(self):
-        """At the start of the server, not on import: what became of the commands of the last run is written down."""
+        """Called when this Nixi has the socket, and so is the only one that uses the record: read again (another one may have added to it),
+        and what became of the last run's commands is written down."""
         with self.cond:
+            if self.live:
+                return
+            self.items, self.used, self.broken = [], set(), False
+            self._recover()
             if self.items and not self.broken:
                 self._save()
 
@@ -36,7 +42,12 @@ class Commands:
                 if not isinstance(self.items, list) or not all(isinstance(e, dict) and {"id", "from", "cmd", "state", "at"} <= set(e) for e in self.items):
                     raise ValueError("not a record")
             if self.ids.exists():
-                self.used = set(self.ids.read_text().split())
+                lines = self.ids.read_text().split("\n")
+                if lines.pop() or not all(re.fullmatch(r"[0-9a-f]{32}", x) for x in lines):
+                    raise ValueError("not a list of ids")
+                self.used = set(lines)
+            if not {e["id"] for e in self.items} <= self.used:      # ids are missing: which others ran already, nobody can say
+                raise ValueError("ids are missing")
             for e in self.items:
                 if e["state"] == "asking":                # its card is gone with the Nixi that showed it
                     e["state"] = "withdrawn"
@@ -56,7 +67,7 @@ class Commands:
             self.log.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.log.with_name(self.log.name + ".new")
             with open(tmp, "w", opener=lambda p, f: os.open(p, f, 0o600)) as f:
-                json.dump(self.items[-KEEP:], f)
+                json.dump(self.items, f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.log)
@@ -112,7 +123,9 @@ class Commands:
                 return "failed"
             state = "no" if not self.allowed(name) or cmd not in self.do else "busy" if self.live else "authorised" if policy == "allow" else "asking"
             e = {"id": cid, "from": name, "cmd": cmd, "state": state, "at": round(time.time())}
-            self.items = [*self.items, e][-KEEP:]
+            self.items.append(e)
+            while len(self.items) > KEEP:                 # the oldest goes, but never the one that is open
+                self.items.remove(next(x for x in self.items if x["id"] not in self.live))
             if not self._save():
                 e["state"] = "failed"
                 return "failed"
@@ -132,7 +145,9 @@ class Commands:
             if e["from"] != name:
                 return "foreign"
             live = self.live.get(cid)
-            if live:
+            if e["state"] == "asking" and self._late(e):  # too late for a sign of life
+                self._settle(e, self._late(e))
+            elif live:
                 live["seen"] = self.clock()
                 if e["state"] == "authorised" and live["told"] is None:
                     live["told"] = self.clock()
@@ -145,7 +160,7 @@ class Commands:
     def _late(self, e):
         """Why an open card no longer counts, or None (under the lock)."""
         live, now = self.live[e["id"]], self.clock()
-        return "expired" if now >= live["until"] else "withdrawn" if now - live["seen"] > QUIET else None if self.allowed(e["from"]) else "no"
+        return "failed" if self.broken else "expired" if now >= live["until"] else "withdrawn" if now - live["seen"] > QUIET else None if self.allowed(e["from"]) else "no"
 
     def _ask(self, e):
         hold = self.held()
@@ -169,10 +184,10 @@ class Commands:
             return next((x["card"] for i, x in self.live.items() if x["card"] and self._find(i)["state"] == "asking"), None)
 
     def dismiss(self):
-        """Stop, pressed here: an open card is answered with no."""
-        card = self.card()
-        if card:
-            self.answer(card["ask"], False)
+        """Stop, pressed here: what waits for a click is answered with no, also when its card isn't drawn yet."""
+        with self.cond:
+            for e in [e for e in self.items if e["state"] == "asking"]:
+                self._settle(e, "refused")
 
     def answer(self, cid, yes):
         """The card's button; the caller has checked that a yes is a real click. True when it counted."""

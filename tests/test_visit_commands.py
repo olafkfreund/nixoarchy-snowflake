@@ -26,6 +26,7 @@ class CommandsTest(unittest.TestCase):
         self.dir, self.now, self.ran, self.shown = Path(tmp.name), 1000.0, [], []
         self.ok, self.hold, self.on, self.gate = True, None, {"razer", "p510"}, threading.Event()
         self.gate.set()
+        self.enterContext(mock.patch.object(vc.os, "fsync"))              # (a busy disk must not decide what comes first)
         for k, v in (("GOING", 0.1), ("ANSWER_IN", 0.4)):
             p = mock.patch.object(vc, k, v)
             p.start()
@@ -35,7 +36,7 @@ class CommandsTest(unittest.TestCase):
     def new(self):
         def do(cmd):
             def run():
-                self.assertEqual(self.disk()[-1]["state"], "authorised")          # written down before it starts
+                self.assertIn((cmd, "authorised"), [(e["cmd"], e["state"]) for e in self.disk()])          # written down before it starts
                 self.ran.append(cmd)
                 self.gate.wait(5)
                 return self.ok
@@ -91,7 +92,6 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual((self.order(), self.order(c=self.new()), self.ran), ("done", "done", ["lock"]))
 
     def test_an_id_is_never_forgotten(self):
-        self.enterContext(mock.patch.object(vc.os, "fsync"))              # (hundreds of flushes: this is not about the disk)
         self.assertEqual(self.order(), "done")
         for i in range(vc.KEEP + 1):
             self.order("pause", f"{i:032x}")
@@ -204,6 +204,57 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual((self.c.status("p510", A), self.c.status("p510", A, cancel=True), self.order(name="p510"), self.c.status("razer", B)), ("foreign", "foreign", "foreign", "unknown"))
         self.assertEqual(self.c.status("razer", A), "asking")
 
+    # ---- what the review of the diff found
+    def test_a_late_sign_of_life_does_not_revive_a_card(self):
+        with mock.patch.object(self.c.cond, "wait", side_effect=lambda t=None: (self.c.cond.release(), time.sleep(0.4), self.c.cond.acquire())):
+            self.ask()
+            self.now += 7
+            self.assertEqual((self.c.status("razer", A), self.c.answer(A, True), self.ran), ("withdrawn", False, []))
+
+    def test_a_lost_record_stops_a_waiting_card(self):
+        self.ask()
+        with mock.patch.object(self.c, "ids", self.dir):                   # (a folder: it can't be written)
+            self.assertEqual(self.order(cid=B), "failed")
+        self.assertFalse(self.c.answer(A, True))
+        self.assertEqual((self.c.status("razer", A), self.ran), ("failed", []))
+
+    def test_stop_here_before_the_card_is_drawn(self):
+        asked, go = threading.Event(), threading.Event()
+        self.c.held = lambda: (asked.set(), go.wait(5), None)[2]
+        self.assertEqual(self.order("suspend", policy="ask"), "asking")
+        self.assertTrue(asked.is_set())
+        self.c.dismiss()
+        go.set()
+        time.sleep(0.1)
+        self.assertEqual((self.c.status("razer", A), self.shown), ("refused", [{"gone": A}]))
+
+    def test_a_waiting_card_outlives_a_flood(self):
+        self.ask()
+        for i in range(vc.KEEP + 5):
+            self.assertEqual(self.order(cid=f"{i:032x}", name="p510"), "busy")
+        self.assertEqual((self.c.status("razer", A), self.c.card()["ask"], len(self.disk())), ("asking", A, vc.KEEP))
+        self.assertTrue(self.c.answer(A, True))
+        self.until(lambda: [e["state"] for e in self.disk() if e["id"] == A] == ["sleeping"])
+
+    def test_the_list_of_ids_missing_or_damaged(self):
+        self.assertEqual((self.order(), self.order("pause", B)), ("done", "done"))
+        good = (self.dir / "visit_command_ids").read_text()
+        for text in (None, "", A + "\n", good + "abc", good.replace(B, B[:-1])):
+            with self.subTest(text=text):
+                (self.dir / "visit_command_ids").write_text(text or "")
+                if text is None:
+                    (self.dir / "visit_command_ids").unlink()
+                c = self.new()
+                self.assertEqual((c.broken, self.order(c=c, cid="c" * 32)), (True, "failed"))
+        (self.dir / "visit_command_ids").write_text(good)
+        self.assertFalse(self.new().broken)
+
+    def test_the_record_is_read_again_when_this_nixi_takes_over(self):
+        second = self.new()
+        self.assertEqual(self.order(), "done")                             # the first one still answers
+        second.start()
+        self.assertEqual((self.order(c=second), len(self.ran), len(self.disk())), ("done", 1, 1))
+
     # ---- a new start
     def test_after_a_restart(self):
         now = round(time.time())
@@ -211,6 +262,7 @@ class CommandsTest(unittest.TestCase):
             return {"id": f"{i:032x}", "from": "razer", "cmd": cmd, "state": state, "at": now - ago}
         (self.dir / "visit_commands.json").write_text(json.dumps([e(0, "restart-nixi", "authorised"), e(1, "restart-nixi", "authorised", 500), e(2, "suspend", "authorised"),
                                                                   e(3, "restart-nixi", "asking"), e(4, "lock", "done")]))
+        (self.dir / "visit_command_ids").write_text("".join(f"{i:032x}\n" for i in range(5)))
         c = self.new()
         self.assertEqual([c.status("razer", f"{i:032x}") for i in range(5)], ["done", "unknown", "unknown", "withdrawn", "done"])
         self.assertEqual(self.disk()[0]["state"], "authorised")            # importing writes nothing
@@ -220,7 +272,6 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(self.ran, [])
 
     def test_the_list_for_settings(self):
-        self.enterContext(mock.patch.object(vc.os, "fsync"))              # (hundreds of flushes: this is not about the disk)
         for i in range(25):
             self.order("pause", f"{i:032x}")
         self.on.clear()
@@ -274,6 +325,7 @@ class DeskTest(unittest.TestCase):
         class Fake:
             order = lambda _s, *a: self.calls.append(a) or "asking"
             status = lambda _s, *a: self.calls.append(a) or "foreign"
+            start = lambda _s: None
         self.shown = []
         self.desk = visits.Desk(tmp.name, lambda n: True, lambda: {"character": "skull"}, lambda: None, self.shown.append, Fake())
         self.desk.start()

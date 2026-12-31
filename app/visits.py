@@ -153,6 +153,8 @@ class Desk:
                     print("[nixi] visits: another Nixi answers for this machine", file=sys.stderr)
                 self.stopping.wait(30)
                 continue
+            if self.commands:
+                self.commands.start()
             s = self.sock
             while not self.stopping.is_set():
                 try:
@@ -375,6 +377,8 @@ class Asker:
         """Whatever runs is over (under the lock); a command that still waits is called off by its own thread."""
         if self.current and "stop" in self.current:
             self.current["stop"].set()
+            if "cancel" in self.current:                  # (its own thread may be waiting for an answer: not after that)
+                threading.Thread(target=self.current["cancel"], daemon=True).start()
         self.current = None
 
     def _command(self, me, peer, cmd):
@@ -382,16 +386,26 @@ class Asker:
 
         def post(path, body):
             return _post(peer, "command_key_file", path, {"id": cid, **body}, wire.clean_command_reply)
+
+        def cancel():
+            post("/v1/command/status", {"cancel": True})
         said, lost, state, end, notes = None, 0, None, time.monotonic() + COMMAND_IN, {}
 
         def tell(state, more=False):
             event = commanded({"id": me["id"], "machine": peer["name"], "cmd": cmd, "state": state, "said": said, "guest": "look" in me, "more": more,
                                **({"look": me["look"]} if "look" in me else {}), **notes})
             with self.lock:
+                if not more:                              # over: nothing left to call off
+                    me.pop("cancel", None)
                 if self.current is me:
                     self.publish(event)
         try:
-            case, reply = post("/v1/command", {"cmd": cmd, "look": wire.clean_look(self.look())})
+            look = wire.clean_look(self.look())
+            with self.lock:
+                if me["stop"].is_set():                   # stopped before anything was sent
+                    return
+                me["cancel"] = cancel
+            case, reply = post("/v1/command", {"cmd": cmd, "look": look})
         except Exception as e:  # noqa: BLE001
             print(f"[nixi] command: {type(e).__name__}", file=sys.stderr)
             case, reply = "slow", None
@@ -416,11 +430,10 @@ class Asker:
             else:
                 lost += 1
             # a restart takes a while, and nobody answers during it; otherwise three silent rounds are enough
-            if time.monotonic() > end or lost >= (2 if not said else 15 if (said, cmd) == ("running", "restart-nixi") else 3):
+            if time.monotonic() > end or lost >= (15 if (said, cmd) == ("running", "restart-nixi") else 3):
                 return tell("unknown")
             if me["stop"].wait(EVERY if state else 1.1):
-                if said != "running":
-                    post("/v1/command/status", {"cancel": True})
+                cancel()                                  # (again: the first one can have been faster than the command itself)
                 return
             case, reply = post("/v1/command/status", {"cancel": False})
             state = reply["state"] if reply else state if case == "busy" else None      # (busy without a reply: asked too soon)

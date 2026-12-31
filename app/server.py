@@ -15859,7 +15859,6 @@ def main():
     except OSError:
         pass
     srv.daemon_threads = True
-    COMMANDS.start()
     VISIT_DESK.start()
     threading.Thread(target=plugins.rev_built, daemon=True).start()      # (it can take a second: known before anyone asks)
     print(f"[nixi] http://127.0.0.1:{CFG['port']}/  cwd={ST.cwd}  tts={tts_engine(local=True)}", flush=True)
