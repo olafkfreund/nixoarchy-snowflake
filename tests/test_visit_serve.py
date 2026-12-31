@@ -254,6 +254,109 @@ class DoorTest(unittest.TestCase):
             visit_serve.main(["--address", "127.0.0.1", "--port", "1", "--caller", "nokey=100.64.0.1", "--user", "root"])
 
 
+ID, OTHER = "0123456789abcdef" * 2, "f" * 32
+LISTED = {"host1": (b"command-key-of-host1-0123", {"lock": "allow", "suspend": "ask"}), "host2": (b"command-key-of-host2-0123", {"pause": "ask"})}
+
+
+class CommandDoorTest(DoorTest):
+    """The second kind of request (#298). As a subclass, it also runs every visit test above on a door with commands."""
+
+    def setUp(self):
+        super().setUp()
+        self.door.commands = LISTED
+
+    def command(self, cmd="lock", source="127.0.0.1", key=None, path="/v1/command", soon=False, **body):
+        if path == "/v1/command":
+            body = {"cmd": cmd, "id": ID, "look": {}, **body}
+        name = KEYS[source][0]
+        return self.ask(body, source=source, key=LISTED.get(name, (b"none",))[0] if key is None else key, path=path, soon=soon)
+
+    def status(self, cancel=False, **kw):
+        return self.command(path="/v1/command/status", id=kw.pop("id", ID), cancel=cancel, **kw)
+
+    def test_a_listed_command_with_its_policy(self):
+        self.nixi({"state": "asking", "look": {"character": "plug:x"}})
+        code, body = self.command("suspend", look={"character": "skull", "x": 1})
+        self.assertEqual((code, json.loads(body)["state"], json.loads(body)["look"]["character"]), (200, "asking", "snowflake"))
+        self.assertEqual({k: v for k, v in self.asked[0].items() if k != "look"}, {"from": "host1", "cmd": "suspend", "id": ID, "policy": "ask"})
+        self.assertEqual(self.asked[0]["look"], wire.clean_look({"character": "skull"}))
+        self.assertEqual(self.command("lock")[0], 200)
+        self.assertEqual(self.asked[1]["policy"], "allow")
+        self.assertEqual(self.status(cancel=True)[0], 200)
+        self.assertEqual(self.asked[2], {"from": "host1", "id": ID, "cancel": True})
+
+    def test_what_is_not_on_the_list(self):
+        self.nixi({"state": "done"})
+        for kw in ({"cmd": "pause"}, {"cmd": "restart-nixi"}, {"cmd": "lock", "source": "127.0.0.2"}, {"cmd": "lock", "source": "127.0.0.3"}):
+            with self.subTest(**kw):
+                self.assertEqual(self.command(**kw), (403, visit_serve.REFUSED))
+        self.assertEqual(self.status(source="127.0.0.3")[0], 403)
+        self.assertEqual(self.asked, [])
+
+    def test_no_commands_at_all(self):
+        self.nixi({"state": "done"})
+        self.door.commands = {}
+        for key in (KEYS["127.0.0.1"][1], LISTED["host1"][0], b"", b"none"):
+            with self.subTest(key=key):
+                self.assertEqual((self.command(key=key)[0], self.status(key=key)[0]), (403, 403))
+        self.assertEqual(self.asked, [])
+
+    def test_each_key_opens_its_own_requests_only(self):
+        self.nixi({"state": "done"})
+        visit, cmd = KEYS["127.0.0.1"][1], LISTED["host1"][0]
+        self.assertEqual((self.command(key=visit)[0], self.status(key=visit)[0], self.ask(key=cmd)[0], self.command(key=LISTED["host2"][0])[0]), (403,) * 4)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.command()[0], 200)
+
+    def test_bad_command_bodies(self):
+        self.nixi({"state": "done"})
+        for kw in ({"cmd": "rm"}, {"cmd": ["lock"]}, {"id": "x"}, {"id": ID.upper()}, {"id": ID + "\n"}, {"id": 5}, {"look": "x"}, {"policy": "allow"}, {"args": ["-x"]}):
+            with self.subTest(**kw):
+                self.assertEqual(self.command(**kw)[0], 400)
+        for kw in ({"cancel": 1}, {"cancel": "yes"}, {"id": "../x"}, {"cmd2": "x"}):
+            with self.subTest(**kw):
+                self.assertEqual(self.ask({"id": ID, "cancel": False, **kw}, key=LISTED["host1"][0], path="/v1/command/status")[0], 400)
+        self.assertEqual(self.asked, [])
+
+    def test_how_often(self):
+        self.nixi({"state": "asking"})
+        self.door.last.clear()
+        soon = {"soon": True}
+        self.assertEqual([self.command(**soon)[0], self.command(**soon)[0]], [200, 429])
+        self.assertEqual([self.status(**soon)[0], self.status(**soon)[0]], [200, 429])
+        self.assertEqual([self.status(cancel=True, **soon)[0], self.status(cancel=True, **soon)[0]], [200, 200])        # stop always gets through
+        self.assertEqual(self.ask(source="127.0.0.2", soon=True)[0], 200)
+
+    def test_the_desktops_word(self):
+        for answer, want in (({"state": "foreign"}, (403, None)), ({"state": "done"}, (200, "done")), ({"state": "root"}, (200, "slow")), ({"state": "done", "say": "x"}, (200, "slow")),
+                             ({"state": "answer", "look": {}, "readings": {}}, (200, "slow"))):
+            with self.subTest(answer=answer):
+                self.nixi(answer)
+                code, body = self.status()
+                self.assertEqual((code, json.loads(body)["state"] if code == 200 else None), want)
+                self.desk.unlink()
+        self.assertEqual(json.loads(self.command()[1]), {"state": "away"})
+
+    def test_reading_the_list(self):
+        callers, key = {"100.64.0.1": ("p620", b"v" * 32), "100.64.0.2": ("razer", b"w" * 32)}, self.tmp / "p620.command"
+        key.write_bytes(b"c" * 32 + b"\n")
+        (self.tmp / "razer.command").write_bytes(b"c" * 32)
+        read = lambda *pairs: visit_serve.read_commands(pairs, callers, self.tmp)  # noqa: E731
+        self.assertEqual(read(), {})
+        self.assertEqual(read("p620=lock:allow,suspend:ask"), {"p620": (b"c" * 32, {"lock": "allow", "suspend": "ask"})})
+        for pairs in (["p620=suspend:allow"], ["p620=restart-nixi:allow"], ["p620=rm:ask"], ["p620=lock"], ["p620="], ["p620=lock:yes"], ["p510=lock:ask"],
+                      ["p620=lock:ask", "p620=pause:ask"], ["p620=lock:ask", "razer=lock:ask"]):
+            with self.subTest(pairs=pairs), self.assertRaises(ValueError):
+                read(*pairs)
+        for bad in (b"short", b"v" * 32, b"w" * 32):
+            key.write_bytes(bad)
+            with self.subTest(key=bad), self.assertRaises(ValueError):
+                read("p620=lock:ask")
+        key.unlink()
+        with self.assertRaises(OSError):
+            read("p620=lock:ask")
+
+
 class WireTest(unittest.TestCase):
     def test_the_names_are_nixis_own(self):
         server = (REPO / "app/server.py").read_text()

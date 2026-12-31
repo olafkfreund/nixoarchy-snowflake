@@ -159,7 +159,14 @@
               [ (callers [ c (c // { name = "p510"; keyFile = "/run/agenix/other"; }) ]) "of their own" ]
               [ (callers [ c (c // { name = "p510"; address = "100.64.0.9"; }) ]) "of their own" ]
               [ { services.tailscale.enable = force false; } "requires services.tailscale.enable" ]
+              [ (callers [ (c // { commands.lock = "ask"; }) ]) "need a commandKeyFile" ]
+              [ (callers [ (c // { commands.lock = "ask"; commandKeyFile = c.keyFile; }) ]) "of their own" ]
             ];
+          # what a caller may start (#298): in the arguments and the credentials, and a click can't be waived for every command
+          visitCommands = commands: (visitHost {
+            services.nixi-visit.callers = nixpkgs.lib.mkForce [ { name = "p620"; address = "100.69.100.115"; keyFile = "/run/agenix/nixi-visit-key"; commandKeyFile = "/run/agenix/command-key"; inherit commands; } ];
+          }).config.systemd.services.nixi-visit.serviceConfig;
+          visitWaived = map (n: builtins.tryEval (builtins.deepSeq (visitCommands { ${n} = "allow"; }).ExecStart true)) [ "suspend" "restart-nixi" "rm" ];
           visitStore = builtins.tryEval (
             builtins.deepSeq (visitHost {
               services.nixi-visit.callers = nixpkgs.lib.mkForce [ { name = "p620"; address = "100.69.100.115"; keyFile = "${./flake.nix}"; } ];
@@ -221,6 +228,11 @@
               builtins.length msgs == 1 && nixpkgs.lib.hasInfix (builtins.elemAt b 1) (builtins.head msgs)
             ) visitBad;
             assert !visitStore.success;
+            assert (visitCommands { lock = "allow"; suspend = "ask"; }).LoadCredential == [ "p620:/run/agenix/nixi-visit-key" "p620.command:/run/agenix/command-key" ];
+            assert nixpkgs.lib.hasSuffix " --commands 'p620=lock:allow,suspend:ask'" (visitCommands { lock = "allow"; suspend = "ask"; }).ExecStart;
+            assert (visitCommands { }).LoadCredential == visitGood.config.systemd.services.nixi-visit.serviceConfig.LoadCredential;
+            assert (visitCommands { }).ExecStart == visitGood.config.systemd.services.nixi-visit.serviceConfig.ExecStart;
+            assert !(nixpkgs.lib.any (r: r.success) visitWaived);
             pkgs.writeText "nixi-visit.service" visitGood.config.systemd.units."nixi-visit.service".text;
 
           # the wrapper's PATH carries what the plugin sandbox needs (#190); reads the recipe, so it doesn't build the package
