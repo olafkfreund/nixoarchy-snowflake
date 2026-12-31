@@ -49,6 +49,7 @@ class SigninSource(unittest.TestCase):
     def test_no_filter_or_animation_for_the_sign_in_mark(self):
         src = PAGE.read_text()
         css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", src, re.S))
+        css += (PAGE.parent / "style/nixi.css").read_text()
         self.assertNotIn("signin", css.lower())                   # (no CSS of its own: it is drawn as agentdesk is)
         for line in src.splitlines():
             if "'signin'" in line or "SG.on" in line:

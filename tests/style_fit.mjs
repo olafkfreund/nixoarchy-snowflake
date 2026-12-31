@@ -43,4 +43,8 @@ for (const name of names) {
   if (b) { const bad = await audit(SURFACES[name].box); check(!bad.length, name, bad.join(" | ")); }
   await page.close(name);
 }
+// the template: what everybody copies has to pass itself
+await page.view(920, 700); await cdp("Page.navigate", { url: new URL("/style/template.html", url).href }); await sleep(600);
+const n = await ev("[...document.querySelectorAll('.nw')].forEach((e,i)=>e.id='t'+i); return document.querySelectorAll('.nw').length"); check(n === 3, "the template has a scene, a card and a question", n);
+for (let i = 0; i < n; i++) { const bad = await audit("#t" + i); check(!bad.length, `template ${i + 1}`, bad.join(" | ")); }
 console.log(fails.length ? `${fails.length} failed` : "all ok"); process.exit(fails.length ? 1 : 0);

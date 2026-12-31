@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Copy from here (#301). Only names from nixi.css: no colours, sizes or curves of its own. README.md says when to use which.
+     Open it in a browser, or at /style/template.html on a running Nixi. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Nixi: a scene, a card and a question</title>
+<link rel="stylesheet" href="nixi.css">
+<style>body{margin:0;padding:32px;display:flex;flex-wrap:wrap;gap:32px;align-items:start;background:var(--panel)}.nw{width:374px}</style>
+
+<!-- Scene: somebody or something to look at. The words stand on the sill. -->
+<section class="nw scene" aria-label="Razer">
+  <div class="nw-plate" title="Razer">Razer</div><button class="nw-x" aria-label="Close">✕</button>
+  <div class="nw-room" style="height:150px"><!-- the character or the picture --></div>
+  <div class="nw-sill" aria-live="polite">37 percent processor use, and 13 of 47 gigabytes of memory are free.</div>
+</section>
+
+<!-- Card: rows, readings, commands. A value has its unit, and the sill says where it comes from and when. -->
+<section class="nw" aria-label="P620">
+  <div class="nw-plate" title="P620">P620</div><button class="nw-x" aria-label="Close">✕</button>
+  <div class="nw-room">
+    <div class="nw-r"><span class="nw-n">1</span><span class="g">Check it<code class="nw-code">nix flake check</code></span><button class="nw-b">Run</button></div>
+    <div class="nw-r"><span class="g">Memory</span><span class="nw-m"><i style="width:41%"></i></span><b>41 %</b></div>
+    <div class="nw-r"><span class="g">Disk, almost full</span><span class="nw-m bad"><i style="width:93%"></i></span><b>93 %</b></div>
+  </div>
+  <div class="nw-sill"><span>Read at 14:05</span><button class="nw-b">Copy</button></div>
+</section>
+
+<!-- Question: amber (.ask), or .danger when something can be lost. The plate says who asks, the button says what happens. -->
+<section class="nw ask" aria-label="Codex asks">
+  <div class="nw-plate" title="Codex asks">Codex asks</div>
+  <div class="nw-room"><div class="nw-big">Can I run this?</div><code class="nw-code">nix flake check</code><p class="nw-dim">In the project "proj".</p></div>
+  <div class="nw-sill"><span></span><button class="nw-b">No</button><button class="nw-b p">Yes, run it</button></div>
+</section>
+</html>

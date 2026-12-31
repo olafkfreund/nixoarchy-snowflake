@@ -101,10 +101,12 @@ class PanelTokensTest(unittest.TestCase):
         self.assertEqual(bad, [], "panel text uses --text, --dim or --faint (#fff only when on, hovered or primary)")
 
     def test_tokens_defined(self):
-        root = PAGE.read_text().split(":root{", 1)[1].split("}", 1)[0]
+        css = (PAGE.parent / "style/nixi.css").read_text()
+        root = css.split(":root{", 1)[1].split("}", 1)[0]
         for t in ("--faint:#6e6e6e", "--fs-s:11px", "--fs:12.5px", "--fs-h:14px", "--rad-s:6px", "--rad:10px",
                   "--rad-l:14px", "--rad-xl:18px", "--dur:.2s", "--bad:#ff9b9b"):
             self.assertIn(t, root)
+        self.assertIn('<link rel="stylesheet" href="style/nixi.css">', PAGE.read_text())
 
     def test_controls_share_one_transition(self):   # O3
         for s in MOVING:
