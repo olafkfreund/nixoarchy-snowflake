@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 297
 tiers:
   1: "light — one entry in the package's Python environment and a build check, one file"
