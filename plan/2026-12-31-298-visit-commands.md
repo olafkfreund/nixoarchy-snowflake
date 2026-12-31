@@ -177,6 +177,9 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - 2: 2162ef2
 - 2 red: `run_tests.py test_visit_commands.py` on the first version → a damaged record raised TypeError instead of refusing
 - 2: `run_tests.py test_visit_commands.py` → 31 tests pass, with programs only written down
+- 3: 5d7e551
+- 3: `run_tests.py test_visit_command_fit.py test_grant_fit.py` → both pass
+- 3: `run_tests.py test_visit_commands.py` → the route refuses no key, a wrong key and the tool token, and nothing is started
 
 ## Review triage
 
