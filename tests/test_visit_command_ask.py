@@ -209,6 +209,9 @@ class AskingTest(unittest.TestCase):
 
     def test_stop_before_the_first_answer(self):
         self.go("pause")
+        end = time.monotonic() + 3
+        while not self.posts and time.monotonic() < end:                    # (on its way: the stop can even get there first)
+            time.sleep(0.001)
         self.asker.end()
         end = time.monotonic() + 3
         while not (self.commands.items and self.commands.recent()[0]["state"] == "withdrawn") and time.monotonic() < end:
