@@ -79,8 +79,20 @@ Revert the commit and deploy again; the command path is unchanged.
 
 ## Evidence
 
-None yet.
+- 1: b9c540b
+- 1: f88784b
+- 1 red: `nix build .#packages.x86_64-linux.default`, the check without the module → ModuleNotFoundError: No module named 'piper'
+- 1 red: `run_tests.py test_tts_engine.py` before the change to `piper_inproc` → 'c' != 'ca': a third voice does not push one out
+- 1: `nix build .#packages.x86_64-linux.default` → builds
+- O1: `piper_inproc` in the built package's Python with en_US-ryan-medium → 1.34 s with loading, then 0.11 s and 0.06 s
+- O1: `nix flake check -L` → exit 0
+- O1: the full suite → 163 of 165 files at once; `test_voice_fit.py` and `test_agent_voice_fit.py` failed under load, then passed 4 of 4
+  each, as on the code before this change (#254 is about the first)
+- O1: `run_tests.py test_plugin_sandbox.py` → passed
 
 ## Review triage
 
-None yet.
+- codex-diff r1: 3 findings
+- codex-diff r1 F1 a voice whose file was replaced keeps speaking until a restart => fixed (f88784b)
+- codex-diff r1 F2 every voice ever used stays in memory => fixed (f88784b)
+- codex-diff r1 F3 the build check doesn't speak => fixed (f88784b)
