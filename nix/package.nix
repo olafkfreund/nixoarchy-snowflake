@@ -49,6 +49,7 @@ let
     p.numpy
     p.pillow
     p.faster-whisper
+    (p.toPythonModule piper) # the voice stays loaded between sentences (#297)
   ]);
 in
 stdenvNoCC.mkDerivation {
@@ -95,6 +96,19 @@ stdenvNoCC.mkDerivation {
         --replace-fail '"@nixiBridge@"' ${lib.escapeShellArg (builtins.toJSON (builtins.toJSON nixiBridge))}
     ''}
     runHook postInstall
+  '';
+
+  # the server keeps the Piper voice in memory through these; without them each sentence loads it again (#297)
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    ${py}/bin/python - <<'EOF'
+    import piper
+    from piper.phonemize_espeak import EspeakPhonemizer
+    piper.PiperVoice.synthesize_wav, piper.SynthesisConfig
+    assert EspeakPhonemizer().phonemize("en-us", "Hello.")
+    EOF
+    runHook postInstallCheck
   '';
 
   # gappsWrapperArgs is only filled in during fixup
