@@ -180,6 +180,10 @@ Remove `commands` from the configuration and deploy: the door then refuses both 
 - 3: 5d7e551
 - 3: `run_tests.py test_visit_command_fit.py test_grant_fit.py` → both pass
 - 3: `run_tests.py test_visit_commands.py` → the route refuses no key, a wrong key and the tool token, and nothing is started
+- 4: 890eebf
+- 4: `run_tests.py test_visit_phrases.py test_visit_command_ask.py test_peers.py` → 14, 17 and 8 tests pass; the asking tests have a file of their own so both run at once
+- 5: 4975c35
+- 5: `run_tests.py test_visit_command_fit.py test_visit_fit.py` → both pass, the second unchanged
 
 ## Review triage
 
