@@ -9,14 +9,21 @@
   --faint:#6e6e6e;--fs-s:11px;--fs:12.5px;--fs-h:14px;--rad-s:6px;--rad:10px;--rad-l:14px;--rad-xl:18px;--dur:.2s;--bad:#ff9b9b;
   /* the lit window: always dark, on a light desktop too. --nw-acc is its one accent; the page keeps it at 4.5 to 1 on the frame */
   --nw-acc:#8fb0f0;--nw-frame:#262b38;--nw-edge:#0d1018;--nw-room:#0a0d15;--nw-room2:#141929;--nw-well:#05070c;--nw-sill:#1b2030;--nw-sill2:#10141f;
-  --nw-ink:#f2f4fa;--nw-dim:#aeb6c9;--nw-line:#ffffff1f;--nw-btn:#ffffff14;--nw-rad:16px;--nw-shadow:0 14px 34px #000b;--nw-shade:#0008;--fs-l:15px;--fs-xl:18px;
-  --ok:#7ec699;--warn:#f2b84b;--spring:cubic-bezier(.2,1.25,.4,1);--dur-in:.34s;--dur-out:.24s}
+  --nw-ink:#f2f4fa;--nw-dim:#aeb6c9;--nw-line:#ffffff1f;--nw-btn:#ffffff14;--nw-rad:16px;--nw-shadow:0 14px 34px #000b;--nw-small:0 4px 12px #0009;--nw-shade:#0008;--fs-l:15px;--fs-xl:18px;
+  --rad-o:999px;--err:color-mix(in srgb,#d3302f 62%,var(--text));--ok:#7ec699;--warn:#f2b84b;--spring:cubic-bezier(.2,1.25,.4,1);--dur-in:.34s;--dur-out:.24s}
 
 /* frame. A card has a thin one; .scene, for a character or a picture, a thick one */
 .nw{box-sizing:border-box;position:relative;display:flex;flex-direction:column;border:7px solid var(--nw-frame);border-radius:var(--nw-rad);background:var(--nw-room);color:var(--nw-ink);
   font:400 var(--fs-h)/1.45 var(--sans);box-shadow:var(--nw-shadow),0 0 0 1.5px var(--nw-edge),inset 0 0 0 1.5px var(--nw-acc)}
 .nw.scene{border-width:9px}
 .nw.ask{--nw-acc:var(--warn)}.nw.danger{--nw-acc:var(--bad)}
+/* the small shape: a chip, a notice, a button beside him. Dark on every desktop; the theme's names get the window's colours inside it, so what stands in it follows.
+   data-nw-s is for the chip, whose class the page replaces */
+.nw-s,[data-nw-s]{--text:var(--nw-ink);--dim:var(--nw-dim);--tint:var(--nw-ink);--panel:var(--nw-frame);--panel2:var(--nw-room2);--line:var(--nw-line);--edge:var(--nw-line);--edge2:var(--nw-acc);--hot:var(--nw-acc);
+  border:1px solid var(--nw-acc);border-radius:var(--rad);background:var(--nw-frame);color:var(--nw-ink);box-shadow:var(--nw-small)}
+.nw-s.ask{--nw-acc:var(--warn)}
+.nw-s ::placeholder{color:var(--nw-dim);opacity:1}
+.nw-s:focus-visible,.nw-s :focus-visible{outline:2px solid var(--nw-ink);outline-offset:2px}
 /* whose window it is */
 .nw-plate{position:absolute;left:50%;top:-8px;transform:translateX(-50%);z-index:5;max-width:calc(100% - 72px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 14px;
   border:1.5px solid var(--nw-acc);border-top:0;border-radius:0 0 var(--rad) var(--rad);background:var(--nw-frame);color:var(--nw-ink);font:700 var(--fs-h)/1.35 var(--sans);letter-spacing:.03em}
@@ -39,4 +46,4 @@
 .nw-b:hover{border-color:var(--nw-acc)}.nw-b:disabled{opacity:.5;cursor:default}
 .nw-b.p{border-color:var(--nw-acc);background:var(--nw-acc);color:var(--nw-room)}
 .nw :focus-visible,.nw-x:focus-visible{outline:2px solid var(--nw-ink);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.nw,.nw *{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.nw,.nw *,.nw-s,.nw-s *,[data-nw-s],[data-nw-s] *{animation:none!important;transition:none!important}}

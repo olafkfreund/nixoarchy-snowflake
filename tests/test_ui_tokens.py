@@ -95,10 +95,10 @@ class PanelTokensTest(unittest.TestCase):
             for s in parts:
                 if STATE.sub("", s).strip() not in TONED:
                     continue
-                if TONES.match(v) or (v == "#fff" and re.search(r":hover|\.on\b|\.pri\b", s)):
+                if TONES.match(v) or (v == "var(--nw-room)" and re.search(r"\.on\b|\.pri\b", s)):
                     continue
                 bad.append(f"{s} color:{v}")
-        self.assertEqual(bad, [], "panel text uses --text, --dim or --faint (#fff only when on, hovered or primary)")
+        self.assertEqual(bad, [], "panel text uses --text, --dim or --faint (the window's dark ink only on the accent: chosen or primary)")
 
     def test_tokens_defined(self):
         css = (PAGE.parent / "style/nixi.css").read_text()
@@ -128,7 +128,7 @@ class PanelTokensTest(unittest.TestCase):
             ds = [d for d in find(self.rs, s) if "color" in d]
             self.assertTrue(ds, f"{s} sets no colour")
             for d in ds:
-                self.assertEqual(d["color"], "var(--bad)", s)
+                self.assertEqual(d["color"], "var(--err)", s)
         shared = find(self.rs, "#sharedList .note button:hover")
         self.assertTrue(any(d.get("color") == "var(--text)" for d in shared), "the shared-link button keeps its link style")
 
