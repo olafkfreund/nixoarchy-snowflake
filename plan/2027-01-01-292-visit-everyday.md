@@ -38,11 +38,13 @@ dependencies: []
 Decisions from the spec:
 
 - **Note:** a fourth question `built` with empty readings, through the path that exists. On the desk: no collecting, shown even right after a visit and with the scene off (as the small line), the same one within a
-  minute shown once, and in `Desk.kept` it pushes out visits, never the reverse. The sender hears the same whether it was shown or waits. A lost answer: "I don't know", never sent twice.
-- **Free:** one request through `Asker._begin`; `ask(peer, "load")` with at most four at a time, this machine through `collect("load")`; names first, then each answer. Lowest processor use, then most free memory, then
+  minute shown once, held in a list of its own (one for each machine) and shown before the kept visits' line. The sender hears the same whether it was shown or waits. Anything unclear after sending is `unsure`, "I don't know": one POST, no fallback to the
+  status service. HTTP 400 is `old`, "can't do that yet".
+- **Free:** one request through `Asker._begin`; `ask(peer, "load")` through one shared pool of four, this machine through `collect("load")`; every event is the whole picture with a counting number. The card owns its request: closing or replacing
+  it ends the request, showing it doesn't, and late events never reopen it. Lowest processor use, then most free memory, then
   the configured order; no reading can't win. A card kind `free`: small `nw` windows with plate, head and two meters; the best with a bright edge and the words "least busy".
-- **Back:** `visits.Watch`: in memory, one thread, every 30 seconds a connection to the visit port or else the status port; connected or refused = there. Back: wait for `card_hold()` to be empty, look once more, then a normal visit
-  with the question `ok`, which the page opens by itself. Ends by sentence, after 24 hours, with visits off, at a restart.
+- **Back:** `visits.Watch`: in memory, one thread, every 30 seconds a connection to the visit port or else the status port; connected or refused = there. Back: up to two minutes for its door to accept, then until `card_hold()` is empty and nothing else
+  runs, one more look, then take the entry under the lock (only if it is still the same) and start a normal visit `ok`, which `visit_call` opens on the page. Visits off empties the list at once. Ends by sentence, after 24 hours, with visits off, at a restart.
 - Whole sentences only, in three languages (table in the spec). No new key, port or setting. Nothing from another machine reaches an agent.
 
 ## Done when
@@ -54,20 +56,20 @@ Decisions from the spec:
 | O3 Nixi says when a machine is back | `tests/test_visit_back.py` with a fake clock, one real port | pre-merge |
 | O4 Waiting ends in four ways | `tests/test_visit_back.py` | pre-merge |
 | O5 Three languages, nothing to an agent | `tests/test_visit_free.py`, `tests/test_visit_note.py` | pre-merge |
-| O6 An older machine | `tests/test_visit_note.py` with the old question list | pre-merge |
+| O6 An older machine | `tests/test_visit_note.py` with the old HTTP handler, and an old desktop | pre-merge |
 
 ## Steps
 
-1. `app/visit_wire.py:6`, `app/visits.py` (`_PARTS`, `Desk._one`, `answer`, `_show`, `_wait`, `answer_lines`, `told`, `visited`), `app/quick.py:532`, the phrases, `tests/test_visit_note.py` → verify by
+1. `app/visit_wire.py:6`, `app/visits.py` (`_PARTS`, `Desk._one`, `answer`, `_show`, `_wait`, `answer_lines`, `told`, `visited`, `_door`, `_post`, `ask`), `app/server.py:13912` (the scene switch), `app/quick.py:532`, the phrases, `tests/test_visit_note.py` → verify by
    `python3 -B .github/ci/run_tests.py test_visit_note.py` and every other `tests/test_visit*.py`
    Deps: none
    Traps: `visit_wire.py` runs in the door with the standard library only. In `app/lang/`, every key goes into all three files. Tests never use the live door, port 9189 or the live Nixi.
    Skills: none
-2. `app/visits.py` (`Asker`, new `Watch`), `app/server.py:13882` (`visit_start`), `:13967`, the shutdown at `:15874`, `tests/test_visit_free.py`, `tests/test_visit_back.py` → verify by those two and `tests/test_visit*.py`
+2. `app/visits.py` (`Asker`, new `Watch`), `app/server.py:13882` (`visit_start`), `:13967`, the settings route at `:14716`, the shutdown at `:15874`, `tests/test_visit_free.py`, `tests/test_visit_back.py` → verify by those two and `tests/test_visit*.py`
    Deps: 1
    Traps: results are published only while the request is the current one, under `Asker.lock`, like `_command`. Threads are daemons and end at shutdown.
    Skills: none
-3. `app/static/index.html` (card kind `free` in `stageBuild`, the visit that opens by itself), `app/static/style/gallery.mjs`, `surfaces.md`, `docs/GUIDE.md`, `README.md` (one line each), a page test → verify by
+3. `app/static/index.html` (card kind `free` in `stageBuild`, its request in `stageShow` `:4726` and `stageClose` `:4747`, the visit that opens by itself), `app/static/style/gallery.mjs`, `surfaces.md`, `docs/GUIDE.md`, `README.md` (one line each), a page test → verify by
    `python3 -B .github/ci/run_tests.py test_style.py test_style_fit.py`, `test_visit_fit.py` alone, and the pictures
    Deps: 2
    Traps: read `app/static/style/README.md` first. Chromium headless with `--disable-gpu`. `test_visit_fit.py` takes about 3 minutes.
@@ -92,3 +94,12 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 7 findings
+- codex-plan r1 F1 a held note can disappear => fixed (spec, a list of its own)
+- codex-plan r1 F2 a wrong outcome after the note arrived => fixed (spec, `unsure`)
+- codex-plan r1 F3 the comparison's card cancels its own request => fixed (spec, Free)
+- codex-plan r1 F4 a cancelled wait can still open a visit => fixed (spec, Back, steps 2 to 4)
+- codex-plan r1 F5 the two minutes have no step => fixed (spec, Back, step 1)
+- codex-plan r1 F6 the old version refuses at the door, not at the desk => fixed (spec, `old`)
+- codex-plan r1 F7 the limit of four for each comparison => fixed (spec, one shared pool)
