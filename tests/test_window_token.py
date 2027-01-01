@@ -98,7 +98,7 @@ class WindowToken(unittest.TestCase):
         self.assert_handed()
 
     def test_a_new_window_opens_its_page_and_hands_over_again_after_a_crash(self):
-        with mock.patch.object(window, "Hypr", create=True), mock.patch.multiple(window.NixiWindow, _map=mock.DEFAULT, _load_xpos=mock.DEFAULT):
+        with mock.patch.object(window, "Hypr", create=True), mock.patch.multiple(window.NixiWindow, _map=mock.DEFAULT, _load_xpos=mock.DEFAULT, _apply_zoom=mock.DEFAULT):
             win = window.NixiWindow(URL)
         connected = dict(c[0] for c in win.view.connect.call_args_list)
         self.assertEqual(win.view.load_uri.call_args[0], (URL,))
