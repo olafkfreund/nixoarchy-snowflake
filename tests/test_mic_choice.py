@@ -182,8 +182,10 @@ class HeadsetTest(_ServerEnv):
         self.enterContext(mock.patch.object(s.select, "select", side_effect=lambda r, *_: (r if r[0] else [], [], [])))
         self.enterContext(mock.patch.object(s.os, "read", return_value=b"\x01\x00"))
 
-    def pactl(self, cmd, **_):
+    def pactl(self, cmd, env=None, **_):
         self.asked += 1
+        if not self.server.CFG["mic_device"]:
+            self.assertEqual((env["LC_ALL"], env["LANGUAGE"]), ("C.UTF-8", ""))         # (else "not available" comes translated)
         if self.default is None:
             raise self.server.subprocess.TimeoutExpired("pactl", 3)
         self.assertIn(cmd[1:], (["get-default-source"], ["-f", "json", "list", "sources"]))
@@ -241,6 +243,9 @@ class HeadsetTest(_ServerEnv):
         self.broken = ("desk",)
         self.assertEqual((self.used(), len(self.opened), self.notes()), ("", 3, []))
         self.assertEqual((self.used(), len(self.opened)), ("", 1))                  # (not tried again and again)
+        self.broken, self.have = (), {"pactl", "arecord"}                           # a recorder that can't be told which one
+        self.server._MIC_OTHER["off"] = False
+        self.assertEqual((self.used(), self.server._other_mic()), ("", ("", "")))
 
     def session(self, reads, other="", follow=False):
         """Each read is one second: how many were done before the session ended by itself?"""
@@ -272,10 +277,14 @@ class HeadsetTest(_ServerEnv):
         self.assertEqual(self.session(self.quiet, "desk"), 11)                      # it went
         self.default = None
         self.assertEqual(self.session(self.quiet, "desk"), 40)                      # no answer changes nothing
+        self.default, self.mics = HEADSET["name"], "{}"
+        self.assertEqual(self.session(self.quiet, "desk"), 40)
 
     def test_never_in_the_middle_of_a_word(self):
         loud = struct.pack("h", 20000) * (self.server.FRAME // 2)
-        self.assertEqual(self.session(lambda n: loud if 10 <= n < 14 else self.quiet(n)), 18)   # starts just before the check is due: after the word
+        self.assertEqual(self.session(lambda n: loud if 10 <= n < 14 else self.quiet(n)), 17)   # starts just before the check is due: after the word
+        self.assertEqual(len(self.heard), 1)
+        self.assertEqual(self.session(lambda n: loud if 11 <= n < 15 else self.quiet(n)), 18)   # starts in the very read that makes it due
         self.assertEqual(len(self.heard), 1)
         self.assertEqual(self.session(self.quiet, follow=True), 40)
 

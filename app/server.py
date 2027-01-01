@@ -5899,7 +5899,8 @@ def _other_mic():
         return None
 
     def ask(*what):
-        r = subprocess.run(["pactl", *what], capture_output=True, text=True, timeout=3)
+        r = subprocess.run(["pactl", *what], capture_output=True, text=True, timeout=3,
+                           env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})      # (it translates "not available", even in JSON)
         if r.returncode:
             raise ValueError("pactl failed")
         return r.stdout
@@ -5907,7 +5908,10 @@ def _other_mic():
         if not ask("get-default-source").strip().startswith("bluez_"):
             return "", ""
         found = []
-        for s in json.loads(ask("-f", "json", "list", "sources")):
+        sources = json.loads(ask("-f", "json", "list", "sources"))
+        if not isinstance(sources, list):
+            return None
+        for s in sources:
             p = s.get("properties") or {}
             port = next((x.get("availability") for x in s.get("ports") or [] if x.get("name") == s.get("active_port")), "")
             if (p.get("device.class") == "sound" and p.get("device.bus") != "bluetooth" and not s["name"].startswith("bluez_")
@@ -5966,7 +5970,7 @@ def open_mic():
             if use and not _MIC_OTHER["said"]:
                 _MIC_OTHER["said"] = True
                 _mic_note(f"Your Bluetooth headset keeps its good sound: I'm listening on {label}.")
-            if tries and not use:
+            if other and not use:
                 _other_mic_off("can't be opened")
             return LinuxMic(p, c[0], use), c[0], first
         kill(p)
@@ -6642,10 +6646,6 @@ class Wake:
                     buf += mic.read(0.2)
                 except EOFError:
                     return
-                if time.monotonic() - mic_at > 10 and not in_speech and not voiced and not cls.window_open():
-                    mic_at, now_other = time.monotonic(), _other_mic()       # a headset came or went: an open recording would follow it (#320)
-                    if now_other and now_other[0] != mic.other:
-                        return
                 while len(buf) >= FRAME:
                     fr, buf = buf[:FRAME], buf[FRAME:]
                     if (mic_target or mic.other) and not zero_noted:
@@ -6699,6 +6699,10 @@ class Wake:
                         if voiced >= 3:
                             in_speech, last_voice, seg, started = True, now, bytearray(pre), now
                             vad_last, only = now, cls.only_words()
+                if time.monotonic() - mic_at > 10 and not in_speech and not voiced and not cls.window_open():
+                    mic_at, now_other = time.monotonic(), _other_mic()       # (after the frames just read: one may start a word) a headset came or went: an open recording would follow it (#320)
+                    if now_other and now_other[0] != mic.other:
+                        return
         finally:
             if cls.follow_on:
                 cls.follow_on = False
