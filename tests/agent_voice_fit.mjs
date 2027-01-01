@@ -185,21 +185,42 @@ for (const native of [true, false]) {
     return pv&&pv.contains(r)&&sw.join()==='claude:true,codex:true,agy:true'&&document.getElementById('agentList').textContent.length>0`);
   check(rowOk, "Settings -> Voice has #agentRow with claude/codex/agy switches", String(rowOk));
 
-  // switches set agent_voice_mute via /api/settings
-  const muteRes = await ev(`document.getElementById('agentCodexSw').click();
-    await new Promise(r=>setTimeout(r,150));
-    const m1=(info.agent_voice_mute||[]).slice();
-    document.getElementById('agentAgySw').click();
-    await new Promise(r=>setTimeout(r,150));
-    const m2=(info.agent_voice_mute||[]).slice();
-    document.getElementById('agentCodexSw').click();
-    await new Promise(r=>setTimeout(r,150));
-    document.getElementById('agentAgySw').click();
-    await new Promise(r=>setTimeout(r,150));
-    const m3=(info.agent_voice_mute||[]).slice();
-    return {m1,m2,m3}`);
-  check(muteRes.m1.join() === "codex" && muteRes.m2.join() === "codex,agy" && muteRes.m3.length === 0,
-    "Agents switches update agent_voice_mute in settings", JSON.stringify(muteRes));
+  for (const outcome of ["saved", "refused", "lost"]) {
+    const before = await ev(`await setSetting({agent_voice_mute:[]});
+      const fetch0=window.fetch, save0=setSetting, old=await (await fetch0('/api/state',{headers:hdr()})).json();
+      const state=()=>[...document.querySelectorAll('#agentRow input[data-agent]:not(:checked)')].map(e=>e.dataset.agent);
+      let release, started;
+      const hold=new Promise(r=>release=r), first=new Promise(r=>started=r);
+      const test=window.__agentTest={sent:0,done:0,old:false,state,fetch0,save0};
+      setSetting=(...args)=>save0(...args).finally(()=>test.done++);
+      window.fetch=async(u,o)=>{
+        if(u==='/api/state'&&test.old) return new Response(JSON.stringify(old));
+        if(u!=='/api/settings') return fetch0(u,o);
+        if(++test.sent===1){ const r=await fetch0(u,o); started(); await hold; return r; }
+        if('${outcome}'==='refused') return new Response('{"error":"refused"}',{status:400});
+        const r=await fetch0(u,o);
+        if('${outcome}'==='lost') throw new TypeError('reply lost after the save');
+        return r;
+      };
+      $('#agentCodexSw').click(); await first;
+      test.old=true;
+      await refresh(); renderSettings();
+      $('#agentAgySw').click();
+      await refresh(); renderSettings();
+      test.old=false;
+      const result={sent:test.sent,muted:state(),stored:info.agent_voice_mute};
+      release(); return result;`);
+    check(before.sent === 1 && before.muted.join() === "codex,agy" && before.stored.length === 0,
+      `${outcome}: old state keeps both wishes visible and only one save in flight`, JSON.stringify(before));
+    check(await waitFor("__agentTest.done===2"), `${outcome}: both saves settled`);
+    const after = await ev(`const {fetch0,save0,state}=__agentTest;
+      window.fetch=fetch0; setSetting=save0;
+      const stored=await (await fetch0('/api/state',{headers:hdr()})).json();
+      return [state(),info.agent_voice_mute,stored.agent_voice_mute];`);
+    const expected = outcome === "refused" ? "codex" : "codex,agy";
+    check(after.every(m => m.join() === expected), `${outcome}: switches match the server after the saves`, JSON.stringify(after));
+  }
+  await ev("await setSetting({agent_voice_mute:[]})");
 
   // summaries arriving while Settings is open refresh #agentList; text/name with <b> stays literal text; More only on newest
   const longName = "very-long-workspace-folder-name-".repeat(3).slice(0, 80);
