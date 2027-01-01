@@ -151,15 +151,26 @@ BRIDGED = bridge_argv() is not None            # (tests: set NIXI_BRIDGE, then B
 
 
 def nixi_conf():
-    return {**bridge_shared(), **_read_nixi_conf()}
+    shared = bridge_shared()
+    local = _read_nixi_conf(distinguish_broken=True)
+    if local is None:
+        p = BRIDGE.proc
+        local = {"trust": "guide", "permissionMode": "permission"}
+        if p is not None and not p.gone and p.poll() is None:
+            local.update(p.level)
+    return {**shared, **local}
 
 
-def _read_nixi_conf():
+def _read_nixi_conf(*, distinguish_broken=False):
     try:
         c = json.loads(NIXI_CONF.read_text(encoding="utf-8"))
-        return c if isinstance(c, dict) else {}
-    except (OSError, ValueError):
+        if isinstance(c, dict):
+            return c
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        pass
+    return None if distinguish_broken else {}
 
 
 def bridge_shared():
@@ -1369,6 +1380,12 @@ class Tickets:
         return exp is not None and time.monotonic() < exp
 
 
+class Ask:
+    def __init__(self, proc, rid):
+        self.proc, self.id = proc, rid
+        self.ended, self.item = False, None
+
+
 class Approvals:
     def __init__(self):
         self.pending = {}
@@ -1412,10 +1429,11 @@ class Approvals:
                 always=can_always, confirm="click" if co else None, **fields)
         ev.wait(timeout)
         with self.lock:
+            self._finish(item, "timeout")
             self.pending.pop(aid, None)
-        ans = item["ans"] or "no"
+        ans = "no" if item["ans"] == "timeout" else item["ans"]
         if co:
-            sends_log(send_detail(cmd), "timeout" if item["ans"] is None else "allow" if ans in ("yes", "always") else "deny")
+            sends_log(send_detail(cmd), "timeout" if item["ans"] == "timeout" else "allow" if ans in ("yes", "always") else "deny")
         if ans == "always" and not can_always:
             ans = "yes"                                           # just this once
         BUS.pub(t="approve_done", id=aid, ans=ans)
@@ -1424,12 +1442,12 @@ class Approvals:
                 self.always.add(key)
         if ans in ("yes", "always"):
             return {"ok": True}
-        if item["ans"] is None:
+        if item["ans"] == "timeout":
             return {"ok": False, "why": "the user didn't answer in time, so it wasn't run"}
         return {"ok": False}
 
-    def ask_bridge(self, title, options, detail="", timeout=600, confirm=None, summary="", command=None):
-        """nixi's permission request on Nixi's card. Never touches self.always. Returns the picked option id ("" = none)."""
+    def ask_bridge(self, title, options, detail="", timeout=600, confirm=None, summary="", command=None, ask=None):
+        """The picked bridge option ("" = none), or None if the request ended. Never touches self.always."""
         if isinstance(command, str) and click_only(command):
             confirm = "click"
         kinds = {o.get("kind"): o.get("id") for o in reversed(options)}      # first option of each kind wins
@@ -1439,35 +1457,50 @@ class Approvals:
         item = {"id": aid, "tool": title, "key": aid, "detail": detail, "ev": ev, "ans": None}
         item["click"] = confirm == "click"
         with self.lock:
+            if ask:
+                if ask.ended:
+                    return None
+                ask.item = item
             self.pending[aid] = item
-        ask = bridge_question(title, summary)
+        question = bridge_question(title, summary)
         fields, lead = beyond_fields(confirm == "click" or reaches_out("Bash", {"command": command}))   # (from the command, never the display text)
-        BUS.pub(t="approve", id=aid, tool=title, detail=detail, key=aid, say=lead + ask, q=ask, always=False if confirm == "click" else "allow_always" in kinds, confirm=confirm, **fields)
+        BUS.pub(t="approve", id=aid, tool=title, detail=detail, key=aid, say=lead + question, q=question, always=False if confirm == "click" else "allow_always" in kinds, confirm=confirm, **fields)
         ev.wait(timeout)
         with self.lock:
+            self._finish(item, "timeout")
             self.pending.pop(aid, None)
-        ans = item["ans"] or "no"
+        ans = "no" if item["ans"] == "timeout" else item["ans"]
         BUS.pub(t="approve_done", id=aid, ans=ans)
+        if ans == "ended":
+            return None
         if ans == "always":
             return kinds.get("allow_always") or kinds.get("allow_once") or ""
         return (kinds.get("allow_once") or "") if ans == "yes" else rej or ""
 
+    @staticmethod
+    def _finish(item, ans):                    # under self.lock: the first result wakes the worker and wins
+        if item is None or item["ans"] is not None:
+            return False
+        item["ans"] = ans
+        item["ev"].set()
+        return True
+
+    def end(self, ask):
+        with self.lock:
+            ask.ended = True
+            self._finish(ask.item, "ended")
+
     def answer(self, aid, ans, keyed=False):
         with self.lock:
             it = self.pending.get(aid)
-        if it:
-            if it.get("click") and (ans == "always" or (ans == "yes" and not keyed)):
+            if it and it.get("click") and (ans == "always" or (ans == "yes" and not keyed)):
                 return False
-            it["ans"] = ans
-            it["ev"].set()
-        return bool(it)
+            return self._finish(it, ans)
 
     def cancel_all(self):
         with self.lock:
-            items = list(self.pending.values())
-        for it in items:
-            it["ans"] = "no"
-            it["ev"].set()
+            for it in self.pending.values():
+                self._finish(it, "no")
 
 
 APPROVALS = Approvals()
@@ -8972,6 +9005,7 @@ class Bridge:
         p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
         p.desktop_agents_supported = False
         # per-process state before the proc is published: a Stop, state_info() or a second start() may read it before "ready" (#253)
+        p.level = {}
         p.caps = {name: False for name in READY_CAPS}
         p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
         with self.lock:                                  # (published and retired only under the write lock)
@@ -8989,6 +9023,7 @@ class Bridge:
                 except ValueError:
                     continue
                 if isinstance(o, dict) and o.get("type") == "ready":
+                    self._level(p, o)
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
                     desktop_agents = desktop_agent_state(o.get("desktopAgents"))
                     p.desktop_agents_supported = desktop_agents is not None
@@ -9033,6 +9068,8 @@ class Bridge:
                     elif ty in BRIDGE_EVENTS:
                         BRIDGE_EVENTS[ty](p, o)
                     else:
+                        if ty == "settings":
+                            self._level(p, o)
                         p.q.put(o)
                 except Exception as e:
                     print(f"[bridge] skipped a line ({type(e).__name__})", file=sys.stderr)
@@ -9045,6 +9082,11 @@ class Bridge:
                     step()
                 except Exception as e:
                     print(f"[bridge] the reader's cleanup failed ({type(e).__name__})", file=sys.stderr)
+
+    @staticmethod
+    def _level(p, o):
+        if o.get("trust") in ("guide", "mechanic") and o.get("permissionMode") in ("permission", "yolo"):
+            p.level = {"trust": o["trust"], "permissionMode": o["permissionMode"]}
 
     @staticmethod
     def _wake(p, o):
@@ -9563,20 +9605,26 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         consent_refuse(emit, p)
         return "done"
 
-    def approve(o, w):                                   # (a worker: the card waits for you, the reader goes on)
+    def approve(o, w, ask):                              # (a worker: the card waits for you, the reader goes on)
+        if ask.ended:
+            return
         opts = [x for x in o.get("options") or [] if isinstance(x, dict)]
         if ST.stage_run is not None and o.get("command") != ST.stage_run:    # byte-exact; no `command` field = not it (fail closed)
             emit(t="stage_status", state="other", token=ST.stage_run_tok)
             rej = next((x.get("id") for x in opts if x.get("kind") == "reject_once"), None) \
                 or next((x.get("id") for x in opts if str(x.get("kind")).startswith("reject")), None)
-            if rej and BRIDGE.proc is p:
-                BRIDGE.send({"type": "permission", "id": o.get("id"), "optionId": rej})
-            elif not rej:                                # nothing to deny with, and an allow is never the fallback: end the turn
-                stop_proc()
+            if rej:
+                reply = ForProc(type="permission", id=ask.id, optionId=rej)
+                reply.proc, reply.ok = ask.proc, lambda: not ask.ended
+                BRIDGE.send(reply)
+            else:                                        # nothing to deny with, and an allow is never the fallback: end the turn
+                stop_proc(expected=rec, ask=ask)
             return
         pick = APPROVALS.ask_bridge(str(o.get("title") or "Use a tool"), opts, str(o.get("detail") or ""),
-                                    confirm=o.get("confirm"), summary=o.get("summary"),
+                                    ask=ask, confirm=o.get("confirm"), summary=o.get("summary"),
                                     command=o.get("command") if isinstance(o.get("command"), str) else None)      # "click": a send, voice cannot answer it (#95)
+        if pick is None:
+            return
         if (w and w["turn"] == my_turn and o.get("confirm") == "click" and o.get("command") == w["command"]
                 and isinstance(o.get("toolCallId"), str) and o["toolCallId"]):
             with WATCH_LOCK:
@@ -9586,8 +9634,9 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
                         w["id"], w["armed"] = o["toolCallId"], True
                     else:
                         ST.send_watch = None
-        if BRIDGE.proc is p:                             # (ids restart per bridge: never answer a newer one's request)
-            BRIDGE.send({"type": "permission", "id": o.get("id"), "optionId": pick})
+        reply = ForProc(type="permission", id=ask.id, optionId=pick)
+        reply.proc = ask.proc
+        BRIDGE.send(reply)
 
     # nixi's agent writes for a screen; this is read aloud, so ask for speech (the grounding stays the bridge's own)
     note = ("(Spoken reply via Nixi's voice: 1-4 short spoken sentences, no tables, lists or code blocks; you may start with "
@@ -9652,6 +9701,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         return "done"
     if look:
         BUS.pub(t="saw", kind="look", request_id=rid)
+    asks = {}
     turn = None
     try:
         if isinstance(rid, str) and REQUEST_ID.fullmatch(rid):
@@ -9696,7 +9746,15 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             elif ty == "permission":
                 with WATCH_LOCK:
                     w = ST.send_watch
-                threading.Thread(target=approve, args=(o, w), daemon=True).start()
+                request_id = o.get("id")
+                if type(request_id) not in (str, int) or request_id in asks:
+                    continue
+                ask = asks[request_id] = Ask(p, request_id)
+                threading.Thread(target=approve, args=(o, w, ask), daemon=True).start()
+            elif ty == "permission_end":
+                request_id = o.get("id")
+                if type(request_id) in (str, int) and (ask := asks.pop(request_id, None)):
+                    APPROVALS.end(ask)
             elif ty == "status":
                 text = str(o.get("text") or "")
                 emit(t="guide_refused" if text.startswith("Guide · not run: ") else "status", text=text)
@@ -9726,6 +9784,8 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         return "done"
     finally:
         rec.finish()
+        for ask in asks.values():
+            APPROVALS.end(ask)
         with STEER_LOCK:
             if ST.steer_turn is turn:
                 ST.steer_turn = None
@@ -13356,11 +13416,12 @@ def _stop_bridge_turn(p, rec, deadline):
         BUS.pub(t="note", text="Stop had to end it by force. The conversation starts fresh.")
 
 
-def stop_proc(cancel=True):
+def stop_proc(cancel=True, expected=None, ask=None):
     """The turn's Stop (/api/stop): ends the turn, never a grant. cancel=False (stop_all) sets ST.stopped and sends no bridge cancel."""
-    APPROVALS.cancel_all()
+    if expected is None:
+        APPROVALS.cancel_all()
     cam = ST.cam_proc
-    if ST.cam_turn or (cam and cam.poll() is None):  # Stop in a camera turn before the agent has it: no picture, no agent (#187)
+    if expected is None and (ST.cam_turn or (cam and cam.poll() is None)):  # Stop in a camera turn before the agent has it: no picture, no agent (#187)
         with STOP_LOCK:
             ST.stopped = True
         if cam and cam.poll() is None:
@@ -13368,7 +13429,11 @@ def stop_proc(cancel=True):
     if BRIDGED:
         with STOP_LOCK:
             rec = BRIDGE.turn
-            if not isinstance(rec, Turn) or rec.done.is_set():
+            if expected is not None:
+                if rec is not expected or rec.done.is_set() or ask.ended or BRIDGE.proc is not ask.proc:
+                    return
+                APPROVALS.cancel_all()
+            elif not isinstance(rec, Turn) or rec.done.is_set():
                 rec = None
             if not rec and not BRIDGE.alive():
                 return
