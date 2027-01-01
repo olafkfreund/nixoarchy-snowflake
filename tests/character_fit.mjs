@@ -98,6 +98,7 @@ if (mode === "pixels") {
     await tab.ev(`info.look={...LOOK,character:${JSON.stringify(pixelId)}}; renderSettings(); settings(true,'look'); return 1`);
     await sleep(300);
     const tile = await tab.ev(`const el=document.querySelector('#characterGrid [data-character=${JSON.stringify(pixelId)}]'); if(!el) throw Error('missing tile');
+      el.style.cssText='all:initial;display:block;box-sizing:border-box;width:78px;height:82px;padding:6px;background:#222;color:#222;font:11px/1.2 sans-serif';   // the same plain frame for both: this compares the drawing, style_fit checks the frame
       el.scrollIntoView({block:'center'}); const grid=$('#characterGrid'), y=el.getBoundingClientRect().y;
       grid.style.position='relative'; grid.style.top=(Math.round(y)-y)+'px';   // whole pixel: text above the grid may move it, and a fraction changes the tile's antialiasing (#223)
       const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};`);
