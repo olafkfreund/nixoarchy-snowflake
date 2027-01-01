@@ -4839,7 +4839,7 @@ function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
-function visitEnd(done){ visitCut++; freePending=freeEarly=null;
+function visitEnd(done){ if(!done) clearTimeout(whyT); visitCut++; freePending=freeEarly=null;
   if(freeId){ freeEnd(); if(stg?.kind==='free'&&stgState!=='closed') stageHide(false); return true; }
   const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
   v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id},v.why?{keepalive:true}:undefined).catch(()=>{});

@@ -65,6 +65,12 @@ for (const theme of ["dark", "light"]) {
     check(await ev("return [stg?.kind,stgState]"), ["why", "open"], `${theme} ${name}: the answer comes afterwards`);
     await ev("$('#stgX').click(); return 1");
   }
+  for (const [name, end] of [["stop", "onEvent({t:'visit_end'})"], ["a new visit", "visitStart({id:'next',machine:'razer',name:'Razer',q:'load',call:'Razer?'},'question'); visitEnd()"]]) {
+    await ev(`info.visit_scene=false; SIT.fullscreen=true; visitStart({id:'dropped ${name}',machine:'razer',name:'Razer',q:'why_fan',call:'Razer?'},'question');
+      onEvent(${JSON.stringify({ t: "visit", id: "dropped " + name, q: "why_fan", case: "answer", look: { character: "skull" }, lines: [{ who: "guest", text: say }], card })}); drawLine(); return 1`);
+    await sleep(1200); await ev(`${end}; SIT.fullscreen=false; return 1`); await sleep(900);
+    check(await ev("return stgState"), "closed", `${theme}: a waiting answer is dropped by ${name}`);
+  }
   await ev(`info.visit_scene=true; visitStart({id:'waiting',machine:'razer',name:'Razer',q:'why_fan',call:'Razer?'},'question');
     onEvent({t:'visit',id:'waiting',q:'why_fan',case:'asking',more:true,lines:[]}); $('#stgX').click(); return 1`);
   check(await ev("return calls.some(([p,b])=>p==='/api/visit/end'&&JSON.parse(b).id==='waiting')"), true, "closing the waiting window cancels");
