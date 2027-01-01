@@ -33,17 +33,20 @@ class StageActionsTest(_ServerEnv):
     # ---- the byte-exact check, through run_bridge's real approve()
     def permission(self, perm, stage_run):
         sent, events = [], []
-        lines = [json.dumps({"type": "permission", "id": 7, "title": "Bash", "options": OPTS, **perm}) + "\n"]
-        p = mock.Mock(q=TurnLines(lines + [json.dumps({"type": "done"}) + "\n"]))
-        ask = mock.Mock(return_value="a1")
+        ask, stopped = mock.Mock(return_value="a1"), self.s.stop_proc
+
+        def lines():                                              # the turn's end also ends its requests: first let the worker act
+            yield json.dumps({"type": "permission", "id": 7, "title": "Bash", "options": OPTS, **perm}) + "\n"
+            for _ in range(100):
+                if any(m.get("type") == "permission" for m in sent) or ask.called or getattr(stopped, "called", False):
+                    break
+                time.sleep(0.02)
+            yield json.dumps({"type": "done"}) + "\n"
+        p = mock.Mock(q=TurnLines(lines()))
         self.s.ST.stage_run, self.s.ST.stage_run_tok = stage_run, "tk"
         with mock.patch.object(self.s.BRIDGE, "start", return_value=p), mock.patch.object(self.s.BRIDGE, "send", lambda m: sent.append(m) or True), \
                 mock.patch.object(self.s.BRIDGE, "proc", p), mock.patch.object(self.s.APPROVALS, "ask_bridge", ask):
             self.s.run_bridge("x", lambda **kw: events.append(kw))
-            for _ in range(100):                                  # (approve is a worker thread)
-                if len(sent) > 1 or ask.called:
-                    break
-                time.sleep(0.02)
         return [m for m in sent if m.get("type") == "permission"], events, ask
 
     def test_mismatch_denied_with_reject_once(self):
