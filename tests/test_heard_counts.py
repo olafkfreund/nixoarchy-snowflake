@@ -120,10 +120,10 @@ class HeardCountsTest(_ServerEnv):
              mock.patch.object(s, "transcribe_pcm", side_effect=["hey nixi hello", "hey nixi hello", "hey nixi hello", "hello there"]), \
              mock.patch.object(s, "media_playing", side_effect=[True, False, None]), \
              mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
-             mock.patch.object(W, "in_window", side_effect=[False, False, True, True]):
+             mock.patch.object(W, "in_window", side_effect=[False, False, True]):
             for speaking in (False, True, False):
                 with mock.patch.object(W, "speaking", return_value=speaking):
-                    W.check(b"\0" * 32000, time.monotonic())
+                    self.hear_wake(b"\0" * 32000, time.monotonic())
         self._check_wake_timings(events)
         self.assertIn({"t": "wake", "text": "hello", "path": "wake", "media": "on"}, events)
         self.assertIn({"t": "barge", "listen": True, "text": "hello", "path": "barge", "media": "off"}, events)
@@ -162,7 +162,7 @@ class HeardCountsTest(_ServerEnv):
                  mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
                  mock.patch.object(W, "in_window", return_value=False), mock.patch.object(W, "speaking", return_value=False), \
                  mock.patch.object(W, "asleep", False), mock.patch.object(s.sys, "stderr", io.StringIO()):
-                W.check(b"\0" * 32000, time.monotonic())
+                self.hear_wake(b"\0" * 32000, time.monotonic())
                 self.assertEqual(stt.call_count, 2)
                 self.assertIn("hint", stt.call_args_list[0].kwargs)
                 self.assertEqual(stt.call_args_list[1].kwargs, {})
@@ -176,7 +176,7 @@ class HeardCountsTest(_ServerEnv):
                  mock.patch.object(s, "media_playing", return_value=False), \
                  mock.patch.object(s.BUS, "pub", side_effect=lambda **kw: events.append(kw)), \
                  mock.patch.object(W, "in_window", return_value=follow), mock.patch.object(W, "speaking", return_value=False):
-                W.check(b"\0" * 32000, time.monotonic())
+                self.hear_wake(b"\0" * 32000, time.monotonic())
                 stt.assert_called_once()
                 self.assertEqual([e["t"] for e in events], ["wake"])
 
@@ -196,7 +196,7 @@ class HeardCountsTest(_ServerEnv):
                  mock.patch.object(s.Speaker, "say") as say, mock.patch.object(W, "hush") as hush:
                 C.last = ("wake", "on", time.monotonic())
                 with mock.patch.object(W, "speaking", return_value=True):
-                    W.check(b"\0" * 32000, time.monotonic())
+                    self.hear_wake(b"\0" * 32000, time.monotonic())
                 pub.assert_called_once_with(t="barge", listen=False, text="")
                 hush.assert_called_once()
                 say.assert_not_called()
@@ -204,7 +204,7 @@ class HeardCountsTest(_ServerEnv):
                 C.last = ("follow", "unknown", time.monotonic())
                 pub.reset_mock()
                 with mock.patch.object(W, "speaking", return_value=False):
-                    W.check(b"\0" * 32000, time.monotonic())
+                    self.hear_wake(b"\0" * 32000, time.monotonic())
                 pub.assert_not_called()
                 say.assert_called_once_with("Sorry.", None, None, False, None)
                 self.assertFalse(C.mark_open())
@@ -215,7 +215,7 @@ class HeardCountsTest(_ServerEnv):
             for phrase in ("not you please answer", "that wasn't for you today", "not you"):
                 C.last = ("wake", "off", time.monotonic() - 121)
                 with mock.patch.object(s, "transcribe_pcm", return_value=phrase):
-                    W.check(b"\0" * 32000, time.monotonic())
+                    self.hear_wake(b"\0" * 32000, time.monotonic())
             pub.assert_not_called()
             say.assert_not_called()
 
@@ -293,12 +293,12 @@ class HeardCountsTest(_ServerEnv):
              mock.patch.object(s.ST, "lock") as lock:
             lock.locked.return_value = True
             C.last, C.last_turn = ("wake", "on", time.monotonic()), C.turn
-            W.check(b"\0" * 32000, time.monotonic())
+            self.hear_wake(b"\0" * 32000, time.monotonic())
             stop.assert_called_once()
             say.assert_called_once_with("Sorry.", None, None, False, None)
             stop.reset_mock(); say.reset_mock()
             C.last, C.last_turn = ("wake", "on", time.monotonic()), C.turn - 1    # a later typed turn is running
-            W.check(b"\0" * 32000, time.monotonic())
+            self.hear_wake(b"\0" * 32000, time.monotonic())
             stop.assert_not_called()                                             # (the earlier answer is marked, the new turn runs on)
             say.assert_called_once_with("Sorry.", None, None, False, None)
 
