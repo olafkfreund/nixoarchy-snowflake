@@ -104,6 +104,8 @@
     "session.send_needs_claude": "Wysyłanie do sesji na razie działa tylko z Claude jako agentem nixi.",
     "session.bad_id": "Nie mogę użyć identyfikatora tej sesji.",
     "session.send_say": "Poproszę o wysłanie '{text}' do {title}. Sprawdź kartę.",
+    "page.need_click": "Kliknij tutaj przycisk Wyślij.",
+    "page.click_locked": "Do ponownego uruchomienia Nixi blokuje zatwierdzanie, nadawanie uprawnień, logowanie oraz działania telefonu, WhatsAppa i poczty. Blokada obejmuje też zgody na wysyłanie obrazów i uruchamianie wtyczek, przyciski powiadomień, włączanie trybu root, zaufania lub ElevenLabs oraz czyszczenie historii lub pamięci. Dzieje się tak po przeładowaniu strony lub gdy coś innego poprosi o klucz kliknięcia Nixi.",
     "page.control_back": "Sterowanie wróciło do ciebie.",
     "page.live_on": "Dobrze, patrzę. Powiedz, kiedy skończysz.",
     "page.live_nixi_off": "Nie mogę śledzić twojego ekranu w trybie Nixi. Opisz, co jest na ekranie, a pomogę.",

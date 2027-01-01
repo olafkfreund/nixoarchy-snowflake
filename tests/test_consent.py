@@ -228,6 +228,7 @@ class _ApiBase(_ConsentBase):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(mock.patch.dict(self.server.CLICK, claimed=True, spoiled=False))
         self.addCleanup(self.forget)
 
     def forget(self):
@@ -240,7 +241,7 @@ class _ApiBase(_ConsentBase):
         s = self.server
         h = object.__new__(s.Handler)
         h.path = "/api/consent"
-        h.headers = {"X-Nixi-Token": s.TOKEN if token is None else token}
+        h.headers = {"X-Nixi-Token": s.TOKEN if token is None else token, "X-Nixi-Click": s.CLICK_KEY}
         h._host_ok = lambda: True
         h._body = lambda: json.dumps(body or {}).encode()
         h._json = mock.Mock()

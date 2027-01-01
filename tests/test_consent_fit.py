@@ -46,7 +46,9 @@ const view = (w, h) => send("Emulation.setDeviceMetricsOverride", {
   width: w, height: h, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false,
 });
 const key = async (k, opts = {}) => {
-  for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, ...opts });
+  const text = k === "Enter" ? "\r" : k === " " ? " " : undefined;
+  await send("Input.dispatchKeyEvent", {type: text ? "keyDown" : "rawKeyDown", key:k, ...opts, text});
+  await send("Input.dispatchKeyEvent", {type:"keyUp", key:k, ...opts});
 };
 const clickSel = async sel => {
   const r = await ev(`const el=document.querySelector(${JSON.stringify(sel)}); if(!el) return null; el.scrollIntoView({block:'center',inline:'nearest'}); const b=el.getBoundingClientRect(); return [b.left+b.width/2, b.top+b.height/2];`);
@@ -221,11 +223,17 @@ const shownNothingSent = () => ev(`
     `);
     check(kb.role === "dialog" && kb.noFocused && kb.yesFocused, "card is reachable by keyboard", JSON.stringify(kb));
 
-    await clickSel('#consentCard [data-consent="yes"]');
-    const res = await ev("return await window.__shootP;");
+    await ev("document.querySelector('[data-consent=no]').focus(); return 1");
+    await key("Tab", {code:"Tab", windowsVirtualKeyCode:9});
+    await key("Enter", {code:"Enter", windowsVirtualKeyCode:13});
+    if(!await waitCalls(c => c.consent_posts.length === 1)) throw new Error("Enter did not submit the focused Yes");
+    await sleep(100);
+    check(await cardOpen(), "a click refusal keeps the question open");
+    if (await cardOpen()) await clickSel('#consentCard [data-consent="yes"]');
+    const res = await ev("return await Promise.race([window.__shootP,sleep(3000).then(()=>false)]);");
     const calls = await ctl("/__test/calls");
     check(
-      calls.consent_posts.length === 1 && calls.consent_posts[0].body.nonce === "n-yes-1"
+      calls.consent_posts.length === 2 && calls.consent_posts.every(p => p.body.nonce === "n-yes-1" && p.click === "stub-click")
       && calls.consent_posts[0].token === "stub"
       && calls.capture_posts.length === 2 && res && res.kind === "window" && !(await cardOpen()),
       "Yes posts the nonce and repeats the held request once",
@@ -899,6 +907,105 @@ for (const flow of captureFlows) {
   }
 }
 
+// Use the actual controls with a stubbed refusal, keeping requests and feedback observable.
+await resetCase();
+await ev(`
+  await refresh();
+  const orig=window.fetch.bind(window);
+  window.__actions=[]; window.__ticks=[];
+  const save=setSetting; setSetting=(...args)=>(window.__save=save(...args));
+  const origTick=tick; tick=(msg,...args)=>{__ticks.push(msg); origTick(msg,...args);};
+  window.fetch=async (u,o)=>{
+    if(u==='/api/consent' && o?.method==='POST' && JSON.parse(o.body).nonce==='expires')
+      return Response.json({ok:false,need_click:true},{status:403});
+    if(u==='/api/consent' && o?.method==='POST' && JSON.parse(o.body).nonce==='late'){
+      return new Promise(resolve=>{window.__refuse=()=>resolve(Response.json({ok:false,need_click:true},{status:403}));});
+    }
+    if(o?.method==='POST' && ['/api/settings','/api/companion-plugins/consent','/api/notify/act','/api/history'].includes(u)){
+      const b=JSON.parse(o.body);
+      if(u==='/api/history'&&!b.op) return Response.json({items:[{you:'test',him:'test'}]});
+      __actions.push({u,b,key:o.headers['X-Nixi-Click']});
+      if(b.sha256==='late-plugin') return new Promise(resolve=>{
+        window.__pluginRefuse=()=>resolve(Response.json({ok:false,need_click:true},{status:403}));
+      });
+      if(__actions.filter(a=>a.u===u).length===2 && u!=='/api/settings') return Response.json({ok:true});
+      return Response.json({ok:false,need_click:true},{status:403});
+    }
+    return orig(u,o);
+  };
+  onEvent({t:'consent',nonce:'late',receivers:['One']}); return 1;`);
+await clickSel('#consentCard [data-consent="yes"]');
+check(await waitEv("typeof window.__refuse==='function'"), "the first question is in flight");
+if(await ev("return !!window.__refuse")){
+  await ev("onEvent({t:'consent',nonce:'replacement',receivers:['Two']}); __refuse(); return 1");
+  await sleep(100);
+  check(await ev("return pendingConsent?.nonce==='replacement' && !$('#consentCard .yes').disabled && !$('#consentHint').textContent.includes('Send here')"),
+    "a late refusal leaves the replacement question alone");
+}
+await ev("consentLapse(pendingConsent); window.__expiry=consentWait({nonce:'expires',receivers:['One']}); __advanceClock(CONSENT_TTL_MS-1000); return 1");
+await clickSel('#consentCard [data-consent="yes"]');
+await waitEv("$('#consentHint').textContent.includes('Send here')");
+check(await ev("return pendingConsent?.held.length===1"), "refusal keeps the original waiter");
+await ev("__advanceClock(1000); return 1");
+check(await ev("return !pendingConsent && await __expiry==='no'"), "refusal keeps the original expiry");
+await ev("settings(true,'brain'); return 1");
+const tab = () => key("Tab", {code:"Tab",windowsVirtualKeyCode:9});
+const enter = () => key("Enter", {code:"Enter",windowsVirtualKeyCode:13});
+const space = () => key(" ", {code:"Space",windowsVirtualKeyCode:32});
+const tabFrom = async (from, to) => {
+  await ev(`document.querySelector(${JSON.stringify(from)}).focus(); return 1;`);
+  await tab();
+  return ev(`return document.activeElement.matches(${JSON.stringify(to)})`);
+};
+await ev("document.querySelector('#rootSw').click(); return 1");
+await sleep(100);
+check(await ev("return !__actions.length && !$('#rootSw').checked"), "synthetic root click leaves the saved setting");
+if(await tabFrom("#projAdd","#rootSw")) await space();
+await ev("return await window.__save");
+check(await waitEv("__actions.some(a=>a.b.root && a.key==='stub-click') && !$('#rootSw').checked"), "Tab and Space on root, refusal restores saved value");
+await clickSel('[data-trust="trust"]');
+await ev("return await window.__save");
+check(await waitEv("__actions.some(a=>a.b.trust==='trust' && a.key==='stub-click') && $('[data-trust=ask]').classList.contains('on')"), "refused trust stays at Ask");
+check(await ev("return !__ticks.some(t=>t.includes('just do it') || t.includes('root mode ON'))"), "refused settings are never announced as saved");
+await ev("showTab('voice'); return 1");
+await ev("$('#elevenConfirm').focus(); return 1");
+await space();
+const confirmed=await ev("return $('#elevenConfirm').checked");
+const focused=await tabFrom('#elevenConfirm','#elevenSw');
+if(focused) await space();
+check(await waitEv("__actions.some(a=>a.b.eleven_on && a.b.confirm==='cloud' && a.key==='stub-click')"), "Tab and Space enable cloud voice with the key",
+  JSON.stringify({confirmed,focused,actions:await ev("return __actions")}));
+
+await ev("showTab('plugins'); plugConsent({id:'demo',name:'Demo',sha256:'hash'}); return 1");
+if(await tabFrom('#plugCons button','#plugCons .yes')) await enter();
+await sleep(100);
+check(await ev("return !!$('#plugCons .yes') && __actions.some(a=>a.u.endsWith('/consent') && a.key==='stub-click')"), "refused plugin Allow keeps the question");
+if(await ev("return !!$('#plugCons .yes')")) await clickSel('#plugCons .yes');
+check(await waitEv("__actions.filter(a=>a.b.sha256==='hash').length===2"), "retry uses the same plugin hash");
+
+await ev("plugConsent({name:'Old plugin',id:'old',sha256:'late-plugin'}); return 1");
+await clickSel('#plugCons .yes');
+check(await waitEv("typeof window.__pluginRefuse==='function'"), "the old plugin request is in flight");
+if(await ev("return !!window.__pluginRefuse")){
+  await ev("plugConsent({name:'New plugin',id:'new',sha256:'new'}); __pluginRefuse(); return 1");
+  await sleep(100);
+  check(await ev("return $('#plugCons').textContent.includes('New plugin') && !$('#plugCons .yes').disabled && !$('#plugErr').textContent"),
+    "a late plugin refusal leaves the replacement card alone");
+}
+await ev("settings(false); await openPanel('history'); return 1");
+await ev("$('#panel [data-close]').focus(); return 1");
+await key("Tab", {code:"Tab",windowsVirtualKeyCode:9,modifiers:8});
+check(await ev("return document.activeElement.id==='hClear'"), "Clear is in the tab order");
+await enter();
+check(await waitEv("__actions.some(a=>a.b.op==='clear' && a.key==='stub-click')"), "Enter on Clear sends the key");
+await ev(`closePanels(); const e={key:'n1',card:{runs:[],buttons:['Go'],rev:'rev1'}};
+  notifyRow={key:e.key,card:true}; notifyShow(notifyRow,'',e); return 1;`);
+await clickSel('.ncb button');
+await sleep(100);
+check(await ev("return document.querySelector('.ncb button')?.tabIndex===-1 && __actions.some(a=>a.b.rev==='rev1' && a.key==='stub-click')"), "refused notification keeps its mouse-only action");
+if(await ev("return !!document.querySelector('.ncb button')")) await clickSel('.ncb button');
+check(await waitEv("__actions.filter(a=>a.b.rev==='rev1').length===2 && !notifyRow"), "notification retries the same revision");
+
 if (exc.length) fails.push("uncaught page exceptions: " + exc.join(" | "));
 ws.close();
 if (fails.length) {
@@ -1079,9 +1186,15 @@ def _start_stub():
                 release_ev.set()
                 return self._send(200, {"ok": True})
 
+            if path == "/api/click-key":
+                return self._send(200, {"key": "stub-click"})
+
             if path == "/api/consent":
                 with lock:
-                    calls["consent_posts"].append({"body": body, "token": self.headers.get("X-Nixi-Token")})
+                    calls["consent_posts"].append({"body": body, "token": self.headers.get("X-Nixi-Token"),
+                                                   "click": self.headers.get("X-Nixi-Click")})
+                    if body.get("nonce") == "n-yes-1" and len(calls["consent_posts"]) == 1:
+                        return self._send(403, {"ok": False, "need_click": True})
                     if body.get("withdraw"):
                         cfg["consent_get"] = {"receivers": list(cfg["consent_get"].get("receivers") or ["Anthropic"]), "accepted": [], "when": None}
                     return self._send(200, {"ok": True})

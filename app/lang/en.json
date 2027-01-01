@@ -43,6 +43,8 @@
     "session.send_needs_claude": "Sending to sessions works with Claude as nixi's agent for now.",
     "session.bad_id": "I can't use that session's id.",
     "session.send_say": "I'll ask to send '{text}' to {title} — check the card.",
+    "page.need_click": "That needs a click on Send here.",
+    "page.click_locked": "Until Nixi restarts, clicks are off for approvals, grants, sign-in, phone, WhatsApp and mail, picture and plugin consent, notification buttons, enabling root, trust or ElevenLabs, and clearing history or memory. This happens after the page reloads or when something else asks for Nixi's click key.",
     "page.control_back": "Control is back with you.",
     "page.live_on": "Okay, I'm watching. Say “stop watching” when you're done.",
     "page.live_nixi_off": "I can't watch your screen in Nixi mode. Describe what's on screen and I can help.",
