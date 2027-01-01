@@ -26,11 +26,13 @@ const centre = sel => ev(`const r=(${sel}).getBoundingClientRect(); return [r.le
 const PICK = { t: "stage", v: 1, kind: "phone_pick", title: "Which phone?", do: "ring", ring_label: "Ringe", send_label: "Sende", error_label: "Feil", devices: [{ id: "d1", name: "Pixel" }, { id: "d2", name: "Tablet" }] };
 const DRAFT = { t: "stage", v: 1, kind: "phone_draft", title: "Text", draft: "dr1", name: "Ann", number: "+4712345678", text: "On my way", send_label: "Send", length_error: "Too long", send_error: "Couldn't send" };
 
+const NOTE = { t: "stage", v: 1, kind: "phone_note_draft", title: "Reply", draft: "nd1", app: "Messages", app_title: "Lunch?", text: "Yes, at noon", send_label: "Send", length_error: "Too long", send_error: "Couldn't send" };
+
 // stub the phone routes in the page and record every POST (with its headers); sound and speech are stubbed too
 await ev(`
   window.__posts=[]; window.__sfx=[]; window.__say=[];
   const f0=window.fetch.bind(window), R=o=>Promise.resolve(new Response(JSON.stringify(o)));
-  window.fetch=(u,o)=>{ u=String(u); const m=u.match(/\\/api\\/phone\\/(\\w+)/);
+  window.fetch=(u,o)=>{ u=String(u); const m=u.match(/\\/api\\/phone\\/([\\w-]+)/);
     if(m&&o&&o.method==='POST'){ window.__posts.push({u:m[0],b:JSON.parse(o.body||'{}'),click:(o.headers||{})['X-Nixi-Click']||null}); return R({ok:true,say:'Done'}); }
     return f0(u,o); };
   sfx=n=>window.__sfx.push(n); enqueue=(t,o)=>window.__say.push(t);
@@ -58,6 +60,15 @@ const s2 = await ev(`return {posts:window.__posts, msg:stgEl.querySelector('.mms
 eq(s2.posts.map(p => [p.u, p.b]), [["/api/phone/send", { draft: "dr1", text: "On my way" }]], "a real click on Send posts /api/phone/send once, with the draft id and the text");
 check(s2.posts.length === 1 && typeof s2.posts[0].click === "string" && s2.posts[0].click.length > 0, "that POST carries X-Nixi-Click", s2.posts);
 eq(s2.msg, "Done", "the server's words show under the card");
+
+// 2b. the reply to a notification on the phone: the same rule, its own route, and the text as it was changed here
+await ev(`await show(${JSON.stringify(NOTE)}); window.__posts.length=0; const a=stgEl.querySelector('.mcard textarea'); a.value='Yes, at one'; stgEl.querySelector('.mcard .sb').click(); stgEl.querySelector('.mcard .sb').focus(); return 1`);
+for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : undefined, windowsVirtualKeyCode: 13 });
+await sleep(200); eq(await ev(`return window.__posts.length`), 0, "a made-up click or Enter on the notification reply posts nothing");
+await mouse(...await centre(`stgEl.querySelector('.mcard .sb')`));
+const s3 = await ev(`return window.__posts`);
+eq(s3.map(p => [p.u, p.b]), [["/api/phone/note-reply", { draft: "nd1", text: "Yes, at one" }]], "a real click posts the changed reply once");
+check(s3.length === 1 && typeof s3[0].click === "string" && s3[0].click.length > 0, "that POST carries X-Nixi-Click too", s3);
 
 // 3. the approval caption: shown as given, cleared by empty text
 const c3 = await ev(`phoneCap('Approve on your Pixel (sudo)'); await new Promise(r=>setTimeout(r,300)); const on=himEl.textContent;
