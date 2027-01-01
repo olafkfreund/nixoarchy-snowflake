@@ -84,7 +84,7 @@ Revert the commit; only the page changes.
 ## Deviations
 
 - Step 1: the phone's own message thread is drawn as bubbles too, so both chats look the same.
-- Step 1: three faults found on the way are fixed here: a card opened scrolled down after a long chat, `style_fit.mjs` measured a strip of a row that was scrolled out, and
+- Step 1: three faults found on the way are fixed here: a card opened scrolled down after a long chat, `style_fit.mjs` measured the part of a shortened text that isn't drawn, and
   the rules of the old look, which nothing uses any more, are gone (also for the line under the title).
 
 ## Evidence

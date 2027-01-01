@@ -17,7 +17,8 @@ async function audit(sel) {
       for(let p=e;p;p=p.parentElement){ const s=getComputedStyle(p); op*=+s.opacity; if(p===document.body) break;
         if(p.namespaceURI!=='http://www.w3.org/1999/xhtml') continue; const k=p.getBoundingClientRect();
         for(const [o,lo,hi] of [[s.overflowX,'left','right'],[s.overflowY,'top','bottom']]){ if(/auto|scroll/.test(o)){ b[lo]=Math.max(b[lo],k[lo]); b[hi]=Math.min(b[hi],k[hi]); }   // it scrolls there: from here on the scroller itself must be in view
-          else if(/hidden|clip/.test(o)&&!(lo==='left'&&s.textOverflow==='ellipsis')&&(b[lo]<k[lo]-1.5||b[hi]>k[hi]+1.5)) out.push('cut: '+what); } }
+          else if(/hidden|clip/.test(o)&&lo==='left'&&s.textOverflow==='ellipsis') b.right=Math.min(b.right,k.right);   // what is behind the … isn't drawn
+          else if(/hidden|clip/.test(o)&&(b[lo]<k[lo]-1.5||b[hi]>k[hi]+1.5)) out.push('cut: '+what); } }
       if(!dis) for(const l of g.getClientRects()){ const x=Math.max(l.left,b.left), y=Math.max(l.top,b.top);   // only the part that isn't scrolled away
         texts.push({what,color:e.namespaceURI.endsWith('svg')?c.fill:c.color,op,l:x,t:y,w:Math.min(l.right,b.right)-x,h:Math.min(l.bottom,b.bottom)-y}); } }
     const s=document.createElement('style'); s.id='__a'; s.textContent='*{color:transparent!important;text-shadow:none!important;transition:none!important}svg text,svg tspan{fill:transparent!important}'; document.head.append(s); return 1`);
@@ -25,7 +26,7 @@ async function audit(sel) {
   return ev(`document.getElementById('__a').remove(); const {out,texts}=window.__a, i=new Image(); i.src='data:image/png;base64,${png}'; await i.decode();
     const v=document.createElement('canvas'); v.width=i.width; v.height=i.height; const x=v.getContext('2d',{willReadFrequently:true}); x.drawImage(i,0,0);
     const lum=c=>{ const f=c.map(n=>{ n/=255; return n<=.04045?n/12.92:((n+.055)/1.055)**2.4; }); return .2126*f[0]+.7152*f[1]+.0722*f[2]; };
-    for(const t of texts){ const l=Math.max(0,Math.ceil(t.l)), y=Math.max(0,Math.ceil(t.t)), w=Math.floor(Math.min(innerWidth,t.l+t.w))-l, h=Math.floor(Math.min(innerHeight,t.t+t.h))-y; if(w<2||h<5) continue;   // (the strip of a row that is scrolled out isn't read)
+    for(const t of texts){ const l=Math.max(0,Math.ceil(t.l)), y=Math.max(0,Math.ceil(t.t)), w=Math.floor(Math.min(innerWidth,t.l+t.w))-l, h=Math.floor(Math.min(innerHeight,t.t+t.h))-y; if(w<2||h<2) continue;
       const m=t.color.match(/[\\d.]+/g).map(Number), al=(m[3]??1)*t.op, d=x.getImageData(l,y,w,h).data, cs=[];
       for(let k=0;k<d.length;k+=4){ const bg=[d[k],d[k+1],d[k+2]], a=lum(bg.map((n,j)=>m[j]*al+n*(1-al))), b=lum(bg); cs.push((Math.max(a,b)+.05)/(Math.min(a,b)+.05)); }
       cs.sort((a,b)=>a-b); const c=cs[Math.floor(cs.length*.1)]; if(c<4.5) out.push('weak: '+t.what+' '+c.toFixed(1)+' to 1'); }
