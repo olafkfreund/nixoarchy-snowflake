@@ -1,0 +1,94 @@
+---
+status: draft
+issue: 292
+spec: spec/2027-01-01-292-visit-everyday.md
+coders:
+  1: codex   # independent worktree with its own checks
+  2: codex   # the same agent, after step 1
+  3: codex   # the same agent, after step 2
+tiers:
+  1: "heavy — security: a new request from another machine"
+  2: "heavy — concurrency: several machines at once, and a thread that waits"
+  3: "standard — a new card with page tests"
+reviewers:
+  - codex (plan)     # agent-team default plan reviewer
+  - claude (diff)    # Codex implements, so another provider reads the diff
+files:
+  - intent/2027-01-01-292-visit-everyday.md
+  - spec/2027-01-01-292-visit-everyday.md
+  - plan/2027-01-01-292-visit-everyday.md
+  - app/visits.py
+  - app/visit_wire.py
+  - app/visit_serve.py
+  - app/quick.py
+  - app/server.py
+  - app/static/index.html
+  - app/static/style/gallery.mjs
+  - app/static/style/surfaces.md
+  - app/lang/*.json
+  - docs/GUIDE.md
+  - README.md
+  - tests/**
+  - graphify-out/**
+dependencies: []
+---
+
+# Plan: visits for every day (#292)
+
+Decisions from the spec:
+
+- **Note:** a fourth question `built` with empty readings, through the path that exists. On the desk: no collecting, shown even right after a visit and with the scene off (as the small line), the same one within a
+  minute shown once, and in `Desk.kept` it pushes out visits, never the reverse. The sender hears the same whether it was shown or waits. A lost answer: "I don't know", never sent twice.
+- **Free:** one request through `Asker._begin`; `ask(peer, "load")` with at most four at a time, this machine through `collect("load")`; names first, then each answer. Lowest processor use, then most free memory, then
+  the configured order; no reading can't win. A card kind `free`: small `nw` windows with plate, head and two meters; the best with a bright edge and the words "least busy".
+- **Back:** `visits.Watch`: in memory, one thread, every 30 seconds a connection to the visit port or else the status port; connected or refused = there. Back: wait for `card_hold()` to be empty, look once more, then a normal visit
+  with the question `ok`, which the page opens by itself. Ends by sentence, after 24 hours, with visits off, at a restart.
+- Whole sentences only, in three languages (table in the spec). No new key, port or setting. Nothing from another machine reaches an agent.
+
+## Done when
+
+| Outcome | Proven by | When |
+|---|---|---|
+| O1 Which machine is free | `tests/test_visit_free.py` and the page test in both themes | pre-merge |
+| O2 The note arrives, or waits | `tests/test_visit_note.py`, two desks | pre-merge |
+| O3 Nixi says when a machine is back | `tests/test_visit_back.py` with a fake clock, one real port | pre-merge |
+| O4 Waiting ends in four ways | `tests/test_visit_back.py` | pre-merge |
+| O5 Three languages, nothing to an agent | `tests/test_visit_free.py`, `tests/test_visit_note.py` | pre-merge |
+| O6 An older machine | `tests/test_visit_note.py` with the old question list | pre-merge |
+
+## Steps
+
+1. `app/visit_wire.py:6`, `app/visits.py` (`_PARTS`, `Desk._one`, `answer`, `_show`, `_wait`, `answer_lines`, `told`, `visited`), `app/quick.py:532`, the phrases, `tests/test_visit_note.py` → verify by
+   `python3 -B .github/ci/run_tests.py test_visit_note.py` and every other `tests/test_visit*.py`
+   Deps: none
+   Traps: `visit_wire.py` runs in the door with the standard library only. In `app/lang/`, every key goes into all three files. Tests never use the live door, port 9189 or the live Nixi.
+   Skills: none
+2. `app/visits.py` (`Asker`, new `Watch`), `app/server.py:13882` (`visit_start`), `:13967`, the shutdown at `:15874`, `tests/test_visit_free.py`, `tests/test_visit_back.py` → verify by those two and `tests/test_visit*.py`
+   Deps: 1
+   Traps: results are published only while the request is the current one, under `Asker.lock`, like `_command`. Threads are daemons and end at shutdown.
+   Skills: none
+3. `app/static/index.html` (card kind `free` in `stageBuild`, the visit that opens by itself), `app/static/style/gallery.mjs`, `surfaces.md`, `docs/GUIDE.md`, `README.md` (one line each), a page test → verify by
+   `python3 -B .github/ci/run_tests.py test_style.py test_style_fit.py`, `test_visit_fit.py` alone, and the pictures
+   Deps: 2
+   Traps: read `app/static/style/README.md` first. Chromium headless with `--disable-gpu`. `test_visit_fit.py` takes about 3 minutes.
+   Skills: none
+
+## Post-merge
+
+1. Deploy to p620 and razer. With the owner: the three sentences for real, one of them with razer suspended.
+
+## Tests
+
+The files above, then the full suite and the plugin sandbox tests. Steps 1 and 2 are shown failing before the change.
+
+## Rollback
+
+Revert the commit. A machine with the old version refuses the new question.
+
+## Deviations
+
+None yet.
+
+## Evidence
+
+## Review triage
