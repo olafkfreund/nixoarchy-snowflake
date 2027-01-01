@@ -107,6 +107,7 @@ Revert the commit. A machine with the old version refuses the new question.
 - O4: tests/test_visit_back.py
 - O5: tests/test_visit_phrases.py
 - O6: `python3 -B .github/ci/run_tests.py test_292_old_installation_local.py` with the code before this change, once as the door and once as the desktop → 1/1 files passed
+- Full suite without the plugin sandbox and the long artwork files: 174 of 175 files passed; `test_style.py` compared with a newer `main` and passes since the merge
 
 ## Review triage
 
