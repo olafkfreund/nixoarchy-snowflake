@@ -1,0 +1,67 @@
+---
+status: draft
+issue: 301
+spec: spec/2027-01-01-301-question-cards.md
+tiers:
+  1: "heavy — security: the cards on which the owner allows things"
+reviewers:
+  - codex (plan)     # agent-team default plan reviewer
+  - codex (diff)     # the manager implements
+files:
+  - intent/2027-01-01-301-question-cards.md
+  - spec/2027-01-01-301-question-cards.md
+  - plan/2027-01-01-301-question-cards.md
+  - app/static/index.html
+  - app/static/style/**
+  - tests/test_style.py
+  - tests/style_fit.mjs
+dependencies: []
+---
+
+# Plan: the cards that ask you something, in the shared look
+
+Decisions carried over from the spec:
+
+- `#appr` and `#consentCard` get `nw ask`, `#pwbox` gets `nw danger`, `#plugCons` gets `nw ask` without a plate. Plate, room and sill from `nixi.css`; no new shape.
+- The plate says "Nixi asks", on the password card "sudo password". Who asks stays in the room, in full.
+- The command is `nw-code` with its own scrolling; the room doesn't scroll.
+- Buttons are `nw-b`; yes, Allow, Show me and Done have the accent. Order and place stay, and none gets smaller.
+- Ids, `data-` names, texts, the waking up of the buttons and the focus stay. The only script change is `plugConsent()`, which puts its parts into a room and a sill.
+- Rejected: new colours only, the agent's name on the plate, green for yes.
+
+## Done when
+
+| Outcome | Proven by | When |
+|---|---|---|
+| O1 All five cards are Nixi's window | `test_style.py`, the gallery, pictures before and after | pre-merge |
+| O2 All of their text can be read | `test_style_fit.py` on `appr`, `appr__long`, `appr__grant`, `appr__signin`, `consentCard`, `consentCard__long`, `pwbox`, `plugCons`, both themes | pre-merge |
+| O3 They behave as before | the cards' own tests without a changed expectation; the script's difference is `plugConsent()` only | pre-merge |
+
+## Steps
+
+1. `app/static/index.html:639-684`, `:1232-1245`, `:6590`: the markup and the rules; the raw colours leave, `baseline.json` gets smaller. `gallery.mjs`: a long command, the sign-in, long receivers. `surfaces.md`: five rows become "Styled". →
+   verify by `test_style.py`, `test_style_fit.py`, and the unchanged tests of these cards: `test_agent_approve_fit.py`, `test_approve_e2e_fit.py`, `test_grant_fit.py`, `test_signin_fit.py`, `test_consent_fit.py`, `test_settings_fit.py`, `test_stages_fit.py`,
+   `test_visit_command_fit.py`, `test_notify_fit.py`, `test_react_fit.py`, `test_click_lock_fit.py`. Red first: the new gallery cases fail on the old cards.
+   Deps: none
+   Traps: read `app/static/style/README.md` and `POLICY.md` first. Headless Chromium with `--disable-gpu` only. `#appr` is as wide as its command (312 to 640 pixels, `fitCard()`), and that width includes the frame. `body.pw` hides the other two cards.
+   Skills: none
+
+## Post-merge
+
+1. Look at the cards once in a light desktop theme, with the owner.
+
+## Tests
+
+The files above, then the full suite. CI runs the plugin sandbox tests.
+
+## Rollback
+
+Revert the commit.
+
+## Deviations
+
+None yet.
+
+## Evidence
+
+## Review triage
