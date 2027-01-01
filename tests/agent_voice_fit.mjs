@@ -185,7 +185,7 @@ for (const native of [true, false]) {
     return pv&&pv.contains(r)&&sw.join()==='claude:true,codex:true,agy:true'&&document.getElementById('agentList').textContent.length>0`);
   check(rowOk, "Settings -> Voice has #agentRow with claude/codex/agy switches", String(rowOk));
 
-  for (const outcome of ["saved", "refused", "lost"]) {
+  for (const outcome of ["saved", "refused", "lost", "unsent"]) {
     const before = await ev(`await setSetting({agent_voice_mute:[]});
       const fetch0=window.fetch, save0=setSetting, old=await (await fetch0('/api/state',{headers:hdr()})).json();
       const state=()=>[...document.querySelectorAll('#agentRow input[data-agent]:not(:checked)')].map(e=>e.dataset.agent);
@@ -197,6 +197,7 @@ for (const native of [true, false]) {
         if(u==='/api/state'&&test.old) return new Response(JSON.stringify(old));
         if(u!=='/api/settings') return fetch0(u,o);
         if(++test.sent===1){ const r=await fetch0(u,o); started(); await hold; return r; }
+        if('${outcome}'==='unsent') throw new TypeError('the save never arrived');
         if('${outcome}'==='refused') return new Response('{"error":"refused"}',{status:400});
         const r=await fetch0(u,o);
         if('${outcome}'==='lost') throw new TypeError('reply lost after the save');
@@ -217,7 +218,7 @@ for (const native of [true, false]) {
       window.fetch=fetch0; setSetting=save0;
       const stored=await (await fetch0('/api/state',{headers:hdr()})).json();
       return [state(),info.agent_voice_mute,stored.agent_voice_mute];`);
-    const expected = outcome === "refused" ? "codex" : "codex,agy";
+    const expected = ["refused", "unsent"].includes(outcome) ? "codex" : "codex,agy";
     check(after.every(m => m.join() === expected), `${outcome}: switches match the server after the saves`, JSON.stringify(after));
   }
   await ev("await setSetting({agent_voice_mute:[]})");

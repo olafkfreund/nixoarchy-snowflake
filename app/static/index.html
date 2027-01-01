@@ -3445,7 +3445,7 @@ function spkLevel(ts){ for(const L of spkLv){ if(ts>=L.t0&&ts<L.t0+L.level.lengt
 function quietCheck(){ if(!srcs.length&&!q.length&&pumpGen!==gen&&playing){ playing=false; setSpkEngine(''); speaking(false); floorPage(false); } }
 // shush: stop talking. Anything he hadn't said yet still lands on screen (mute mid-answer, or you cut in)
 function shush(){ gen++; sayEpoch++; voiceQ=[]; const rest=q.splice(0), pend=curIt; curIt=null; karaFlush();
-  if(nativeOut||spkMap.size||(info.voice_native&&(playing||mailHearN))){ nativeOut=false;
+  if(nativeOut||spkMap.size||mailHearN||(info.voice_native&&playing)){ nativeOut=false;
     const stop=post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); sayChain=sayChain.then(()=>stop);   // (what is said next must not be wiped by it)
     for(const it of spkMap.values()) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing); spkMap.clear(); spkLv=[]; }
   if(pend&&pend.cap) karaNow(pend.cap,pend.fresh,true,pend.timing); for(const it of rest) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing);
