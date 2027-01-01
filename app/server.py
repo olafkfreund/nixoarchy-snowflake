@@ -6479,6 +6479,9 @@ class Wake:
     paused_until = 0.0                       # "wait" paused his answer: "go on" works until then (#280)
     stopping = None                          # the thread that ends a task for a spoken or typed "stop"
     stop_lock = threading.Lock()
+    box = threading.Lock()                   # take Speaker.cv first when both are needed
+    worker, waiting = None, []               # waiting: (seconds of speech, clip)
+    clip_gen = follow_gen = 0
 
     @classmethod
     def wanted(cls):
@@ -6505,6 +6508,13 @@ class Wake:
         return time.monotonic() < cls.paused_until
 
     @classmethod
+    def pause(cls, on):
+        with cls.box:
+            cls.paused_until = time.monotonic() + 120 if on else 0.0
+            if on:
+                cls._close_follow()
+
+    @classmethod
     def stop_task(cls):
         """stop_all() off the wake loop (it can take ten seconds), one at a time."""
         BUS.pub(t="barge", listen=False, text="")        # first, so it can't cut off "Control is back with you"
@@ -6513,7 +6523,7 @@ class Wake:
             if not (cls.stopping and cls.stopping.is_alive()):
                 cls.stopping = threading.Thread(target=stop_all, daemon=True)
                 cls.stopping.start()
-        cls.paused_until = 0.0
+        cls.pause(False)
 
     @classmethod
     def only_words(cls):
@@ -6524,24 +6534,51 @@ class Wake:
     def talking_until(cls, end, follow=True):
         """He's talking until `end`; the follow-up window opens just before that, so a quick answer isn't lost.
         `follow` false: said unasked, so nobody is expected to answer."""
-        cls.speaking_until = end
-        if not follow or cls.held or cls.paused():
-            cls.follow_from = cls.follow_until = 0.0
-            return
-        cls.follow_from = end - 0.15
-        cls.follow_until = end + float(CFG.get("follow_up") or 0)
+        with cls.box:
+            cls.speaking_until = end
+            cls._close_follow()
+            if follow and not cls.held and not cls.paused():
+                cls.follow_from = end - 0.15
+                cls.follow_until = end + float(CFG.get("follow_up") or 0)
+
+    @classmethod
+    def _close_follow(cls, invalidate=True):
+        cls.follow_from = cls.follow_until = 0.0
+        if invalidate:
+            cls.follow_gen += 1
 
     @classmethod
     def end_follow(cls, how):
         """Close the follow-up window. "finish": take what you've said so far · "cancel": throw it away."""
-        cls.cut = how
-        if how != "finish":
-            cls.follow_until = 0.0
+        with cls.box:
+            cls.cut = how
+            if how != "finish":
+                cls._close_follow()
 
     @classmethod
     def hush(cls):
         """He was cut off: no follow-up window."""
-        cls.speaking_until = cls.follow_until = 0.0
+        with cls.box:
+            cls.speaking_until = 0.0
+            cls._close_follow()
+
+    @classmethod
+    def _drop(cls):
+        cls.clip_gen += 1
+        cls.waiting = []
+
+    @classmethod
+    def drop(cls):
+        with cls.box:
+            cls._drop()
+
+    @classmethod
+    def set_asleep(cls, on):
+        with cls.box:
+            cls.asleep = on
+            if on:
+                cls.paused_until = 0.0
+                cls._drop()
 
     @classmethod
     def ensure(cls):
@@ -6557,6 +6594,7 @@ class Wake:
     @classmethod
     def should_run(cls):
         if cls.closed():
+            cls.drop()
             return False
         if cls.speaking():                       # while he talks: only to catch "stop" / "hey Nixi" (barge-in)
             return bool(CFG.get("barge_in"))
@@ -6581,18 +6619,22 @@ class Wake:
 
     @classmethod
     def session(cls):
+        session_gen = cls.clip_gen
         mic, _name, buf = open_mic()
         mic_target = MIC_TARGET if not CFG.get("mic_cmd") else ""  # shortcut: custom recorders may ignore the device; check them if mic_cmd uses one
         zero_frames, zero_noted = 0, False
         fl = Floor()
         floor, voiced, seg, in_speech, last_voice, started, only = None, 0, bytearray(), False, 0.0, 0.0, False
         pre, n, vad_at, vad_last = bytearray(), 0, 0.0, 0.0
-        cls.cut = None
+        with cls.box:
+            cls.cut = None
         try:
-            while cls.should_run() or (in_speech and not only and not cls.asleep and not Listen.lock.locked()):   # (finish what you started saying)
+            while cls.should_run() or (in_speech and not only and cls.current(session_gen)):   # finish unless the mic closes
                 try:
                     buf += mic.read(0.2)
                 except EOFError:
+                    return
+                if not cls.current(session_gen):
                     return
                 while len(buf) >= FRAME:
                     fr, buf = buf[:FRAME], buf[FRAME:]
@@ -6609,10 +6651,16 @@ class Wake:
                     voiced = min(4, voiced + 1) if rms > thr else max(0, voiced - 1)
                     now = time.monotonic()
                     if cls.cut:                          # clicked (finish now) / Space or Esc (drop it)
-                        how, cls.cut = cls.cut, None
+                        with cls.box:
+                            how, cls.cut = cls.cut, None
+                            follow_gen = cls.follow_gen
                         if in_speech and how == "finish" and len(seg) > RATE * 2 * 0.35:
-                            cls.check(bytes(seg), started, only)
-                        in_speech, seg, cls.follow_until = False, bytearray(), 0.0
+                            cls.hand(bytes(seg), started, only, capture_gen=session_gen)
+                        if how == "finish":
+                            with cls.box:
+                                if cls.follow_gen == follow_gen:
+                                    cls._close_follow(invalidate=False)
+                        in_speech, seg = False, bytearray()
                     # you started talking inside the follow-up window: show him hearing you, ring/eyes move with your voice
                     fol = cls.window_open()               # shown the moment the window opens, so you know when to talk
                     if fol != cls.follow_on:
@@ -6637,7 +6685,7 @@ class Wake:
                         if now - last_voice > quiet or now - vad_last > vad_quiet or len(seg) > RATE * 2 * 12:
                             in_speech = False
                             if len(seg) > RATE * 2 * 0.35:
-                                cls.check(bytes(seg), started, only)
+                                cls.hand(bytes(seg), started, only, capture_gen=session_gen)
                             seg = bytearray()
                     else:
                         pre = (pre + fr)[-FRAME * 8:]
@@ -6655,26 +6703,87 @@ class Wake:
         return not cls.speaking() and not cls.paused() and cls.follow_from <= started < cls.follow_until and not ST.lock.locked()
 
     @classmethod
-    def check(cls, pcm, started, only=False):
-        # started after he finished talking, inside the follow-up window → it's a request, no "hey Nixi" needed
+    def hand(cls, pcm, started, only=False, *, capture_gen=None):
         completed = time.monotonic()
-        follow = cls.in_window(started)
+        # Hiding can invalidate audio already read from the recorder before it reaches this handoff.
+        clip_gen = cls.clip_gen if capture_gen is None else capture_gen
+        if clip_gen != cls.clip_gen:
+            return
         if FLOOR.floor_overlaps(started) or WaVoice.overlaps(started):   # another voice or a voice note was heard: not yours
             return
         if not cls.speaking():                   # (while he talks the mic also hears him: don't tune to his voice)
             MicAuto.learn(pcm)
         try:
             ss = speech_seconds(pcm)
-            if ss < 0.25 or ss < len(pcm) / (RATE * 2) * 0.2:    # music or noise, not talking: don't let Whisper dream up words
-                return
-            text = transcribe_pcm(pcm) if follow else transcribe_pcm(pcm, beam=1, hint={"en": "Hey Nixi.", "nb": "Hei Nixi.", "pl": "Hej Nixi."}[lang.active])
         except Exception as e:  # noqa: BLE001
             print(f"[nixi] wake word stt: {e}", file=sys.stderr)
+            return
+        if ss < 0.25 or ss < len(pcm) / (RATE * 2) * 0.2:    # don't let noise replace a waiting request
+            return
+        with Speaker.cv, cls.box:
+            if not cls._current(clip_gen) or cls.cut == "cancel":
+                return
+            clip = (pcm, only, cls.in_window(started), cls.follow_gen, clip_gen, completed)
+            if cls.worker is not None:
+                # a short one may be "stop": only longer ones make room for the newest
+                cls.waiting = [w for w in cls.waiting if w[0] < 1.5][-3:] + [(ss, clip)]
+            else:
+                cls.worker = threading.Thread(target=cls.work, args=(clip,), daemon=True)
+                try:
+                    cls.worker.start()
+                except RuntimeError:
+                    cls.worker = None
+                    raise
+
+    @classmethod
+    def work(cls, clip):
+        while clip is not None:
+            try:
+                cls.check(*clip)
+            except Exception as e:  # noqa: BLE001
+                print(f"[nixi] wake word stt: {e}", file=sys.stderr)
+            with cls.box:
+                clip = cls.waiting.pop(0)[1] if cls.waiting else None
+                if clip is None:
+                    cls.worker = None
+
+    @classmethod
+    def _current(cls, clip_gen):
+        if clip_gen != cls.clip_gen:
+            return False
+        if cls.closed():
+            cls._drop()
+            return False
+        return True
+
+    @classmethod
+    def current(cls, clip_gen):
+        with cls.box:
+            return cls._current(clip_gen)
+
+    @classmethod
+    def publish(cls, clip_gen, follow_gen=None, **event):
+        with Speaker.cv, cls.box:
+            if not cls._current(clip_gen):
+                return False
+            if follow_gen is not None:
+                if follow_gen != cls.follow_gen or cls.speaking() or cls.paused() or ST.lock.locked():
+                    return False
+                cls._close_follow()
+            BUS.pub(**event)
+            return True
+
+    @classmethod
+    def check(cls, pcm, only, follow, follow_gen, clip_gen, completed):
+        if not cls.current(clip_gen):
+            return
+        text = transcribe_pcm(pcm) if follow else transcribe_pcm(pcm, beam=1, hint={"en": "Hey Nixi.", "nb": "Hei Nixi.", "pl": "Hej Nixi."}[lang.active])
+        if not cls.current(clip_gen):
             return
         transcript_ms = round((time.monotonic() - completed) * 1000)
         phrase = (text or "").strip(" .,!?").replace("\u2019", "'").casefold()
         kind = voice_word(phrase, stages.lang_active()) if CFG.get("barge_in") else None
-        if only and not cls.should_run() or kind and cls.closed():        # changed while transcribing: hidden, a meeting, or nothing left to stop or resume
+        if only and not cls.should_run():        # nothing left to stop or resume
             return
         talking, held = cls.speaking(), cls.controlled()
         if held and kind in ("stop", "wait"):
@@ -6706,13 +6815,15 @@ class Wake:
         media = {True: "on", False: "off", None: "unknown"}[media_playing()]
         m = WAKE_RE.match(text or "")
         if cls.speaking():
-            if m:
-                BUS.pub(t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
+            if m and cls.publish(clip_gen, t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge",
+                                 media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
                 cls.hush()
             return
         if m:
             rest = m.group(2).strip(" .,!?")
             if rest and not follow:          # one breath: the wake pass had only the wake hint, so hear the request with the names (#136)
+                if not cls.current(clip_gen):
+                    return
                 try:
                     again = WAKE_RE.match(transcribe_pcm(pcm) or "")
                     transcript_ms = round((time.monotonic() - completed) * 1000)
@@ -6720,16 +6831,17 @@ class Wake:
                     print(f"[nixi] wake word stt: {e}", file=sys.stderr)
                     again = None
                 rest = again and again.group(2).strip(" .,!?") or rest
-                if cls.asleep:               # hidden during that extra pass
+                if not cls.current(clip_gen):
                     return
-            BUS.pub(t="wake", text=rest, path="wake", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
-            BRIDGE.warm()
-        elif follow and cls.in_window(started):          # (cancelled while we were transcribing)
+            if cls.publish(clip_gen, t="wake", text=rest, path="wake", media=media,
+                           transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
+                BRIDGE.warm()
+        elif follow:
             said = (text or "").strip(" .,!?")
             if len(said.split()) >= 2 and said.lower() not in NOISE_WORDS:     # (a stray word isn't a request)
-                cls.follow_until = 0.0
-                BUS.pub(t="wake", text=said, follow=True, path="follow", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
-                BRIDGE.warm()
+                if cls.publish(clip_gen, follow_gen, t="wake", text=said, follow=True, path="follow", media=media,
+                               transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
+                    BRIDGE.warm()
 
 
 BRIDGE_KEYS = ("trust", "permissionMode", "agent", "model", "reasoningEffort")
@@ -14625,6 +14737,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/companion-plugins", "/api/companion-plugins/reload", "/api/companion-plugins/consent"):      # (window token only: not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if p.endswith("/consent") and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 return self._json(plugins_act({"reload": True} if p.endswith("/reload") else {**b, "consent": True} if p.endswith("/consent") else {**b, "consent": False}))
             if p == "/api/location":
                 return self._json(location_act(json.loads(self._body() or b"{}")))
@@ -14709,9 +14823,7 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.end_follow("cancel")                # a normal recording takes over from the follow-up window
                 return self.listen()
             if p == "/api/sleep":                  # hidden = fully off: mic closed, no "hey Nixi", no voice
-                Wake.asleep = bool(json.loads(self._body() or b"{}").get("on"))
-                if Wake.asleep:
-                    Wake.paused_until = 0.0
+                Wake.set_asleep(bool(json.loads(self._body() or b"{}").get("on")))
                 if not Wake.asleep:
                     Ambient.poke()                       # shown again: look at the calendar now
                     BRIDGE.warm()
@@ -14738,6 +14850,8 @@ class Handler(BaseHTTPRequestHandler):
                     i = b.get("i")
                     if type(i) is not int or not 0 <= i <= 2:
                         return self._json({"error": "bad request"}, 400)
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     with Inbox.alock:                      # compare and pop at once: an update can't be consumed by a stale click
                         act = Inbox.acts.get(key)
                         live = bool(act) and act[0] == b.get("rev") and i < len(act[1]) and time.monotonic() - act[2] <= 30
@@ -14877,6 +14991,9 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
                     return self._json({"error": "settings must be an object"}, 400)
+                if (b.get("root") or b.get("trust") == "trust" or
+                        (b.get("eleven_on") is True and b.get("confirm") == "cloud")) and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 if "desktop_agents" in b:
                     enabled = b["desktop_agents"]
                     if len(b) != 1 or not isinstance(enabled, list) or any(name not in DESKTOP_AGENTS for name in enabled):
@@ -15193,6 +15310,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/phone/ring", "/api/phone/share"):      # the chooser card's buttons: the window's token only (not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 what = "ring" if p.endswith("ring") else b.get("what")
                 return self._json(phone_pick_act(b.get("id"), what) if what in ("ring", "clip", "shot") else {"ok": False, "say": lang.t("phone.failed")})
             if p == "/api/phone/screen":                       # Settings → Phone opened: one status probe (#242)
@@ -15345,9 +15464,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/pause":                    # "wait" paused his answer, or the pause is over (#280): the window's token only
                 b = json.loads(self._body() or b"{}")
                 on = isinstance(b, dict) and b.get("on") is True
-                Wake.paused_until = time.monotonic() + 120 if on else 0.0
-                if on:
-                    Wake.follow_from = Wake.follow_until = 0.0
+                Wake.pause(on)
                 return self._json({"ok": True})
             if p == "/api/word":                     # a typed "stop" or "go on": the same as said aloud (#280), the window's token only
                 b = json.loads(self._body() or b"{}")
@@ -15366,6 +15483,8 @@ class Handler(BaseHTTPRequestHandler):
                         withdraw()
                     elif b.get("deny"):
                         consent_deny(b["deny"])
+                    elif not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     elif not consent_yes(b.get("nonce")):
                         return self._json({"ok": False, "error": "that question is no longer open"}, 403)
                 except OSError:
@@ -15489,6 +15608,8 @@ class Handler(BaseHTTPRequestHandler):
                     n = mem_del(ident=b.get("id"), match=b.get("match"))
                     return self._json({"removed": n, "items": mem_load()})
                 if op == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     mem_save([])
                 return self._json({"items": mem_load()})
             if p == "/api/history":
@@ -15496,6 +15617,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "off in nixi mode"}, 403)
                 b = json.loads(self._body() or b"{}")
                 if b.get("op") == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     HIST_PATH.unlink(missing_ok=True)
                 return self._json({"items": hist_load(int(b.get("limit") or 60))})
             if p == "/api/resume":

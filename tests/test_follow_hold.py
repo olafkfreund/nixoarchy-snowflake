@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 import unittest
 import urllib.request
@@ -93,7 +94,7 @@ class FollowHoldTest(_ServerEnv):
             return "what time is it"
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
-            W.check(b"\0" * 32000, started)
+            self.hear_wake(b"\0" * 32000, started)
         self.assertFalse(any(e.get("t") == "wake" for e in self.events))
 
     def assert_wake(self, path, **extra):
@@ -114,7 +115,7 @@ class FollowHoldTest(_ServerEnv):
             return "what time is it"
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
-            W.check(b"\0" * 32000, started)
+            self.hear_wake(b"\0" * 32000, started)
         self.assert_wake("follow", follow=True)
 
     def test_new_window_drops_old_speech(self):
@@ -123,11 +124,11 @@ class FollowHoldTest(_ServerEnv):
         W.follow_from, W.follow_until = started - 1, started + 4
 
         def transcribe(*a, **k):
-            W.follow_from, W.follow_until = started + 1, started + 5
+            W.talking_until(started + 1)
             return "what time is it"
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
-            W.check(b"\0" * 32000, started)
+            self.hear_wake(b"\0" * 32000, started)
         self.assertFalse(any(e.get("t") == "wake" for e in self.events))
 
     def test_wake_word_survives_closed_window(self):
@@ -140,8 +141,24 @@ class FollowHoldTest(_ServerEnv):
             return "hey nixi what time is it"
 
         with mock.patch.object(self.server, "transcribe_pcm", side_effect=transcribe):
-            W.check(b"\0" * 32000, started)
+            self.hear_wake(b"\0" * 32000, started)
         self.assert_wake("wake")
+
+    def test_answer_started_during_media_lookup_drops_follow_up(self):
+        s, W = self.server, self.server.Wake
+        started = time.monotonic()
+        W.talking_until(started)
+        answer = threading.Lock()
+
+        def media():
+            answer.acquire()
+            return False
+
+        with mock.patch.object(s, "transcribe_pcm", return_value="what time is it"), \
+             mock.patch.object(s, "media_playing", side_effect=media), mock.patch.object(s.ST, "lock", answer):
+            self.hear_wake(b"\0" * 32000, started)
+        self.assertTrue(answer.locked())
+        self.assertEqual(self.events, [])
 
 
 if __name__ == "__main__":

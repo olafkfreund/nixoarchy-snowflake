@@ -37,6 +37,15 @@ class _ServerEnv(unittest.TestCase):
         os.environ.update(cls._orig_env)
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
+    def hear_wake(self, pcm, started, only=False):
+        wake = self.server.Wake
+        wake.hand(pcm, started, only)
+        with wake.box:
+            worker = wake.worker
+        if worker:
+            worker.join(3)
+            self.assertFalse(worker.is_alive(), "wake worker did not finish")
+
 
 class SpeakableTest(_ServerEnv):
     """S24 + #144: a command is pointed at only while a board shows it, else it is read out; single words always are."""
