@@ -1,0 +1,89 @@
+---
+status: draft
+issue: 301
+tiers:
+  1: "standard — card shells and builders in the page, with page tests in both themes"
+  2: "light — rows in the surface list and the baseline, checked by check.py"
+reviewers:
+  - codex (plan)     # agent-team default plan reviewer
+  - codex (diff)     # the manager (Claude) implements, so another provider reads the diff
+files:
+  - plan/2027-01-01-301-message-cards.md
+  - app/static/index.html
+  - app/static/style/gallery.mjs
+  - app/static/style/surfaces.md
+  - app/static/style/baseline.json
+  - tests/**                        # only where a test names an old class
+  - graphify-out/**
+dependencies: []
+---
+
+# Plan: WhatsApp and phone cards in the shared look (#301, second follow-up)
+
+## Why
+
+Eighteen cards still have a look of their own: a wooden desk for the phone and a copy of WhatsApp's app. Beside the new windows they look like another program.
+
+## Proposed outcome
+
+- **O1.** All eighteen cards have the frame, plate, room and sill of `app/static/style/`, in both desktop themes.
+- **O2.** A chat still reads as a chat: bubbles left and right, sender, time, sent marks, unread count, round initials.
+- **O3.** Long names, long messages and long file names are never cut without "…" and never push a button out of the card.
+- **O4.** Every send, call, download and play still needs the same real click, and sends the same request.
+
+## Design
+
+- **Shell.** `stageBuild()` gives `phone_*` and `wa_*` the look `nw`. The `desk` and `wa` looks and their rules go.
+- **Accent.** WhatsApp cards set `--nw-acc` to WhatsApp's green through `nwAcc()`; the phone keeps the theme's accent. That is the only difference in colour between the two.
+- **Rows.** `it` rows also get `nw-r`. The name is the strong line, the rest is dim. In a list of phones, chats or messages every row's button is a plain `nw-b`.
+- **Buttons.** All become `nw-b` through `stgSb()`. The one that does the thing (Send, Call, Open, Use as reply) is `nw-b p`; a card has at most one bright button.
+- **Bubbles.** The other person's on `--nw-btn`, one's own on a mix of the accent and the room. Text is `--nw-ink`, times `--nw-dim`. Both pairs are checked for contrast by the page test.
+- **Initials.** The eight colours stay, because they tell people apart; the letters become dark, so they can be read on all eight.
+- **QR code.** Stays black on white with its white edge: a phone has to read it.
+- **Unchanged:** every handler, `isTrusted` and pointer check, `CLICKKEY`, token, text limit, focus and the order of messages.
+
+Rejected: keeping WhatsApp's own colours (two looks in one place, and the request was one look for everything); new classes in `nixi.css` for bubbles (only one card uses them, so they stay in the page).
+
+Risk: a test or a plugin that looks for `desk` or `wa`. Searched in step 1; plugins can't set a look.
+
+## Done when
+
+| Outcome | Proven by | When |
+|---|---|---|
+| O1 All eighteen in the shared look | `test_style_fit.py` with the cards as "Fits", both themes | pre-merge |
+| O2 A chat reads as a chat | `test_stages_fit.py` chat checks, and the pictures looked at | pre-merge |
+| O3 Long text stays inside | `__long` pictures of the cards with names or text, in `test_style_fit.py` | pre-merge |
+| O4 Same clicks, same requests | `test_phone_fit.py`, `test_phone_screen_fit.py`, `test_stages_fit.py`, `test_click_lock.py` | pre-merge |
+
+## Steps
+
+1. `app/static/index.html:315-346` (WhatsApp rules), `:309` (desk), `:4078` (look), `:4133-4230` (phone builders), `:4231-4420` (WhatsApp builders), `app/static/style/gallery.mjs`:
+   first the `__long` cards and the new verdicts, seen failing on the old page; then the look → verify by
+   `python3 -B .github/ci/run_tests.py test_style_fit.py test_phone_fit.py test_phone_screen_fit.py` and `test_stages_fit.py` alone
+   Deps: none
+   Traps: read `app/static/style/README.md` first; names from `nixi.css` only. `.sb` inside `.nw` must still be found by the click tests. Chromium headless with `--disable-gpu`.
+   Skills: none
+2. `app/static/style/surfaces.md`, `app/static/style/baseline.json` (`check.py --update`) → verify by `python3 app/static/style/check.py` and `test_style.py`
+   Deps: 1
+   Traps: the baseline may only shrink.
+   Skills: none
+
+## Post-merge
+
+1. After the deploy: open a WhatsApp chat and a phone card on the real desktop, with the owner.
+
+## Tests
+
+The files above, then the full suite. The pictures of all eighteen cards, dark and light, looked at by a person.
+
+## Rollback
+
+Revert the commit; only the page changes.
+
+## Deviations
+
+None yet.
+
+## Evidence
+
+## Review triage
