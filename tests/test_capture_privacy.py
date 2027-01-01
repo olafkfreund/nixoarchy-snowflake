@@ -1,13 +1,46 @@
 """#265: private windows stay out of capture()'s screenshots. Fake hyprctl, slurp and grim; never the live desktop."""
 
+import contextlib
+import io
 import json
 import os
+import re
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from unittest import mock
 
 import test_camera as camera
+
+
+class Painter:
+    """hyprctl's getprop and set_prop for no_screen_share (#322). It keeps one value per window, as Hyprland does."""
+
+    def __init__(self, known=False):
+        self.known, self.on, self.sent, self.deaf, self.lost, self.lie = known, {}, [], False, False, {}
+
+    def __call__(self, argv):
+        out = b"ok\n"
+        if argv[1] == "getprop":
+            address = argv[2].removeprefix("address:")
+            if argv[3:] != ["no_screen_share", "-j"]:
+                raise AssertionError(argv)
+            if address in self.lie:
+                if isinstance(self.lie[address], Exception):
+                    raise self.lie[address]
+                out = self.lie[address]
+            else:
+                out = json.dumps({"no_screen_share": self.on.get(address, False)}).encode() if self.known else b"prop not found"
+        else:
+            address, value = re.fullmatch(r'hl\.dsp\.window\.set_prop\(\{ window = "address:(0x[0-9a-f]+)", prop = "no_screen_share", value = "(1|unset)" \}\)', argv[2]).groups()
+            self.sent.append((address, value))
+            if not self.deaf:
+                self.on[address] = value == "1"
+            if self.lost:
+                raise subprocess.TimeoutExpired("hyprctl", 3)
+            out = b"error: no" if self.deaf else out
+        return subprocess.CompletedProcess(argv, 0, out, b"")
 
 
 class _Screen(camera._CamBase):
@@ -15,7 +48,7 @@ class _Screen(camera._CamBase):
 
     def setUp(self):
         super().setUp()
-        self.clients, self.popups = [], []
+        self.clients, self.popups, self.paint = [], [], Painter()
         self.monitors = [self.monitor("DP-1", "2"), self.monitor("DP-2", "3")]
         self.mail = self.enterContext(mock.patch.object(self.server, "mail_on_screen", return_value=False))
         self.enterContext(mock.patch.object(self.server.Inbox, "call", return_value='{"toasts": 0, "expanded": false}'))
@@ -36,6 +69,8 @@ class _Screen(camera._CamBase):
                 "layers": {"DP-1": {"levels": {**levels, "3": self.popups}}, "DP-2": {"levels": levels}}}[name]
 
     def command(self, argv, **kw):
+        if argv[:2] in (["hyprctl", "getprop"], ["hyprctl", "dispatch"]):
+            return self.paint(argv)
         assert argv[0] == "hyprctl" and argv[2:] == ["-j"], f"unknown command: {argv}"
         return subprocess.CompletedProcess(argv, 0, json.dumps(self.answer(argv[1])).encode(), b"")
 
@@ -60,7 +95,7 @@ class Check(_Screen):
     def test_clear(self):
         self.clients = [self.window(cls="editor")]
         for by in ("user", "claude"):
-            self.assertEqual(self.check(by), ({"0x1"}, set()))
+            self.assertEqual(self.check(by), ({"0x1"}, set(), set()))
 
     def test_private_things_refuse_both(self):
         for by in ("user", "claude"):
@@ -77,13 +112,13 @@ class Check(_Screen):
     def test_meeting_call_and_overlay_refuse_only_claude(self):
         with mock.patch.object(self.server.Ambient, "phone_call", True):
             self.refused("claude", "on a call")
-            self.assertEqual(self.check("user"), (set(), set()))
+            self.assertEqual(self.check("user"), (set(), set(), set()))
         with mock.patch.object(self.server, "privacy_env_block", return_value="you're in a meeting"):
             self.refused("claude", "in a meeting")
-            self.assertEqual(self.check("user"), (set(), set()))
+            self.assertEqual(self.check("user"), (set(), set(), set()))
         self.overlay()
         self.refused("claude", "a notification or overlay", RuntimeError)
-        self.assertEqual(self.check("user"), (set(), set()))
+        self.assertEqual(self.check("user"), (set(), set(), set()))
 
     def test_lock_is_read_from_the_monitors(self):
         unknown = "I can't tell if the screen is locked"
@@ -249,6 +284,117 @@ class Gate(_Screen):
         self.refused("screenshot failed", grabs=1, by="user")
         self.tools = {"hyprctl", "spectacle"}                             # another tool picks its own area: never used here
         self.refused("no screenshot tool", by="user")
+
+    def test_a_private_window_is_black(self):
+        self.paint.known = True
+        seen = []
+        self.after = lambda: seen.append(dict(self.paint.on))
+        for by in ("user", "claude"):
+            for kind in ("window", "region", "screen"):
+                with self.subTest(by=by, kind=kind):
+                    self.clients = [self.window(), self.window(at=(-760, 40), cls="editor", address="0x2"), self.window(workspace="9", address="0x3")]
+                    self.paint.sent.clear()
+                    got = self.server.capture(kind, by=by)
+                    self.assertEqual(got["note"], "a private window is black in it")
+                    self.assertNotRegex(json.dumps(got), "SECRET_TITLE|bitwarden|password")
+                    self.assertEqual(seen[-1], {"0x1": True, "0x3": True})            # also the one on another workspace: it may slide in
+                    self.assertEqual(self.paint.sent, [("0x1", "1"), ("0x3", "1"), ("0x1", "unset"), ("0x3", "unset")])
+
+    def test_no_note_when_nothing_black_is_in_the_picture(self):
+        self.paint.known = True
+        for private in (self.window(workspace="9"), self.window(at=(5000, 40), workspace="3")):
+            self.clients = [private]
+            self.assertNotIn("note", self.server.capture("window", by="user"))
+
+    def test_still_refused(self):
+        self.paint.known = True
+        self.clients = [self.window(cls="pinentry-gtk")]
+        self.refused("a credential prompt", by="user")
+        self.clients = [{**self.window(at=(-800, 30)), "size": [80, 70]}]             # the window you asked for is the private one
+        for kind in ("window", "region"):
+            self.refused("a password manager", kind, by="user")
+        self.assertIn("note", self.server.capture("screen", by="user"))
+
+    def test_only_a_clear_yes_counts(self):
+        self.paint.known, self.clients = True, [self.window()]
+        unavailable = "screen capture unavailable"
+        for answer, why in ((b'{"no_screen_share": false}', "a password manager"), (b"window not found", "a password manager"), (b'{"no_screen_share": 1}', "a password manager"),
+                            (b'{"no_screen_share": "true"}', "a password manager"), (b"[true]", "a password manager"),
+                            (subprocess.TimeoutExpired("hyprctl", 3), unavailable), (OSError("gone"), unavailable)):
+            with self.subTest(answer=answer):
+                self.paint.lie = {"0x1": answer}
+                self.refused(why, by="user")
+        self.paint.lie, self.paint.deaf = {}, True
+        self.refused("a password manager", by="user")
+        self.clients = [self.window(workspace="9")]                                    # it can slide in while the workspace changes
+        self.refused("another workspace", by="user")
+        self.paint.known = False                                                       # an older Hyprland: as before
+        self.assertNotIn("note", self.server.capture("screen", by="user"))
+
+    def test_black_at_both_checks(self):
+        self.paint.known = True
+        def light(): self.paint.on["0x1"] = False
+        def second(): self.clients.append(self.window(address="0x2"))
+        def gone(): self.clients.clear()
+        def turned(): self.clients[-1] = self.window(cls="editor")
+        for change, why in ((light, "a password manager"), (second, "a password manager"), (gone, "screen contents changed"), (turned, "screen contents changed")):
+            with self.subTest(change=change.__name__):
+                self.clients, self.after = [self.window()], change
+                self.refused(why, grabs=1, by="user")
+                self.assertFalse(self.paint.on["0x1"])
+
+    def test_the_window_is_as_before(self):
+        self.paint.known, self.clients = True, [self.window()]
+        self.paint.on = {"0x1": True}                                                  # the person's own rule: not touched
+        self.assertIn("note", self.server.capture("screen", by="user"))
+        self.assertEqual((self.paint.sent, self.paint.on), ([], {"0x1": True}))
+        answers = [subprocess.TimeoutExpired("hyprctl", 3)]                            # unknown at first: it may be theirs
+        real = self.server._black
+        with mock.patch.object(self.server, "_black", side_effect=lambda a: (_ for _ in ()).throw(answers.pop()) if answers else real(a)):
+            self.assertIn("note", self.server.capture("screen", by="user"))
+        self.assertEqual(self.paint.sent, [])
+        self.paint.on, self.status = {}, {"grim": 1}
+        self.refused("screenshot failed", grabs=1, by="user")
+        self.assertEqual(self.paint.on, {"0x1": False})
+        self.paint.sent.clear()
+        self.status, self.paint.lost = {}, True                                        # set, but the answer got lost
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.server.capture("screen", by="user")
+        self.assertEqual(self.paint.sent, [("0x1", "1"), ("0x1", "unset")])
+        self.assertNotRegex(log.getvalue(), "SECRET_TITLE|bitwarden|password")
+
+    def test_one_picture_at_a_time(self):
+        self.paint.known, self.clients = True, [self.window()]
+        busy, go, seen = threading.Event(), threading.Event(), []
+
+        def slow():
+            seen.append(self.paint.on["0x1"])
+            if len(seen) == 1:
+                busy.set()
+                go.wait(5)
+                seen.append(self.paint.on["0x1"])                                       # the second picture must not have ended it
+        self.after = slow
+        threads = [threading.Thread(target=self.server.capture, args=("screen", "user")) for _ in range(2)]
+        threads[0].start()
+        self.assertTrue(busy.wait(5))
+        threads[1].start()
+        threads[1].join(0.3)
+        self.assertTrue(threads[1].is_alive())
+        go.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual((seen, self.paint.on), ([True] * 3, {"0x1": False}))
+
+    def test_see_prints_the_note(self):
+        s = self.server
+        (s.DATA_DIR / "runtime.json").write_text(json.dumps({"port": 1, "tool_token": "t"}))
+        for note, want in (({"note": "a private window is black in it"}, "screenshot, a private window is black in it — open"), ({}, "screenshot — open")):
+            answer = io.BytesIO(json.dumps({"path": "/p.jpg", "label": "screenshot", **note}).encode())
+            with mock.patch("urllib.request.urlopen", return_value=answer), mock.patch.object(s.sys, "argv", ["server.py", "--see", "screen"]), \
+                 contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+                s.main()
+            self.assertEqual(end.exception.code, 0)
+            self.assertIn(want, out.getvalue())
 
     def test_another_desktop(self):
         self.instance.return_value = None

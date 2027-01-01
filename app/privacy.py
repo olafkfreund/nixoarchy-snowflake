@@ -59,6 +59,9 @@ SENSITIVE = (
 )
 
 
+PROMPT = SENSITIVE[1][0]
+
+
 def kind(cls: str, title: str) -> str | None:
     """What kind of private thing this window is, or None.
 
@@ -144,7 +147,7 @@ def maskable(area, windows, focus, cursor):
     return sorted(boxes)
 
 
-# Only visible() and the layer check below are local additions to the vendored body.
+# Only what follows is local additions to the vendored body.
 def visible(clients, monitors):
     """Normalise compositor data before allowing a rectangle to be captured."""
     if not isinstance(monitors, list) or not monitors or not isinstance(clients, list):
@@ -178,6 +181,23 @@ def visible(clients, monitors):
         private = kind(w['class'], w['title']) or kind(w['initialClass'], w['initialTitle'])
         rows.append(dict(at=[x, y], size=[width, height], address=w['address'], private=private))
     return rows, names
+
+
+def private_windows(clients):
+    """{address: kind} of every open private window, on any workspace."""
+    found = {}
+    for w in clients:
+        what = kind(str(w.get('class')), str(w.get('title'))) or kind(str(w.get('initialClass')), str(w.get('initialTitle')))
+        if what and w.get('mapped'):
+            found[str(w.get('address'))] = what
+    return found
+
+
+def hidden_enough(rect, win):
+    """May this window, drawn black by Hyprland, be in the picture? Not a prompt you are typing in, nor a picture that is all black."""
+    x, y, w, h = rect
+    (u, v), (s, t) = win['at'], win['size']
+    return win['private'] != PROMPT and not (u <= x and v <= y and x + w <= u + s and y + h <= v + t)
 
 
 # The shell's own chrome (checked on the nixarchy desk with `hyprctl layers -j`) and Nixi.
