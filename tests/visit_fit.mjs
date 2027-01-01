@@ -26,16 +26,17 @@ await ev(`window.log=[]; const real=window.fetch.bind(window), vq=[]; let run=fa
   const go=async()=>{ if(run) return; run=true; while(vq.length){ const x=vq.shift(); if(x.epoch<sayEpoch) continue; const d=secs(x.text); onEvent({t:'spk',id:x.id,at:30,dur:d,step:40,level:Array(Math.ceil(d*25)).fill(80)});
     for(let i=0;i<d*1000+60&&x.epoch>=sayEpoch;i+=20) await new Promise(r=>setTimeout(r,20)); } run=false; onEvent({t:'spk_done'}); };
   window.fetch=async(u,o)=>{ const p=new URL(u,location.href).pathname; let b={}; try{ b=JSON.parse(o.body); }catch(e){} const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s});
-    if(p==='/api/say'){ log.push({say:b.text,visit:b.visit}); if(window.noVoice) setTimeout(()=>onEvent({t:'spk_skip',id:b.id}),20); else { vq.push(b); setTimeout(go,30); } return J({ok:true}); }
+    if(p==='/api/say'){ log.push({say:b.text,visit:b.visit}); if(window.holdSpeech) window.heldSpeech=b;
+      else if(window.noVoice) setTimeout(()=>onEvent({t:'spk_skip',id:b.id}),20); else { vq.push(b); setTimeout(go,30); } return J({ok:true}); }
     if(p==='/api/tts'){ log.push({say:b.text,visit:b.visit}); return window.noVoice?new Response(null,{status:204}):new Response(wav(Math.round(secs(b.text)*8000)),{status:200,headers:{'X-Nixi-Engine':'kokoro'}}); }
-    if(p==='/api/say/stop'){ vq.length=0; return J({ok:true}); }
+    if(p==='/api/say/stop'){ log.push({stop:b.epoch}); window.heldSpeech=null; vq.length=0; return J({ok:true}); }
     if(p==='/api/visit/end'){ log.push({end:b.id}); return J({ok:true}); }
     if(p==='/api/word'){ return J({}); }
     if(p==='/api/quick'&&/razer/.test(b.text)){ window.rid=b.request_id; if(window.quickWait) await quickWait; return J({handled:true,visit:{id:b.request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}); }
     if(p==='/api/quick') return J({handled:true,say:'Something else.'});
     if(/\\/api\\/(ask|stop|stage)/.test(p)){ log.push({other:p,b}); return J({ok:true}); }
     return real(u,o); };
-  setInterval(()=>{ nextFidAt=1e15; info.voice_native=${how === "native"}; info.tts='kokoro'; info.visit_scene=window.sceneOff?false:true; },10); if(window.setIdle) setIdle('full'); muted=false; ac().resume(); return 1`);
+  setInterval(()=>{ nextFidAt=1e15; info.voice_native=${how === "native"}&&!window.voiceFlipped; info.tts='kokoro'; info.visit_scene=window.sceneOff?false:true; },10); if(window.setIdle) setIdle('full'); muted=false; ac().resume(); return 1`);
 await sleep(60);
 const LOOK = { character: "skull", body: "#8a1f2b", pupL: "#ff8a4c", pupR: "#ff8a4c", whiteL: "#ffe9d6", whiteR: "#ffe9d6", skin: "none" };
 const TEXT = "37 percent processor use, and 13 of 47 gigabytes of memory are free.";
@@ -125,6 +126,22 @@ for (const [name, js] of Object.entries(ENDS)) {
 await ask(false, { case: "away", lines: [{ who: "me", text: TEXT }, { who: "me", text: "SECOND" }] }); await until("visit.talk.length"); await sleep(150);
 await ev("onEvent({t:'barge',pause:true}); return 1"); await sleep(420);
 check(!/SECOND/.test((await state()).cap) && await ev("return !PAUSED"), "wait drops what your Nixi had left to say", await state());
+
+if (how === "native") for (const word of ["wait", "stop"]) for (const scheduled of [false, true]) {
+  await ask(false, null);
+  await ev("window.holdSpeech=true; window.heldSpeech=null;" + told(ANSWER) + "return 1");
+  check(await until("window.heldSpeech"), `${word}: the server accepted the sentence`);
+  const { ready, epoch } = await ev(`const {id,epoch}=heldSpeech;
+    if(${scheduled}) onEvent({t:'spk',id,at:60000,dur:1});
+    const ready=${scheduled}? !spkMap.has(id)&&visit.talk.some(t=>t.from>performance.now()) : spkMap.has(id);
+    window.voiceFlipped=true; info.voice_native=false;
+    onEvent({t:'barge',pause:${word === "wait"}}); return {ready,epoch};`);
+  const label = `${word} after changing voice, ${scheduled ? "scheduled by spk" : "waiting for spk"}`;
+  check(ready, `${label}: sentence in the expected state`);
+  check(await until(`log.some(x=>x.stop>${epoch})`), `${label}: sends /api/say/stop`);
+  check(await ev("return !window.heldSpeech&&!visit&&!playing&&!spkMap.size"), `${label}: nothing left to speak`);
+  await ev("window.holdSpeech=false; window.voiceFlipped=false; return 1");
+}
 
 // ---- order of events
 await ask(false, null); await ev(`document.querySelector('.vw').click(); ${told(ANSWER)} return 1`); await sleep(400);
