@@ -14,6 +14,8 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 > modes (see [Notes for one app](#notes-for-one-app)). Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
+> When Nixi is visible and your screen is unlocked, opening the window or saying “Hey Nixi” can start the bridge early
+> so your first question gets a faster reply.
 > Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
 
 ## Talking to it

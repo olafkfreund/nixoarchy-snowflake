@@ -6723,11 +6723,13 @@ class Wake:
                 if cls.asleep:               # hidden during that extra pass
                     return
             BUS.pub(t="wake", text=rest, path="wake", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
+            BRIDGE.warm()
         elif follow and cls.in_window(started):          # (cancelled while we were transcribing)
             said = (text or "").strip(" .,!?")
             if len(said.split()) >= 2 and said.lower() not in NOISE_WORDS:     # (a stray word isn't a request)
                 cls.follow_until = 0.0
                 BUS.pub(t="wake", text=said, follow=True, path="follow", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
+                BRIDGE.warm()
 
 
 BRIDGE_KEYS = ("trust", "permissionMode", "agent", "model", "reasoningEffort")
@@ -8967,7 +8969,7 @@ class ForProc(dict):
 
 class Turn:
     """One Nixi-mode turn, from before its prompt is sent until its last event is taken (#267): what Stop ends, and never a
-    later one. `written`: the bridge has its prompt. `stopping`: a Stop follows it up already."""
+    later one. `p` is None during startup. `written`: the bridge has its prompt. `stopping`: a Stop follows it up already."""
 
     def __init__(self, p):
         self.p, self.done, self.lock = p, threading.Event(), threading.Lock()
@@ -8988,13 +8990,18 @@ def desktop_agent_state(value):
 
 
 class Bridge:
-    """One nixi bridge process per conversation (JSON lines in and out). Started on the first prompt."""
+    """One nixi bridge process per conversation (JSON lines in and out)."""
     NOT_PASSED = ("NIXI_COMPANION_TOKEN", "NIXI_COMPANION_PORT", "SUDO_ASKPASS")    # the bridge's agent must never see these
+    READY_TIMEOUT = 30
 
     def __init__(self):
         self.proc = None
         self.turn = None                         # the running Turn; read and set under STOP_LOCK
         self.lock = threading.Lock()
+        self.start_lock = threading.Lock()        # always before self.lock, never under STOP_LOCK
+        self.generation = 0
+        self.warm_lock = threading.Lock()
+        self.warming, self.warm_failed = False, -math.inf
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
         self.desktop_agents = None
         self.steering = False
@@ -9017,55 +9024,140 @@ class Bridge:
         p = self.proc
         return p is not None and p.poll() is None
 
-    def start(self):
-        if self.alive():
-            return self.proc
-        env = self.env()
-        p = subprocess.Popen(bridge_argv(), cwd=ST.cwd, env=env, stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-                             encoding="utf-8", errors="replace", start_new_session=True)
-        p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
-        p.desktop_agents_supported = False
-        # per-process state before the proc is published: a Stop, state_info() or a second start() may read it before "ready" (#253)
-        p.level = {}
-        p.caps = {name: False for name in READY_CAPS}
-        p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
-        with self.lock:                                  # (published and retired only under the write lock)
-            self.proc = p
-            self.desktop_agents = None
-        threading.Thread(target=lambda: [print(f"[bridge] {l.rstrip()}", file=sys.stderr) for l in p.stderr],
-                         daemon=True).start()
-        # a prompt sent before the session exists is refused ("ACP session is not ready"): wait for "ready"
-        timer = threading.Timer(30, p.kill)                # (readline, not select: the text pipe buffers lines)
-        timer.start()
+    def ready(self):
+        """Alive and past its "ready": only then does it say what it can do."""
+        return self.alive() and getattr(self.proc, "start_error", None) is None
+
+    def warm(self):
+        def start_early():
+            try:
+                if Desk.locked() is False:
+                    self.start(warm=True)
+            except OSError as e:
+                with self.warm_lock:
+                    self.warm_failed = time.monotonic()
+                print(f"[bridge] {type(e).__name__}", file=sys.stderr)
+            finally:
+                with self.warm_lock:
+                    self.warming = False
+
+        with self.warm_lock:
+            if (not BRIDGED or Wake.asleep or self.alive() or self.warming
+                    or time.monotonic() - self.warm_failed <= 60):
+                return
+            self.warming = True
+        threading.Thread(target=start_early, daemon=True).start()
+
+    def launch_settings(self):
+        cwd, env = ST.cwd, self.env()
+        folder = os.path.normpath(os.path.join(cwd, env.get("NIXI_CWD") or bridge_folder()))
+        lean = env.get("NIXI_LEAN")
+        # what you chose, not the list made from it: that list goes stale by itself, which must not replace a good bridge
+        choice = (cwd, folder, *(env.get(k) for k in ("NIXI_AGENT", "NIXI_MODEL", "NIXI_REASONING_EFFORT")),
+                  lean, lean and (nixi_conf().get("trust"), sorted(CFG.get("connectors") or [])))
+        return cwd, env, choice, bool(lean and "NIXI_LEAN_DENY" not in env)
+
+    def start(self, *, warm=False, keep=None):
+        """`keep`: the bridge this question already asked for a picture; it stays, whatever was chosen since."""
+        with self.start_lock:
+            for _ in range(2):                       # a New during startup retires this attempt
+                if warm and (not BRIDGED or Wake.asleep):
+                    return
+                # no lock for a live bridge: a hung write holds it, and Stop must still end the next turn (#267)
+                generation, p = self.generation, self.proc
+                live = p is not None and p.poll() is None
+                if live and (warm or p.prompted or p is keep):
+                    return p
+                cwd, env, choice, strict = self.launch_settings()
+                if live:
+                    if p.choice == choice and (strict or not p.strict):      # (started before the connectors were known: again)
+                        return p
+                    self.close(only=p)
+                    with self.lock:
+                        generation = self.generation
+                    cwd, env, choice, strict = self.launch_settings()
+                p = subprocess.Popen(bridge_argv(), cwd=cwd, env=env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                                     encoding="utf-8", errors="replace", start_new_session=True)
+                p.nixi_agent = env.get("NIXI_AGENT", "")  # this agent decides who receives a picture (#210)
+                p.choice, p.strict, p.prompted = choice, strict, False
+                p.launcher = threading.get_ident()
+                p.first_event = None
+                p.desktop_agents_supported = False
+                # Stop and state_info() can see the process before "ready" (#253).
+                p.level = {}
+                p.caps = {name: False for name in READY_CAPS}
+                p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
+                p.ready = threading.Event()
+                p.start_error = f'the nixi bridge did not start (no "ready" within {self.READY_TIMEOUT} seconds)'
+                with self.lock:
+                    published = generation == self.generation
+                    if published:
+                        self.proc = p
+                        self.images, self.desktop_agents, self.steering = None, None, False
+                if not published:
+                    self.kill_group(p)
+                    p.stdin.close()
+                    p.stdout.close()
+                    p.stderr.close()
+                    continue
+                threading.Thread(target=self._stderr, args=(p, warm), daemon=True).start()
+                p.reader = threading.Thread(target=self._read_ready, args=(p,), daemon=True)
+                p.reader.start()
+                ready = p.ready.wait(self.READY_TIMEOUT)
+                with self.lock:
+                    if generation != self.generation:
+                        continue
+                    if ready and p.start_error is None:
+                        return p
+                if ready:
+                    self.close(only=p)
+                else:
+                    self.kill_group(p)                # a descendant can hold stdout open after the leader dies
+                raise OSError(p.start_error or "the nixi bridge stopped")
+        raise OSError("the nixi bridge was retired during startup")
+
+    @staticmethod
+    def _stderr(p, warm):
+        for line in p.stderr:
+            if not warm or p.prompted:
+                print(f"[bridge] {line.rstrip()}", file=sys.stderr)
+
+    def _read_ready(self, p):
+        """Read the handshake on the same thread that will read the rest of stdout."""
         try:
             for line in p.stdout:
                 try:
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(o, dict) and o.get("type") == "ready":
+                if not isinstance(o, dict):
+                    continue
+                if o.get("type") == "fatal":
+                    p.start_error = str(o.get("message") or "the nixi bridge stopped")
+                    break
+                if o.get("type") != "ready":
+                    continue
+                with self.lock:
+                    if self.proc is not p:
+                        break
                     self._level(p, o)
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
-                    desktop_agents = desktop_agent_state(o.get("desktopAgents"))
-                    p.desktop_agents_supported = desktop_agents is not None
-                    self.refresh_desktop_agents(p, desktop_agents)
+                    self.desktop_agents = desktop_agent_state(o.get("desktopAgents"))
+                    p.desktop_agents_supported = self.desktop_agents is not None
                     self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
                     p.caps = {name: o.get(name) is True for name in READY_CAPS}
-                    p.reader = threading.Thread(target=self._read, args=(p,), daemon=True)
-                    p.reader.start()                     # from here on the reader alone owns p.stdout
-                    return p
-                if isinstance(o, dict) and o.get("type") == "fatal":
-                    self.close()
-                    raise OSError(str(o.get("message") or "the nixi bridge stopped"))
+                    p.start_error = None
+                break
+        except Exception as e:
+            print(f"[bridge] the reader stopped ({type(e).__name__})", file=sys.stderr)
         finally:
-            timer.cancel()
-        self.close()
-        raise OSError("the nixi bridge did not start (no \"ready\" within 30 seconds)")
+            p.ready.set()                                # start() owns cleanup if readiness failed
+        if p.start_error is None:
+            self._read(p)
 
     def _read(self, p):
-        """The one reader of p.stdout from "ready" to EOF (#253). It never blocks, never starts a bridge, never takes ST.lock;
-        it logs only types, part names and exception class names."""
+        """The one reader of p.stdout after readiness (#253). It never starts a bridge or takes ST.lock."""
         try:
             for line in p.stdout:
                 try:                                 # one bad line (not JSON, unhashable keys, a raising handler) is skipped
@@ -9073,6 +9165,11 @@ class Bridge:
                     if not isinstance(o, dict):
                         continue
                     ty = o.get("type")
+                    if isinstance(ty, str) and (timing := p.first_event) is not None:
+                        p.first_event = None
+                        started, origin = timing
+                        ms = round((time.monotonic() - started) * 1000)
+                        print(f"[bridge] first event after {ms} ms ({origin})", file=sys.stderr)
                     if ty == "fatal":
                         p.q.put(o)
                         self._wake(p, o)
@@ -9142,9 +9239,13 @@ class Bridge:
         with self.lock:
             if getattr(obj, "proc", None) is not None and obj.proc is not self.proc:
                 return False                             # (meant for a process that is no longer the live one)
+            if getattr(self.proc, "start_error", None) is not None:
+                return False                             # the session can't accept input before "ready"
             if getattr(obj, "ok", None) is not None and not obj.ok():
                 return None
             try:
+                if obj.get("type") == "prompt":
+                    self.proc.prompted = True        # (before the write: one that hangs is in use too)
                 self.proc.stdin.write(json.dumps(obj) + "\n")
                 self.proc.stdin.flush()
                 return True
@@ -9161,10 +9262,13 @@ class Bridge:
             if only is not None and self.proc is not only:
                 stale = True                         # (a newer bridge was published since the check above)
             else:
+                self.generation += 1
                 p, self.proc, self.images = self.proc, None, None
                 self.desktop_agents = None
                 self.steering = False
                 if p:
+                    if hasattr(p, "ready"):
+                        p.ready.set()
                     try:
                         if p.poll() is None:
                             p.stdin.write('{"type":"close"}\n')
@@ -9610,13 +9714,36 @@ def show_agent(session, pane, turn):
 def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done". A picture goes only to
     `expect`, the bridge whose "ready" said it can see pictures (#187)."""
+    started, previous = time.monotonic(), BRIDGE.proc
     with WATCH_LOCK:
         my_turn = TURN
+    rec = Turn(None)
+    with STOP_LOCK:
+        BRIDGE.turn = rec
     try:
-        p = BRIDGE.start()
-    except OSError as e:
-        emit(t="error", text="bridge unavailable" if look else f"Couldn't start the nixi bridge: {e}")
-        return "done"
+        try:
+            p, error = BRIDGE.start(keep=expect), None
+        except OSError as e:
+            p, error = None, e
+        with STOP_LOCK:
+            stopped = ST.stopped
+            if not stopped:
+                rec.p = p
+        if stopped:
+            emit(t="stopped")
+            return "done"
+        if error is not None:
+            emit(t="error", text="bridge unavailable" if look else f"Couldn't start the nixi bridge: {error}")
+            return "done"
+        launched = p is not previous and getattr(p, "launcher", None) == threading.get_ident()
+        origin = "started for this question" if launched else "already running"
+        return _run_bridge_turn(prompt, emit, images, expect, rid, look, rec, my_turn, (started, origin))
+    finally:
+        rec.finish()
+
+
+def _run_bridge_turn(prompt, emit, images, expect, rid, look, rec, my_turn, timing):
+    p = rec.p
     emit(t="steering", on=BRIDGE.steering)
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
@@ -9695,6 +9822,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             refused.append("stopped")
         else:
             rec.written = True
+            p.first_event = timing                       # even a reply handled entirely by the reader counts
         return rec.written
     msg.ok = ok
     stale = []                                           # an idle line left over (a stopped turn's late done) must not end this turn
@@ -9706,10 +9834,9 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     for o in stale:
         if o is None or o.get("type") == "fatal":        # (the bridge's end and its fatal still count)
             p.q.put(o)
-    rec = Turn(p)
-    with STOP_LOCK:                                      # before the send: a prompt can wait for the write lock, and Stop ends that too
-        BRIDGE.turn, stopped = rec, ST.stopped
-    if stopped or not BRIDGE.send(msg):                  # (stopped already: that Stop had no turn to follow up, so don't wait for the lock)
+    if ST.stopped or not BRIDGE.send(msg):               # a stopped prompt must never wait for the write lock
+        if rec.written:
+            p.first_event = None
         rec.finish()
         if "consent" in refused:
             consent_refuse(emit, p)
@@ -9806,7 +9933,6 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         BRIDGE.close(only=p)
         return "done"
     finally:
-        rec.finish()
         for ask in asks.values():
             APPROVALS.end(ask)
         with STEER_LOCK:
@@ -13353,7 +13479,7 @@ def bridge_desktop_agents(enabled):
         return "still working on the last one", 409
     try:
         p = BRIDGE.proc
-        if not BRIDGED or p is None or p.poll() is not None:
+        if not BRIDGED or p is None or not BRIDGE.ready():
             return "Nixi isn't running", 409
         if not p.desktop_agents_supported:
             return "Please update Nixi to change desktop agents.", 409
@@ -14555,6 +14681,7 @@ class Handler(BaseHTTPRequestHandler):
                     Wake.paused_until = 0.0
                 if not Wake.asleep:
                     Ambient.poke()                       # shown again: look at the calendar now
+                    BRIDGE.warm()
                 if Wake.asleep:
                     VISITS.end()
                     Speaker.stop()
@@ -14959,6 +15086,10 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.ensure()
                 return self._json(state_info())
             if p == "/api/events":
+                b = json.loads(self._body() or b"{}")
+                if isinstance(b, dict) and b.get("hidden") is True:
+                    Wake.asleep = True                   # this server is newer than the hiding: the page says it again (#282)
+                BRIDGE.warm()
                 return self.events()
             if p == "/api/music":
                 request = json.loads(self._body() or b"{}")
@@ -15138,7 +15269,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 403)
                 r = desk_request(action)                 # (never starts a bridge)
                 if r is None:
-                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.alive()
+                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.ready()
                          else "No agent is running."}
                 return self._json(r)
             if p == "/api/signin":                   # a sign-in card's button: a real click only; never /api/grant (#195)

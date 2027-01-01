@@ -610,7 +610,7 @@ class FakeProc:
     def __init__(self, lines=('{"type": "done"}\n',), agent="", hold=None, when=lambda s: True):
         self.stdin, self.stdout, self.stderr = FakeIn(hold, when), iter(lines), iter(())
         self.nixi_agent, self.pid, self.returncode, self.dead = agent, 4194000, 0, False
-        self.on_poll = None
+        self.on_poll, self.prompted = None, True      # (a bridge that has had its first question: start() returns it as it is)
         self.q = queue.Queue()                   # what the bridge reader hands run_bridge (#253): the lines, then the end,
         self.stdin.on_prompt = lambda: [self.q.put(o) for o in [*map(json.loads, lines), None]]   # once the prompt is written
 
@@ -1572,6 +1572,7 @@ class BridgedCameraTest(_GateBase):
         s.nixi_conf.return_value = {"agent": "codex"}
         s.BRIDGE.start()                                       # a bridge started for codex, still alive
         self.assertEqual(s.BRIDGE.proc.nixi_agent, "codex")
+        s.BRIDGE.proc.prompted = True                          # it had a question, so it keeps its agent (#282)
         s.nixi_conf.return_value = {"agent": "claude"}        # the setting changes; the process does not
         self.accept("Anthropic")
         th, out, q = self.turn_with_card(1)
