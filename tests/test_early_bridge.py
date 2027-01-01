@@ -316,6 +316,38 @@ class EarlyBridgeTest(BridgeFixture):
                     self.assertEqual(self.question()[-1]["t"], "result")
                     self.assertIs(self.bridge.proc, second)
 
+    def test_a_picture_question_keeps_the_bridge_it_asked(self):
+        s = self.server
+        conf = {"agent": "claude", "model": "small"}
+        with mock.patch.object(s, "nixi_conf", side_effect=lambda: conf):
+            first = self.bridge.start()
+            conf["model"] = "large"                       # while the picture card was open
+            self.assertIs(self.bridge.start(keep=first), first)
+            self.assertIsNot(self.bridge.start(), first)
+
+    def test_a_stale_connector_list_does_not_replace_a_bridge(self):
+        s = self.server
+        deny = ["mcp__other"]
+        with mock.patch.object(s, "nixi_conf", return_value={"agent": "claude", "trust": "mechanic"}), \
+                mock.patch.dict(s.CFG, nixi_lean=True, connectors=["mail"]), \
+                mock.patch.object(s, "mcp_deny", side_effect=lambda *_: deny):
+            deny = None
+            strict = self.bridge.start()
+            self.assertIs(self.bridge.start(), strict)
+            deny = ["mcp__other"]                         # the list has arrived: once more, with the connectors
+            known = self.bridge.start()
+            self.assertIsNot(known, strict)
+            deny = None                                   # an hour later it is stale
+            self.assertIs(self.bridge.start(), known)
+            s.CFG["connectors"] = ["calendar"]
+            self.assertIsNot(self.bridge.start(), known)
+
+    def test_a_hidden_page_that_reconnects_starts_nothing(self):
+        self.post("events", hidden=True)
+        self.assertTrue(self.server.Wake.asleep)
+        self.wait_warm()
+        self.assertEqual(self.lines(self.starts), [])
+
     def test_first_event_timing(self):
         self.configure(turn_delay=0.12, turn=[{"type": "text", "text": "hi"}, {"type": "done"}])
         with contextlib.redirect_stderr(io.StringIO()) as log:

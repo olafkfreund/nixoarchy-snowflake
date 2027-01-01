@@ -1345,7 +1345,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 let workAmt=0, workRot=0, workWhat='', workT0=0;
-let busy=false, toolMood=null, muted=false, info={}, lastActive=performance.now(), hiddenNow=false;
+let busy=false, toolMood=null, muted=false, info={}, lastActive=performance.now(), hiddenNow=!!window.__nixiHidden;   // (the window says so when it reloads a hidden page)
 let transient=null, transientUntil=0, errorUntil=0;
 let rec=null, transcribing=false, micRaw=0, follow=false, hearRaw=0;   // follow: the no-"hey Nixi" window after he talks
 try{ muted=localStorage.getItem('nixi.muted')==='1'; }catch(e){}
@@ -3481,7 +3481,7 @@ async function readSSE(res,handle){
 // one long-lived stream for things the server starts: "hey Nixi", approval questions
 async function events(){
   for(;;){
-    try{ const r=await post('/api/events'); if(r.ok) await readSSE(r,onEvent); }catch(e){}
+    try{ const r=await post('/api/events',{hidden:hiddenNow}); if(r.ok) await readSSE(r,onEvent); }catch(e){}
     await sleep(2000);
   }
 }

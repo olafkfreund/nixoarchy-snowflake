@@ -8969,6 +8969,10 @@ class Bridge:
         p = self.proc
         return p is not None and p.poll() is None
 
+    def ready(self):
+        """Alive and past its "ready": only then does it say what it can do."""
+        return self.alive() and getattr(self.proc, "start_error", None) is None
+
     def warm(self):
         def start_early():
             try:
@@ -8992,11 +8996,14 @@ class Bridge:
     def launch_settings(self):
         cwd, env = ST.cwd, self.env()
         folder = os.path.normpath(os.path.join(cwd, env.get("NIXI_CWD") or bridge_folder()))
-        choice = (cwd, folder, *(env.get(k) for k in ("NIXI_AGENT", "NIXI_MODEL", "NIXI_REASONING_EFFORT",
-                                                     "NIXI_LEAN", "NIXI_LEAN_DENY")))
-        return cwd, env, choice
+        lean = env.get("NIXI_LEAN")
+        # what you chose, not the list made from it: that list goes stale by itself, which must not replace a good bridge
+        choice = (cwd, folder, *(env.get(k) for k in ("NIXI_AGENT", "NIXI_MODEL", "NIXI_REASONING_EFFORT")),
+                  lean, lean and (nixi_conf().get("trust"), sorted(CFG.get("connectors") or [])))
+        return cwd, env, choice, bool(lean and "NIXI_LEAN_DENY" not in env)
 
-    def start(self, *, warm=False):
+    def start(self, *, warm=False, keep=None):
+        """`keep`: the bridge this question already asked for a picture; it stays, whatever was chosen since."""
         with self.start_lock:
             for _ in range(2):                       # a New during startup retires this attempt
                 if warm and (not BRIDGED or Wake.asleep):
@@ -9004,21 +9011,21 @@ class Bridge:
                 # no lock for a live bridge: a hung write holds it, and Stop must still end the next turn (#267)
                 generation, p = self.generation, self.proc
                 live = p is not None and p.poll() is None
-                if live and (warm or p.prompted):
+                if live and (warm or p.prompted or p is keep):
                     return p
-                cwd, env, choice = self.launch_settings()
+                cwd, env, choice, strict = self.launch_settings()
                 if live:
-                    if p.choice == choice:
+                    if p.choice == choice and (strict or not p.strict):      # (started before the connectors were known: again)
                         return p
                     self.close(only=p)
                     with self.lock:
                         generation = self.generation
-                    cwd, env, choice = self.launch_settings()
+                    cwd, env, choice, strict = self.launch_settings()
                 p = subprocess.Popen(bridge_argv(), cwd=cwd, env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                                      encoding="utf-8", errors="replace", start_new_session=True)
                 p.nixi_agent = env.get("NIXI_AGENT", "")  # this agent decides who receives a picture (#210)
-                p.choice, p.prompted = choice, False
+                p.choice, p.strict, p.prompted = choice, strict, False
                 p.launcher = threading.get_ident()
                 p.first_event = None
                 p.desktop_agents_supported = False
@@ -9651,7 +9658,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         BRIDGE.turn = rec
     try:
         try:
-            p, error = BRIDGE.start(), None
+            p, error = BRIDGE.start(keep=expect), None
         except OSError as e:
             p, error = None, e
         with STOP_LOCK:
@@ -13389,7 +13396,7 @@ def bridge_desktop_agents(enabled):
         return "still working on the last one", 409
     try:
         p = BRIDGE.proc
-        if not BRIDGED or p is None or p.poll() is not None:
+        if not BRIDGED or p is None or not BRIDGE.ready():
             return "Nixi isn't running", 409
         if not p.desktop_agents_supported:
             return "Please update Nixi to change desktop agents.", 409
@@ -14979,6 +14986,9 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.ensure()
                 return self._json(state_info())
             if p == "/api/events":
+                b = json.loads(self._body() or b"{}")
+                if isinstance(b, dict) and b.get("hidden") is True:
+                    Wake.asleep = True                   # this server is newer than the hiding: the page says it again (#282)
                 BRIDGE.warm()
                 return self.events()
             if p == "/api/music":
@@ -15159,7 +15169,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 403)
                 r = desk_request(action)                 # (never starts a bridge)
                 if r is None:
-                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.alive()
+                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.ready()
                          else "No agent is running."}
                 return self._json(r)
             if p == "/api/signin":                   # a sign-in card's button: a real click only; never /api/grant (#195)

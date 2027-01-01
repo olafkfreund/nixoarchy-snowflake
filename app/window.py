@@ -1722,6 +1722,9 @@ class NixiWindow:
             src, allow = token_script(tok, urlparse(self.url).port)
             self.ucm.add_script(WebKit2.UserScript.new(src, WebKit2.UserContentInjectedFrames.TOP_FRAME,
                                                        WebKit2.UserScriptInjectionTime.START, allow, None))
+            if not self.shown:                                         # a reload would forget that he is hidden
+                self.ucm.add_script(WebKit2.UserScript.new("window.__nixiHidden=true;", WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                                           WebKit2.UserScriptInjectionTime.START, allow, None))
 
     def _start_page(self):
         self.page_ready = False
