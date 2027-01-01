@@ -214,6 +214,7 @@ class ReaderTest(FakeBridgeTest):
         self.assertIsNotNone(p)
         self.procs.append(p)
         self.assertEqual(p.caps, {"grants": False, "signin": False})
+        self.assertEqual(p.level, {})
         self.assertIsInstance(p.q, queue.Queue)
         self.assertEqual(p.waiters, {})
         self.assertTrue(hasattr(p.wlock, "acquire"))
