@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 301
 tiers:
   1: "standard — card shells and builders in the page, with page tests in both themes"
