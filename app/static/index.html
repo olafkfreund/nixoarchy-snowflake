@@ -249,8 +249,6 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 @font-face{font-family:Chalk;src:url(fonts/caveat.woff2) format("woff2");font-weight:600;font-display:swap}
 #stg{position:absolute;top:10px;left:calc(350px - var(--stgIn,0px));width:390px;min-height:300px;max-height:440px;z-index:7;display:flex;flex-direction:column;
   opacity:0;pointer-events:none;transform:translateX(-14px) scale(.97);transition:transform .18s var(--ease),opacity .18s;user-select:text;-webkit-user-select:text}
-/* the cards that don't have the shared look yet: phone and WhatsApp (#301). :where keeps these rules as weak as they were */
-#stg:where(:not(.nw)){border-radius:14px;overflow:hidden;background:var(--sbg);color:var(--sfg);box-shadow:0 10px 28px #000a,0 0 0 2px var(--acc)}
 #stg.l{left:calc(-400px + var(--stgIn,0px));transform:translateX(14px) scale(.97)}
 #stg.on{opacity:1;transform:none;pointer-events:auto;transition-duration:.22s}
 /* a card in the shared window (#301): the title is the plate, .bd the room, the footer the sill. Their look is in style/nixi.css, and here is only what these cards add */
@@ -268,7 +266,7 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 #stg.visit{--nw-acc:var(--nw-dim);--sline:var(--nw-line);--vb:var(--nw-frame);overflow:visible;background:none;box-shadow:none;border:0;width:374px;min-height:300px;height:300px;color:var(--nw-ink);cursor:pointer;user-select:none;-webkit-user-select:none}
 #stg.visit>header h2,#stg.visit #stgBack,#stg.visit #stgDt{display:none}
 #stg.visit>header{position:absolute;right:6px;top:6px;z-index:6;padding:0;border:0;background:none}
-#stg.visit #stgX{color:var(--nw-ink)}#stg.visit #stgX:focus-visible{outline:2px solid var(--nw-ink);outline-offset:-2px;border-radius:var(--rad-s)}
+#stg.visit #stgX{padding:2px 7px;border:0;border-radius:var(--rad-s);background:none;color:var(--nw-ink);font-size:var(--fs-l);cursor:pointer}#stg.visit #stgX:hover{background:var(--nw-line)}#stg.visit #stgX:focus-visible{outline:2px solid var(--nw-ink);outline-offset:-2px;border-radius:var(--rad-s)}
 #stg.visit .bd{position:absolute;inset:0;overflow:visible;padding:0;margin:0}
 .vz{position:absolute;inset:0;--dir:-1}#stg.l .vz{--dir:1}        /* --dir: which way your own Nixi is */
 .vw{position:absolute;inset:0;overflow:hidden;transform-origin:0 50%;transform:perspective(900px) rotateY(82deg) scaleX(.2);opacity:0;transition:transform var(--dur-in) var(--spring),opacity .12s}
@@ -310,40 +308,20 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 #stg .skv{display:block;width:100%;height:176px}#stg.nw .bd:has(>.skv){padding:0;overflow:hidden}
 #stg .skw{flex:1 1 100%;text-align:center;color:var(--nw-ink)}#stg .tmp{font-size:var(--fs-xl);font-weight:700}#stg .skl::first-letter{text-transform:uppercase}
 #stg.nw .bd:has(>.skv)~footer{flex-direction:column-reverse;align-items:center;gap:2px}#stg.nw .bd:has(>.skv)~footer>*{flex:none;margin:0;text-align:center}
-#stg.desk{--sbg:#efe9dc;--sfg:#2a2824;--sdim:#6f695b;--sline:#2a282426;background:repeating-linear-gradient(90deg,#00000005 0 3px,transparent 3px 9px),#efe9dc;border:6px solid #7a5230}
-#stg.desk .bd{padding-bottom:0}
-#stg.wa{--sbg:#0b141a;--sfg:#e9edef;--sdim:#8696a0;--sline:#ffffff14;--wag:#00a884;--wain:#202c33;--waout:#005c4b;background:#0b141a;border:0;box-shadow:0 10px 28px #000a,0 0 0 1px #2a3942;font-family:"Segoe UI","Helvetica Neue",Inter,system-ui,sans-serif}
-#stg.wa h2{background:#202c33;margin:0;padding:12px 14px;font:600 17px/1.2 inherit;color:#e9edef;text-shadow:none;border-bottom:1px solid #2a3942}
-#stg.wa .bd{background:radial-gradient(circle at 20% 30%,#ffffff05 0 1px,transparent 2px) 0 0/22px 22px,#0b141a;padding:6px 8px}
-#stg.wa .sb{background:#202c33;border:1px solid #2a3942;color:#e9edef;border-radius:18px;padding:4px 12px;font-weight:500}
-#stg.wa .sb:hover:not(:disabled){background:#2a3942}#stg.wa .sb:disabled{opacity:.45}
-#stg.wa .wa-row{display:flex;align-items:center;gap:11px;padding:8px 6px;border-radius:8px;cursor:pointer}
-#stg.wa .wa-row:hover{background:#202c33}
-#stg.wa .wa-av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:600 15px/1 inherit;color:#fff}
-#stg.wa .wa-mid{flex:1;min-width:0;border-bottom:1px solid #222d34;padding-bottom:7px}
-#stg.wa .wa-top,#stg.wa .wa-sub{display:flex;align-items:baseline;gap:8px}
-#stg.wa .wa-name{flex:1;min-width:0;font-size:15px;color:#e9edef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#stg.wa .wa-time{flex:none;font-size:11px;color:#8696a0}#stg.wa .wa-row.unread .wa-time{color:var(--wag)}
-#stg.wa .wa-prev{flex:1;min-width:0;font-size:13px;color:#8696a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#stg.wa .wa-badge{flex:none;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--wag);color:#0b141a;font:700 11px/19px inherit;text-align:center}
-#stg.wa .wa-b{max-width:82%;margin:3px 0;padding:5px 8px 4px;border-radius:8px;background:var(--wain);color:#e9edef;font-size:13.5px;line-height:1.35;box-shadow:0 1px 1px #0006;word-wrap:break-word;white-space:pre-wrap}
-#stg.wa .wa-b.in{margin-right:auto;border-top-left-radius:2px}
-#stg.wa .wa-b.out{margin-left:auto;background:var(--waout);border-top-right-radius:2px}
-#stg.wa .wa-who{font-size:12.5px;font-weight:600;margin-bottom:1px}
-#stg.wa .wa-meta{float:right;margin:6px 0 -3px 10px;font-size:10.5px;color:#ffffff99}
-#stg.wa .wa-del{font-style:italic;color:#8696a0}
-#stg.wa .wa-doc{display:flex;align-items:center;gap:8px;margin:2px 0 4px;padding:7px 8px;border-radius:6px;background:#0000002e}
-#stg.wa .wa-doc .wa-ic{flex:none;width:30px;height:36px;border-radius:4px;background:#e2564c;color:#fff;display:grid;place-items:center;font:700 9px/1 inherit}
-#stg.wa .wa-doc .wa-dn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#stg.wa .wa-doc .sb{padding:2px 9px;font-size:12px}
-#stg.wa .acts{background:#202c33;border-top:1px solid #2a3942}
-#stg.wa .mcard{background:#202c33;border:0;border-radius:10px;color:#e9edef}
-#stg.wa .mcard .mln{color:var(--wag);font-weight:600}
-#stg.wa .mcard textarea{background:#2a3942;border:0;border-radius:18px;color:#e9edef;padding:8px 14px}
-#stg.wa .mcard .mact .sb:last-child{background:var(--wag);border-color:var(--wag);color:#0b141a;font-weight:700}
-#stg.wa .wa-drop{border:1px dashed #8696a066;border-radius:10px;color:#8696a0;padding:10px;text-align:center;margin:6px 0}
-#stg.wa .wa-drop.over{border-color:var(--wag);color:var(--wag)}
-#stg.wa .pt1,#stg.wa .vm{color:#d1d7db}
+/* messages, for the phone and WhatsApp: who it is, what they wrote, and a chat as bubbles. WhatsApp's own green is --nw-acc there */
+#stg .tx>b{display:block;overflow-wrap:anywhere}#stg .mcard>b{overflow-wrap:anywhere}#stg.nw :is(.nw-big,.pt1){overflow-wrap:anywhere}
+#stg .wa-row{display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer}#stg .wa-row+.wa-row{border-top:1px solid var(--nw-line)}#stg .wa-row:hover{background:var(--nw-btn)}
+#stg .wa-av{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:var(--nw-room);font:700 var(--fs-h)/1 var(--sans)}
+#stg .wa-mid{flex:1;min-width:0}#stg :is(.wa-top,.wa-sub){display:flex;align-items:baseline;gap:8px}#stg :is(.wa-name,.wa-prev){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stg .wa-name{font-weight:600}#stg :is(.wa-prev,.wa-time,.wa-meta){color:var(--nw-dim);font-size:var(--fs)}#stg .wa-row.unread .wa-time{color:var(--nw-acc)}
+#stg .wa-badge{flex:none;min-width:20px;padding:0 6px;border-radius:var(--rad);background:var(--nw-acc);color:var(--nw-room);font:700 var(--fs-s)/20px var(--sans);text-align:center}
+#stg .wa-b{display:flex;flex-direction:column;width:fit-content;max-width:84%;box-sizing:border-box;margin:4px auto 4px 0;padding:6px 10px;border-radius:0 var(--rad) var(--rad);background:var(--nw-btn);white-space:pre-wrap;overflow-wrap:anywhere}
+#stg .wa-b.out{margin:4px 0 4px auto;border-radius:var(--rad) 0 var(--rad) var(--rad);background:color-mix(in srgb,var(--nw-acc) 30%,var(--nw-room))}
+#stg .wa-b .vm:not(.wa-del){color:inherit;font-size:var(--fs-h)}#stg .wa-del{font-style:italic}#stg .wa-who{font-size:var(--fs);font-weight:700}#stg .wa-meta{order:1;align-self:flex-end}
+#stg .wa-doc{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0;padding:8px;border-radius:var(--rad-s);background:var(--nw-well)}#stg .wa-dn{flex:1 1 130px;min-width:0}#stg .wa-dl{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+#stg .wa-ic{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:var(--rad-s);background:var(--nw-btn);color:var(--nw-acc);font:700 var(--fs-s)/1 var(--mono)}
+#stg .wa-drop{margin:6px 0;padding:10px;border:1px dashed var(--nw-dim);border-radius:var(--rad);color:var(--nw-dim);font-size:var(--fs);text-align:center}#stg .wa-drop.over{border-color:var(--nw-acc);background:var(--nw-btn)}
+#stg .wa-qr{display:block;width:168px;height:168px;margin:0 auto 10px;padding:8px;border-radius:var(--rad);background:#fff;object-fit:contain}
 /* calendar, sessions, day, mail and meeting note */
 #stg.nw .lb{overflow-wrap:anywhere}#stg.nw :is(.vm,.src,.pgd,.nxi,.mall,.mmsg){color:var(--nw-dim);font-size:var(--fs);overflow-wrap:anywhere}
 #stg .tw{flex:none;min-width:66px;font:600 var(--fs)/1.45 var(--mono);color:var(--nw-acc)}#stg .tt{flex:1;min-width:0}
@@ -388,37 +366,11 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 #stg .ci-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px;color:var(--nw-dim);font-size:var(--fs);overflow-wrap:anywhere}#stg .ci-commit{margin:0;padding:2px 7px;color:var(--nw-ink)}
 #stg .prt{font-weight:600;overflow-wrap:anywhere}#stg .prm,#stg .prwh,#stg.nw .prd{color:var(--nw-dim);font-size:var(--fs)}#stg .prws{margin-top:8px;padding-top:10px;border-top:1px solid var(--nw-line)}#stg .prwh{font-weight:700}
 body.appr #stg{opacity:.35;pointer-events:none}
-#stg:where(:not(.nw)) header{display:flex;align-items:center;gap:8px;padding:8px 10px 2px}
-#stg:where(:not(.nw)) h2{flex:1;margin:0;font:600 25px/1.1 Chalk,"Segoe Print",cursive;letter-spacing:.01em;position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#stg:where(:not(.nw)) .hb{background:none;border:0;color:var(--sdim);font-size:16px;cursor:pointer;border-radius:6px;padding:2px 7px}
-#stg:where(:not(.nw)) .hb:hover{color:var(--sfg);background:var(--sline)}
-#stg:where(:not(.nw)) .ul{display:block;margin:0 10px;width:160px;height:8px;overflow:visible}
-#stg .ul path{fill:none;stroke:var(--acc);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
-#stg.go .ul path{animation:stgUl .65s ease-out both}
-@keyframes stgUl{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-#stg:where(:not(.nw)) .bd{flex:1;overflow:auto;padding:6px 12px 4px}
-#stg:where(:not(.nw)) .it{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--sline)}
-#stg:where(:not(.nw)) .it:last-child{border-bottom:0}
 #stg .tx{flex:1;min-width:0}
-#stg:where(:not(.nw)) .lb{font:600 19px/1.15 Chalk,cursive}
-#stg:where(:not(.nw)) .pt1{font:15px/1.35 "Inter",system-ui,sans-serif}
 #stg .ab{flex:none;display:flex;flex-direction:column;gap:4px}
-#stg:where(:not(.nw)) footer{padding:6px 12px 10px;border-top:1px solid var(--sline)}
-#stg:where(:not(.nw)) .fn{font-size:12px;color:var(--sdim);margin-bottom:6px;min-height:15px}
 #stg .acts{display:flex;gap:6px;flex-wrap:wrap}
-#stg:where(:not(.nw)) .sb{border:1.5px solid var(--acc);background:transparent;color:var(--sfg);border-radius:8px;padding:4px 11px;font:600 13px/1.3 "Inter",system-ui,sans-serif;cursor:pointer}
-#stg:where(:not(.nw)) .sb:hover:not(:disabled){background:var(--acc);color:#fff}
-#stg:where(:not(.nw)) .sb:disabled{opacity:.4;cursor:not-allowed}
-#stg:where(:not(.nw)) .vm{font-size:12px;color:var(--sdim);overflow-wrap:anywhere}
-#stg:where(:not(.nw)) .mcard{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:#fffdf6;border:1px solid var(--sline)}
 #stg .mcard pre{white-space:pre-wrap;overflow-wrap:anywhere}
-#stg:where(:not(.nw)) .mcard textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;resize:vertical;font:13px/1.4 "Inter",system-ui,sans-serif;color:var(--sfg);background:#fff;border:1px solid var(--sline);border-radius:6px;padding:5px 7px}
 #stg .mall{display:block;margin:5px 0}#stg .mact{display:flex;gap:8px;margin-top:6px}
-#stg:where(:not(.nw)) .mln{font-size:12px;overflow-wrap:anywhere}
-#stg:where(:not(.nw)) .mmsg{font-size:12px;margin-top:5px;overflow-wrap:anywhere}
-#stg .wa-qr{display:block;width:168px;height:168px;margin:6px auto;padding:6px;border-radius:8px;background:#fff;border:1px solid var(--sline);object-fit:contain}
-#stg .wa-drop{margin:6px 0;padding:8px 10px;border:1.5px dashed var(--sline);border-radius:8px;text-align:center;font-size:12px;color:var(--sdim)}
-#stg .wa-drop.over{border-color:var(--acc);background:var(--accA)}
 #stgTab{position:absolute;top:96px;left:350px;width:max-content;max-width:150px;z-index:7;padding:6px 12px;border-radius:10px;border:2px solid var(--acc);background:#1d2a27;color:#eef3ee;font:600 18px/1.2 Chalk,cursive;
   overflow-wrap:anywhere;cursor:pointer;opacity:0;pointer-events:none;transform:translateX(-10px);transition:transform .18s var(--ease),opacity .18s}
 #stgTab span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}   /* two lines, then …: "Missed call from <name>" keeps the name */
@@ -4068,18 +4020,18 @@ function stagePlace(){ stgEl.style.setProperty('--stgIn','0px'); if(stgState==='
   stgSide=R>=need?'r':L>=need?'l':R>=L?'r':'l';
   for(const e of [stgEl,stgTab,popEl,wtcEl]) e.classList.toggle('l',stgSide==='l');
   if(stgState==='open'){ const w=stgEl.offsetWidth, r=stgSide==='r', s=340+L+R<w?(r?350+L:400-L):Math.max(0,Math.min(r?10+w-R:400-L,r?350+L:740+R-w)); stgEl.style.setProperty('--stgIn',s+'px'); } }
-const stgSb=()=>stgEl.classList.contains('nw')?'sb nw-b':'sb';
-function stageBtn(label,fn,dis){ const b=hx('button',stgSb(),label); b.type='button'; b.disabled=!!dis; b.addEventListener('click',e=>{ e.stopPropagation(); stgUse=performance.now(); fn(b); }); return b; }
+function stageBtn(label,fn,dis){ const b=hx('button','sb nw-b',label); b.type='button'; b.disabled=!!dis; b.addEventListener('click',e=>{ e.stopPropagation(); stgUse=performance.now(); fn(b); }); return b; }
+const bright=b=>{ b.classList.add('p'); return b; };   // the one button that matters
 const stageShell=nw=>{ for(const [q,c] of [['#stgT','nw-plate'],['#stgBd','nw-room'],['#stg footer','nw-sill'],['#stgX','nw-x'],['#stgBack','nw-x']]) $(q).classList.toggle(c,nw); };   // the shared parts (style/nixi.css); off for a card with its old look
 function stageBuild(ev){
-  const bd=$('#stgBd'), acts=$('#stgActs'), fn=$('#stgFn'); bd.textContent=''; acts.textContent=''; fn.textContent='';
+  const bd=$('#stgBd'), acts=$('#stgActs'), fn=$('#stgFn'); bd.textContent=''; bd.scrollTop=0; acts.textContent=''; fn.textContent='';
   const board=ev.kind==='commands', map=ev.kind==='place', film=ev.kind==='video', sky=ev.kind==='weather', cal=ev.kind==='calendar', stat=ev.kind==='status', dy=ev.kind==='day', gau=ev.kind==='gauges', press=ev.kind==='headlines', tr=ev.trust, guide=tr==='guide', wa=String(ev.kind||'').startsWith('wa_');
   const ci=press&&ev.items?.length===1&&ev.items[0].ci;
-  const look=map||film?'nw scene':sky?'nw scene bare':ev.kind.startsWith('phone_')?'desk':wa?'wa':'nw'+(gau||press?' slim':'');
+  const look=map||film?'nw scene':sky?'nw scene bare':'nw'+(gau||press?' slim':'');
   mailCardDrop(true); waPairStop(); $('#stgDt').hidden=!press||!!ci; stageShell(ev.kind!=='visit'&&look.startsWith('nw'));
   if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
-  stgEl.className=look+(stgEl.classList.contains('l')?' l':''); stgEl.style.removeProperty('--nw-acc');
+  stgEl.className=look+(stgEl.classList.contains('l')?' l':''); stgEl.style.removeProperty('--nw-acc'); if(wa) stgEl.style.setProperty('--nw-acc',nwAcc(WA_GREEN));
   if(sky) stageSky(ev,bd,acts,fn);
   else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
@@ -4132,8 +4084,8 @@ function mailCardDrop(cancel){ const c=mailCard; mailCard=null; mailSeq++; if(!c
   c.el.remove(); }
 function stagePhone(ev,bd,acts,fn){
   const msg=hx('div','vm');
-  (ev.devices||[]).forEach(d=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab');
-    tx.appendChild(hx('div','lb',d.name));
+  (ev.devices||[]).forEach(d=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab');
+    tx.appendChild(hx('b','lb',d.name));
     ab.appendChild(stageBtn(ev.do==='ring'?ev.ring_label:ev.send_label,b=>{ b.disabled=true;
       post(ev.do==='note'||ev.do==='when_done'?'/api/phone/pick':ev.do==='ring'?'/api/phone/ring':'/api/phone/share',
         ev.do==='note'||ev.do==='when_done'?{token:d.pick}:{id:d.id,what:ev.do}).then(x=>x.json()).then(j=>{ msg.textContent=j.say||j.error||''; }).catch(()=>{ msg.textContent=ev.error_label; }).finally(()=>{ b.disabled=false; }); }));
@@ -4142,31 +4094,30 @@ function stagePhone(ev,bd,acts,fn){
 function phoneOpenDraft(ev,token,fn){ post('/api/phone/draft',{token}).then(r=>r.json()).then(j=>{ if(!j.ok) fn.textContent=ev.draft_gone||''; }).catch(()=>{ fn.textContent=ev.draft_error||''; }); }
 function stagePhoneMessages(ev,bd,fn){
   if(!(ev.rows||[]).length) bd.appendChild(hx('div','pt1',ev.empty||''));
-  (ev.rows||[]).forEach(r=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab');
-    tx.appendChild(hx('div','lb',r.name)); if(r.last) tx.appendChild(hx('div','vm',r.last));
+  (ev.rows||[]).forEach(r=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab');
+    tx.appendChild(hx('b','lb',r.name)); if(r.last) tx.appendChild(hx('div','vm',r.last));
     ab.appendChild(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,r.reply,fn)));
     if(r.open) ab.appendChild(stageBtn(ev.open_label||'Open',()=>{ post('/api/phone/thread',{token:r.open}).then(x=>x.json()).then(j=>{ if(!j.ok) fn.textContent=j.say||ev.draft_gone||''; }).catch(()=>{ fn.textContent=ev.draft_error||''; }); }));
     row.appendChild(tx); row.appendChild(ab); bd.appendChild(row); });
 }
 function stagePhoneThread(ev,bd,acts,fn){
   if(!(ev.messages||[]).length) bd.appendChild(hx('div','pt1',ev.empty||''));
-  (ev.messages||[]).forEach(m=>{ const row=hx('div','it'), tx=hx('div','tx');
-    tx.appendChild(hx('div','lb',(m.outgoing?'\u2192 ':'')+m.name)); tx.appendChild(hx('div','vm',m.body));
-    row.appendChild(tx); bd.appendChild(row); });
-  if(ev.reply) acts.appendChild(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,ev.reply,fn)));
+  (ev.messages||[]).forEach(m=>{ const row=hx('div','wa-b '+(m.outgoing?'out':'in'));
+    row.appendChild(hx('div','wa-who',m.name)); row.appendChild(hx('div','vm',m.body)); bd.appendChild(row); });
+  if(ev.reply) acts.appendChild(bright(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,ev.reply,fn))));
 }
-function stagePhoneScreen(ev,bd){ const t=hx('div','vm',ev.text||''); t.style.whiteSpace='pre-wrap'; bd.appendChild(t); }   // text only (#242)
+function stagePhoneScreen(ev,bd){ const t=hx('div','pt1',ev.text||''); t.style.whiteSpace='pre-wrap'; bd.appendChild(t); }   // text only (#242)
 function stagePhoneNotes(ev,bd,fn){
   if(!(ev.rows||[]).length) bd.appendChild(hx('div','pt1',ev.empty||''));
-  (ev.rows||[]).forEach(r=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab');
-    tx.appendChild(hx('div','lb',r.title)); tx.appendChild(hx('div','vm',r.app)); tx.appendChild(hx('div','vm',r.text));
+  (ev.rows||[]).forEach(r=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab');
+    tx.appendChild(hx('b','lb',r.title)); tx.appendChild(hx('div','vm',r.app)); tx.appendChild(hx('div','vm',r.text));
     if(r.reply) ab.appendChild(stageBtn(ev.reply_label,()=>{ post('/api/phone/note-draft',{token:r.reply}).then(x=>x.json()).then(j=>{ if(!j.ok) fn.textContent=j.say||ev.draft_gone||''; }).catch(()=>{ fn.textContent=ev.draft_error||''; }); }));
     row.appendChild(tx); row.appendChild(ab); bd.appendChild(row); });
 }
 function stagePhoneNoteDraft(ev,bd,fn){
   const card=hx('div','mcard'), ta=hx('textarea'), msg=hx('div','mmsg'), act=hx('div','mact');
   card.appendChild(hx('div','mln',ev.app+' · '+ev.app_title)); ta.rows=4; ta.value=ev.text||''; card.appendChild(ta);
-  const send=hx('button','sb',ev.send_label); send.type='button';
+  const send=hx('button','sb nw-b p',ev.send_label); send.type='button';
   send.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     if(!ta.value.trim()||ta.value.length>1000){ msg.textContent=ev.length_error; return; }
     send.disabled=true; stgUse=performance.now();
@@ -4175,13 +4126,13 @@ function stagePhoneNoteDraft(ev,bd,fn){
   act.appendChild(send); card.appendChild(act); card.appendChild(msg); bd.appendChild(card); ta.focus();
 }
 function stagePhoneMissed(ev,bd,acts,fn){
-  bd.appendChild(hx('div','pt1',ev.name||''));
-  if(ev.reply) acts.appendChild(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,ev.reply,fn)));
+  bd.appendChild(hx('div','nw-big',ev.name||''));
+  if(ev.reply) acts.appendChild(bright(stageBtn(ev.reply_label,()=>phoneOpenDraft(ev,ev.reply,fn))));
 }
 function stagePhoneDraft(ev,bd,fn){
   const card=hx('div','mcard'), ta=hx('textarea'), msg=hx('div','mmsg'), act=hx('div','mact');
   card.appendChild(hx('div','mln',ev.name+' · '+ev.number)); ta.rows=4; ta.value=ev.text||''; card.appendChild(ta);
-  const send=hx('button','sb',ev.send_label); send.type='button';
+  const send=hx('button','sb nw-b p',ev.send_label); send.type='button';
   send.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     if(!ta.value.trim()||ta.value.length>1000){ msg.textContent=ev.length_error; return; }
     send.disabled=true; stgUse=performance.now();
@@ -4190,7 +4141,7 @@ function stagePhoneDraft(ev,bd,fn){
   act.appendChild(send); card.appendChild(act); card.appendChild(msg); bd.appendChild(card); ta.focus();
 }
 function phoneCallBtn(label,token,url,msg,stay){
-  const b=hx('button','sb',label||pageLine('phone.call_button','Call')); b.type='button';
+  const b=hx('button','sb nw-b'+(stay?' p':''),label||pageLine('phone.call_button','Call')); b.type='button';
   b.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     b.disabled=true; stgUse=performance.now();
     post(url,{token},{headers:hdr(Object.assign({'Content-Type':'application/json'},CLICKKEY.hdr()))})
@@ -4200,8 +4151,8 @@ function phoneCallBtn(label,token,url,msg,stay){
 }
 function stagePhoneCallRows(ev,bd,url){
   const msg=hx('div','vm');
-  (ev.rows||[]).forEach(r=>{ const row=hx('div','it'), tx=hx('div','tx'), ab=hx('div','ab'), sub=[r.label&&pageLine('call.label_'+r.label,r.label),r.masked].filter(Boolean).join(' \u00b7 ');
-    tx.appendChild(hx('div','lb',r.name)); if(sub) tx.appendChild(hx('div','vm',sub));
+  (ev.rows||[]).forEach(r=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab'), sub=[r.label&&pageLine('call.label_'+r.label,r.label),r.masked].filter(Boolean).join(' \u00b7 ');
+    tx.appendChild(hx('b','lb',r.name)); if(sub) tx.appendChild(hx('div','vm',sub));
     ab.appendChild(phoneCallBtn(ev.button,r.token,url,msg,false));
     row.appendChild(tx); row.appendChild(ab); bd.appendChild(row); });
   bd.appendChild(msg);
@@ -4210,8 +4161,8 @@ function stagePhoneCallGateway(ev,bd,fn){ stagePhoneCallRows(ev,bd,'/api/phone/c
 function stagePhoneCallPick(ev,bd,fn){ stagePhoneCallRows(ev,bd,'/api/phone/call-pick'); }
 function stagePhoneCallConfirm(ev,bd,fn){
   const card=hx('div','mcard'), msg=hx('div','mmsg'), act=hx('div','mact'), head=[ev.name,ev.label&&pageLine('call.label_'+ev.label,ev.label)].filter(Boolean).join(' \u00b7 ');
-  if(head) card.appendChild(hx('div','lb',head));
-  card.appendChild(hx('div',head?'mln':'lb',ev.number||''));
+  if(head) card.appendChild(hx('div','nw-big',head));
+  card.appendChild(hx('div',head?'mln':'nw-big',ev.number||''));
   act.appendChild(phoneCallBtn(ev.button,ev.token,'/api/phone/dial',msg,true));
   card.appendChild(act); card.appendChild(msg); bd.appendChild(card);
 }
@@ -4260,7 +4211,7 @@ function stageWaChats(ev,bd,fn){
     }
     bd.appendChild(row); });
 }
-const WA_COLORS=['#00a884','#53bdeb','#ffbc38','#ff6b6b','#a78bfa','#25d366','#fc9775','#06cf9c'];
+const WA_GREEN='#00a884', WA_COLORS=[WA_GREEN,'#53bdeb','#ffbc38','#ff6b6b','#a78bfa','#25d366','#fc9775','#06cf9c'];
 function waColor(s){ let h=0; for(const c of String(s)) h=(h*31+c.codePointAt(0))>>>0; return WA_COLORS[h%WA_COLORS.length]; }
 function waAvatar(name,group){ const a=hx('div','wa-av',group?'\u{1F465}':(String(name).trim().split(/\s+/).slice(0,2).map(w=>[...w][0]||'').join('').toUpperCase()||'?')); a.style.background=waColor(name); return a; }
 function waTime(t){
@@ -4277,7 +4228,7 @@ function stageWaThread(ev,bd,acts,fn){
   const msgs=(ev.messages||[]).slice(0,100);
   if(!msgs.length) bd.appendChild(hx('div','pt1',ev.empty||''));
   [...msgs].reverse().forEach(m=>{ const row=hx('div','wa-b '+(m.from_me?'out':'in')), tx=row, ab=hx('div','wa-dl');   // oldest at the top, like a chat
-    if(ev.is_group&&!m.from_me&&(m.sender_name||m.name)){ const w=hx('div','wa-who',m.sender_name||m.name); w.style.color=waColor(m.sender_name||m.name); tx.appendChild(w); }
+    if(ev.is_group&&!m.from_me&&(m.sender_name||m.name)){ const w=hx('div','wa-who',m.sender_name||m.name); w.style.color=lerpHex(waColor(m.sender_name||m.name),'#ffffff',.25); tx.appendChild(w); }
     if(m.deleted){
       tx.appendChild(hx('div','vm wa-del','\u{1F6AB} '+pageLine('wa.deleted','deleted')));
     } else {
@@ -4289,7 +4240,7 @@ function stageWaThread(ev,bd,acts,fn){
       if(body) tx.appendChild(hx('div','vm',body));
       if(m.download){
         if(m.play){   // a voice note plays on this computer only (#138); a second click stops it
-          const pl=hx('button','sb',pageLine('wa.play','Play')); pl.type='button';
+          const pl=hx('button','sb nw-b',pageLine('wa.play','Play')); pl.type='button';
           const reset=()=>{ if(waVoice&&waVoice.btn===pl) waVoice=null; pl.textContent=pageLine('wa.play','Play'); pl.disabled=false; };
           pl.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
             stgUse=performance.now();
@@ -4304,7 +4255,7 @@ function stageWaThread(ev,bd,acts,fn){
               .catch(()=>{ reset(); fn.textContent=pageLine('stage.failed',"I couldn't do that."); }); });
           ab.appendChild(pl);
         }
-        const dl=hx('button','sb',ev.download_label||pageLine('wa.download','Download')); dl.type='button';
+        const dl=hx('button','sb nw-b',ev.download_label||pageLine('wa.download','Download')); dl.type='button';
         dl.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
           dl.disabled=true; stgUse=performance.now();
           waPost('/api/wa/download',{token:m.download})
@@ -4317,12 +4268,12 @@ function stageWaThread(ev,bd,acts,fn){
     tx.insertBefore(hx('div','wa-meta',[m.edited&&!m.deleted?pageLine('wa.edited','edited'):'',waTime(m.at),m.from_me?'\u2713\u2713':''].filter(Boolean).join(' ')),tx.firstChild);
     bd.appendChild(row); });
   bd.scrollTop=bd.scrollHeight;
-  if(ev.reply) acts.appendChild(stageBtn(pageLine('wa.reply','Reply'),()=>{ waPost('/api/wa/reply',{token:ev.reply}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); }));   // (a group gets Reply only, #142)
+  if(ev.reply) acts.appendChild(bright(stageBtn(pageLine('wa.reply','Reply'),()=>{ waPost('/api/wa/reply',{token:ev.reply}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); })));   // (a group gets Reply only, #142)
   if(!ev.is_group){
     if(ev.file) acts.appendChild(stageBtn(pageLine('wa.send_file','Send a file'),()=>{ waPost('/api/wa/file',{token:ev.file}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }); }));
     const sumTok=ev.summary||ev.card, sugTok=ev.suggest||ev.card;
     for(const [label,tok,mode] of [[pageLine('wa.summarise','Summarise'),sumTok,'summary'],[pageLine('wa.suggest_reply','Suggest a reply'),sugTok,'suggest']]) if(tok){
-      const b=hx('button','sb',label); b.type='button'; b.addEventListener('click',e=>{ if(!e.isTrusted) return; e.stopPropagation(); b.disabled=true;
+      const b=hx('button','sb nw-b',label); b.type='button'; b.addEventListener('click',e=>{ if(!e.isTrusted) return; e.stopPropagation(); b.disabled=true;
         waPost('/api/wa/summary',{card:tok,mode}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).finally(()=>{ b.disabled=false; }); }); acts.appendChild(b);
     }
   }
@@ -4336,7 +4287,7 @@ function stageWaDraft(ev,bd,fn){
   const card=hx('div','mcard'), ta=hx('textarea'), msg=hx('div','mmsg'), act=hx('div','mact');
   card.appendChild(hx('div','mln',ev.group?pageLine('wa.to_group','To the group')+(ev.name?': '+ev.name:''):(ev.name||ev.recipient||''))); ta.rows=4; ta.value=ev.text||''; card.appendChild(ta);
   if(ev.error||ev.say||ev.result==='sent') msg.textContent=ev.error||ev.say||(ev.result==='sent'?pageLine('wa.sent','Message sent.'):'');
-  const send=hx('button','sb',ev.send_label||pageLine('wa.send','Send')); send.type='button';
+  const send=hx('button','sb nw-b p',ev.send_label||pageLine('wa.send','Send')); send.type='button';
   send.disabled=ev.result==='sent'||ev.result==='unknown';
   send.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     if(!ta.value.trim()||ta.value.length>1000){ msg.textContent=ev.length_error||pageLine('phone.text_length','Write 1\u20131000 characters.'); return; }
@@ -4384,7 +4335,7 @@ function stageWaFile(ev,bd,fn){
     target.addEventListener('drop',e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) upload(f); });
   }
   const choose=stageBtn(ev.choose_label||pageLine('wa.choose_file','Choose file'),()=>inp.click());
-  const send=hx('button','sb',ev.send_label||pageLine('wa.send','Send')); send.type='button';
+  const send=hx('button','sb nw-b p',ev.send_label||pageLine('wa.send','Send')); send.type='button';
   send.disabled=!confirmed||ev.result==='sent'||ev.result==='unknown';
   send.addEventListener('click',e=>{ e.stopPropagation(); if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
     if(ta.value.length>1000){ msg.textContent=ev.length_error||pageLine('phone.text_length','Write 1\u20131000 characters.'); return; }
@@ -4398,17 +4349,17 @@ function stageWaSummary(ev,bd,acts,fn){
   bd.appendChild(hx('div','pt1',ev.text||ev.summary||''));
   if(ev.reply||ev.suggested){
     const tok=ev.reply||ev.token;
-    acts.appendChild(stageBtn(ev.use_label||pageLine('wa.use_as_reply','Use as reply'),()=>{
+    acts.appendChild(bright(stageBtn(ev.use_label||pageLine('wa.use_as_reply','Use as reply'),()=>{
       waPost('/api/wa/reply',{token:tok}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); });
-    }));
+    })));
   }
 }
 function stageWaNew(ev,bd,acts,fn){
-  bd.appendChild(hx('div','pt1',ev.name||ev.text||ev.title||pageLine('wa.new_title','New WhatsApp message: open?')));
-  acts.appendChild(stageBtn(ev.open_label||pageLine('wa.open','Open'),()=>{
+  bd.appendChild(hx('div','nw-big',ev.name||ev.text||ev.title||pageLine('wa.new_title','New WhatsApp message: open?')));
+  acts.appendChild(bright(stageBtn(ev.open_label||pageLine('wa.open','Open'),()=>{
     if(ev.open||ev.token) waOpenThread(ev.open||ev.token,fn);
     else waPost('/api/wa/open',{}).then(r=>r.json()).then(j=>{ if(!j||!j.ok) fn.textContent=(j&&(j.say||j.error))||pageLine('wa.unavailable',"WhatsApp isn't available right now."); }).catch(()=>{ fn.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); });
-  }));
+  })));
 }
 function stageMail(ev,bd,acts,fn){
   const rows=ev.rows||[];
@@ -4441,7 +4392,7 @@ function mailReview(card,rev,msg,d){ rev.textContent='';
   line('Account',d.account); line('To',(d.to||[]).join(', ')); if((d.cc||[]).length) line('Cc',d.cc.join(', ')); line('Subject',d.subject);
   if(d.reply_to_differs) rev.appendChild(hx('div','mwarn','Replies go to '+(d.to||[])[0]+', not the sender '+d.from));
   rev.appendChild(hx('pre','mbody nw-code',d.body));
-  const act=hx('div','mact'), send=hx('button',stgSb()+' p','Send'); send.type='button';
+  const act=hx('div','mact'), send=hx('button','sb nw-b p','Send'); send.type='button';
   const mailSent=r=>{ if(r&&r.need_click){ send.disabled=false; msg.textContent='That needs a click on Send here.'; return; }
     act.remove(); if(r&&(r.sent||r.unknown)) card.draft=null;
     msg.textContent=r&&r.sent?(r.other_thread?'Sent, but Gmail put it in a different thread':'Sent'):r&&r.unknown?"I don't know if it was sent, check Sent in Gmail":(r&&r.error)||'That reply is gone, review it again'; };
@@ -4540,7 +4491,7 @@ function meetingView(ev,bd,fn){
   load();
 }
 function meetingClick(label,act){
-  const b=hx('button',stgSb(),label); b.type='button';
+  const b=hx('button','sb nw-b',label); b.type='button';
   b.addEventListener('click',e=>{
     e.stopPropagation();
     if(e.isTrusted&&['mouse','touch','pen'].includes(e.pointerType)) act();
