@@ -159,6 +159,9 @@ These never wait for the agent:
 | "what time is it" · "what's the date" | |
 | "open firefox" | any installed app |
 | "lock my screen" | |
+| "which key closes a window?" | read from your live key list; without an answer the agent gets the question |
+| "go to workspace 3" / "next workspace" / "last workspace" | |
+| "move this window to workspace 3" / "make this window full screen" / "float this window" | the window you used last, never Nixi himself; he doesn't close windows |
 
 Everything else goes to the agent through the bridge.
 
