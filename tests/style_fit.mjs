@@ -25,13 +25,15 @@ async function audit(sel) {
   return ev(`document.getElementById('__a').remove(); const {out,texts}=window.__a, i=new Image(); i.src='data:image/png;base64,${png}'; await i.decode();
     const v=document.createElement('canvas'); v.width=i.width; v.height=i.height; const x=v.getContext('2d',{willReadFrequently:true}); x.drawImage(i,0,0);
     const lum=c=>{ const f=c.map(n=>{ n/=255; return n<=.04045?n/12.92:((n+.055)/1.055)**2.4; }); return .2126*f[0]+.7152*f[1]+.0722*f[2]; };
-    for(const t of texts){ const l=Math.max(0,Math.ceil(t.l)), y=Math.max(0,Math.ceil(t.t)), w=Math.floor(Math.min(innerWidth,t.l+t.w))-l, h=Math.floor(Math.min(innerHeight,t.t+t.h))-y; if(w<2||h<2) continue;
+    for(const t of texts){ const l=Math.max(0,Math.ceil(t.l)), y=Math.max(0,Math.ceil(t.t)), w=Math.floor(Math.min(innerWidth,t.l+t.w))-l, h=Math.floor(Math.min(innerHeight,t.t+t.h))-y; if(w<2||h<5) continue;   // (the strip of a row that is scrolled out isn't read)
       const m=t.color.match(/[\\d.]+/g).map(Number), al=(m[3]??1)*t.op, d=x.getImageData(l,y,w,h).data, cs=[];
       for(let k=0;k<d.length;k+=4){ const bg=[d[k],d[k+1],d[k+2]], a=lum(bg.map((n,j)=>m[j]*al+n*(1-al))), b=lum(bg); cs.push((Math.max(a,b)+.05)/(Math.min(a,b)+.05)); }
       cs.sort((a,b)=>a-b); const c=cs[Math.floor(cs.length*.1)]; if(c<4.5) out.push('weak: '+t.what+' '+c.toFixed(1)+' to 1'); }
     return [...new Set(out)]`);
 }
 
+// a button that a long name pushed out of the card: the audit above lets it pass, because the room scrolls
+const SIDE = `const r=document.querySelector('#stgBd').getBoundingClientRect(); return [...document.querySelectorAll('#stg button')].filter(b=>b.getClientRects().length).map(b=>[b.textContent,b.getBoundingClientRect()]).filter(([,b])=>b.left<r.left-1||b.right>r.right+1).map(([t,b])=>t+' '+[b.left,b.right].map(Math.round)+' in '+[r.left,r.right].map(Math.round))`;
 const sample = async (inner, css = "") => { await ev(`document.getElementById('__s')?.remove(); const d=document.createElement('div'); d.id='__s'; d.className='styled'; d.style.cssText='position:fixed;left:20px;top:20px;width:200px;height:60px;overflow:hidden;background:#0a0d15;color:#f2f4fa;font:14px sans-serif;z-index:99;${css}'; d.innerHTML=${JSON.stringify(inner)}; document.body.append(d); return 1`); await sleep(80); return audit("#__s"); };
 for (const [name, inner, css, want] of [["a good window", "Two highs a day", "", null], ["weak contrast", "<p style='color:#3a4152'>Two highs a day</p>", "", /^weak/], ["a weak heading", "<b style='font-size:26px;color:#6c6f78'>Tides</b>", "", /^weak/], ["weak on a gradient", "Two highs a day", "background:linear-gradient(90deg,#0a0d15,#e8ecf5)", /^weak/],
   ["cut text", "<div style='height:200px'></div>below", "", /^cut/], ["cut on the side", "<nobr>" + "word ".repeat(30) + "</nobr>", "", /^cut/], ["text that scrolls", "<div style='height:200px'></div>below", "overflow:auto;", null],
@@ -49,6 +51,7 @@ for (const name of names) {
       return {plate:on('#stgT','nw-plate'), room:on('#stgBd','nw-room'), sill:on('footer','nw-sill'), close:on('#stgX','nw-x'), buttons:[...f.querySelectorAll('.sb:not(.nw-b)')].length, cls:[...f.classList].filter(c=>!['nw','scene','slim','bare','on','go','l','styled'].includes(c)).join(), hidden:[...f.querySelectorAll('[hidden]')].filter(e=>e.getClientRects().length).length, nw:f.classList.contains('nw'), scene:f.classList.contains('scene')}`);
     check(c.nw && c.plate && c.room && c.sill && c.close && !c.buttons && !c.hidden && !c.cls && c.scene === SCENES.includes(name.split("__")[0]), `${name} is the shared window`, JSON.stringify(c)); }
   if (b) { const bad = await audit(SURFACES[name].box); check(!bad.length, name, bad.join(" | ")); }
+  if (b && SURFACES[name].box === "#stg") { const out = await ev(SIDE); check(!out.length, `${name} keeps its buttons inside`, out.join(" | ")); }
   await page.close(name);
 }
 // the template: what everybody copies has to pass itself

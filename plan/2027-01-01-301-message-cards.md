@@ -83,9 +83,19 @@ Revert the commit; only the page changes.
 
 ## Deviations
 
-None yet.
+- Step 1: the phone's own message thread is drawn as bubbles too, so both chats look the same.
+- Step 1: three faults found on the way are fixed here: a card opened scrolled down after a long chat, `style_fit.mjs` measured a strip of a row that was scrolled out, and
+  the rules of the old look, which nothing uses any more, are gone (also for the line under the title).
 
 ## Evidence
+
+- 1: `python3 -B .github/ci/run_tests.py test_stages_fit.py test_phone_fit.py test_phone_screen_fit.py` → 3/3 files passed
+- 1: `node tests/style_fit.mjs` with all 39 cards, dark and light → all ok; on the old page `phone_pick is the shared window` and 11 more failed in a sample of six
+- 2: `python3 app/static/style/check.py` → the style holds; 426 old raw values left
+- O1: `node tests/style_fit.mjs` → all ok in both themes
+- O2: `gallery.py`, direct chat, group chat and code → looked at, dark and light
+- O3: `node tests/style_fit.mjs`, "keeps its buttons inside" → ok for every card
+- O4: `python3 -B .github/ci/run_tests.py test_phone_fit.py test_click_lock.py test_stages_fit.py` → passed, with the new reply to a phone notification
 
 ## Review triage
 
