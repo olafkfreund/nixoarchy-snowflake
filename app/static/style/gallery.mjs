@@ -2,7 +2,7 @@
 //   node gallery.mjs <cdp-port> <page-url> <out-folder> <dark|light> [surface ...]
 // Headless Chromium without a GPU only, and never the live Nixi. Motion is reduced and Nixi himself is hidden, so that two
 // pictures of the same surface are equal byte for byte unless its look changed.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const THEMES = {
@@ -22,6 +22,9 @@ const stage = o => `onEvent(${JSON.stringify({ t: "stage", v: 1, trust: "mechani
 const card = o => ({ open: stage(o), box: "#stg" });
 const sky = (day, o) => ({ open: `window.__day=SIT.day; SIT.day=${day}; ` + stage({ kind: "weather", source: "open-meteo", at: "14:32", ...o }), close: "SIT.day=window.__day; stageClose()", box: "#stg" });
 const panel = kind => ({ open: `await openPanel('${kind}')`, close: "closePanels()", box: "#panel" });
+// another machine's question, in the server's own words
+const asks = code => { const all = JSON.parse(readFileSync(new URL(`../../lang/${code}.json`, import.meta.url))), say = k => all.lines["visit." + k].replaceAll("{machine}", "P620");
+  return { open: `onEvent(${JSON.stringify({ t: "visit_ask", id: "v" + code, cmd: "suspend", name: "P620", q: say("ask_suspend"), note: say("note_suspend") + " " + say("ask_busy"), hint: say("ask_hint") })})`, close: `approvalGone('v${code}')`, box: "#appr" }; };
 const tab = name => ({ open: `setEl.classList.add('on'); document.querySelector('#tab-${name}').click()`, close: "closePanels()", box: "#set", w: 460, h: 560 });
 const visit = e => `window.fetch=(f=>async(u,o)=>/api\\/(quick|say|tts|visit)/.test(u)?new Response(/quick/.test(u)?JSON.stringify({handled:true,visit:{id:JSON.parse(o.body).request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}):'{}',{status:/tts/.test(u)?204:200}):f(u,o))(window.styleFetch=window.fetch.bind(window)); muted=true; send('ask razer what the load is'); for(let i=0;i<100&&!visit;i++) await new Promise(r=>setTimeout(r,20)); onEvent({t:'visit',id:visit.id,machine:'razer',name:'Razer',q:'load',...${JSON.stringify(e)}}); clearInterval(visit.watch)`;   // it would close by itself, on a busy computer before the picture
 const unvisit = "visitEnd(); window.fetch=window.styleFetch; muted=false; himSet(''); setYou('')";
@@ -106,6 +109,11 @@ export const SURFACES = {
   ask__empty: { open: "showAsk?.(); input.value=''; input.blur()", close: "hideAsk()", box: "#ask" },
   ask: { open: "showAsk?.(); input.value='ask razer what the load is'; input.blur()", close: "input.value=''; hideAsk()", box: "#ask" },
   appr: { open: "onEvent({t:'approve',id:'a1',agent:'codex',tool:'Bash',project:'proj',detail:'nix flake check',say:'Codex wants to run a command',confirm:'click',always:false})", close: "approvalGone('a1')", box: "#appr" },
+  appr__long: { open: `onEvent({t:'approve',id:'a2',agent:'codex',tool:'Bash',project:'a-project-with-a-long-name',beyond:true,beyond_text:'This can reach beyond this computer.',detail:Array.from({length:60},(_,i)=>'step '+(i+1)+': nix build .#nixosConfigurations.example.config.system.build.toplevel --no-link').join('\\n'),say:'',confirm:'click',always:true})`, close: "approvalGone('a2')", box: "#appr" },
+  appr__signin: { open: "onEvent({t:'signin',id:'s1',phase:'ask',app:'Firefox',title:'Sign in to your account',host:'accounts.example.com',reason:'The page needs you to sign in.'})", close: "signinEnd(null)", box: "#appr" },
+  appr__signin_lent: { open: "onEvent({t:'signin',id:'s2',phase:'lent',app:'Firefox',title:'Sign in to your account',host:'accounts.example.com',reason:''})", close: "signinEnd(null)", box: "#appr" },
+  appr__visit_nb: asks("nb"),
+  appr__visit_pl: asks("pl"),
   appr__grant: { open: "onEvent({t:'grant',id:'g1',scope:'agent-desktop',agent:'Codex',life:'chat',allow:true})", close: "approvalGone('g1')", box: "#appr" },
   cap: { open: "capShow(); setYou('is p620 ok?'); himSet('No failed services. On for 7 days.')", close: "himSet(''); setYou('')", box: "#cap" },
   chip__work: { open: "chipT=null; busy=true; workT0=performance.now(); workWhat='reading app.py'; workChip()", close: "busy=false; workChip()", box: "#chip" },
@@ -149,7 +157,8 @@ export const SURFACES = {
   wa_new__long: card({ kind: "wa_new", card: "wc15", title: LONG, has_prev: true, name: LONG, open: "o1", open_label: "Otwórz rozmowę" }),
   wa_new: card({ kind: "wa_new", card: "wc7", title: "New WhatsApp message: open?", name: "Clara Example", open: "o1" }),
   guideOffer: { open: "capShow(); himSet('I need Mechanic for that.'); showGuideOffer(); guideOfferEl.hidden=false; cap.classList.remove('off')", close: "hideGuideOffer(); himSet('')", box: "#plate", h: 620 },
-  plugCons: { open: "setEl.classList.add('on'); document.querySelector('#tab-plugins').click(); await new Promise(r=>setTimeout(r,250)); plugConsent({id:'tides',sha256:'0',name:'Tides',what:'Shows the tides.',runs:'tides.py',network:true}); document.querySelector('#plugCons').scrollIntoView()", close: "plugConsent(null); closePanels()", box: "#set", w: 460, h: 560 },
+  plugCons: { open: "setEl.classList.add('on'); document.querySelector('#tab-plugins').click(); await new Promise(r=>setTimeout(r,250)); plugConsent({id:'tides',sha256:'0',name:'Tides',what:'Shows the tides.',runs:'tides.py',network:true}); document.querySelector('#plugCons').scrollIntoView()", close: "plugConsent(null); closePanels()", box: "#plugCons", w: 460, h: 560 },
+  consentCard__long: { open: `onEvent({t:'consent',nonce:'n2',receivers:['Codex','${LONG}','A video tool','Another tool with a name of its own','x'.repeat(60)],new:['${LONG}','x'.repeat(60)]})`, close: "consentLapse(pendingConsent)", box: "#consentCard" },
   consentCard: { open: "onEvent({t:'consent',nonce:'n1',receivers:['Codex','A video tool'],new:['A video tool']})", close: "consentLapse(pendingConsent)", box: "#consentCard" },
   pwbox: { open: "askPass({id:'p1'})", close: "pwClose()", box: "#pwbox" },
   lock: { open: "lockShow()", close: "lockEl.remove(); lockEl=null", box: "#lock" },
@@ -190,6 +199,8 @@ export async function connect(port, url, mode, still = true) {
   const open = async name => { const s = SURFACES[name]; await view(s.w || 340, s.h || 460); await ev("window.nixiLayout(0,0); stageClose(); return 1"); await sleep(260);
     await ev(s.open + "; return 1"); await sleep(120); if (s.after) await ev(s.after + "; return 1");
     if (/stgT?|handset/.test(s.box)) { const w = (await ev(`return ${s.want || "stageWant[0]"}`)) || 420; await view(340 + w); await ev("window.nixiLayout(0,0); return 1"); }
+    // a question makes the page ask for a larger window: give it that, and let it place the card again
+    if (/appr|consentCard/.test(s.box)) { const [w, h] = await ev(`return ${s.box === "#appr" ? "cardWant" : "consentWant"}.map(Math.ceil)`); await view(340 + w, 460 + h); await ev(`window.nixiLayout(0,0); ${s.box === "#appr" ? "fitCard()" : "consentPlace()"}; return 1`); }
     await sleep(650);
     await ev(`document.querySelectorAll('[data-styled]').forEach(e=>e.removeAttribute('data-styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.setAttribute('data-styled',''); return 1`); await sleep(s.wait || 300);
     for (let i = 0; ; i++) { const b = await ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); if (b || i > 9) return b; await sleep(200); } };   // (a busy computer draws it later)
