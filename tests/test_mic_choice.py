@@ -259,7 +259,7 @@ class HeadsetTest(_ServerEnv):
         with mock.patch.object(s, "open_mic", return_value=(mic, "fake", b"")), \
              mock.patch.object(s.Wake, "should_run", side_effect=lambda: len(done) < 40), \
              mock.patch.object(s.Wake, "speaking", return_value=False), mock.patch.object(s.Wake, "only_words", return_value=False), \
-             mock.patch.object(s.Wake, "check", side_effect=lambda *a: self.heard.append(a)), mock.patch.object(s, "last_speech_end", return_value=None), \
+             mock.patch.object(s.Wake, "hand", side_effect=lambda *a, **_: self.heard.append(a)), mock.patch.object(s, "last_speech_end", return_value=None), \
              mock.patch.object(s.Wake, "window_open", return_value=follow), \
              mock.patch.object(s.time, "monotonic", side_effect=lambda: 1000.0 + len(done)):
             s.Wake.session()

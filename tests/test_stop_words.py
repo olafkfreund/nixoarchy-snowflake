@@ -51,13 +51,13 @@ class StopWordsTest(_ServerEnv):
         self.enterContext(mock.patch.object(s.GRANTS, "snapshot", return_value={**s.GRANTS_OFF, **grants}))
 
     def hear(self, said, lang="en", talking=False, only=False):
-        """One Wake.check of `said`; -> (events, how often stop_all ran)."""
+        """One wake clip of `said`; -> (events, how often stop_all ran)."""
         s, W = self.server, self.server.Wake
         self.events.clear(), self.stops.clear()
         W.speaking_until = time.monotonic() + 60 if talking else 0.0
         with mock.patch.object(s.stages, "lang_active", return_value=lang), \
              mock.patch.object(s, "transcribe_pcm", side_effect=said if callable(said) else None, return_value=None if callable(said) else said):
-            W.check(b"\0" * 32000, time.monotonic(), only)
+            self.hear_wake(b"\0" * 32000, time.monotonic(), only)
         if W.stopping:
             W.stopping.join(5)
         return list(self.events), len(self.stops)
@@ -226,7 +226,7 @@ class StopWordsTest(_ServerEnv):
         self.assertFalse(W.only_words())                               # "hey Nixi" is on: he listens as always
 
     def session(self, change):
-        """Speech through Wake.session with the wake word off; `change` runs in the middle of it. -> how often check() ran."""
+        """Speech through Wake.session with the wake word off; `change` runs in the middle. -> clip modes handed over."""
         s, W = self.server, self.server.Wake
         loud = array.array("h", (int(math.sin(i * 0.3) * 9000) for i in range(s.FRAME // 2))).tobytes()
         frames = [bytes(s.FRAME)] * 10 + [loud] * 25 + [bytes(s.FRAME)] * 60
@@ -241,7 +241,7 @@ class StopWordsTest(_ServerEnv):
         with mock.patch.dict(s.CFG, wake_word=False), mock.patch.object(s, "open_mic", return_value=(mic, "fake", b"")), \
              mock.patch.multiple(s, MIC_TARGET="", _other_mic=lambda: None), mock.patch.object(s, "last_speech_end", return_value=None), \
              mock.patch.object(s.time, "monotonic", side_effect=clock.monotonic), \
-             mock.patch.object(W, "check", side_effect=lambda pcm, started, only=False: seen.append(only)), contextlib.suppress(EOFError):
+             mock.patch.object(W, "hand", side_effect=lambda pcm, started, only, **kw: seen.append(only)), contextlib.suppress(EOFError):
             W.paused_until = clock.monotonic() + 60 if self.pausing else 0.0
             W.session()
         self.assertTrue(mic.closed)
