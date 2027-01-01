@@ -371,6 +371,21 @@ class AgentEndpointsTest(_ServerEnv):
         self.post("/api/settings", {"agent_voice_mute": ["nobody"]}, token=s.TOKEN)
         self.assertEqual(s.CFG["agent_voice_mute"], ["codex"])
 
+    def test_agent_voice_patch(self):
+        s = self.server
+        self.enterContext(mock.patch.object(s.Wake, "ensure"))
+        self.enterContext(mock.patch.object(s, "state_info", side_effect=lambda: {"agent_voice_mute": s.CFG["agent_voice_mute"]}))
+        self.post("/api/settings", {"agent_voice_mute": ["claude"]}, token=s.TOKEN)
+        for patch, expected in (({"codex": False}, ["claude", "codex"]),
+                                ({"claude": True, "agy": False}, ["codex", "agy"])):
+            reply = self.post("/api/settings", {"agent_voice": patch}, token=s.TOKEN)
+            self.assertEqual(reply, ({"agent_voice_mute": expected},))
+            self.assertEqual(s.CFG["agent_voice_mute"], expected)
+        for patch in (None, ["codex"], {"codex": True, "nobody": False}, {"agy": 1}, {"agy": "false"}):
+            with self.subTest(patch=patch):
+                self.assertEqual(self.post("/api/settings", {"agent_voice": patch}, token=s.TOKEN)[1], 400)
+                self.assertEqual(s.CFG["agent_voice_mute"], ["codex", "agy"])
+
 
 if __name__ == "__main__":
     unittest.main()

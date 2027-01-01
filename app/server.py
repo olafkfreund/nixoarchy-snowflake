@@ -14818,6 +14818,10 @@ class Handler(BaseHTTPRequestHandler):
                 am = b.get("agent_voice_mute")
                 if isinstance(am, list) and all(x in AGENT_NAMES for x in am):
                     upd["agent_voice_mute"] = list(dict.fromkeys(am))
+                agent_voice = b.get("agent_voice", {})
+                if not isinstance(agent_voice, dict) or any(a not in AGENT_NAMES or not isinstance(on, bool)
+                                                            for a, on in agent_voice.items()):
+                    return self._json({"error": "agent_voice needs agent names and boolean values"}, 400)
                 ns = b.get("notify_speak")
                 if isinstance(ns, list) and len(ns) <= 6 and all(x in NOTIFY_CATS for x in ns):
                     upd["notify_speak"] = list(dict.fromkeys(ns))
@@ -14863,13 +14867,21 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"error": "phone_screen_name needs a serial and a name of letters, digits, spaces, ' . -"}, 400)
                     name_set = (serial, name)
                     upd["phone_screen_names"] = None              # the marker: a name-only request reaches the save
-                if upd:
+                if upd or agent_voice:
                     peers_changed = "peers_on" in upd and upd["peers_on"] != (CFG.get("peers_on") is True)
                     cut_cloud = ("tts" in upd and upd["tts"] != CFG.get("tts") and "elevenlabs" in (upd["tts"], CFG.get("tts"))) or (upd.get("eleven_on") is False and CFG.get("eleven_on") is True)
                     was_phone = CFG.get("phone_on") is True
                     was_wa = CFG.get("whatsapp_on") is True
                     with _switch_lock:
                         with _config_lock:
+                            if agent_voice:
+                                muted_agents = dict.fromkeys(upd.get("agent_voice_mute", CFG.get("agent_voice_mute") or []))
+                                for agent, on in agent_voice.items():
+                                    if on:
+                                        muted_agents.pop(agent, None)
+                                    else:
+                                        muted_agents[agent] = None
+                                upd["agent_voice_mute"] = list(muted_agents)
                             if name_set:                         # read, check and write under one lock: no lost names
                                 serial, name = name_set
                                 names = phone_screen_saved_names()
