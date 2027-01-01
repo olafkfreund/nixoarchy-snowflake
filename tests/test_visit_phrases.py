@@ -261,6 +261,14 @@ class RouteTest(_ServerEnv):
         self.assertEqual(self.asked, [("razer", "ok")])
         s.recall.answer.assert_not_called()
 
+    def test_a_return_waits_for_a_recording_and_an_answer(self):
+        s = self.server
+        with mock.patch.object(s, "card_hold", return_value={}):
+            self.assertFalse(s.WATCH.held())
+            for lock in (s.ST.lock, s.Listen.lock):
+                with lock:
+                    self.assertTrue(s.WATCH.held())
+
     def test_off_or_unknown_goes_on_to_the_agent(self):
         self.assertEqual(self.post("/api/quick", text="is Anna ok"), {"handled": False})
         self.server.CFG["visits_on"] = False

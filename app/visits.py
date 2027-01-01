@@ -341,6 +341,11 @@ def ask(peer, q, look):
     return {"case": case}
 
 
+def _awake():
+    """Seconds since the start of the computer, sleep included: a laptop's 24 hours are 24 hours."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 class Watch:
     """Probe without a key or a request. Each new wait replaces the previous entry by identity."""
     def __init__(self, held, call):
@@ -359,7 +364,7 @@ class Watch:
             return False
 
     def add(self, peer):
-        now, name = time.monotonic(), peer["name"]
+        now, name = _awake(), peer["name"]
         entry = {"peer": peer, "until": now + 86400, "next": float("inf"), "door_until": None}
         with self.lock:
             self.entries[name] = entry
@@ -383,7 +388,7 @@ class Watch:
         with self.lock:
             entries = list(self.entries.items())
         for name, entry in entries:
-            peer, now = entry["peer"], time.monotonic()
+            peer, now = entry["peer"], _awake()
             with self.lock:
                 if self.entries.get(name) is not entry:
                     continue
@@ -409,16 +414,22 @@ class Watch:
             with self.lock:
                 if self.entries.get(name) is entry and not self.stopping.is_set():
                     del self.entries[name]
-                    if time.monotonic() < entry["until"] and self.call(peer) is False:
+                    if _awake() < entry["until"] and self.call(peer) is False:
                         self.entries[name] = entry        # another request started during the last probe
 
     def run(self):
         while not self.stopping.wait(1):
-            self.round()
+            try:
+                self.round()
+            except Exception as e:  # noqa: BLE001
+                print(f"[nixi] waiting for a machine: {type(e).__name__}", file=sys.stderr)      # (the other waits go on)
 
     def stop(self):
         self.stopping.set()
         self.cancel()
+
+
+SHOWN = 30       # seconds the page gets to tell an answer
 
 
 class Asker:
@@ -501,6 +512,7 @@ class Asker:
                         frame["say"] = lang.t("visit.winner", machine=shown(hosts[best]["name"]), cpu=round(cpu))
                     else:
                         frame["say"] = lang.t("visit.incomparable")
+                    me["until"] = time.monotonic() + SHOWN
                 self.publish(dict(frame))
 
         with self.lock:
@@ -521,7 +533,7 @@ class Asker:
 
     def _begin(self, vid, run, *args, idle=False, opened=None):
         with self.lock:
-            if vid in self.ended or (idle and self.current):
+            if vid in self.ended or (idle and self.busy()):
                 return False
             self._over()
             self.current = {"id": vid, "stop": threading.Event()}
@@ -531,6 +543,11 @@ class Asker:
                 args = (self.current, *args)
         threading.Thread(target=run, args=args, daemon=True).start()
         return True
+
+    def busy(self):
+        """Something runs, or its answer came so recently that the page may still be telling it. The page may be gone: it ends by itself."""
+        me = self.current
+        return me is not None and time.monotonic() < me.get("until", float("inf"))
 
     def _over(self):
         """Whatever runs is over (under the lock); a command that still waits is called off by its own thread."""
@@ -556,6 +573,7 @@ class Asker:
             with self.lock:
                 if not more:                              # over: nothing left to call off
                     me.pop("cancel", None)
+                    me["until"] = time.monotonic() + SHOWN
                 if self.current is me:
                     self.publish(event)
         try:
@@ -613,7 +631,7 @@ class Asker:
         with self.lock:
             if not self.current or self.current["id"] != vid:
                 return
-            self.current.update(got)
+            self.current.update(got, until=time.monotonic() + SHOWN)
             self.publish(event)      # (inside the lock: nothing after an end)
 
     def guest(self, vid):

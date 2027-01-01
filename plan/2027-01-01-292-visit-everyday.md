@@ -91,6 +91,8 @@ Revert the commit. A machine with the old version refuses the new question.
 
 - `docs/SHOWCASE.md` and `docs/media/promo/inventory.md` name the new sentences too: `tests/test_showcase.py` asks for every phrase there.
 - The check against the version before this change was run once with a copy of its code and isn't kept as a test.
+- A machine that comes back also waits while you record or the agent answers, and it leaves a card you have open alone: then only words appear. The spec named visits, comparisons and commands.
+- O5 is also proven by `tests/test_visit_phrases.py`, where the sentences of all three languages are.
 
 ## Evidence
 
@@ -116,3 +118,10 @@ Revert the commit. A machine with the old version refuses the new question.
 - codex-plan r1 F5 the two minutes have no step => fixed (spec, Back, step 1)
 - codex-plan r1 F6 the old version refuses at the door, not at the desk => fixed (spec, `old`)
 - codex-plan r1 F7 the limit of four for each comparison => fixed (spec, one shared pool)
+- claude-diff r1: 6 findings
+- claude-diff r1 F1 [blocker] a finished comparison keeps a return from being told => fixed (the page ends it with the last reading; without a page it ends after 30 seconds, tested)
+- claude-diff r1 F2 no answer in the notch, calm and other places without cards => fixed (he says it, tested in two)
+- claude-diff r1 F3 a return replaces an open card with a draft => fixed (words only, and it waits for a recording or an answer, tested)
+- claude-diff r1 F4 24 hours don't count a laptop's sleep => fixed (`_awake()`)
+- claude-diff r1 F5 one fault ends the watcher => fixed (caught, tested)
+- claude-diff r1 F6 O5 names other tests => fixed (Deviations)

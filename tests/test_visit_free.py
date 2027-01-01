@@ -24,6 +24,17 @@ class Free(Pair):
         self.assertEqual(self.events[-1]["best"], 1)
         self.assertEqual([s["seq"] for s in self.events], list(range(1, 7)))
 
+    def test_a_finished_comparison_does_not_hold_a_return(self):
+        now = [visits.time.monotonic()]
+        with mock.patch.object(visits, "ask", return_value={"case": "no"}), mock.patch.object(visits, "collect", return_value={"cpu_pct": 5, "mem": None}), \
+                mock.patch.object(visits.time, "monotonic", lambda: now[0]):
+            self.asker.free("comparison", [{"name": "razer"}], "local")
+            self.assertTrue(self.asker.busy())
+            self.assertTrue(wait_for(lambda: self.events and self.events[-1].get("say")))
+            self.assertTrue(self.asker.busy())                  # he is still saying it
+            now[0] += visits.SHOWN + 1                          # and the page never ended it
+            self.assertFalse(self.asker.busy())
+
     def test_replacement_shares_the_four_workers(self):
         asked, release = [], threading.Event()
 

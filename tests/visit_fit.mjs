@@ -50,6 +50,8 @@ const state = () => ev(`return {visit:!!visit,raf:visitRaf,stg:stgState==='close
 // A returning machine opens a visit without a quick response.
 await reset(); await ev("onEvent({t:'visit_call',id:'back',machine:'razer',name:'Razer',q:'ok',call:'Razer is back.'}); return 1");
 check(await ev("return visit?.id==='back'"), "the return visit opens");
+await reset(); await ev(`stageShow({t:'stage',...${JSON.stringify(CARD)},title:'Mine',own:true}); onEvent({t:'visit_call',id:'aside',machine:'razer',name:'Razer',q:'ok',call:'Razer is back.'}); return 1`);
+await ev(told(ANSWER, "'aside'") + "return 1"); check(await until("!visit", 9000) && await ev("return stgState!=='closed'&&stg.title==='Mine'"), "a return nobody asked for just now leaves the open card alone");
 
 // Two comparison snapshots arrive before the quick response. A late one cannot reopen a closed card.
 await reset();
@@ -62,6 +64,16 @@ check(await until("stg?.kind==='free'&&stg.seq===2",1500), "comparison draws the
 check(await ev("return stgEl.querySelectorAll('.nw-plate').length>=6&&stgEl.textContent.includes('least busy')"), "six named windows and a labelled winner");
 await ev("stageClose(); onEvent({t:'free',...freeEvent,seq:3,say:'late result'}); return 1");
 check(await ev("return stgState==='closed'&&!log.some(x=>x.say==='late result')"), "closed comparison stays silent");
+const compare = `const real=window.fetch; window.fetch=async(u,o)=>{ if(new URL(u,location.href).pathname!=='/api/quick') return real(u,o);
+    window.fetch=real; const id=JSON.parse(o.body).request_id; window.freeEvent={id,kind:'free',title:'Machines',hosts:[{name:'razer',case:'answer',meters:[]}],label:'least busy'};
+    return new Response(JSON.stringify({handled:true,free:{...freeEvent,seq:0}})); }; send('which machine is free');`;
+const last = "onEvent({t:'free',...freeEvent,seq:1,best:0,say:'Razer is the least busy.'}); return 1";
+await reset(); await ev(compare + "return 1"); await until("freeId"); await ev(last);
+check(await ev("return !freeId&&stg?.kind==='free'&&stgState==='open'") && (await state()).ends > 0, "the last reading ends the request and keeps the card");
+for (const mode of ["bar", "calm"]) {
+  await reset(); await ev(`document.body.classList.add('${mode}');` + compare + "return 1"); await until("freeId"); await ev(last);
+  check(await until("/least busy/.test(himEl.textContent)||log.some(x=>x.say==='Razer is the least busy.')") && !(await state()).stg, `${mode}: the comparison is said without a card`, await state());
+}
 
 // ---- the first visit of the day
 for (const [pos, ox] of Object.entries({ "left edge": w => 0, middle: w => w / 2, "right edge": w => w })) {

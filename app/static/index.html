@@ -4829,7 +4829,7 @@ const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(
 function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
 function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
 
-let freeId=null, freePending=null, freeEarly=null;
+let freeId=null, freeCard=false, freePending=null, freeEarly=null;
 function freeEnd(){
   const id=freeId; freeId=null; post('/api/visit/end',{id}).catch(()=>{});
 }
@@ -4838,16 +4838,16 @@ function freeTold(ev){
     if(freePending===ev.id&&(!freeEarly||ev.seq>freeEarly.seq)) freeEarly=ev;
     return;
   }
-  if(stg?.id!==ev.id||stgState==='closed'||ev.seq<=stg.seq) return;
-  stg={...ev,own:true}; freeBuild($('#stgBd'),ev);
-  if(ev.say) say(ev.say,false);
+  if(freeCard){ if(stg?.id!==ev.id||stgState==='closed'||ev.seq<=stg.seq) return; stg={...ev,own:true}; freeBuild($('#stgBd'),ev); }
+  if(ev.say){ freeEnd(); say(ev.say,false); }   // (the last one: the card stays, the request is over)
 }
 function visitStart(q,text){
   if(visitDead.has(q.id)) return; visitEnd();
   const day=(()=>{ try{ return localStorage.getItem(visitKey(q.machine)); }catch(e){ return ''; } })();
-  visit={id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
+  const aside=q.t==='visit_call'&&stgState!=='closed';   // nobody asked just now: the card you have open stays
+  visit={aside,id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
   capShow(); setYou(text); himSet('');
-  if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
+  if(!aside&&visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
   if(q.t==='visit_call'||(visit.first&&visit.scene)) visitLine('me',visit.call);
   visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
@@ -4869,7 +4869,7 @@ function visitTold(ev){
   if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
-function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) stageShow({t:'stage',...c,own:true}); };
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
@@ -5623,7 +5623,7 @@ async function send(text,opts={}){
       const q=await (await post('/api/quick',{text,request_id:rid})).json(), early=freePending===rid?freeEarly:null;
       if(freePending===rid) freePending=freeEarly=null;
       if(!current()||(q.free&&cut!==visitCut)){ if(q.visit||q.free) post('/api/visit/end',{id:(q.visit||q.free).id}).catch(()=>{}); return; }
-      if(q.free){ freeId=q.free.id; if(stageShow({...q.free,own:true})===false){ if(freeId) freeEnd(); return; } if(early) freeTold(early); return; }
+      if(q.free){ freeId=q.free.id; freeCard=stageShow({...q.free,own:true})!==false; if(!freeCard){ capShow(); setYou(text); } if(early) freeTold(early); return; }
       if(q.ask) asked=q.ask;
       if(q.visit){ if(cut===visitCut) visitStart(q.visit,text); else { visitDead.add(q.visit.id); post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); } return; }
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }

@@ -11,7 +11,7 @@ class Back(unittest.TestCase):
         self.peer = {"name": "razer", "address": "127.0.0.1", "visit_port": 23, "port": 24}
         self.calls, self.held, self.now = [], False, 100
         self.watch = visits.Watch(lambda: self.held, self.calls.append)
-        self.enterContext(mock.patch.object(visits.time, "monotonic", lambda: self.now))
+        self.enterContext(mock.patch.object(visits, "_awake", lambda: self.now))
 
     def wait_for_peer(self, peer=None):
         with mock.patch.object(self.watch, "probe", return_value=False):
@@ -97,3 +97,15 @@ class Back(unittest.TestCase):
         self.watch.stop()
         self.assertFalse(self.watch.entries)
         self.assertFalse(self.calls)
+
+    def test_one_fault_does_not_end_the_watcher(self):
+        rounds = []
+
+        def fault():
+            rounds.append(1)
+            if len(rounds) > 1:
+                self.watch.stopping.set()
+            raise RuntimeError("once")
+        with mock.patch.object(self.watch, "round", fault), mock.patch.object(self.watch.stopping, "wait", lambda _: self.watch.stopping.is_set()):
+            self.watch.run()
+        self.assertEqual(len(rounds), 2)

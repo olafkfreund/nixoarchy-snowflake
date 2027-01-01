@@ -13998,7 +13998,7 @@ def visit_back(peer):
     return VISITS.start(vid, peer, "ok", idle=True, opened=opened)
 
 
-WATCH = visits.Watch(lambda: visit_hold() or VISITS.current is not None, visit_back)
+WATCH = visits.Watch(lambda: visit_hold() or VISITS.busy() or ST.lock.locked() or Listen.lock.locked(), visit_back)
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
