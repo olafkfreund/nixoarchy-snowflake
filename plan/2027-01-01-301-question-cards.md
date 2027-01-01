@@ -70,6 +70,14 @@ None yet.
 
 ## Evidence
 
+- 1 red: `node tests/style_fit.mjs … light appr appr__long appr__grant appr__signin consentCard pwbox`, with the old cards → 14 failed, among them "This can reach beyond this computer" at 3.0 to 1
+- 1: 43e7d48
+- 1: 67f5a81
+- O1: `python3 -B app/static/style/check.py` → the style holds; 261 old raw values left, from 302
+- O2: `run_tests.py test_style_fit.py test_question_cards_fit.py` → passed, both themes; with the line "who asks" made see-through it fails on that line
+- O3: `tests/question_cards_fit.mjs` on the unchanged page → every check of behaviour passed, and its sizes are the ones the test holds now
+- O3: `run_tests.py test_agent_approve_fit.py test_approve_e2e_fit.py test_grant_fit.py test_signin_fit.py test_consent_fit.py test_click_lock_fit.py` → passed, without a changed expectation
+
 ## Review triage
 
 - codex-plan r1: 5 findings
@@ -78,3 +86,9 @@ None yet.
 - codex-plan r1 F3 the gallery opens a long command in a window that is too small => fixed (25e63e0)
 - codex-plan r1 F4 three languages and hidden text aren't checked => fixed (25e63e0)
 - codex-plan r1 F5 nothing measures that no button gets smaller => fixed (25e63e0)
+- codex-diff r1: 5 findings
+- codex-diff r1 F1 [blocker] the diff to main holds the small shapes too => rejected: this branch sits on pull request 315, which is merged first; then only the cards are left
+- codex-diff r1 F2 Allow is checked only for its first request => fixed (67f5a81)
+- codex-diff r1 F3 a see-through warning would pass => fixed (67f5a81)
+- codex-diff r1 F4 no evidence in the plan => fixed (plan/2027-01-01-301-question-cards.md)
+- codex-diff r1 F5 the cards don't use the shared motion => fixed (67f5a81)
