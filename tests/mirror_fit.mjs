@@ -152,10 +152,12 @@ await run("Guide offer leaves Mirror ownership alone; calm agent bar remains rea
 
 // the tip: the mirror mark wins over AM and #cue; they come back when it goes off
 await run("tip: AM and #cue yield while a mirror mark shows, and return after", `
-  await MS({owner:'off',watching:false},400); AMB.cal={time:'10:00',title:'x'}; renderCue(); const cue=$('#cue');
+  await refresh();
+  AMB.cal={time:'10:00',title:'x'}; const cue=$('#cue'), off={owner:'off',watching:false}, agent={owner:'agent',watching:false};
+  mirSet(off);
   const c0=cue.getAttribute('display')==='';
-  await MS({owner:'agent',watching:false},600); const c1=cue.getAttribute('display')==='none';
-  await MS({owner:'off',watching:false},700); const c2=cue.getAttribute('display')==='';
+  mirSet(agent); const c1=cue.getAttribute('display')==='none';
+  mirSet(off); const c2=cue.getAttribute('display')==='';
   AMB.cal=null; renderCue();
   agentMark('claude','ask'); await new Promise(r=>setTimeout(r,1500)); const a0=opa(AMX.mk)>.5;
   await MS({owner:'agent',watching:false},1500); const a1=opa(AMX.mk)<.05, still=!!AM, ptr=AMX.mk.getAttribute('pointer-events')==='none';

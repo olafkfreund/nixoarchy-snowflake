@@ -1347,7 +1347,7 @@ async function clicked(ev){
   await CLICKKEY.ready;
   return hdr({'Content-Type':'application/json',...CLICKKEY.hdr()});
 }
-const clickMessage=()=>pageLine('page.need_click','That needs a click on Send here.');
+const clickMessage=()=>pageLine('page.need_click','That needs your own click, here in the window.');
 const native=msg=>{ try{ window.webkit.messageHandlers.nixiui.postMessage(msg); return true; }catch(e){ return false; } };
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -3266,6 +3266,7 @@ function ac(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContex
 // When the server can play audio itself (info.voice_native), his voice doesn't go through this page at all — see
 // Speaker in server.py. We just say what to speak; the server tells us when each sentence actually starts.
 const spkMap=new Map(); let mailHearN=0, spkSeq=-Math.floor(Math.random()*2**52)-1e9, spkLv=[], spkGuard=0, sayChain=Promise.resolve(), sayEpoch=0;   // sayEpoch: bumped when you cut him off
+let nativeOut=false;   // spk can take a sentence out of spkMap before it starts playing
 /* "wait" pauses his answer and "go on" continues it (#280). voiceQ: what his voice was given and has not finished; start and
    dur are set once a piece plays. Another agent's words (strict) and what he says unasked (follow false: mail, calls) are never kept. */
 let voiceQ=[], PAUSED=null, RESUMED=null, pauseReq=Promise.resolve();
@@ -3452,7 +3453,8 @@ function spkLevel(ts){ for(const L of spkLv){ if(ts>=L.t0&&ts<L.t0+L.level.lengt
 function quietCheck(){ if(!srcs.length&&!q.length&&pumpGen!==gen&&playing){ playing=false; setSpkEngine(''); speaking(false); floorPage(false); } }
 // shush: stop talking. Anything he hadn't said yet still lands on screen (mute mid-answer, or you cut in)
 function shush(){ gen++; sayEpoch++; voiceQ=[]; const rest=q.splice(0), pend=curIt; curIt=null; karaFlush();
-  if(info.voice_native&&(spkMap.size||playing||mailHearN)){ const stop=post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); sayChain=sayChain.then(()=>stop);   // (what is said next must not be wiped by it)
+  if(nativeOut||spkMap.size||mailHearN||(info.voice_native&&playing)){ nativeOut=false;
+    const stop=post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); sayChain=sayChain.then(()=>stop);   // (what is said next must not be wiped by it)
     for(const it of spkMap.values()) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing); spkMap.clear(); spkLv=[]; }
   if(pend&&pend.cap) karaNow(pend.cap,pend.fresh,true,pend.timing); for(const it of rest) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing);
   for(const x of srcs) try{ x.stop(); }catch(e){} srcs=[]; nextAt=0; pumpGen=-1; if(playing) speaking(false); playing=false; setSpkEngine(''); floorPage(false); }
@@ -3674,14 +3676,15 @@ function onEvent(ev){
   else if(ev.t==='remind'){ if(hiddenNow) native('show'); restore(12000,false); if(info.hover) comeBack(); sfx('remind'); poke('excited',1800); say(ev.text); tick('⏰ '+ev.text); }
   // ids from 1e9 are the server's mail summaries (#210): track them so mute and a click stop them
   else if(ev.t==='spk'){ const it=spkMap.get(ev.id)||(ev.id>=1e9?{cap:''}:null); if(!it) return; spkMap.delete(ev.id); spkGuard=performance.now()+ev.at+ev.dur*1000;
-    playing=true; setSpkEngine(ev.engine||'');
+    nativeOut=true; playing=true; setSpkEngine(ev.engine||'');
     if(it.v){ it.v.start=performance.now()+ev.at; it.v.dur=ev.dur; it.v.words=ev.words; }
     const t0=performance.now()+ev.at, epoch=sayEpoch, generation=ttsGen;
     audioTiming(it.timing,ev.at,()=>epoch===sayEpoch&&(ev.engine!=='elevenlabs'||generation===ttsGen));
     if(ev.level) spkLv.push({t0,level:ev.level,step:ev.step||40}); if(spkLv.length>12) spkLv.shift();
     if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1,it.timing); if(it.on) it.on(ev.at,ev.dur); }
   else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); quietNative(); }
-  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); } quietNative(); }
+  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); }
+    else nativeOut=false; quietNative(); }
   else if(ev.t==='tts_gen'){ cutTtsGen(ev.gen); }
   else if(ev.t==='note'){ tick(ev.text); }
   else if(ev.t==='phone_cap') phoneCap(ev.text);
@@ -5419,6 +5422,7 @@ function consentWait(raw){
 }
 function consentLapse(c){
   if(!c||pendingConsent!==c) return;
+  if(c.answering){ c.expired=true; return; }   // a yes is on its way: the server's answer decides
   clearTimeout(c.timer); pendingConsent=null;
   consentRemember(c.nonce,'no');
   consentCloseDom(c.prevFocus);
@@ -5437,19 +5441,17 @@ async function consentAnswer(ans,ev){
     try{
       const r=await post('/api/consent',{nonce:c.nonce},{headers,signal:AbortSignal.timeout(10000)});   // a stalled yes counts as no
       const j=await r.json().catch(()=>({}));
-      if(j.need_click){
-        if(pendingConsent===c){ c.answering=false; $('#consentHint').textContent=clickMessage();
-          for(const b of consentEl.querySelectorAll('button')) b.disabled=false; }
-        return;
-      }
+      if(j.need_click&&pendingConsent===c&&!c.expired){ c.answering=false; $('#consentHint').textContent=clickMessage();
+        for(const b of consentEl.querySelectorAll('button')) b.disabled=false; return; }
       ok=r.ok&&j.ok!==false&&!j.error;
       if(!ok) errMsg=j.error||'';
     }catch(e){ ok=false; }
-    if(pendingConsent!==c) return;
-    clearTimeout(c.timer); pendingConsent=null;
+    const shown=pendingConsent===c;   // false: a newer question replaced this card while the yes was in flight: keep it
+    if(!shown&&!ok) return;
+    clearTimeout(c.timer); if(shown) pendingConsent=null;
     const outcome=ok?'yes':'no';
     consentRemember(c.nonce,outcome);
-    consentCloseDom(c.prevFocus);
+    if(shown) consentCloseDom(c.prevFocus);
     const held=c.held.splice(0);
     if(!ok){ if(errMsg) tick(errMsg,true); consentDeclinedNote(); }
     else { poke('joy',800); if(setEl.classList.contains('on')) consentLoad(); }
@@ -6509,12 +6511,11 @@ function renderSettings(){
       }
     }
   }
-  const am=info.agent_voice_mute||[];
-  const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
+  const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
     updSw:info.update_check!==false,peersSw:!!info.peers_on,visitsSw:!!info.visits_on,visitSceneSw:info.visit_scene!==false,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
-  renderAgents(); renderUpdate(); renderPtt();
+  renderAgentSwitches(); renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
   { const da=info.desktop_agents, row=$('#desktopAgentsRow');
@@ -6659,7 +6660,7 @@ async function loadMics(){
 // ---- Location (nixarchy-location does the writing; the page only asks)
 let loc=null, locAt=0, locTm={}, locSug={home:[],work:[]}, locIdx={home:-1,work:-1}, locGen={home:0,work:0};   // locGen: an answer only counts if nothing was typed, picked or dismissed since it was asked for
 // Settings → Plugins (#149): every field goes in as text; nothing from a plugin is ever parsed as markup
-function plugRender(j){
+function plugRender(j,late){   // late: an answer for a question that is gone; it leaves the one on screen alone
   const box=$('#plugList'); box.replaceChildren(); $('#plugErr').textContent=j.error||'';
   for(const p of j.items||[]){
     const row=document.createElement('label'), cb=document.createElement('input'), sw=document.createElement('span'), l=document.createElement('span');
@@ -6672,7 +6673,7 @@ function plugRender(j){
     cb.addEventListener('change',()=>plugAct({id:p.id,enabled:cb.checked}));
     row.append(cb,sw,l); box.appendChild(row); }
   if(!(j.items||[]).length){ const h=document.createElement('div'); h.className='h'; h.textContent='No plugins installed.'; box.appendChild(h); }
-  plugConsent(j.needs_consent);
+  if(!late) plugConsent(j.needs_consent);
 }
 function plugConsent(c){
   const box=$('#plugCons'); box.replaceChildren(); box.classList.toggle('on',!!c); if(!c) return;
@@ -6689,9 +6690,9 @@ function plugConsent(c){
 async function plugLoad(){ try{ await tokenReady; plugRender(await (await fetch('/api/companion-plugins',{headers:hdr()})).json()); }catch(e){} }
 async function plugAct(b,headers,button){ try{
     const j=await (await post(b.reload?'/api/companion-plugins/reload':b.consent?'/api/companion-plugins/consent':'/api/companion-plugins',b,headers?{headers}:undefined)).json();
-    if(button&&!button.isConnected) return;
+    const late=!!button&&!button.isConnected; if(late&&j.need_click) return;
     if(j.need_click){ $('#plugErr').textContent=clickMessage(); return; }
-    plugRender(j); await refresh(); lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); }catch(e){ $('#plugErr').textContent='Couldn\u2019t reach Nixi'; } }
+    plugRender(j,late); await refresh(); lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); }catch(e){ $('#plugErr').textContent='Couldn\u2019t reach Nixi'; } }
 $('#plugReload').addEventListener('click',()=>plugAct({reload:true}));
 $('#waPair').addEventListener('click',e=>{ e.stopPropagation(); const b=e.currentTarget, m=$('#waMsg'); b.disabled=true;
   waPost('/api/wa/pair',{}).then(r=>r.json()).then(j=>{ if(m){ m.textContent=(j&&(j.say||j.error))||(!j||!j.ok?pageLine('wa.unavailable',"WhatsApp isn't available right now."):''); m.hidden=!m.textContent; } }).catch(()=>{ if(m){ m.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); m.hidden=false; } }).finally(()=>{ b.disabled=false; }); });
@@ -6763,7 +6764,7 @@ async function previewEleven(vid,btn){
     ec.addEventListener('pointerleave',clearWhy); ec.addEventListener('focusout',clearWhy);
   }
 }
-async function setSetting(b,errSel,ev){
+async function setSetting(b,errSel,ev,refreshOnError=false){
   const errEl=errSel?$(errSel):('language' in b)?$('#langErr'):('whisper_model' in b)?$('#sttErr'):('tts' in b||'voice' in b)?$('#voiceErr'):('eleven_on' in b||'eleven_voice' in b||'eleven_daily_chars' in b||'tts_fallback' in b)?$('#elevenErr'):null;
   if(errEl) errEl.textContent='';
   try{
@@ -6780,7 +6781,21 @@ async function setSetting(b,errSel,ev){
     if(typeof j.gen==='number'&&j.gen>ttsGen) cutTtsGen(j.gen);
     info=j; showInfo(); if(setEl.classList.contains('on')) renderSettings();
     return true;
-  }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true); return false; }
+  }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true);
+    if(refreshOnError) await refresh(); return false; }
+}
+const agWish=new Map(); let agSave=Promise.resolve();
+function renderAgentSwitches(){
+  const am=info.agent_voice_mute||[];
+  for(const sw of $$('#agentRow input[data-agent]')) sw.checked=agWish.get(sw.dataset.agent)?.on??!am.includes(sw.dataset.agent);
+}
+function saveAgentVoice(ag,on){
+  const wish={on}; agWish.set(ag,wish);
+  agSave=agSave.then(async()=>{
+    await setSetting({agent_voice:{[ag]:on}},null,null,true);
+    if(agWish.get(ag)===wish) agWish.delete(ag);
+    renderAgentSwitches();
+  });
 }
 // one desktop-agent save at a time: the server refuses an overlapping one (409), so a quick second toggle waits and sends the latest list (#250)
 let daSaving=false, daQueued=null;
@@ -6896,7 +6911,7 @@ setEl.addEventListener('change',e=>{
     if(e.target.value) m[c]=e.target.value; else delete m[c];
     return setSetting({voice_by_character:m}).then(ok=>{ if(!ok) return; const vv=(info.voices||[]).find(x=>x.id===e.target.value);
       if(vv&&!vv.ready) tick('downloading that voice… using another one till it lands'); voiceSample(); }); }
-  if(ag){ const l=(info.agent_voice_mute||[]).filter(x=>x!==ag), m=on?l:[...l,ag]; info.agent_voice_mute=m; return setSetting({agent_voice_mute:m}); }
+  if(ag) return saveAgentVoice(ag,on);
   if(id==='speakSw'){ if(on&&info.tts_choice==='off') setSetting({tts:'auto'},'#voiceErr'); if(on===muted) toggleMute(); }
   if(id==='elevenCap') return setSetting({eleven_daily_chars:Number(e.target.value)},'#elevenErr');
   if(id==='autoSw') setSetting({autostart:on}).then(()=>tick(on?'I’ll start when you log in':'won’t start at login'));

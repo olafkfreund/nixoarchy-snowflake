@@ -153,7 +153,9 @@ class FloorTest(unittest.TestCase):
         self.floor.hold("a")
         self.floor.release("a", 0.05)
         self.assertFalse(self.floor.hold("b", cancelled=lambda: True))
-        time.sleep(0.1)
+        end = time.monotonic() + 5                             # (the release runs on a timer: late on a busy computer)
+        while not self.probe_free() and time.monotonic() < end:
+            time.sleep(0.02)
         self.assertTrue(self.probe_free())
 
     def test_new_hold_truncates_old_release_line(self):

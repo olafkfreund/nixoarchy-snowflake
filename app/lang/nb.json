@@ -43,7 +43,7 @@
     "session.send_needs_claude": "Å sende til økter fungerer foreløpig bare med Claude som nixis agent.",
     "session.bad_id": "Jeg kan ikke bruke id-en til den økten.",
     "session.send_say": "Jeg ber om å sende '{text}' til {title}. Sjekk kortet.",
-    "page.need_click": "Du må klikke på Send her.",
+    "page.need_click": "Det må du klikke på selv, her i vinduet.",
     "page.click_locked": "Til Nixi starter på nytt, er godkjenninger, tilganger, innlogging, telefon, WhatsApp og e-post sperret. Det gjelder også samtykke for bilder og programtillegg, varslingsknapper, aktivering av root, tillit eller ElevenLabs og tømming av historikk eller minne. Dette skjer når siden lastes på nytt eller noe annet ber om Nixis klikknøkkel.",
     "page.control_back": "Kontrollen er tilbake hos deg.",
     "page.live_on": "Greit, jeg følger med. Si ifra når du er ferdig.",

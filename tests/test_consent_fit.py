@@ -918,6 +918,8 @@ await ev(`
   window.fetch=async (u,o)=>{
     if(u==='/api/consent' && o?.method==='POST' && JSON.parse(o.body).nonce==='expires')
       return Response.json({ok:false,need_click:true},{status:403});
+    if(u==='/api/consent' && o?.method==='POST' && JSON.parse(o.body).nonce?.startsWith('slow-'))
+      return new Promise(resolve=>{window.__inTime=j=>resolve(Response.json(j,{status:j.ok?200:403}));});
     if(u==='/api/consent' && o?.method==='POST' && JSON.parse(o.body).nonce==='late'){
       return new Promise(resolve=>{window.__refuse=()=>resolve(Response.json({ok:false,need_click:true},{status:403}));});
     }
@@ -939,15 +941,24 @@ check(await waitEv("typeof window.__refuse==='function'"), "the first question i
 if(await ev("return !!window.__refuse")){
   await ev("onEvent({t:'consent',nonce:'replacement',receivers:['Two']}); __refuse(); return 1");
   await sleep(100);
-  check(await ev("return pendingConsent?.nonce==='replacement' && !$('#consentCard .yes').disabled && !$('#consentHint').textContent.includes('Send here')"),
+  check(await ev("return pendingConsent?.nonce==='replacement' && !$('#consentCard .yes').disabled && !$('#consentHint').textContent.includes('your own click')"),
     "a late refusal leaves the replacement question alone");
 }
 await ev("consentLapse(pendingConsent); window.__expiry=consentWait({nonce:'expires',receivers:['One']}); __advanceClock(CONSENT_TTL_MS-1000); return 1");
 await clickSel('#consentCard [data-consent="yes"]');
-await waitEv("$('#consentHint').textContent.includes('Send here')");
+await waitEv("$('#consentHint').textContent.includes('your own click')");
 check(await ev("return pendingConsent?.held.length===1"), "refusal keeps the original waiter");
 await ev("__advanceClock(1000); return 1");
 check(await ev("return !pendingConsent && await __expiry==='no'"), "refusal keeps the original expiry");
+for (const [answer, outcome] of [["ok:true", "yes"], ["ok:false,need_click:true", "no"]]) {
+  await ev(`window.__inTime=null; window.__expiry=consentWait({nonce:'slow-${outcome}',receivers:['One']}); return 1`);
+  await clickSel('#consentCard [data-consent="yes"]');
+  check(await waitEv("typeof window.__inTime==='function'"), "the slow yes is in flight");
+  await ev("__advanceClock(CONSENT_TTL_MS); return 1");
+  check(await ev("return !!pendingConsent"), "time running out doesn't overrule a yes that is on its way");
+  check(await ev(`__inTime({${answer}}); return await Promise.race([__expiry,sleep(3000)])`) === outcome && await ev("return !pendingConsent"),
+    "the server's answer decides: "+outcome);
+}
 await ev("settings(true,'brain'); return 1");
 const tab = () => key("Tab", {code:"Tab",windowsVirtualKeyCode:9});
 const enter = () => key("Enter", {code:"Enter",windowsVirtualKeyCode:13});
