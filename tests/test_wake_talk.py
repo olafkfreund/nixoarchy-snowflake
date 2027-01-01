@@ -114,7 +114,7 @@ class WakeTalkTest(_ServerEnv):
 
     def test_two_requests_at_different_transcription_speeds(self):
         first, second = "Hey Nixi open the terminal", "Hey Nixi show tomorrow's weather"
-        # Today's blocking wake passes lose the tail of the second request when the pipe fills (#284).
+        # Today's blocking wake passes lose the tail of the second request once this two-second pipe is full (#284).
         for cost, heard, text in ((0.5, second, "show tomorrow's weather"),
                                   (2, "Hey Nixi show tomorrow's", "show tomorrow's"),
                                   (4, "Hey Nixi show tomorrow's", "show tomorrow's")):

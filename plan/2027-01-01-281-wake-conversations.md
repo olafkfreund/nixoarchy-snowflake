@@ -80,14 +80,16 @@ Revert the commit: tests only.
 
 ## Deviations
 
-None yet.
+- The table names "the last half second cut off" for O3. That change stays green: a sentence ends in at least 0.7 seconds of silence, so half a second removes only silence and no word. A full second goes red. An earlier
+  evidence line said that the half second was red; that was the implementer's report, not rerun, and wrong.
+- O5 measures a pipe that holds two seconds and drops the rest. What the real recorder does when nobody reads it was not measured.
 
 ## Evidence
 
 - 1: `python3 -B .github/ci/run_tests.py test_wake_talk.py test_stop_words.py test_turn_replay.py` → 3/3 files passed
 - O1: `tests/test_wake_talk.py`
 - O2: `WAKE_RE` without `^` and with `search` → red at the "mention" row
-- O3: `wake` published twice, and the last half second cut off → red at "one breath"
+- O3: `wake` published twice → red at "one breath"; the last full second cut off → red at "mention" and "one breath" (rerun by the manager)
 - O4: `in_window()` without the test for speaking → red at "answer echo"
 - O5: `test_two_requests_at_different_transcription_speeds` → at 0.5 s both requests are whole; at 2 and 4 s the second loses its last word
 
@@ -98,4 +100,9 @@ None yet.
 - codex-plan r1 F2 [blocker] O2's mutation can't turn the test red => fixed (Done when, O2)
 - codex-plan r1 F3 [blocker] O4 promises speaker identification => fixed (O4 and "Not covered")
 - codex-plan r1 F4 O3 conflates a wake event with a request => fixed (the border is the server's event)
+- claude-diff r1: 4 findings
+- claude-diff r1 F1 half a second cut off can't turn the test red => fixed (Deviations and Evidence)
+- claude-diff r1 F2 O5's loss comes from the fake pipe => fixed (Deviations, and the comment in the test)
+- claude-diff r1 F3 O4's mutation is seen through the feedback events only => rejected: that is the plan's mutation and it is red; check() has its own second test for speaking
+- claude-diff r1 F4 the full suite isn't recorded => fixed (CI on the pull request runs it)
 - codex-plan r1 F5 the harness needs more than a transcription stub => fixed (Design)
