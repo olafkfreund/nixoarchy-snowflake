@@ -59,23 +59,19 @@ let
     do(f'window.move({{ window = "address:{A}", workspace = 2, follow = false }})'); time.sleep(3)
     def slide(stop):
         while not stop.is_set():
-            for to in (2, 1): do(f"focus({{ workspace = {to} }})"); stop.wait(2.5)
+            for to in (2, 1): do(f"focus({{ workspace = {to} }})"); stop.wait(8)
     def series(seconds):
         stop = threading.Event(); t = threading.Thread(target=slide, args=(stop,)); t.start(); end, got, refused = time.time() + seconds, [], []
         while time.time() < end:
-            try: got.append(pixels(s.capture("screen")["path"]))
+            try: shot = s.capture("screen"); got.append((pixels(shot["path"]), "note" in shot))
             except RuntimeError as e: refused.append(str(e))
         stop.set(); t.join(); return got, refused
-    got, refused = series(25)
+    got, refused = series(50)
     below = lambda im: im[120:]                                  # (Hyprland's own red line of warnings is at the top)
-    def left(im):                                                # where the black box begins, if it is there
-        x = np.nonzero((below(im).max(axis=-1) < 12).mean(axis=0) > .8)[0]
-        return int(x[0]) if len(x) else -1
-    places = {left(im) for im in got}
-    def columns(im): a = below(im); return int(((a[..., 0] > 110) & (a[..., 1] < 90) & (a[..., 2] < 90)).any(axis=0).sum())
-    # one column: Hyprland rounds the box and the window apart while they slide, so a line of pixels at the edge can show
-    ok("sliding in and out: no red but one line at the edge", got and max(map(columns, got)) <= 1, len(got), "pictures", len(refused), "refused", "columns", sorted({columns(im) for im in got}))
-    ok("seen black at several places on its way", len(places - {-1}) >= 3, sorted(places))
+    def box_in(im): return bool(((below(im).max(axis=-1) < 12).mean(axis=0) > .8).any())
+    ok("while a workspace slides there is no picture", "screen contents changed" in refused, len(refused), set(refused))
+    ok("before and after: never red", got and all(red(below(im)) == 0 for im, note in got), len(got), "pictures")
+    ok("told exactly when a box is in it", all(box_in(im) == note for im, note in got) and {note for im, note in got} == {True, False}, [note for im, note in got])
 
     s._draw_black = lambda *a: None
     do("focus({ workspace = 1 })"); time.sleep(3)

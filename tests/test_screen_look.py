@@ -54,7 +54,7 @@ class ScreenLook(camera._CamBase):
                 return subprocess.CompletedProcess(argv, self.grim_status, data, b"SECRET_STDERR")
             elif self.hyprctl_status:
                 return subprocess.CompletedProcess(argv, self.hyprctl_status, b"", b"SECRET_STDERR")
-            elif argv[1] in ("getprop", "dispatch"):
+            elif argv[1] in ("getprop", "dispatch", "animations"):
                 return self.paint(argv)
             elif "instances" in argv:
                 data = json.dumps(self.instances).encode()

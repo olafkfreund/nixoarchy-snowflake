@@ -18,10 +18,12 @@ class Painter:
     """hyprctl's getprop and set_prop for no_screen_share (#322). It keeps one value per window, as Hyprland does."""
 
     def __init__(self, known=False):
-        self.known, self.on, self.sent, self.deaf, self.lost, self.lie = known, {}, [], False, False, {}
+        self.speed, self.known, self.on, self.sent, self.deaf, self.lost, self.lie = .01, known, {}, [], False, False, {}
 
     def __call__(self, argv):
         out = b"ok\n"
+        if argv[1] == "animations":
+            return subprocess.CompletedProcess(argv, 0, json.dumps([[{"name": "workspaces", "enabled": True, "speed": self.speed}]]).encode(), b"")
         if argv[1] == "getprop":
             address = argv[2].removeprefix("address:")
             if argv[3:] != ["no_screen_share", "-j"]:
@@ -69,7 +71,7 @@ class _Screen(camera._CamBase):
                 "layers": {"DP-1": {"levels": {**levels, "3": self.popups}}, "DP-2": {"levels": levels}}}[name]
 
     def command(self, argv, **kw):
-        if argv[:2] in (["hyprctl", "getprop"], ["hyprctl", "dispatch"]):
+        if argv[:2] in (["hyprctl", "getprop"], ["hyprctl", "dispatch"], ["hyprctl", "animations"]):
             return self.paint(argv)
         assert argv[0] == "hyprctl" and argv[2:] == ["-j"], f"unknown command: {argv}"
         return subprocess.CompletedProcess(argv, 0, json.dumps(self.answer(argv[1])).encode(), b"")
@@ -310,6 +312,9 @@ class Gate(_Screen):
         self.paint.known = True
         self.clients = [self.window(cls="pinentry-gtk")]
         self.refused("a credential prompt", by="user")
+        for prompt in ({"class": "pinentry-qt", "title": "Unlock KeePassXC"}, {"class": "keepassxc", "initialClass": "polkit-agent"}):
+            self.clients = [{**self.window(), **prompt}]                               # also a prompt that names a password manager
+            self.refused("a password manager", by="user")
         self.clients = [{**self.window(at=(-800, 30)), "size": [80, 70]}]             # the window you asked for is the private one
         for kind in ("window", "region"):
             self.refused("a password manager", kind, by="user")
@@ -362,6 +367,50 @@ class Gate(_Screen):
             self.server.capture("screen", by="user")
         self.assertEqual(self.paint.sent, [("0x1", "1"), ("0x1", "unset")])
         self.assertNotRegex(log.getvalue(), "SECRET_TITLE|bitwarden|password")
+
+    def test_waits_until_nothing_moves(self):
+        self.paint.known, self.paint.speed = True, 4
+        naps, private = [], self.window(workspace="9")
+        def other(): self.monitors[1]["activeWorkspace"] = {"name": "4"}
+        def special(): self.monitors[1]["specialWorkspace"] = {"name": "special:x"}
+        def dragged(): self.clients[0]["at"] = [-700, 90]
+        for change in (other, special, dragged):
+            for late in (False, True):
+                with self.subTest(change=change.__name__, late=late):
+                    self.monitors = [self.monitor("DP-1", "2"), self.monitor("DP-2", "3")]
+                    self.clients, self.after = [dict(private)], change if late else lambda: None
+                    with mock.patch.object(self.server.time, "sleep", side_effect=lambda t: (naps.append(t), late or change())):
+                        self.refused("screen contents changed", grabs=int(late), by="user")
+        self.assertEqual({round(t, 2) for t in naps}, {.45})
+        self.after = lambda: None
+        self.paint.speed = 100
+        self.refused("screen capture unavailable", by="user")
+        self.clients = [self.window(cls="editor")]                                     # nothing private: no wait
+        with mock.patch.object(self.server.time, "sleep", side_effect=AssertionError("waited")):
+            self.assertNotIn("note", self.server.capture("screen", by="user"))
+
+    def test_you_are_told_when_the_agent_took_it(self):
+        s = self.server
+        for by, note, want in (("claude", s.SHOT_BLACK, 1), ("claude", None, 0), ("user", s.SHOT_BLACK, 0)):
+            h = object.__new__(s.Handler)
+            h.path, h.headers = "/api/capture", {"Host": "localhost", "X-Nixi-Token": s.TOOL_TOKEN if by == "claude" else s.TOKEN}
+            shot = {"kind": "screen", "path": "/p.jpg", "label": "screenshot", **({"note": note} if note else {})}
+            with self.subTest(by=by, note=note), mock.patch.object(s, "BRIDGED", False), mock.patch.object(s, "consent_ask", return_value=None), \
+                 mock.patch.object(s, "consent_still", return_value=True), mock.patch.object(s, "capture", return_value=shot), \
+                 mock.patch.object(s.BUS, "pub") as pub, mock.patch.object(h, "_json", create=True) as answer, \
+                 mock.patch.object(h, "_host_ok", return_value=True), mock.patch.object(h, "_body", return_value=json.dumps({"kind": "screen", "by": by}).encode()):
+                h.do_POST()
+            answer.assert_called_once_with(shot)
+            told = [c.kwargs["text"] for c in pub.call_args_list if c.kwargs["t"] == "note"]
+            self.assertEqual(told, ["The agent took a picture of your screen: a private window is black in it."] * want)
+
+    def test_an_attached_picture_says_so(self):
+        picture = self.server.DATA_DIR / "p.jpg"
+        picture.write_bytes(b"x")
+        for live in (False, True):
+            for note, told in (("a private window is black in it", True), (None, False), ("something else", False)):
+                text = self.server.attach_prompt([{"kind": "screen", "path": str(picture), "live": live, "note": note}])
+                self.assertEqual("A black box in it hides a private window." in text, told)
 
     def test_one_picture_at_a_time(self):
         self.paint.known, self.clients = True, [self.window()]

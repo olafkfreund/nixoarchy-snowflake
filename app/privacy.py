@@ -184,20 +184,21 @@ def visible(clients, monitors):
 
 
 def private_windows(clients):
-    """{address: kind} of every open private window, on any workspace."""
+    """{address: kind} of every open private window, on any workspace. A prompt is a prompt, also one that names a password manager."""
     found = {}
     for w in clients:
-        what = kind(str(w.get('class')), str(w.get('title'))) or kind(str(w.get('initialClass')), str(w.get('initialTitle')))
+        names = [str(w.get(k)) for k in ('class', 'title', 'initialClass', 'initialTitle')]
+        what = PROMPT if re.search(SENSITIVE[1][1], '\n'.join(names), re.I) else kind(*names[:2]) or kind(*names[2:])
         if what and w.get('mapped'):
             found[str(w.get('address'))] = what
     return found
 
 
-def hidden_enough(rect, win):
+def hidden_enough(rect, win, what):
     """May this window, drawn black by Hyprland, be in the picture? Not a prompt you are typing in, nor a picture that is all black."""
     x, y, w, h = rect
     (u, v), (s, t) = win['at'], win['size']
-    return win['private'] != PROMPT and not (u <= x and v <= y and x + w <= u + s and y + h <= v + t)
+    return what != PROMPT and not (u <= x and v <= y and x + w <= u + s and y + h <= v + t)
 
 
 # The shell's own chrome (checked on the nixarchy desk with `hyprctl layers -j`) and Nixi.

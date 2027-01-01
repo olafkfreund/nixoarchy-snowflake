@@ -218,7 +218,7 @@ In Nixi mode, say “look at this window” or use the screen quick action to sh
 
 Outside Nixi mode, a screenshot and `nixi-companion see` get the same check on Hyprland. You may still take one during a
 meeting or with a notification showing; the agent may not. He tells you and
-the agent that something is black, never what. For a fraction of a second it is also black in a screen you are sharing. The check reads window classes and titles, so it misses
+the agent that something is black, never what. With a private window open he first waits until nothing moves, about half a second. For a fraction of a second it is also black in a screen you are sharing. The check reads window classes and titles, so it misses
 things, and a private window that opens and closes again while the picture is taken is not noticed. After Hyprland
 restarts, restart Nixi: until then every picture is refused. On other desktops private windows can't be checked: your
 own picture is taken with a note that says so, and the agent's is refused.
