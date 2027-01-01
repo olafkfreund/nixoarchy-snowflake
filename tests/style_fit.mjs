@@ -17,7 +17,8 @@ async function audit(sel) {
       for(let p=e;p;p=p.parentElement){ const s=getComputedStyle(p); op*=+s.opacity; if(p===document.body) break;
         if(p.namespaceURI!=='http://www.w3.org/1999/xhtml') continue; const k=p.getBoundingClientRect();
         for(const [o,lo,hi] of [[s.overflowX,'left','right'],[s.overflowY,'top','bottom']]){ if(/auto|scroll/.test(o)){ b[lo]=Math.max(b[lo],k[lo]); b[hi]=Math.min(b[hi],k[hi]); }   // it scrolls there: from here on the scroller itself must be in view
-          else if(/hidden|clip/.test(o)&&!(lo==='left'&&s.textOverflow==='ellipsis')&&(b[lo]<k[lo]-1.5||b[hi]>k[hi]+1.5)) out.push('cut: '+what); } }
+          else if(/hidden|clip/.test(o)&&lo==='left'&&s.textOverflow==='ellipsis') b.right=Math.min(b.right,k.right);   // what is behind the … isn't drawn
+          else if(/hidden|clip/.test(o)&&(b[lo]<k[lo]-1.5||b[hi]>k[hi]+1.5)) out.push('cut: '+what); } }
       if(!dis) for(const l of g.getClientRects()){ const x=Math.max(l.left,b.left), y=Math.max(l.top,b.top);   // only the part that isn't scrolled away
         texts.push({what,color:e.namespaceURI.endsWith('svg')?c.fill:c.color,op,l:x,t:y,w:Math.min(l.right,b.right)-x,h:Math.min(l.bottom,b.bottom)-y}); } }
     const s=document.createElement('style'); s.id='__a'; s.textContent='*{color:transparent!important;text-shadow:none!important;transition:none!important}svg text,svg tspan{fill:transparent!important}'; document.head.append(s); return 1`);
@@ -32,6 +33,8 @@ async function audit(sel) {
     return [...new Set(out)]`);
 }
 
+// a button that a long name pushed out of the card: the audit above lets it pass, because the room scrolls
+const SIDE = `const r=document.querySelector('#stgBd').getBoundingClientRect(); return [...document.querySelectorAll('#stg button')].filter(b=>b.getClientRects().length).map(b=>[b.textContent,b.getBoundingClientRect()]).filter(([,b])=>b.left<r.left-1||b.right>r.right+1).map(([t,b])=>t+' '+[b.left,b.right].map(Math.round)+' in '+[r.left,r.right].map(Math.round))`;
 const sample = async (inner, css = "") => { await ev(`document.getElementById('__s')?.remove(); const d=document.createElement('div'); d.id='__s'; d.className='styled'; d.style.cssText='position:fixed;left:20px;top:20px;width:200px;height:60px;overflow:hidden;background:#0a0d15;color:#f2f4fa;font:14px sans-serif;z-index:99;${css}'; d.innerHTML=${JSON.stringify(inner)}; document.body.append(d); return 1`); await sleep(80); return audit("#__s"); };
 for (const [name, inner, css, want] of [["a good window", "Two highs a day", "", null], ["weak contrast", "<p style='color:#3a4152'>Two highs a day</p>", "", /^weak/], ["a weak heading", "<b style='font-size:26px;color:#6c6f78'>Tides</b>", "", /^weak/], ["weak on a gradient", "Two highs a day", "background:linear-gradient(90deg,#0a0d15,#e8ecf5)", /^weak/],
   ["cut text", "<div style='height:200px'></div>below", "", /^cut/], ["cut on the side", "<nobr>" + "word ".repeat(30) + "</nobr>", "", /^cut/], ["text that scrolls", "<div style='height:200px'></div>below", "overflow:auto;", null],
@@ -49,6 +52,7 @@ for (const name of names) {
       return {plate:on('#stgT','nw-plate'), room:on('#stgBd','nw-room'), sill:on('footer','nw-sill'), close:on('#stgX','nw-x'), buttons:[...f.querySelectorAll('.sb:not(.nw-b)')].length, cls:[...f.classList].filter(c=>!['nw','scene','slim','bare','on','go','l','styled'].includes(c)).join(), hidden:[...f.querySelectorAll('[hidden]')].filter(e=>e.getClientRects().length).length, nw:f.classList.contains('nw'), scene:f.classList.contains('scene')}`);
     check(c.nw && c.plate && c.room && c.sill && c.close && !c.buttons && !c.hidden && !c.cls && c.scene === SCENES.includes(name.split("__")[0]), `${name} is the shared window`, JSON.stringify(c)); }
   if (b) { const bad = await audit(SURFACES[name].box); check(!bad.length, name, bad.join(" | ")); }
+  if (b && SURFACES[name].box === "#stg") { const out = await ev(SIDE); check(!out.length, `${name} keeps its buttons inside`, out.join(" | ")); }
   await page.close(name);
 }
 // the template: what everybody copies has to pass itself

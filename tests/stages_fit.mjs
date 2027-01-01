@@ -137,14 +137,12 @@ for (const [pn, ox] of Object.entries(POS)) for (const [fn, fx] of Object.entrie
   const c = await ev(`const f=document.getElementById('stg'); return [f.querySelectorAll('b').length, f.querySelector('code').textContent]`);
   check(c[0] === 0 && c[1] === "echo '<b>c</b>'", "command markup shows as text", JSON.stringify(c)); }
 
-// a command looks exactly like what runs, spaces included; the phone cards keep their desk as it was
+// a command looks exactly like what runs, spaces included
 { const cmd = "cat 'quarter  one.txt'";
   await show({ ...FIX["commands (guide)"], items: [{ label: "Read it", cmd, token: "t1" }] }, w => 0);
   const seen = await ev("return document.querySelector('#stg code').innerText");
   check(seen === cmd, "commands: two spaces show as two", JSON.stringify(seen));
-  await show({ t: "stage", v: 1, kind: "phone_messages", title: "Messages", rows: [{ name: "Ada", last: "Hi", token: "p1" }] }, w => 0);
-  const pad = await ev("return [document.getElementById('stg').classList.contains('desk'), getComputedStyle(document.getElementById('stgBd')).paddingBottom].join()");
-  check(pad === "true,0px", "phone cards: the desk keeps its room", pad); }
+}
 
 // the map: fixed footnote, two buttons, the destination as text, a hat; the trail is drawn by dashoffset only under motion
 { await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
@@ -771,7 +769,7 @@ const acts = () => ev("return __acts.slice()");
     const [x, y] = await ev("const r=document.querySelector('#stg .sb').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]");
     await mouseClick(x, y);
     await sleep(80);
-    const after = await ev("const f=document.getElementById('stg'); return [__callPosts.slice(), f.classList.contains('desk'), f.textContent.includes(__callAns.say), f.querySelector('.sb').disabled]");
+    const after = await ev("const f=document.getElementById('stg'); return [__callPosts.slice(), f.classList.contains('nw'), f.textContent.includes(__callAns.say), f.querySelector('.sb').disabled]");
     check(after[0].length === 1 && after[0][0][0] === route && after[0][0][1]?.token === tok && after[0][0][2] === true && after[1] && after[2] && after[3] === (stay || ans.ok), `${fn}: trusted click posts token with CLICKKEY and shows say`, JSON.stringify(after));
   }
   await ev("window.fetch=window.__ofCall; stageClose(); return 1");
@@ -814,7 +812,7 @@ const acts = () => ev("return __acts.slice()");
 
   // wa_thread: direct chat vs group chat content and buttons
   await show(WA_FIX.wa_thread, w => 0);
-  const thDirect = await ev(`const f=document.getElementById('stg'), t=f.textContent; return [f.classList.contains('wa'), t.includes('edited'), t.includes('deleted'), t.includes('voice message'), t.includes('Project notes'), [...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
+  const thDirect = await ev(`const f=document.getElementById('stg'), t=f.textContent; return [f.classList.contains('nw'), t.includes('edited'), t.includes('deleted'), t.includes('voice message'), t.includes('Project notes'), [...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
   check(thDirect[0] && thDirect[1] && thDirect[2] && thDirect[3] && thDirect[4] && thDirect[5] === "Download,Play,Download" && thDirect[6] === "Reply,Send a file,Summarise,Suggest a reply", "wa_thread (direct): captions, edited, deleted, voice message, Download and 4 direct actions", JSON.stringify(thDirect));
   await show({ ...WA_FIX.wa_thread, is_group: true, file: undefined, summary: undefined, suggest: undefined, messages: WA_FIX.wa_thread.messages.map(({ play, ...m }) => m) }, w => 0);   // (the server mints Reply only for groups, no Play, #142)
   const thGroup = await ev(`const f=document.getElementById('stg'); return [[...f.querySelectorAll('.bd .sb')].map(b=>b.textContent).join(), [...f.querySelectorAll('.acts .sb')].map(b=>b.textContent).join()]`);
