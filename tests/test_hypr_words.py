@@ -31,6 +31,7 @@ class HyprWordsTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE="test"))
         self.enterContext(mock.patch.object(quick.subprocess, "run", self.run_))
         self.enterContext(mock.patch.object(quick.subprocess, "Popen", side_effect=AssertionError("started a program")))
+        self.enterContext(mock.patch.object(quick.shutil, "which", side_effect=lambda name: f"/bin/{name}"))      # (CI has no sound tools)
         self.enterContext(mock.patch.object(quick, "_find_project", lambda name: ("workspace", "/w") if "workspace" in name else None))
 
     def run_(self, cmd, **_):
