@@ -1,8 +1,8 @@
 // What the cards that ask for a decision do, whatever they look like (#301): what each button sends, that all text is there, and that no control got smaller.
-//   node tests/question_cards_fit.mjs <cdp-port> <page-url>
+//   node tests/question_cards_fit.mjs <cdp-port> <page-url> <dark|light>     (light: only what can be read and clicked)
 // A real pointer and real keys; what the page would send is caught in the page, so nothing is allowed anywhere. Headless Chromium without a GPU only.
 import { connect, sleep, SURFACES } from "../app/static/style/gallery.mjs";
-const [port, url] = process.argv.slice(2), page = await connect(port, url, "dark"), { ev, cdp } = page;
+const [port, url, mode] = process.argv.slice(2), page = await connect(port, url, mode), { ev, cdp } = page;
 const fails = [], check = (ok, name, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || !extra ? "" : "  " + extra}`); if (!ok) fails.push(name); };
 const same = (a, b, name) => check(JSON.stringify(a) === JSON.stringify(b), name, JSON.stringify(a));
 await ev(`window.__sent=[]; const f0=window.fetch.bind(window); window.fetch=(u,o)=>{ const s=String(u); if(!/companion-plugins|askpass/.test(s)||!o||!o.body) return f0(u,o);
@@ -44,7 +44,9 @@ const WORDS = {
 const seen = {};
 for (const name of Object.keys(WORDS)) {
   const box = SURFACES[name].box, b = await page.open(name); check(!!b, `${name} is on the screen`); if (!b) continue;
-  const text = await ev(`return document.querySelector('${box}').innerText.replace(/\\s+/g,' ')`), gone = WORDS[name].filter(w => !text.includes(w)); check(!gone.length, `${name} has all its words`, gone.join(" | "));
+  // (only text that is drawn: nothing around it is see-through, and neither is its own colour. style_fit.mjs measures the contrast)
+  const text = await ev(`const out=[], w=document.createTreeWalker(document.querySelector('${box}'),NodeFilter.SHOW_TEXT); while(w.nextNode()){ const e=w.currentNode.parentElement; let o=1; for(let p=e;p;p=p.parentElement) o*=+getComputedStyle(p).opacity;
+    if(e.checkVisibility({visibilityProperty:true})&&o>.9&&!/, 0(\\.\\d+)?\\)$/.test(getComputedStyle(e).color)) out.push(w.currentNode.data); } return out.join(' ').replace(/\\s+/g,' ')`), gone = WORDS[name].filter(w => !text.includes(w)); check(!gone.length, `${name} has all its words`, gone.join(" | "));
   const cut = await ev(`return [...document.querySelector('${box}').querySelectorAll('*')].filter(e=>e.checkVisibility()&&getComputedStyle(e).textOverflow==='ellipsis'&&e.scrollWidth>e.clientWidth).map(e=>e.textContent)`); check(!cut.length, `${name} shortens nothing`, cut.join(" | "));
   // each control is in the window, and the pointer reaches it
   const hit = await ev(`return [...document.querySelector('${box}').querySelectorAll('button,input')].filter(b=>b.getClientRects().length).filter(b=>{ const r=b.getBoundingClientRect(), t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2); return r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||!(t===b||b.contains(t)); }).map(b=>b.textContent||b.id)`);
@@ -56,11 +58,13 @@ for (const name of Object.keys(WORDS)) {
 }
 if (process.env.NIXI_SIZES) console.log("SIZES " + JSON.stringify(seen));
 
+if (mode === "light") { console.log(fails.length ? `${fails.length} failed` : "all ok"); process.exit(fails.length ? 1 : 0); }
+
 // the plugin question: Allow answers for the plugin it shows now
 await page.open("plugCons"); await sent();
 await ev("plugConsent({id:'b',sha256:'bb',name:'Birds',what:'Shows birds.',runs:'birds.py',network:false}); document.querySelector('#plugCons').scrollIntoView(); return 1"); await sleep(200);
 const PB = n => `#plugCons button:nth-of-type(${n})`;
-await mouse(PB(2)); same((await sent())[0], ["companion-plugins/consent", { consent: true, id: "b", sha256: "bb" }], "Allow sends the plugin on the card, not the one before it");
+await mouse(PB(2)); same((await sent()).filter(x => x[0].endsWith("consent")), [["companion-plugins/consent", { consent: true, id: "b", sha256: "bb" }]], "Allow sends the plugin on the card, not the one before it");
 await ev("plugConsent({id:'c',sha256:'cc',name:'Clouds',what:'Shows clouds.',runs:'c.py',network:false}); document.querySelector('#plugCons').scrollIntoView(); return 1"); await sleep(200);
 await mouse(PB(1)); same([await sent(), await ev("return document.querySelector('#plugCons').classList.contains('on')")], [[], false], "Cancel sends nothing and closes it");
 await page.close("plugCons");

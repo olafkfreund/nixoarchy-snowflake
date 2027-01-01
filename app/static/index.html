@@ -636,9 +636,9 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 .qedit span{flex:1;padding:6px 9px;border-radius:var(--rad);background:var(--panel2);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* "can I run this?" */
-#appr,#consentCard,#pwbox{position:absolute;left:14px;width:312px;top:256px;z-index:7;opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
+#appr,#consentCard,#pwbox{position:absolute;left:14px;width:312px;top:256px;z-index:7;opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity var(--dur-out) var(--ease),transform var(--dur-out) var(--ease)}
 #consentCard{z-index:22} #pwbox{z-index:23;width:auto;right:14px;margin:0}
-#appr.on,#consentCard.on,#pwbox.on{opacity:1;transform:none;pointer-events:auto}
+#appr.on,#consentCard.on,#pwbox.on{opacity:1;transform:none;pointer-events:auto;transition:opacity var(--dur-in) var(--ease),transform var(--dur-in) var(--spring)}
 #plugCons{display:none;margin:8px 0}
 #plugCons.on{display:flex}
 /* the question, who asks, and what for. The command scrolls by itself, never the room around it; its text size is the one fitCard() counts with */
