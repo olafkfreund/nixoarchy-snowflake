@@ -86,11 +86,12 @@ await ev(`window.__said=[]; const say0=say; say=(m,...a)=>{ __said.push(String(m
 
 // the README's clip (#285, SHOWCASE_ONLY=clip): you ask, he asks first, he does it, you take control back. Every beat checks the page before the next one
 if (process.env.SHOWCASE_ONLY === "clip") {
-  await view(W, 560); await ev(`window.nixiLayout(0,0); setCharacter('snowflake'); muted=true; info.bridge=false; info.code_panel=true; document.documentElement.style.background='#1b2130';
-    const s=document.createElement('style'); s.textContent=`+"`"+`#clip{position:fixed;left:372px;top:0;bottom:0;right:28px;display:flex;flex-direction:column;padding-top:130px;box-sizing:border-box;gap:14px;font:600 15px/1.4 var(--sans);color:#aeb6c9}
-      #clip b{font-size:29px;line-height:1.2;color:#f2f4fa} #clip i{font-style:normal;font-size:19px;color:#9cc4f0} #clip kbd{align-self:flex-start;padding:9px 15px;border:1px solid #6d7896;border-bottom-width:4px;border-radius:10px;background:#262b38;color:#f2f4fa;font:700 18px var(--sans)}
+  await view(W, 560); await sleep(800);   // the new size reaches the page first: the first frame gives the clip its shape
+  await ev(`window.nixiLayout(0,0); setCharacter('snowflake'); muted=true; info.bridge=false; info.code_panel=true;
+    const s=document.createElement('style'); s.textContent=`+"`"+`#clip{position:fixed;left:372px;top:0;bottom:0;right:28px;display:flex;flex-direction:column;padding-top:130px;box-sizing:border-box;gap:14px;font:600 var(--fs)/1.4 var(--sans);color:var(--dim)}
+      #clip b{font-size:calc(var(--fs-l)*1.8);line-height:1.2;color:var(--nw-ink)} #clip i{font-style:normal;font-size:calc(var(--fs-l)*1.2);color:var(--nw-acc)} #clip kbd{align-self:flex-start;padding:9px 15px;border:1px solid var(--line);border-bottom-width:4px;border-radius:var(--rad-s);background:var(--panel2);color:var(--text);font:700 calc(var(--fs-l)*1.1) var(--sans)}
       #ptr{position:fixed;z-index:99;left:690px;top:520px;width:24px;height:24px;transition:left .9s cubic-bezier(.3,0,.2,1),top .9s cubic-bezier(.3,0,.2,1);pointer-events:none}`+"`"+`; document.head.append(s);
-    document.body.insertAdjacentHTML('beforeend','<div id="clip"></div><svg id="ptr" viewBox="0 0 24 24"><path d="M3 2l7 19 3-8 8-3z" fill="#fff" stroke="#111" stroke-width="1.5"/></svg>');
+    document.body.insertAdjacentHTML('beforeend','<div id="clip"></div><svg id="ptr" viewBox="0 0 24 24"><path d="M3 2l7 19 3-8 8-3z" fill="var(--nw-ink)" stroke="var(--panel)" stroke-width="1.5"/></svg>');
     window.__sent=[]; const f3=window.fetch; window.fetch=async(u,o)=>{ const s=String(u); if(/\\/api\\/(approve\\/answer|agent-grant|grant)/.test(s)){ __sent.push([s.replace(/^.*\\/api\\//,''),JSON.parse(o.body)]); return new Response('{"ok":true}'); } return f3(u,o); };
     window.step=(head,say,key)=>{ const c=document.getElementById('clip'); c.replaceChildren(); for(const [t,x] of [['b',head],['i',say],['kbd',key]]) if(x){ const e=document.createElement(t); e.textContent=x; c.append(e); } }; return 1`);
   const step = (...a) => ev(`step(${a.map(x => JSON.stringify(x || "")).join(",")}); return 1`);
@@ -109,10 +110,10 @@ if (process.env.SHOWCASE_ONLY === "clip") {
     await step("He does it.", "“Done. Your fix is pushed.”"); await ev("__sent.length=0; poke('joy',1800); return 1"); await sleep(2700);
     await step("He can use your screen, when you let him.", "“Nixi, fill in this form for me.”");
     await ev("onEvent({t:'grant',id:'g1',scope:'foreground',agent:'Nixi',life:'task',allow:true}); return 1"); await need("return !!pendingAppr && apEl.textContent.includes('control your screen')", "the grant"); await sleep(1100);
-    await click('#appr [data-ans="allow"]'); await need("return __sent.length===1 && __sent[0][1].id==='g1' && __sent[0][1].answer==='allow' && !pendingAppr", "your permission");
+    await click('#appr [data-ans="allow"]'); await sentIs([["grant", { id: "g1", answer: "allow" }]], "your permission"); await need("return !pendingAppr", "the card goes");
     await ev("onEvent({t:'grants',agentDesktop:false,foreground:true,pending:null}); mirSet({owner:'agent',watching:false}); document.getElementById('ptr').style.opacity=0; himSet(''); return 1"); await need("return document.body.classList.contains('mir-agent')", "the red mark"); await step("He works on your screen.", "A red mark shows it."); await sleep(2600);
     await step("You take over, any time.", "", "Super + Shift + Esc"); await sleep(1300);
-    await ev("onEvent({t:'stop_all',ok:true,say:'Control is back with you.',failed:[]}); onEvent({t:'grants',agentDesktop:false,foreground:false,pending:null}); mirSet({owner:'off',watching:false}); return 1");
+    await ev("onEvent({t:'stop_all',ok:true,say:'Control is back with you.',failed:[]}); onEvent({t:'grants',agentDesktop:false,foreground:false,pending:null}); return 1");   // (the page itself must take the red mark away)
     await need("return !document.body.classList.contains('mir-agent') && __said.includes('Control is back with you.')", "control is back"); await step("You take over, any time.", "“Control is back with you.”", "Super + Shift + Esc"); await ev("poke('happy',2500); return 1");
   });
   process.exit(0);

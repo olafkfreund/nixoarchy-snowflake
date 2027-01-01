@@ -15,7 +15,7 @@ import quick
 
 AGENT, PAGE = "the agent", "the page"
 # the README's examples: what must happen with each sentence
-SAY = {"A task": AGENT, "An explanation": AGENT, "Your screen": (PAGE, "SCREEN_RE"), "Stopping": (PAGE, "STOP_ONLY"),
+SAY = {"A task": AGENT, "An explanation": AGENT, "Your screen": (PAGE, "LOOK_RE"), "Stopping": (PAGE, "STOP_ONLY"),
        "Music": ["playerctl", "next"], "A timer": {"say": "Timer set for 10 minutes."}, "WhatsApp": {"whatsapp": {"do": "summary", "name": "sam"}},
        "Your phone": {"phone": {"do": "ring", "name": None, "generic": True}}, "Your day": {"whats_next": True},
        "His memory": (PAGE, "MEM_ADD"), "Another machine": {"visit": {"machine": "razer", "q": "load"}}}
@@ -51,6 +51,7 @@ class ReadmeTest(unittest.TestCase):
         self.assertTrue(img, "the clip, with a text that tells the story, stands above the first heading")
         gif = (coverage.ROOT / img[1]).read_bytes()
         self.assertEqual(gif[:6], b"GIF89a")
+        self.assertEqual(struct.unpack("<HH", gif[6:10]), (600, 467))       # a first frame of another size stretches everything
         self.assertLessEqual(len(gif), 4_000_000)
         secs = sum(struct.unpack("<H", d)[0] for d in re.findall(rb"\x21\xf9\x04.(..).\x00[\x2c\x21]", gif, re.S)) / 100
         self.assertTrue(20 <= secs <= 40, secs)
@@ -64,6 +65,7 @@ class ReadmeTest(unittest.TestCase):
         for what, said, who in rows:
             want, calls = SAY[what], []
             with self.subTest(said), mock.patch.object(quick, "visit_names", lambda: ["razer"]), mock.patch.object(quick.threading, "Timer"), \
+                    mock.patch.object(quick, "_spawn"), mock.patch("shutil.which", lambda name, *a, **k: f"/bin/{name}"), \
                     mock.patch("subprocess.run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0, stdout="", stderr="")):
                 self.assertEqual(who.startswith("the agent"), want == AGENT or what == "Your screen")
                 if isinstance(want, tuple):
