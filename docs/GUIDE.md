@@ -1046,7 +1046,7 @@ trust level come from nixi's own config (`agent`, `model`, `reasoningEffort`). U
 | `noise_escape` | `false` | End the turn when only a steady noise (a fan, a hum) is left after you spoke. A short pause over room noise can end the turn |
 | `ptt_hotkey` | `"Ctrl+Alt+Space"` | Hold this anywhere to talk, let go to send. Bind `nixi-companion ptt-down` and `ptt-up` to it |
 | `mic_auto` | `true` | Keep your voice at a level he hears well: boost it when it comes in quiet, undo that when it clips |
-| `mic_device` | `""` | The input to record from. Empty means the system default; `nixi-companion doctor` lists them |
+| `mic_device` | `""` | The input to record from. Empty is automatic: the system's default, or another microphone when the default is a Bluetooth headset's, whose sound gets dull when its microphone is used; `nixi-companion doctor` lists them |
 | `mic_cmd` | `""` | An optional recorder of your own. It must write raw s16le, 16 kHz, mono to stdout |
 | `camera` | `false` | Let him take a webcam picture when you ask (see Camera). Only a JSON `true` turns it on |
 | `camera_device` | `"/dev/video0"` | The webcam: `/dev/videoN` or a `/dev/v4l/by-id/…` path. This machine only, never shared |

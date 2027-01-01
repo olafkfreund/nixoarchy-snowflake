@@ -61,7 +61,7 @@ class WakeTalkTest(_ServerEnv):
               mock.patch.multiple(W, speaking_until=0.0, follow_from=0.0, follow_until=0.0, follow_on=False,
                                   paused_until=0.0, stopping=None, cut=None, asleep=False, held=False),
               mock.patch.multiple(s.Ambient, meeting=False, phone_call=False),
-              mock.patch.multiple(s, MIC_TARGET="", open_mic=mock.Mock(return_value=(mic, "fake", b"")),
+              mock.patch.multiple(s, MIC_TARGET="", _other_mic=mock.Mock(return_value=None), open_mic=mock.Mock(return_value=(mic, "fake", b"")),
                                   media_playing=mock.Mock(return_value=False), last_speech_end=last_speech_end,
                                   transcribe_pcm=transcribe, speech_seconds=speech_seconds),
               mock.patch.object(s.time, "monotonic", side_effect=clock.monotonic),

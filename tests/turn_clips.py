@@ -257,6 +257,8 @@ class FakeClock:
 class FakeMic:
     """In-memory mic yielding 40 ms frames, optionally through a bounded timed pipe."""
 
+    other = ""                                   # (no mic instead of a headset's, #320)
+
     def __init__(self, pcm: bytes, clock: FakeClock | None = None, real_time: bool = False,
                  pipe_bytes: int | None = None):
         self._frames = [pcm[i : i + FRAME_BYTES] for i in range(0, len(pcm) - (len(pcm) % FRAME_BYTES), FRAME_BYTES)]

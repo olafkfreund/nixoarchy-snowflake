@@ -239,7 +239,7 @@ class StopWordsTest(_ServerEnv):
                 return super().read(timeout)
         mic = Mic(b"".join(frames), clock=clock)
         with mock.patch.dict(s.CFG, wake_word=False), mock.patch.object(s, "open_mic", return_value=(mic, "fake", b"")), \
-             mock.patch.object(s, "MIC_TARGET", ""), mock.patch.object(s, "last_speech_end", return_value=None), \
+             mock.patch.multiple(s, MIC_TARGET="", _other_mic=lambda: None), mock.patch.object(s, "last_speech_end", return_value=None), \
              mock.patch.object(s.time, "monotonic", side_effect=clock.monotonic), \
              mock.patch.object(W, "check", side_effect=lambda pcm, started, only=False: seen.append(only)), contextlib.suppress(EOFError):
             W.paused_until = clock.monotonic() + 60 if self.pausing else 0.0
