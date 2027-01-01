@@ -43,7 +43,7 @@ class SteerBridgeTest(_ServerEnv):
         s = self.server
         self.bridge = self.enterContext(mock.patch.object(s, "BRIDGE"))
         self.bridge.proc = WriteOnlyProc()
-        self.bridge.start.side_effect = lambda: self.bridge.proc
+        self.bridge.start.side_effect = lambda **_: self.bridge.proc
         self.bridge.alive.return_value = self.bridge.steering = self.bridge.send.return_value = True
         self.turn = {"rid": RID, "proc": self.bridge.proc, "ids": set()}
         self.enterContext(mock.patch.object(s, "BRIDGED", True))
