@@ -93,7 +93,8 @@ Revert the commit; only the page changes.
 - 1: `node tests/style_fit.mjs` with all 39 cards, dark and light → all ok; on the old page `phone_pick is the shared window` and 11 more failed in a sample of six
 - 2: `python3 app/static/style/check.py` → the style holds; 426 old raw values left
 - O1: `node tests/style_fit.mjs` → all ok in both themes
-- O2: `gallery.py`, direct chat, group chat and code → looked at, dark and light
+- O2: `gallery.py`, all nineteen cards, the group chat and the code → looked at, dark and light
+- Full suite without the plugin sandbox and the long artwork files → all passed; CI runs those
 - O3: `node tests/style_fit.mjs`, "keeps its buttons inside" → ok for every card
 - O4: `python3 -B .github/ci/run_tests.py test_phone_fit.py test_click_lock.py test_stages_fit.py` → passed, with the new reply to a phone notification
 
@@ -106,3 +107,6 @@ Revert the commit; only the page changes.
 - codex-plan r1 F4 no group chat and no QR code in the pictures => fixed (Done when, O2)
 - codex-plan r1 F5 no check that buttons stay inside => fixed (Done when, O3)
 - codex-plan r1 F6 wrong line for the desk rules => fixed (step 1)
+- codex-diff r1: 2 findings
+- codex-diff r1 F1 no attachment with a long name and both buttons => fixed (`wa_thread__long`, ok in both themes)
+- codex-diff r1 F2 full suite and all nineteen pictures aren't recorded => fixed (Evidence); looking at them showed the sample chats upside down, oldest first, which is fixed too
