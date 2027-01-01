@@ -295,29 +295,53 @@ class ServerCommandTest(_ServerEnv):
     def test_only_a_real_click(self):
         s = self.server
         self.assertEqual(s.COMMANDS.order("razer", "suspend", A, {}, "ask"), "asking")
-        self.assertEqual(self.event("visit_ask"), {"t": "visit_ask", "id": A, "cmd": "suspend", "name": "Razer", "q": "Razer asks: put this computer to sleep?",
+        card = self.event("visit_ask")
+        self.assertNotEqual(card["id"], A)
+        self.assertEqual(card, {"t": "visit_ask", "id": card["id"], "cmd": "suspend", "name": "Razer", "q": "Razer asks: put this computer to sleep?",
                                                    "note": "Razer can't wake it again. You do that here.", "hint": "Click Allow or Deny within a minute"})
         with s.ST.lock:
             self.assertTrue(s.visit_card(s.COMMANDS.card())["note"].endswith("I'm in the middle of something."))
         self.assertNotIn("/api/visit/allow", s.TOOL_PATHS)
         key = self.post("/api/click-key", {})[1]["key"]
-        yes = {"id": A, "answer": "allow"}
+        yes = {"id": card["id"], "answer": "allow"}
         self.assertEqual([self.post("/api/visit/allow", yes)[0], self.post("/api/visit/allow", yes, click="x" * len(key))[0], self.post("/api/visit/allow", yes, token=s.TOOL_TOKEN, click=key)[0],
                           self.post("/api/visit/allow", {"id": A, "answer": "yes"}, click=key)[0], self.post("/api/visit/allow", [], click=key)[0]], [403, 403, 403, 400, 400])
         self.assertEqual((s.COMMANDS.status("razer", A), self.ran()), ("asking", []))
         self.assertEqual(self.post("/api/visit/allow", yes, click=key), (200, {"ok": True}))
         self.assertEqual(self.post("/api/visit/allow", yes, click=key), (200, {"ok": False, "gone": True}))
-        self.assertEqual(self.event("visit_ask_gone")["id"], A)
+        self.assertEqual(self.event("visit_ask_gone")["id"], card["id"])
         end = time.monotonic() + 5
         while s.COMMANDS.recent()[0]["state"] != "sleeping" and time.monotonic() < end:
             time.sleep(0.02)
         self.assertEqual((self.ran(), s.state_info()["visit_commands"][0]["state"]), ([["systemctl", "suspend"]], "sleeping"))
 
+    def test_question_uses_the_same_click_gate(self):
+        s = self.server
+        runs = []
+        why = s.visit_why.Why(lambda _: True, lambda: None, s.visit_command_show,
+                              lambda language, readings, started: runs.append(readings) or "answer", commands=s.COMMANDS, available=lambda: True)
+        self.addCleanup(why.dismiss)
+        with mock.patch.object(s, "WHY", why), mock.patch.object(s.visit_why, "facts", return_value={"fans": [4210]}):
+            why.order("razer", "fan", A, "en", {})
+            card = self.event("visit_ask")
+            self.assertEqual(card["rows"], ["4210 RPM"])
+            self.assertIn("Claude", card["hint"])
+            self.assertIn("Razer", card["hint"])
+            yes = {"id": card["id"], "answer": "allow"}
+            key = self.post("/api/click-key", {})[1]["key"]
+            for headers in ({}, {"click": "bad"}, {"click": key, "token": s.TOOL_TOKEN}):
+                self.assertEqual(self.post("/api/visit/allow", yes, **headers)[0], 403)
+            self.assertFalse(self.post("/api/visit/allow", {**yes, "id": A}, click=key)[1]["ok"])
+            self.assertEqual(runs, [])
+            self.assertTrue(self.post("/api/visit/allow", yes, click=key)[1]["ok"])
+            self.assertFalse(self.post("/api/visit/allow", yes, click=key)[1]["ok"])
+            self.assertEqual(runs, [{"fans": [4210]}])
+
     def test_no_and_stop_need_no_key(self):
         s = self.server
         s.COMMANDS.order("razer", "lock", A, {}, "ask")
-        self.event("visit_ask")
-        self.assertEqual(self.post("/api/visit/allow", {"id": A, "answer": "deny"}), (200, {"ok": True}))
+        card = self.event("visit_ask")
+        self.assertEqual(self.post("/api/visit/allow", {"id": card["id"], "answer": "deny"}), (200, {"ok": True}))
         s.COMMANDS.order("razer", "lock", B, {}, "ask")
         self.event("visit_ask")
         s.STOP_HOOKS[0]()

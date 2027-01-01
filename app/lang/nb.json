@@ -314,6 +314,8 @@
     "visit.note_restart-nixi": "Jeg er borte noen sekunder, så er jeg tilbake.",
     "visit.note_suspend": "{machine} kan ikke vekke den igjen. Det gjør du her.",
     "visit.ask_busy": "Jeg holder på med noe.",
+    "visit.ask_fan": "{machine} spør hvorfor viften bråker.",
+    "visit.fan_consent": "Claude får målingene og svarer {machine}.",
     "visit.ask_hint": "Klikk Allow eller Deny innen ett minutt",
     "visit.will_lock": "Jeg låser skjermen.",
     "visit.will_pause": "Jeg setter avspillingen på pause.",

@@ -132,3 +132,60 @@ def clean_command_reply(value):
     if not isinstance(value.get("look", {}), dict):
         raise ValueError("look")
     return {"state": value["state"], **({"look": clean_look(value["look"])} if "look" in value else {})}
+
+
+WHY = ("fan",)
+WHY_STATES = ("asking", "running", "answer", "refused", "expired", "withdrawn", "held", "unavailable", "busy", "no", "unknown")
+PROGRAM = re.compile(r"[A-Za-z0-9._+-]{1,15}")
+
+
+def clean_why(value):
+    if not isinstance(value, dict) or set(value) != {"q", "id", "lang", "look"} or value["q"] not in WHY or value["lang"] not in ("en", "nb", "pl") or not isinstance(value["look"], dict):
+        raise ValueError("why")
+    return value["q"], _id(value["id"]), value["lang"], clean_look(value["look"])
+
+
+def clean_text(value):
+    if not isinstance(value, str):
+        raise ValueError("text")
+    text = "".join(c for c in value if c.isprintable() or c == "\n").strip()
+    if not text or len(text.encode()) > 1024:
+        raise ValueError("text")
+    return text
+
+
+def clean_facts(value):
+    limits = {"cpu_pct": 100, "mem_pct": 100, "cpu_c": 200, "gpu_c": 200}
+    if not isinstance(value, dict) or set(value) - limits.keys() - {"fans", "programs"}:
+        raise ValueError("readings")
+    for k in value.keys() & limits.keys():
+        if _num(value[k], limits[k]) is None:
+            raise ValueError(k)
+    for k in ("fans", "programs"):
+        items = value.get(k, [])
+        if not isinstance(items, list) or len(items) > 3:
+            raise ValueError(k)
+        for item in items:
+            if k == "fans":
+                if _num(item, 100000, True) is None:
+                    raise ValueError(k)
+            elif not isinstance(item, dict) or set(item) != {"name", "pct"} or not isinstance(item["name"], str) or not PROGRAM.fullmatch(item["name"]) or _num(item["pct"], 100) is None:
+                raise ValueError(k)
+    return value
+
+
+def clean_why_reply(value):
+    if not isinstance(value, dict) or value.get("state") not in WHY_STATES:
+        raise ValueError("state")
+    got = {"state": value["state"]}
+    if "look" in value:
+        if not isinstance(value["look"], dict):
+            raise ValueError("look")
+        got["look"] = clean_look(value["look"])
+    if value["state"] == "answer":
+        if set(value) != {"state", "look", "text", "readings", "age_s"} or _num(value["age_s"], 120, True) is None:
+            raise ValueError("answer")
+        got.update(text=clean_text(value["text"]), readings=clean_facts(value["readings"]), age_s=value["age_s"])
+    elif got.keys() != value.keys():
+        raise ValueError("extra")
+    return got

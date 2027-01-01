@@ -114,20 +114,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path not in ("/v1/visit", "/v1/command", "/v1/command/status"):
+        if self.path not in ("/v1/visit", "/v1/command", "/v1/command/status", "/v1/why", "/v1/why/status"):
             return self.reply(404)
         length = self.headers.get("Content-Length", "")
         if not re.fullmatch(r"[0-9]{1,4}", length) or not 0 < int(length) <= wire.MAX_ASK or self.headers.get("Transfer-Encoding"):
             return self.reply(400)
         name, key = self.server.callers[self.client_address[0]]
         listed = None
-        if self.path != "/v1/visit":
+        why = self.path.startswith("/v1/why")
+        if self.path != "/v1/visit" and not why:
             if name not in self.server.commands:
                 return self.reply(403)
             key, listed = self.server.commands[name]
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode("utf-8"), b"Bearer " + key):
             return self.reply(403)
-        if listed is not None:
+        if why or listed is not None:
             return self.order(name, listed, int(length))
         if self.server.too_soon(name):
             return self.reply(429)
@@ -140,22 +141,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def order(self, name, listed, length):
         """A command, or how it stands (#298). Stopping one is never too soon."""
-        asks = self.path == "/v1/command"
+        why = self.path.startswith("/v1/why")
+        asks = not self.path.endswith("/status")
         try:
             body = json.loads(self.rfile.read(length))
-            if asks:
+            if why and asks:
+                q, cid, lang, look = wire.clean_why(body)
+                line = {"from": name, "why": q, "id": cid, "lang": lang, "look": look}
+            elif asks:
                 cmd, cid, look = wire.clean_command(body)
                 line = {"from": name, "cmd": cmd, "id": cid, "look": look, "policy": listed.get(cmd)}
             else:
                 cid, cancel = wire.clean_status(body)
                 line = {"from": name, "id": cid, "cancel": cancel}
+                if why:
+                    line["why_status"] = True
         except (ValueError, RecursionError):
             return self.reply(400)
-        if asks and not line["policy"]:
+        if not why and asks and not line["policy"]:
             return self.reply(403)
-        if (asks or not cancel) and self.server.too_soon((name, self.path), EVERY if asks else STATUS_EVERY):
+        if (asks or not cancel) and self.server.too_soon((name, self.path), (60 if why else EVERY) if asks else STATUS_EVERY):
             return self.reply(429)
-        answer = tell_desk(self.server.desk, self.server.uid, line, wire.clean_command_reply)
+
+        def clean(value):
+            if why and value != {"state": "foreign"}:
+                return wire.clean_why_reply(value)
+            return wire.clean_command_reply(value)
+        answer = tell_desk(self.server.desk, self.server.uid, line, clean)
         if answer["state"] == "foreign":                  # the id of another machine's command
             return self.reply(403)
         self.reply(200, json.dumps(answer, separators=(",", ":")).encode(), "application/json")

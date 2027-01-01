@@ -314,6 +314,8 @@
     "visit.note_restart-nixi": "I'm gone for a few seconds, then I'm back.",
     "visit.note_suspend": "{machine} can't wake it again. You do that here.",
     "visit.ask_busy": "I'm in the middle of something.",
+    "visit.ask_fan": "{machine} asks why the fan is loud.",
+    "visit.fan_consent": "Claude gets these readings and replies to {machine}.",
     "visit.ask_hint": "Click Allow or Deny within a minute",
     "visit.will_lock": "I'll lock the screen.",
     "visit.will_pause": "I'll pause what is playing.",

@@ -3,6 +3,7 @@ list says so. Nothing here imports the server or runs a program by itself; the s
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -20,6 +21,7 @@ class Commands:
         self.log, self.ids = Path(folder, "visit_commands.json"), Path(folder, "visit_command_ids")
         self.allowed, self.held, self.show, self.do, self.clock = allowed, held, show, do, clock
         self.cond = threading.Condition()
+        self.question = None
         self.items, self.used, self.live, self.broken = [], set(), {}, False      # live: what is known of the open one only: deadline, seen, told
         self._recover()
 
@@ -95,11 +97,11 @@ class Commands:
     def _settle(self, e, state):
         """An end for e (under the lock). The card goes, whoever waits hears."""
         was, e["state"] = e["state"], state
-        self.live.pop(e["id"], None)
+        live = self.live.pop(e["id"], None)
         self._save()
         self.cond.notify_all()
         if was == "asking":
-            self.show({"gone": e["id"]})
+            self.show({"gone": live["key"]})
 
     def recent(self, n=20):
         with self.cond:
@@ -121,7 +123,7 @@ class Commands:
                 return "unknown"
             if not self._use(cid):
                 return "failed"
-            state = "no" if not self.allowed(name) or cmd not in self.do else "busy" if self.live else "authorised" if policy == "allow" else "asking"
+            state = "no" if not self.allowed(name) or cmd not in self.do else "busy" if self.live or self.question else "authorised" if policy == "allow" else "asking"
             e = {"id": cid, "from": name, "cmd": cmd, "state": state, "at": round(time.time())}
             self.items.append(e)
             while len(self.items) > KEEP:                 # the oldest goes, but never the one that is open
@@ -132,7 +134,7 @@ class Commands:
             if state in ("no", "busy"):
                 return state
             now = self.clock()
-            self.live[cid] = {"until": now + CLICK_IN, "seen": now, "told": None, "look": look, "card": None}
+            self.live[cid] = {"until": now + CLICK_IN, "seen": now, "told": None, "look": look, "card": None, "key": secrets.token_hex(16)}
             threading.Thread(target=self._run if state == "authorised" else self._ask, args=(e,), daemon=True).start()
             self.cond.wait_for(lambda: e["state"] not in OPEN, ANSWER_IN)
             return self._said(e)
@@ -170,7 +172,7 @@ class Commands:
             if hold:
                 return self._settle(e, "held")
             live = self.live[e["id"]]
-            live["card"] = {"ask": e["id"], "from": e["from"], "cmd": e["cmd"], "look": live["look"]}
+            live["card"] = {"ask": live["key"], "from": e["from"], "cmd": e["cmd"], "look": live["look"]}
             self.show(live["card"])
             while e["state"] == "asking":
                 late = self._late(e)
@@ -189,8 +191,12 @@ class Commands:
             for e in [e for e in self.items if e["state"] == "asking"]:
                 self._settle(e, "refused")
 
-    def answer(self, cid, yes):
+    def answer(self, key, yes):
         """The card's button; the caller has checked that a yes is a real click. True when it counted."""
+        with self.cond:
+            cid = next((i for i, live in self.live.items() if live["card"] and live["key"] == key), None)
+            if cid is None:
+                return False
         hold = yes and self.held()                        # (may be slow: not under the lock)
         with self.cond:
             e = self._find(cid)
@@ -204,7 +210,7 @@ class Commands:
             if not self._save():
                 self._settle(e, "failed")
                 return False
-            self.show({"gone": cid})
+            self.show({"gone": key})
             self.cond.notify_all()
             threading.Thread(target=self._run, args=(e,), daemon=True).start()
             return True

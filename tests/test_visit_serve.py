@@ -337,6 +337,57 @@ class CommandDoorTest(DoorTest):
                 self.desk.unlink()
         self.assertEqual(json.loads(self.command()[1]), {"state": "away"})
 
+    def test_why_key_fields_and_limits(self):
+        order = {"q": "fan", "id": ID, "lang": "nb", "look": {}}
+        status = {"id": ID, "cancel": False}
+        path = "/v1/why"
+        self.nixi({"state": "asking"})
+        with self.assertRaises((OSError, http.client.HTTPException)):
+            self.ask(order, source="127.0.0.99", path=path)
+        for key in (b"", LISTED["host1"][0]):
+            self.assertEqual(self.ask(order, key=key, path=path)[0], 403)
+        for change in ({"q": "other"}, {"lang": "no"}, {"lang": []}, {"id": 1}, {"look": []}, {"text": "x"}):
+            self.assertEqual(self.ask({**order, **change}, path=path)[0], 400)
+        self.assertEqual(self.ask(b"x" * 1025, path=path)[0], 400)
+        self.assertEqual(self.ask({**status, "cancel": 1}, path=path + "/status")[0], 400)
+        self.assertFalse(self.asked)
+        self.assertEqual(self.ask(order, path=path), (200, b'{"state":"asking"}'))
+        self.assertEqual(self.asked[-1], {"from": "host1", "why": "fan", "lang": "nb", "id": ID, "look": wire.clean_look({})})
+        self.door.last[("host1", path)] -= 59
+        self.assertEqual(self.ask(order, path=path, soon=True)[0], 429)
+        for cancel, code in ((False, 200), (False, 429), (True, 200)):
+            self.assertEqual(self.ask({**status, "cancel": cancel}, path=path + "/status", soon=True)[0], code)
+        self.assertEqual(self.asked[-1], {"from": "host1", "why_status": True, "id": ID, "cancel": True})
+
+    def test_why_on_an_old_desktop(self):
+        def old(c):
+            body = {k: v for k, v in self.asked[-1].items() if k != "from"}
+            # The old desktop tries its command/status parser on a line with an id.
+            try:
+                wire.clean_status(body)
+            except ValueError:
+                return
+            c.sendall(b'{"state":"running"}\n')
+        self.nixi(old)
+        for path, body in (("/v1/why", {"q": "fan", "lang": "pl", "look": {}, "id": ID}), ("/v1/why/status", {"id": ID, "cancel": False})):
+            self.assertEqual(self.ask(body, path=path), (200, b'{"state":"slow"}'))
+
+    def test_why_replies(self):
+        readings = {"fans": [4321]}
+        answer = {"state": "answer", "text": "Hot\x00.\nWait.", "look": {}, "readings": readings, "age_s": 1}
+        for reply, code, state in ((answer, 200, "answer"), ({**answer, "age_s": 121}, 200, "slow"),
+                                   ({**answer, "text": "ø" * 513}, 200, "slow"), ({"state": "foreign"}, 403, None),
+                                   ({"state": "running", "readings": readings}, 200, "slow")):
+            self.nixi(reply)
+            got, body = self.ask({"id": ID, "cancel": False}, path="/v1/why/status")
+            self.assertEqual(got, code)
+            if state:
+                self.assertEqual(json.loads(body)["state"], state)
+            self.assertEqual(b"4321" in body, state == "answer")
+            if state == "answer":
+                self.assertEqual(json.loads(body)["text"], "Hot.\nWait.")
+            self.desk.unlink()
+
     def test_reading_the_list(self):
         callers, key = {"100.64.0.1": ("p620", b"v" * 32), "100.64.0.2": ("razer", b"w" * 32)}, self.tmp / "p620.command"
         key.write_bytes(b"c" * 32 + b"\n")

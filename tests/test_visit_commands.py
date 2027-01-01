@@ -57,7 +57,9 @@ class CommandsTest(unittest.TestCase):
 
     def ask(self, cid=A, cmd="suspend"):
         self.assertEqual(self.order(cmd, cid, "ask"), "asking")
-        self.until(lambda: any(ev.get("ask") == cid for ev in self.shown))
+        self.until(self.c.card)
+        self.key = self.c.card()["ask"]
+        self.assertNotEqual(self.key, cid)
 
     # ---- allowed without a click
     def test_allowed_runs_at_once_also_when_held(self):
@@ -113,37 +115,37 @@ class CommandsTest(unittest.TestCase):
     def test_no_record_at_the_click(self):
         self.ask()
         with mock.patch.object(vc.os, "replace", side_effect=OSError):
-            self.assertFalse(self.c.answer(A, True))
+            self.assertFalse(self.c.answer(self.key, True))
         self.assertEqual((self.c.status("razer", A), self.ran), ("failed", []))
 
     def test_one_at_a_time(self):
         self.ask()
         self.assertEqual((self.order(cid=B), self.ran), ("busy", []))
-        self.c.answer(A, False)
+        self.c.answer(self.key, False)
         self.assertEqual(self.order(cid="c" * 32), "done")
 
     # ---- the click
     def test_a_yes(self):
         self.ask()
         self.assertEqual(self.ran, [])
-        self.assertTrue(self.c.answer(A, True))
-        self.assertFalse(self.c.answer(A, True))                           # a second click on the same card
+        self.assertTrue(self.c.answer(self.key, True))
+        self.assertFalse(self.c.answer(self.key, True))                           # a second click on the same card
         self.assertEqual(self.c.status("razer", A), "sleeping")
         self.until(lambda: self.disk()[0]["state"] == "sleeping")
-        self.assertEqual((self.ran, self.shown[-1]), (["suspend"], {"gone": A}))
+        self.assertEqual((self.ran, self.shown[-1]), (["suspend"], {"gone": self.key}))
 
     def test_the_card_for_a_new_page_and_stop_here(self):
         self.assertIsNone(self.c.card())
         self.c.dismiss()
         self.ask()
-        self.assertEqual(self.c.card(), {"ask": A, "from": "razer", "cmd": "suspend", "look": {}})
+        self.assertEqual(self.c.card(), {"ask": self.key, "from": "razer", "cmd": "suspend", "look": {}})
         self.c.dismiss()
         self.assertEqual((self.c.card(), self.c.status("razer", A), self.ran), (None, "refused", []))
 
     def test_a_no_and_an_unknown_card(self):
         self.ask()
-        self.assertTrue(self.c.answer(A, False))
-        self.assertEqual((self.c.answer(A, True), self.c.answer(B, True), self.c.status("razer", A), self.ran), (False, False, "refused", []))
+        self.assertTrue(self.c.answer(self.key, False))
+        self.assertEqual((self.c.answer(self.key, True), self.c.answer(B, True), self.c.status("razer", A), self.ran), (False, False, "refused", []))
 
     def test_what_makes_a_click_too_late(self):
         def later(secs):
@@ -162,7 +164,7 @@ class CommandsTest(unittest.TestCase):
                 cid = f"{i:032x}"
                 self.ask(cid)
                 change()                                                   # and the click comes before the card is cleared away
-                self.assertFalse(self.c.answer(cid, True))
+                self.assertFalse(self.c.answer(self.key, True))
                 self.assertEqual(self.c.status("razer", cid), want)
                 self.on, self.hold = {"razer", "p510"}, None
         self.assertEqual(self.ran, [])
@@ -173,7 +175,7 @@ class CommandsTest(unittest.TestCase):
                 cid = want[0].encode().hex() * 16
                 self.ask(cid)
                 change()
-                self.until(lambda c=cid: self.shown[-1] == {"gone": c})
+                self.until(lambda c=self.key: self.shown[-1] == {"gone": c})
                 self.assertEqual(self.disk()[-1]["state"], want)
 
     def test_a_status_keeps_the_card(self):
@@ -182,20 +184,22 @@ class CommandsTest(unittest.TestCase):
             self.now += 5
             self.assertEqual(self.c.status("razer", A), "asking")
             time.sleep(0.03)
-        self.assertTrue(self.c.answer(A, True))
+        self.assertTrue(self.c.answer(self.key, True))
 
     def test_nobody_can_click(self):
         self.hold = "locked"
         self.assertEqual(self.order("suspend", policy="ask"), "held")
-        self.assertEqual((self.shown, self.ran), ([{"gone": A}], []))
+        self.assertEqual(self.ran, [])
+        self.assertEqual(len(self.shown), 1)
+        self.assertNotEqual(self.shown[0]["gone"], A)
 
     def test_cancel(self):
         self.ask()
         self.assertEqual(self.c.status("razer", A, cancel=True), "withdrawn")
-        self.assertFalse(self.c.answer(A, True))
+        self.assertFalse(self.c.answer(self.key, True))
         self.gate.clear()
         self.ask(B, "restart-nixi")
-        self.assertTrue(self.c.answer(B, True))
+        self.assertTrue(self.c.answer(self.key, True))
         self.assertEqual(self.c.status("razer", B, cancel=True), "running")      # what was allowed is not undone
         self.gate.set()
 
@@ -209,13 +213,13 @@ class CommandsTest(unittest.TestCase):
         with mock.patch.object(self.c.cond, "wait", side_effect=lambda t=None: (self.c.cond.release(), time.sleep(0.4), self.c.cond.acquire())):
             self.ask()
             self.now += 7
-            self.assertEqual((self.c.status("razer", A), self.c.answer(A, True), self.ran), ("withdrawn", False, []))
+            self.assertEqual((self.c.status("razer", A), self.c.answer(self.key, True), self.ran), ("withdrawn", False, []))
 
     def test_a_lost_record_stops_a_waiting_card(self):
         self.ask()
         with mock.patch.object(self.c, "ids", self.dir):                   # (a folder: it can't be written)
             self.assertEqual(self.order(cid=B), "failed")
-        self.assertFalse(self.c.answer(A, True))
+        self.assertFalse(self.c.answer(self.key, True))
         self.assertEqual((self.c.status("razer", A), self.ran), ("failed", []))
 
     def test_stop_here_before_the_card_is_drawn(self):
@@ -226,14 +230,15 @@ class CommandsTest(unittest.TestCase):
         self.c.dismiss()
         go.set()
         time.sleep(0.1)
-        self.assertEqual((self.c.status("razer", A), self.shown), ("refused", [{"gone": A}]))
+        self.assertEqual(self.c.status("razer", A), "refused")
+        self.assertNotEqual(self.shown[0]["gone"], A)
 
     def test_a_waiting_card_outlives_a_flood(self):
         self.ask()
         for i in range(vc.KEEP + 5):
             self.assertEqual(self.order(cid=f"{i:032x}", name="p510"), "busy")
-        self.assertEqual((self.c.status("razer", A), self.c.card()["ask"], len(self.disk())), ("asking", A, vc.KEEP))
-        self.assertTrue(self.c.answer(A, True))
+        self.assertEqual((self.c.status("razer", A), self.c.card()["ask"], len(self.disk())), ("asking", self.key, vc.KEEP))
+        self.assertTrue(self.c.answer(self.key, True))
         self.until(lambda: [e["state"] for e in self.disk() if e["id"] == A] == ["sleeping"])
 
     def test_the_list_of_ids_missing_or_damaged(self):

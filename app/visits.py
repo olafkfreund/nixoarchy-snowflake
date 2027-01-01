@@ -53,6 +53,7 @@ class Desk:
     def __init__(self, folder, allowed, look, held, show, commands=None):
         """allowed(name) → may this machine visit; look() → how he looks now; held() → a reason to show nothing, or None (asked only
         after the answer is sent: it can be slow); show(event) → puts it on the page; commands: what another machine may start (#298)."""
+        self.why = None
         self.path = Path(folder, "nixi.sock")
         self.allowed, self.look, self.held, self.show, self.commands = allowed, look, held, show, commands
         self.busy, self.slots, self.lock, self.stopping = threading.Lock(), threading.BoundedSemaphore(4), threading.Lock(), threading.Event()
@@ -66,6 +67,8 @@ class Desk:
 
     def stop(self):
         self.stopping.set()
+        if self.why:
+            self.why.dismiss()
         with self.lock:
             s, self.sock = self.sock, None
         if s:
@@ -183,6 +186,20 @@ class Desk:
                     return
                 name = b.pop("from")
                 if not isinstance(name, str) or not 0 < len(name) <= 32:
+                    return
+                if "why" in b or "why_status" in b:
+                    if "why" in b:
+                        if "q" in b:
+                            return
+                        b["q"] = b.pop("why")
+                        reply = self.why.order(name, *wire.clean_why(b))
+                    elif b.pop("why_status") is True:
+                        reply = self.why.status(name, *wire.clean_status(b))
+                    else:
+                        return
+                    if reply["state"] not in ("foreign", "no"):
+                        reply = {**reply, "look": wire.clean_look(self.look())}
+                    c.sendall(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
                     return
                 if "id" in b:
                     c.sendall(json.dumps(self.command(name, b)).encode() + b"\n")
