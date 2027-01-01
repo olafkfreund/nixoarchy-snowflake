@@ -6,7 +6,7 @@ tiers:
   1: "heavy — security: the cards on which the owner allows things"
 reviewers:
   - codex (plan)     # agent-team default plan reviewer
-  - codex (diff)     # the manager implements
+  - codex (diff)     # Claude implements, so another provider reads the diff
 files:
   - intent/2027-01-01-301-question-cards.md
   - spec/2027-01-01-301-question-cards.md
@@ -15,6 +15,8 @@ files:
   - app/static/style/**
   - tests/test_style.py
   - tests/style_fit.mjs
+  - tests/question_cards_fit.mjs
+  - tests/test_question_cards_fit.py
 dependencies: []
 ---
 
@@ -34,14 +36,18 @@ Decisions carried over from the spec:
 | Outcome | Proven by | When |
 |---|---|---|
 | O1 All five cards are Nixi's window | `test_style.py`, the gallery, pictures before and after | pre-merge |
-| O2 All of their text can be read | `test_style_fit.py` on `appr`, `appr__long`, `appr__grant`, `appr__signin`, `consentCard`, `consentCard__long`, `pwbox`, `plugCons`, both themes | pre-merge |
-| O3 They behave as before | the cards' own tests without a changed expectation; the script's difference is `plugConsent()` only | pre-merge |
+| O2 All of their text can be read | `test_style_fit.py` on `appr`, `appr__long`, `appr__grant`, `appr__signin`, `appr__visit_nb`, `appr__visit_pl`, `consentCard`, `consentCard__long`, `pwbox`, `plugCons`, both themes; `test_question_cards_fit.py`: every expected text is there and visible | pre-merge |
+| O3 They behave as before | the cards' own tests without a changed expectation; `test_question_cards_fit.py`, green on the old and on the new cards: what each button sends, and that no control got smaller; the script's difference is `plugConsent()` only | pre-merge |
 
 ## Steps
 
-1. `app/static/index.html:639-684`, `:1232-1245`, `:6590`: the markup and the rules; the raw colours leave, `baseline.json` gets smaller. `gallery.mjs`: a long command, the sign-in, long receivers. `surfaces.md`: five rows become "Styled". →
+1. **First the test of today's behaviour**, `tests/question_cards_fit.mjs`, green on the unchanged page, with a real pointer and stand-ins for the server: plugin question A replaced by B, then Allow sends exactly B's id and hash, and Cancel
+   sends nothing; the password card has the focus, Enter sends the (made-up) word once, Escape and cancel send none, and the field is empty afterwards. It also holds today's size of every visible control on every card and both parts of the sign-in, and
+   a control may never be smaller. A command of many lines overflows its box at the size the page asks for (`cardWant`, `consentWant`), scrolls to its last line, and all buttons are in the window and under the pointer.
+   Then `app/static/index.html:639-684`, `:1232-1245`, `:6590`: the markup and the rules; the raw colours leave, `baseline.json` gets smaller. `gallery.mjs`: the cases above, each in a window of the size the page asks for; the two translated ones use the server's own sentences (`app/lang/nb.json`, `pl.json`); the plugin question is measured itself, not
+   only Settings around it. `surfaces.md`: the four rows become "Fits". →
    verify by `test_style.py`, `test_style_fit.py`, and the unchanged tests of these cards: `test_agent_approve_fit.py`, `test_approve_e2e_fit.py`, `test_grant_fit.py`, `test_signin_fit.py`, `test_consent_fit.py`, `test_settings_fit.py`, `test_stages_fit.py`,
-   `test_visit_command_fit.py`, `test_notify_fit.py`, `test_react_fit.py`, `test_click_lock_fit.py`. Red first: the new gallery cases fail on the old cards.
+   `test_visit_command_fit.py`, `test_notify_fit.py`, `test_react_fit.py`, `test_click_lock_fit.py`. Red first: with the rows on "Fits", the old cards fail on their own names, not on a missing card.
    Deps: none
    Traps: read `app/static/style/README.md` and `POLICY.md` first. Headless Chromium with `--disable-gpu` only. `#appr` is as wide as its command (312 to 640 pixels, `fitCard()`), and that width includes the frame. `body.pw` hides the other two cards.
    Skills: none
