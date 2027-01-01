@@ -255,14 +255,20 @@ class FakeClock:
 
 
 class FakeMic:
-    """In-memory mic yielding one 40 ms frame per read()."""
+    """In-memory mic yielding 40 ms frames, optionally through a bounded timed pipe."""
 
-    def __init__(self, pcm: bytes, clock: FakeClock | None = None, real_time: bool = False):
+    def __init__(self, pcm: bytes, clock: FakeClock | None = None, real_time: bool = False,
+                 pipe_bytes: int | None = None):
         self._frames = [pcm[i : i + FRAME_BYTES] for i in range(0, len(pcm) - (len(pcm) % FRAME_BYTES), FRAME_BYTES)]
         self._idx = 0
         self._clock = clock
         self._real_time = real_time
         self._next_at: float | None = None
+        if pipe_bytes is not None and (clock is None or real_time or pipe_bytes < FRAME_BYTES):
+            raise ValueError("a timed pipe needs a fake clock and room for at least one frame")
+        self._pipe_frames = pipe_bytes // FRAME_BYTES if pipe_bytes is not None else 0
+        self._started = clock.monotonic() if self._pipe_frames else None
+        self._arrived = 0
         self.closed = False
 
     @property
@@ -270,6 +276,21 @@ class FakeMic:
         return self._idx
 
     def read(self, _timeout: float) -> bytes:
+        if self._pipe_frames:
+            if self._arrived >= len(self._frames):
+                raise EOFError
+            frame_s = FRAME_MS / 1000
+            now = self._clock.monotonic()
+            ready = self._started + (self._arrived + 1) * frame_s
+            if now < ready:
+                now = self._clock.advance(ready - now)
+            arrived = min(len(self._frames), int((now - self._started + 1e-9) / frame_s))
+            end = min(arrived, self._arrived + self._pipe_frames)
+            batch = self._frames[self._arrived:end]
+            # The reader drains the pipe; arrivals after it filled were lost.
+            self._arrived = arrived
+            self._idx += len(batch)
+            return b"".join(batch)
         if self._idx >= len(self._frames):
             raise EOFError
         if self._real_time:
