@@ -14625,6 +14625,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/companion-plugins", "/api/companion-plugins/reload", "/api/companion-plugins/consent"):      # (window token only: not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if p.endswith("/consent") and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 return self._json(plugins_act({"reload": True} if p.endswith("/reload") else {**b, "consent": True} if p.endswith("/consent") else {**b, "consent": False}))
             if p == "/api/location":
                 return self._json(location_act(json.loads(self._body() or b"{}")))
@@ -14738,6 +14740,8 @@ class Handler(BaseHTTPRequestHandler):
                     i = b.get("i")
                     if type(i) is not int or not 0 <= i <= 2:
                         return self._json({"error": "bad request"}, 400)
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     with Inbox.alock:                      # compare and pop at once: an update can't be consumed by a stale click
                         act = Inbox.acts.get(key)
                         live = bool(act) and act[0] == b.get("rev") and i < len(act[1]) and time.monotonic() - act[2] <= 30
@@ -14877,6 +14881,9 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
                     return self._json({"error": "settings must be an object"}, 400)
+                if (b.get("root") or b.get("trust") == "trust" or
+                        (b.get("eleven_on") is True and b.get("confirm") == "cloud")) and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 if "desktop_agents" in b:
                     enabled = b["desktop_agents"]
                     if len(b) != 1 or not isinstance(enabled, list) or any(name not in DESKTOP_AGENTS for name in enabled):
@@ -15193,6 +15200,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/phone/ring", "/api/phone/share"):      # the chooser card's buttons: the window's token only (not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 what = "ring" if p.endswith("ring") else b.get("what")
                 return self._json(phone_pick_act(b.get("id"), what) if what in ("ring", "clip", "shot") else {"ok": False, "say": lang.t("phone.failed")})
             if p == "/api/phone/screen":                       # Settings → Phone opened: one status probe (#242)
@@ -15366,6 +15375,8 @@ class Handler(BaseHTTPRequestHandler):
                         withdraw()
                     elif b.get("deny"):
                         consent_deny(b["deny"])
+                    elif not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     elif not consent_yes(b.get("nonce")):
                         return self._json({"ok": False, "error": "that question is no longer open"}, 403)
                 except OSError:
@@ -15489,6 +15500,8 @@ class Handler(BaseHTTPRequestHandler):
                     n = mem_del(ident=b.get("id"), match=b.get("match"))
                     return self._json({"removed": n, "items": mem_load()})
                 if op == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     mem_save([])
                 return self._json({"items": mem_load()})
             if p == "/api/history":
@@ -15496,6 +15509,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "off in nixi mode"}, 403)
                 b = json.loads(self._body() or b"{}")
                 if b.get("op") == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     HIST_PATH.unlink(missing_ok=True)
                 return self._json({"items": hist_load(int(b.get("limit") or 60))})
             if p == "/api/resume":
