@@ -6199,17 +6199,17 @@ def voice_word(said, lang):
 
 
 # #283: what you said so far helps decide when your turn ends. Only commands nobody continues: "lock the screen" and "pause the
-# music" are missing because "on razer" can follow (#298), "volume up" because "by ten" can.
-TURN_DONE = {"en": ("next song", "previous song", "skip this song", "where's my phone", "find my phone", "what's on my phone screen", "is my phone locked"),
-             "nb": ("hvor er telefonen min", "finn telefonen min", "hva står på telefonskjermen", "er telefonen låst"),
-             "pl": ("gdzie jest mój telefon", "znajdź mój telefon", "co jest na ekranie telefonu", "czy telefon jest zablokowany")}
+# music" are missing because "on razer" can follow (#298), "volume up" because "by ten" can, "find my phone" because "number" can.
+TURN_DONE = {"en": ("next song", "previous song", "skip this song", "what's on my phone screen", "is my phone locked"),
+             "nb": ("hva står på telefonskjermen", "er telefonen låst"),
+             "pl": ("co jest na ekranie telefonu", "czy telefon jest zablokowany")}
 TURN_MORE = {"en": "and or but because if the a an my your for to of with from", "nb": "og eller men fordi hvis at for til med av fra en et min din",
              "pl": "i oraz lub albo ale bo że żeby dla do z ze na w od"}
 
 
 def turn_hint(said, code):
     """How much of the usual pause to wait after these words: 0.5 a complete command, 1.5 a last word that leads on, else 1."""
-    said = (said or "").strip(" .,!?\u2026-").replace("\u2019", "'").casefold()
+    said = re.sub(r"^\W+|\W+$", "", said or "").replace("\u2019", "'").casefold()
     if said in TURN_DONE.get(code, ()):
         return 0.5
     return 1.5 if said and said.split()[-1] in TURN_MORE.get(code, "").split() else 1

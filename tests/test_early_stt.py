@@ -224,7 +224,7 @@ class EarlySTTTest(_ServerEnv):
         usual = self.ends("check the weather", heard=heard)
         self.assertLess(usual, self.ends("check the weather"))
         self.assertAlmostEqual(self.ends("buy milk and", heard=heard), usual + 20, delta=1)      # half of 1.6 seconds
-        self.assertLess(self.ends("next song", heard=heard), usual)
+        self.assertEqual(self.ends("next song", heard=heard), self.ends("next song"))       # only the level wait is shorter
 
     def test_a_text_that_is_late_or_outdated_moves_nothing(self):
         usual = self.ends("check the weather")
@@ -255,10 +255,11 @@ class EarlySTTTest(_ServerEnv):
                     self.assertEqual(s.turn_hint(said.capitalize() + ".", code), 0.5)
                     self.assertEqual(s.turn_hint(said + " xyz", code), 1)
                 for word in s.TURN_MORE[code].split():
-                    self.assertEqual(s.turn_hint(f"Xyz {word}...", code), 1.5)
-        self.assertEqual(s.turn_hint("Where\u2019s my phone?", "en"), 0.5)
-        for said, code in (("next song", "nb"), ("hvor er telefonen min", "en"), ("buy milk og", "en"), ("", "en"), (None, "en"),
-                           ("lock the screen", "en"), ("pause the music", "en"), ("volume up", "en")):
+                    for end in ("...", "\u2014", " -", ",", "\u2026"):
+                        self.assertEqual(s.turn_hint(f"Xyz {word}{end}", code), 1.5)
+        self.assertEqual(s.turn_hint("What\u2019s on my phone screen?", "en"), 0.5)
+        for said, code in (("next song", "nb"), ("er telefonen låst", "en"), ("buy milk og", "en"), ("", "en"), (None, "en"),
+                           ("lock the screen", "en"), ("pause the music", "en"), ("volume up", "en"), ("find my phone", "en"), ("where's my phone", "en")):
             self.assertEqual(s.turn_hint(said, code), 1, said)
 
     def test_auto_uses_loaded_gpu(self):
