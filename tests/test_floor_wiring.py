@@ -203,7 +203,7 @@ class WakeFloorTest(_Base):
         started = time.monotonic()
         child = self.child()
         with mock.patch.object(s.MicAuto, "learn") as learn, mock.patch.object(s, "speech_seconds", return_value=0):
-            s.Wake.check(b"\0" * 64000, started)
+            s.Wake.hand(b"\0" * 64000, started)
             learn.assert_not_called()
         child.communicate("\n", timeout=2)
 

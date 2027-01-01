@@ -167,11 +167,12 @@ class EarlyBridgeTest(BridgeFixture):
         s = self.server
         with mock.patch.multiple(s.Wake, speaking=lambda: False, controlled=lambda: False,
                                  paused=lambda: False, in_window=lambda _: False), \
+                mock.patch.multiple(s.Ambient, meeting=False, phone_call=False), \
                 mock.patch.multiple(s, speech_seconds=lambda _: 1, transcribe_pcm=lambda *a, **kw: "Hey Nixi",
                                     media_playing=lambda: False), \
                 mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
                 mock.patch.object(s.WaVoice, "overlaps", return_value=False), mock.patch.object(s.MicAuto, "learn"):
-            s.Wake.check(b"", time.monotonic())
+            s.Wake.check(b"", False, False, s.Wake.follow_gen, s.Wake.clip_gen, time.monotonic())
 
     def wait_warm(self):
         self.until(lambda: self.bridge.warming is False)

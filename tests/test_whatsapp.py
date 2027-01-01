@@ -609,9 +609,9 @@ class WhatsAppServer(unittest.TestCase):
         self.assertTrue(self.s.wa_play(self.voice())["ok"])
         self.assertFalse(self.s.Wake.should_run())
         self.assertTrue(self.s.WaVoice.overlaps(before))
-        with mock.patch.object(self.s, "transcribe_pcm") as stt:
-            self.s.Wake.check(b"\0\0" * 16000, before)
-            stt.assert_not_called()
+        with mock.patch.object(self.s, "speech_seconds") as speech:
+            self.s.Wake.hand(b"\0\0" * 16000, before)
+            speech.assert_not_called()
         self.s.WaVoice.stop(wait=True)
         self.assertFalse(self.s.WaVoice.playing())
         self.assertTrue(self.s.WaVoice.overlaps(before))           # began before the note ended: it heard the note
