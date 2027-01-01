@@ -6010,14 +6010,6 @@ class Listen:
                         last_voice = now
                     emit(t="lvl", v=round(min(1.0, max(0.0, (rms - floor) * 12)), 3))
                     if self.mode == "auto":
-                        # #198 noise escape: the last 750 ms is steady (within 6 dB) and at least 10 dB under
-                        # the turn's speech peak, so it is a fan, not a voice. The three numbers are freefall's
-                        # (src/freefall/audio/vad.py:46-49, MIT); the code is ours. Levels here are linear RMS:
-                        # -10 dB is a factor 10^(-10/20), 6 dB a factor 10^(6/20).
-                        if (spoke and len(steady) == steady.maxlen and CFG.get("noise_escape") is True
-                                and max(steady) <= peak * 10 ** -0.5
-                                and max(steady) <= max(min(steady), 1e-6) * 10 ** 0.3):
-                            reason = "done"
                         if spoke and now - vad_at > 0.4:
                             vad_at = now                # loud music keeps the level up: ask the speech detector too
                             tail = bytes(pcm[-RATE * 2:])
@@ -6028,7 +6020,19 @@ class Listen:
                                     early_valid = False
                             elif e is False:
                                 vad_last = now
+                        # the early text counts only when the final transcription would take it too (below)
+                        heard = early_slot.get("model") if early_valid and early_generation == sg else None
+                        hint = turn_hint(early_slot.get("text"), heard[1]) if heard and heard is _stt else 1
+                        # #198 noise escape: the last 750 ms is steady (within 6 dB) and at least 10 dB under
+                        # the turn's speech peak, so it is a fan, not a voice. The three numbers are freefall's
+                        # (src/freefall/audio/vad.py:46-49, MIT); the code is ours. Levels here are linear RMS:
+                        # -10 dB is a factor 10^(-10/20), 6 dB a factor 10^(6/20).
+                        if (spoke and hint <= 1 and len(steady) == steady.maxlen and CFG.get("noise_escape") is True
+                                and max(steady) <= peak * 10 ** -0.5
+                                and max(steady) <= max(min(steady), 1e-6) * 10 ** 0.3):
+                            reason = "done"
                         quiet, vad_quiet = turn_wait()
+                        quiet, vad_quiet = quiet * hint, vad_quiet * max(1, hint)
                         if spoke and (now - last_voice > quiet or now - vad_last > vad_quiet):
                             reason = "done"
                         elif not spoke and now - t0 > 8:
@@ -6226,6 +6230,23 @@ def voice_word(said, lang):
     """"stop", "wait", "hush" or "go" when that is all that was said, else None."""
     m = _voice_words_re(lang).fullmatch((said or "").strip(" .,!?").replace("\u2019", "'").casefold())
     return m and m.lastgroup
+
+
+# #283: what you said so far helps decide when your turn ends. Only commands nobody continues: "lock the screen" and "pause the
+# music" are missing because "on razer" can follow (#298), "volume up" because "by ten" can, "find my phone" because "number" can.
+TURN_DONE = {"en": ("next song", "previous song", "skip this song", "what's on my phone screen", "is my phone locked"),
+             "nb": ("hva står på telefonskjermen", "er telefonen låst"),
+             "pl": ("co jest na ekranie telefonu", "czy telefon jest zablokowany")}
+TURN_MORE = {"en": "and or but because if the a an my your for to of with from", "nb": "og eller men fordi hvis at for til med av fra en et min din",
+             "pl": "i oraz lub albo ale bo że żeby dla do z ze na w od"}
+
+
+def turn_hint(said, code):
+    """How much of the usual pause to wait after these words: 0.5 a complete command, 1.5 a last word that leads on, else 1."""
+    said = re.sub(r"^\W+|\W+$", "", said or "").replace("\u2019", "'").casefold()
+    if said in TURN_DONE.get(code, ()):
+        return 0.5
+    return 1.5 if said and said.split()[-1] in TURN_MORE.get(code, "").split() else 1
 
 
 @lru_cache(maxsize=3)

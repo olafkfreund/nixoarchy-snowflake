@@ -86,6 +86,8 @@ Settings → Voice change how soon:
   can be ready sooner when the turn ends. If you carry on talking, that early text is thrown away and the whole recording is
   transcribed as before. `auto` (the default) turns it on only with an NVIDIA GPU; `on` forces it, which on a CPU
   can make a turn slower, because a thrown-away run must finish first; `off` never does it.
+  The early text also helps decide when you are done: after a complete command such as "next song" he waits about half as
+  long, and after a word that leads on, such as "and" or "for", half as long again.
 - **End turn in steady background noise** (`noise_escape`, off by default): with a fan or a hum in the room, the
   level never drops to quiet and he waits longer than he should. With this on, he ends the turn when the last
   three quarters of a second were steady and clearly quieter than your voice. The risk: a pause of about 0.76
