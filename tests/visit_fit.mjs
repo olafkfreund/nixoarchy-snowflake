@@ -47,6 +47,22 @@ const reset = async (first = false) => { await ev(`visitEnd(); visitDead.clear()
 const ask = async (first, e = ANSWER) => { await reset(first); await ev("send('ask razer what the load is'); return 1"); await until("visit"); if (e) await ev(told(e) + "return 1"); };
 const state = () => ev(`return {visit:!!visit,raf:visitRaf,stg:stgState==='closed'?null:stg.kind,cap:himEl.textContent,win:!!document.querySelector('.vz'),said:log.filter(x=>x.say).map(x=>[x.say,!!x.visit]),ends:log.filter(x=>x.end).length,other:log.filter(x=>x.other).map(x=>x.other+' '+(x.b.act||'')),playing}`);
 
+// A returning machine opens a visit without a quick response.
+await reset(); await ev("onEvent({t:'visit_call',id:'back',machine:'razer',name:'Razer',q:'ok',call:'Razer is back.'}); return 1");
+check(await ev("return visit?.id==='back'"), "the return visit opens");
+
+// Two comparison snapshots arrive before the quick response. A late one cannot reopen a closed card.
+await reset();
+await ev(`const hosts=Array.from({length:6},(_,i)=>({name:'a-long-machine-name-'+i,case:'answer',look:{},meters:[{label:'CPU',pct:i},{label:'Memory',pct:42}]}));
+  const real=window.fetch; window.fetch=async(u,o)=>{ if(new URL(u,location.href).pathname!=='/api/quick') return real(u,o);
+    window.fetch=real; const id=JSON.parse(o.body).request_id; window.freeEvent={id,kind:'free',title:'Machines',hosts,best:0,label:'least busy'};
+    onEvent({t:'free',...freeEvent,seq:2}); onEvent({t:'free',...freeEvent,seq:1});
+    return new Response(JSON.stringify({handled:true,free:{...freeEvent,seq:0}})); }; send('which machine is free'); return 1`);
+check(await until("stg?.kind==='free'&&stg.seq===2",1500), "comparison draws the newest early snapshot");
+check(await ev("return stgEl.querySelectorAll('.nw-plate').length>=6&&stgEl.textContent.includes('least busy')"), "six named windows and a labelled winner");
+await ev("stageClose(); onEvent({t:'free',...freeEvent,seq:3,say:'late result'}); return 1");
+check(await ev("return stgState==='closed'&&!log.some(x=>x.say==='late result')"), "closed comparison stays silent");
+
 // ---- the first visit of the day
 for (const [pos, ox] of Object.entries({ "left edge": w => 0, middle: w => w / 2, "right edge": w => w })) {
   await ask(true, null); await ev(`nixiLayout(${ox(800)},0); return 1`); await sleep(500);
@@ -153,6 +169,12 @@ await reset(); await ev("onEvent({t:'stage',...(" + JSON.stringify(CARD) + ")});
 check((await state()).stg === "gauges" && await chip() === VISITED.line, "an open card stays; the visit is a line", await state());
 await reset(); await ev("chip.className=''; onEvent({t:'visited',line:'14:05 P620 asked if all is well here. +1'}); return 1"); await sleep(200);
 check((await state()).stg === null && /^14:05 P620.*\+1$/.test(await chip()), "what was kept during a hold is one line");
+
+// Released notes and the kept-visit line arrive in the same event-loop turn.
+await reset(); await ev("onEvent({t:'visited',note:true,line:'First build is done.'}); onEvent({t:'visited',note:true,line:'Second build is done.'}); onEvent({t:'visited',line:'An ordinary visit.'}); return 1");
+check(await chip() === "First build is done.", "the first released note stays readable");
+check(await until("chip.textContent==='Second build is done.'",4500), "the second released note has its own turn");
+check(await until("chip.textContent==='An ordinary visit.'",4500), "the kept-visit line follows both notes");
 
 // ---- the style's own rules (#301): long words, a dark accent, the keyboard
 { const LONG = "Drei Dienste sind ausgefallen: datensicherung-taeglich.service, zertifikatserneuerung.service und benutzerverzeichnis-synchronisierung.service. Der Rechner ist seit siebzehn Tagen eingeschaltet, und die Festplatte ist zu dreiundneunzig Prozent belegt. Ende.";

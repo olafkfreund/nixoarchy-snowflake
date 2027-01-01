@@ -89,9 +89,22 @@ Revert the commit. A machine with the old version refuses the new question.
 
 ## Deviations
 
-None yet.
+- `docs/SHOWCASE.md` and `docs/media/promo/inventory.md` name the new sentences too: `tests/test_showcase.py` asks for every phrase there.
+- The check against the version before this change was run once with a copy of its code and isn't kept as a test.
 
 ## Evidence
+
+- 1: `python3 -B .github/ci/run_tests.py test_visit_note.py test_visit_phrases.py test_visit_serve.py test_visits.py test_visit_two.py test_visit_voice.py` → all passed
+- 1 red: `python3 -B .github/ci/run_tests.py test_visit_note.py` with the old `app/` → FAIL, 'unreadable' != 'old'
+- 2: `python3 -B .github/ci/run_tests.py test_visit_free.py test_visit_back.py test_visit_commands.py test_visit_command_ask.py test_visit_two_commands.py` → all passed
+- 2 red: `python3 -B .github/ci/run_tests.py test_visit_free.py test_visit_back.py` with the old `app/` → both FAIL (no `free`, no `Watch`)
+- 3: `python3 -B .github/ci/run_tests.py test_style.py test_style_fit.py test_visit_fit.py test_lang_words.py test_showcase.py` → all passed
+- O1: tests/test_visit_free.py
+- O2: tests/test_visit_note.py
+- O3: tests/test_visit_back.py
+- O4: tests/test_visit_back.py
+- O5: tests/test_visit_phrases.py
+- O6: `python3 -B .github/ci/run_tests.py test_292_old_installation_local.py` with the code before this change, once as the door and once as the desktop → 1/1 files passed
 
 ## Review triage
 

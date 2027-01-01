@@ -11,6 +11,7 @@ import stat
 import sys
 import threading
 import time
+from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import lang
@@ -20,7 +21,7 @@ import visit_wire as wire
 
 ANSWER_IN, ASK_IN, SHOW_EVERY, KEEP = 0.8, 2.0, 60, 5
 EVERY, COMMAND_IN = 2.0, 120           # how a command stands is asked this often, and for this long at most
-_PARTS = {"load": {"cpu_pct": lambda: plugins._rates()[0], "mem": plugins._mem},
+_PARTS = {"built": {}, "load": {"cpu_pct": lambda: plugins._rates()[0], "mem": plugins._mem},
           "ok": {"failed_system": plugins.failed_system, "disks": plugins._disks, "uptime_s": plugins._uptime},
           "version": {"rev": lambda: plugins.rev_built()[0], "built": lambda: plugins.rev_built()[1]}}
 
@@ -56,7 +57,7 @@ class Desk:
         self.allowed, self.look, self.held, self.show, self.commands = allowed, look, held, show, commands
         self.busy, self.slots, self.lock, self.stopping = threading.Lock(), threading.BoundedSemaphore(4), threading.Lock(), threading.Event()
         self.sock = self.made = self.thread = self.waiter = self.guard = None
-        self.shown, self.kept = {}, []
+        self.shown, self.kept, self.notes = {}, [], {}
 
     # ---- the socket
     def start(self):
@@ -203,7 +204,7 @@ class Desk:
         if not self.busy.acquire(blocking=False):
             return {"state": "busy"}
         try:
-            return {"state": "answer", "look": wire.clean_look(self.look()), "readings": collect(q)}
+            return {"state": "answer", "look": wire.clean_look(self.look()), "readings": {} if q == "built" else collect(q)}
         finally:
             self.busy.release()
 
@@ -228,15 +229,22 @@ class Desk:
     def _show(self, name, q, look, every=SHOW_EVERY):
         hold, now = self.held(), time.time()
         with self.lock:
-            if hold:
+            note = q == "built"
+            key = (name, q) if note else name
+            if (note or not hold) and now - self.shown.get(key, 0) < every:
+                return
+            if hold and note:
+                self.notes[name] = {"from": name, "q": q, "look": look}
+            elif hold:
                 self.kept = [*self.kept, {"from": name, "q": q, "at": now}][-KEEP:]
+            if hold:
                 if not (self.waiter and self.waiter.is_alive()):
                     self.waiter = threading.Thread(target=self._wait, daemon=True)
                     self.waiter.start()
                 return
-            if now - self.shown.get(name, 0) < every:
-                return
-            self.shown[name] = now
+            if note:
+                self.notes.pop(name, None)
+            self.shown[key] = now
         self.show({"from": name, "q": q, "look": look})
 
     def _wait(self, every=5):
@@ -244,7 +252,12 @@ class Desk:
         while not self.stopping.wait(every):
             if not self.held():
                 with self.lock:
+                    notes, self.notes = self.notes, {}
+                    for name in notes:
+                        self.shown[name, "built"] = time.time()
                     lines, self.kept, self.waiter = self.kept, [], None
+                for ev in notes.values():
+                    self.show(ev)
                 if lines:
                     self.show({"lines": lines})
                 return
@@ -253,6 +266,8 @@ class Desk:
 def _door(peer, q, look):
     """→ (case, reply or None). The cases: answer, busy, no, away, slow, key, unreadable, and gone when nothing answered at all."""
     case, reply = _post(peer, "visit_key_file", "/v1/visit", {"q": q, "look": wire.clean_look(look)}, lambda b: wire.clean_reply(q, b))
+    if q == "built" and case in ("hung", "slow", "unreadable"):
+        return "unsure", None
     return {"hung": "key"}.get(case, case), reply         # (hung up without a word: this machine is not on its list)
 
 
@@ -290,6 +305,8 @@ def _post(peer, key_file, path, body, clean):
         try:
             conn.request("POST", path, json.dumps(body), {"Authorization": "Bearer " + key})
             r = conn.getresponse()
+            if r.status == 400 and body.get("q") == "built":
+                return "old", None
             if r.status != 200:
                 return {403: "key", 429: "busy"}.get(r.status, "unreadable"), None
             got = r.read(wire.MAX_REPLY + 1)
@@ -314,7 +331,7 @@ def ask(peer, q, look):
     case, reply = _door(peer, q, look) if door else ("gone", None)
     if case == "answer":
         return {"case": case, "look": reply["look"], "readings": reply["readings"]}
-    if case == "away" or not door:
+    if q != "built" and (case == "away" or not door):
         try:
             status = peers.fresh(peer)
             if status:
@@ -324,11 +341,92 @@ def ask(peer, q, look):
     return {"case": case}
 
 
+class Watch:
+    """Probe without a key or a request. Each new wait replaces the previous entry by identity."""
+    def __init__(self, held, call):
+        self.held, self.call = held, call
+        self.entries, self.lock, self.stopping = {}, threading.Lock(), threading.Event()
+
+    @staticmethod
+    def probe(peer, door=False):
+        port = peer.get("visit_port") or peer["port"]
+        try:
+            with socket.create_connection((peer["address"], port), timeout=1):
+                return True
+        except ConnectionRefusedError:
+            return not door
+        except OSError:
+            return False
+
+    def add(self, peer):
+        now, name = time.monotonic(), peer["name"]
+        entry = {"peer": peer, "until": now + 86400, "next": float("inf"), "door_until": None}
+        with self.lock:
+            self.entries[name] = entry
+        there = self.probe(peer)
+        with self.lock:
+            if self.entries.get(name) is entry:
+                if there:
+                    del self.entries[name]
+                else:
+                    entry["next"] = now + 30
+        return "already" if there else "waiting"
+
+    def cancel(self, name=None):
+        with self.lock:
+            if name is None:
+                self.entries.clear()
+            else:
+                self.entries.pop(name, None)
+
+    def round(self):
+        with self.lock:
+            entries = list(self.entries.items())
+        for name, entry in entries:
+            peer, now = entry["peer"], time.monotonic()
+            with self.lock:
+                if self.entries.get(name) is not entry:
+                    continue
+                if now >= entry["until"]:
+                    del self.entries[name]
+                    continue
+            if now < entry["next"]:
+                continue
+            if entry["door_until"] is None:
+                entry["next"] = now + 30
+                if not self.probe(peer):
+                    continue
+                entry["door_until"] = now + 120
+            entry["next"] = now + 10
+            if peer.get("visit_port") and now < entry["door_until"] and not self.probe(peer, door=True):
+                continue
+            entry["door_until"] = 0       # once the door is ready, only the hold and last presence check remain
+            if self.held():
+                continue
+            if not self.probe(peer):
+                entry.update(door_until=None, next=now + 30)
+                continue
+            with self.lock:
+                if self.entries.get(name) is entry and not self.stopping.is_set():
+                    del self.entries[name]
+                    if time.monotonic() < entry["until"] and self.call(peer) is False:
+                        self.entries[name] = entry        # another request started during the last probe
+
+    def run(self):
+        while not self.stopping.wait(1):
+            self.round()
+
+    def stop(self):
+        self.stopping.set()
+        self.cancel()
+
+
 class Asker:
     """The asking side: one visit at a time, named by the page's own id. An ended visit's answer is dropped."""
 
     def __init__(self, look, publish, state_file, tell=dict):
         """tell(result) → the event for the page; it may take its time, so it is asked outside the lock."""
+        self.pool = None
         self.look, self.publish, self.state, self.tell = look, publish, Path(state_file), tell
         self.lock, self.notes, self.current, self.ended = threading.Lock(), threading.Lock(), None, []
 
@@ -354,21 +452,82 @@ class Asker:
         except OSError:
             pass
 
-    def start(self, vid, peer, q):
+    def start(self, vid, peer, q, *, idle=False, opened=None):
         """Ask in the background; the answer goes to the page. False: that visit was ended before it began."""
-        return self._begin(vid, self._run, vid, peer, q)
+        return self._begin(vid, self._run, vid, peer, q, idle=idle, opened=opened)
 
     def command(self, vid, peer, cmd):
         """Ask for one of the four commands (#298). Never sent twice; what became of it is asked about until it is known."""
         return self._begin(vid, self._command, peer, cmd)
 
-    def _begin(self, vid, run, *args):
+    def free(self, vid, peers, local):
+        first = {"kind": "free", "id": vid, "seq": 0, "title": lang.t("visit.free"), "label": lang.t("visit.least"),
+                 "source": lang.t("visit.card_at", time=datetime.datetime.now().strftime("%H:%M")),
+                 "hosts": [{"name": name, "case": "pending", "reason": lang.t("visit.pending")} for name in [local, *(p["name"] for p in peers)]]}
+        self._begin(vid, self._compare, first, peers)
+        return first
+
+    def _compare(self, me, first, peers):
+        frame, ranks = dict(first), {}
+        look = wire.clean_look(self.look())
+
+        def read(i, peer):
+            if me["stop"].is_set():
+                return
+            try:
+                got = ask(peer, "load", look) if peer else {"case": "answer", "readings": collect("load"), "look": look}
+            except Exception:
+                got = {"case": "unreadable"}
+            name, case, r = first["hosts"][i]["name"], got["case"], got.get("readings")
+            host = {"name": name, "case": case}
+            if "look" in got:
+                host["look"] = {k: v for k, v in got["look"].items() if k != "voice"}
+            if r:
+                host["meters"] = load_meters(r)
+            if case != "answer" or not r or r["cpu_pct"] is None:
+                host["reason"] = lang.t("visit." + (case if case != "answer" else "none"), machine=shown(name))
+            with self.lock:
+                if self.current is not me:
+                    return
+                hosts = list(frame["hosts"])
+                hosts[i] = host
+                frame.update(seq=frame["seq"] + 1, hosts=hosts)
+                if r and r["cpu_pct"] is not None:
+                    ranks[i] = (r["cpu_pct"], -(r["mem"]["available"] if r["mem"] else -1), i)
+                if frame["seq"] == len(hosts):
+                    if ranks:
+                        cpu, _, best = min(ranks.values())
+                        frame["best"] = best
+                        frame["say"] = lang.t("visit.winner", machine=shown(hosts[best]["name"]), cpu=round(cpu))
+                    else:
+                        frame["say"] = lang.t("visit.incomparable")
+                self.publish(dict(frame))
+
         with self.lock:
-            if vid in self.ended:
+            if self.current is not me:
+                return
+            if self.pool is None:
+                self.pool = ThreadPool(4)
+            for i, peer in enumerate([None, *peers]):
+                self.pool.apply_async(read, (i, peer))
+
+    def close(self):
+        with self.lock:
+            self._over()
+            pool, self.pool = self.pool, None
+        if pool:
+            pool.close()
+            pool.join()
+
+    def _begin(self, vid, run, *args, idle=False, opened=None):
+        with self.lock:
+            if vid in self.ended or (idle and self.current):
                 return False
             self._over()
             self.current = {"id": vid, "stop": threading.Event()}
-            if run == self._command:
+            if opened:
+                opened()
+            if run in (self._command, self._compare):
                 args = (self.current, *args)
         threading.Thread(target=run, args=args, daemon=True).start()
         return True
@@ -445,7 +604,7 @@ class Asker:
             got = ask(peer, q, self.look())
         except Exception as e:  # noqa: BLE001
             print(f"[nixi] visit: {type(e).__name__}", file=sys.stderr)
-            got = {"case": "unreadable"}
+            got = {"case": "unsure" if q == "built" else "unreadable"}
         if got["case"] == "gone":
             got["last"] = self._last(peer["name"])
         elif got["case"] in ("answer", "busy", "no", "away", "slow"):
@@ -505,6 +664,8 @@ def _ok(r):
 
 def answer_lines(q, r, rev=None):
     """The answer as sentences. rev: this machine's own version. What could not be read is said, never as zero."""
+    if q == "built":
+        return [lang.t("visit.note_ack")]
     if q == "ok":
         return _ok(r)
     if q == "load":
@@ -519,12 +680,17 @@ def answer_lines(q, r, rev=None):
     return [lang.t("visit.built" + ("_" + how if how else ""), date=_date(datetime.date.fromisoformat(r["built"])))]
 
 
+def load_meters(r):
+    mem = r["mem"]
+    return [{"label": lang.t("visit.card_cpu"), "pct": r["cpu_pct"]},
+            {"label": lang.t("visit.card_mem"), "pct": round(100 * (1 - mem["available"] / mem["total"])) if mem else None}]
+
+
 def card(machine, q, r, now):
     """The same reading as a gauge card, with its time."""
     meters, badges = [], []
     if q == "load":
-        mem = r["mem"]
-        meters = [{"label": lang.t("visit.card_cpu"), "pct": r["cpu_pct"]}, {"label": lang.t("visit.card_mem"), "pct": round(100 * (1 - mem["available"] / mem["total"])) if mem else None}]
+        meters = load_meters(r)
     elif q == "ok":
         failed = r["failed"]
         meters = [{"label": lang.t("visit.card_disk"), "pct": r["disk_pct"]}]
@@ -545,7 +711,7 @@ def told(ev, rev=None, now=None):
         lines = [lang.t("visit.gone_at", machine=name, time=last.strftime("%H:%M")) if last.date() == now.date() else lang.t("visit.gone_on", machine=name, date=_date(last))]
     elif case != "answer":
         lines = [lang.t("visit." + case, machine=name)]
-    lines = [{"who": "me", "text": x} for x in lines] + [{"who": "guest" if case == "answer" else "me", "text": x} for x in (answer_lines(ev["q"], r, rev) if r else [])]
+    lines = [{"who": "me", "text": x} for x in lines] + [{"who": "guest" if case == "answer" else "me", "text": x} for x in (answer_lines(ev["q"], r, rev) if r is not None else [])]
     out = {"id": ev["id"], "machine": ev["machine"], "name": name, "q": ev["q"], "case": case, "lines": lines}
     if case == "answer":
         out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
