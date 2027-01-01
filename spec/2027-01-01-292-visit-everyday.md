@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 292
 intent: intent/2027-01-01-292-visit-everyday.md
 ---
