@@ -13,6 +13,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 |---|---|---|---|
 | `visit` | Fits | The scene the style comes from, with the small window for a visit here | visit_fit |
 | `stg` | Fits | The shell of every card: its title is the plate, its footer the sill | stages_fit |
+| `free` | Fits | Machine windows with processor and memory meters and the least busy machine named | visit_fit |
 | `gauges` | Fits | Card; one group for each machine, with a meter for each reading | stages_fit |
 | `commands` | Fits | Card; the first Run is the bright button | stages_fit |
 | `facts` | Fits | Card; numbered points, with the source on the sill | stages_fit |

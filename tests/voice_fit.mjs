@@ -67,13 +67,27 @@ check(elChip0 && elChip0.disabled && /Switch it on|ElevenLabs/i.test(elChip0.rea
 check(init.chips.map(c => c.id).join(",") === "auto,kokoro,piper,espeak,elevenlabs,off", "engine chip ids", init.chips.map(c => c.id).join(","));
 
 // 2. Switching on without confirm gets 400 from /api/settings and shows the error under the control.
+await ev(`const fetch0=window.fetch;
+  window.fetch=async(u,o)=>{
+    const r=await fetch0(u,o);
+    if(u==='/api/settings'){
+      const b=JSON.parse(o.body);
+      if('eleven_on' in b||(window.slowVoiceSave&&b.voice==='guy')) await new Promise(r=>setTimeout(r,1000));
+    }
+    return r;
+  };
+  window.saveFrom=async action=>{
+    const save0=setSetting; let saved;
+    setSetting=(...args)=>(saved=save0(...args));
+    try{ action(); if(!saved) throw new Error('the control did not save'); return await saved; }
+    finally{ setSetting=save0; }
+  };`);
 const unconfirmed = await ev(`
   const cf = document.getElementById('elevenConfirm');
   const sw = document.getElementById('elevenSw');
   cf.checked = false;
   sw.checked = true;
-  sw.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise(r => setTimeout(r, 250));
+  await saveFrom(() => sw.dispatchEvent(new Event('change', { bubbles: true })));
   return {
     swChecked: sw.checked,
     elevenOn: !!(info.eleven && info.eleven.on),
@@ -89,8 +103,7 @@ const confirmed = await ev(`
   const sw = document.getElementById('elevenSw');
   cf.checked = true;
   sw.checked = true;
-  sw.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise(r => setTimeout(r, 350));
+  await saveFrom(() => sw.dispatchEvent(new Event('change', { bubbles: true })));
   const vBox = document.getElementById('elevenVoices');
   const rows = [...vBox.querySelectorAll('.el-v')].map(r => ({
     id: r.dataset.vid,
@@ -141,21 +154,16 @@ check(prev.err === "", "preview produced error", prev.err);
 // 5. Choose selects the voice and enables the ElevenLabs engine chip; daily cap validation shows 400 error under control.
 const chosen = await ev(`
   const pickBtn = document.querySelector('#elevenVoices button[data-epick="21m00Tcm4TlvDq8ikWAM"]');
-  pickBtn.click();
-  await new Promise(r => setTimeout(r, 250));
+  await saveFrom(() => pickBtn.click());
   const capIn = document.getElementById('elevenCap');
   capIn.value = '500';
-  capIn.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise(r => setTimeout(r, 250));
+  await saveFrom(() => capIn.dispatchEvent(new Event('change', { bubbles: true })));
   const badCapErr = document.getElementById('elevenErr')?.textContent || '';
   capIn.value = '25000';
-  capIn.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise(r => setTimeout(r, 250));
+  await saveFrom(() => capIn.dispatchEvent(new Event('change', { bubbles: true })));
   const fbBtn = document.querySelector('#fallbackChips button[data-fb="espeak"]');
-  fbBtn.click();
-  await new Promise(r => setTimeout(r, 250));
-  document.querySelector('#engChips button[data-eng="elevenlabs"]').click();
-  await new Promise(r => setTimeout(r, 250));
+  await saveFrom(() => fbBtn.click());
+  await saveFrom(() => document.querySelector('#engChips button[data-eng="elevenlabs"]').click());
   const elChip = document.querySelector('#engChips button[data-eng="elevenlabs"]');
   return {
     voice: info.eleven?.voice,
@@ -644,7 +652,7 @@ const cv = await ev(`
   const clearedNote = document.getElementById('charVoiceNote').textContent;
   const said = []; const origSay = window.say; window.say = t => { said.push(t); };
   const selNode = sel();
-  sel().value = 'deep'; sel().dispatchEvent(new Event('change', { bubbles: true })); await W(500);
+  sel().value = 'deep'; await saveFrom(() => sel().dispatchEvent(new Event('change', { bubbles: true })));
   const map = info.voice_by_character, speaking = info.voice_speaking, voice = info.voice, sampled1 = said.length;
   const optNode = sel().options[1]; renderSettings(); const kept = sel() === selNode && sel().options[1] === optNode;
   settings(true, 'voice'); await W(300);
@@ -654,17 +662,19 @@ const cv = await ev(`
   info.voice_pinned = true; const pinLine = otherVoiceLine(); info.voice_pinned = pin0;
   info.tts_choice = 'elevenlabs'; const cloudLine = otherVoiceLine(); info.tts_choice = tc0;
   said.length = 0;
-  document.querySelector('#voiceChips button[data-v="girl"]')?.click(); await W(500);
+  await saveFrom(() => document.querySelector('#voiceChips button[data-v="girl"]').click());
   const afterChip = { voice: info.voice, said: said.length, other: !document.getElementById('voiceOther').hidden };
   const ticks = []; const origTick = window.tick; window.tick = t => { ticks.push(t); };
   await slash('/voice guy'); await W(500);
   window.tick = origTick;
   settings(true, 'look'); await W(300);
-  sel().value = ''; sel().dispatchEvent(new Event('change', { bubbles: true })); await W(500);
+  sel().value = ''; await saveFrom(() => sel().dispatchEvent(new Event('change', { bubbles: true })));
   settings(true, 'voice'); await W(300);
   said.length = 0;
   const back = { other: !document.getElementById('voiceOther').hidden, tap: !document.getElementById('voiceTap').hidden };
-  document.querySelector('#voiceChips button[data-v="guy"]').click(); await W(500);
+  window.slowVoiceSave = true;
+  await saveFrom(() => document.querySelector('#voiceChips button[data-v="guy"]').click());
+  window.slowVoiceSave = false;
   back.said = said.length;
   window.say = origSay;
   return { pinLine, cloudLine, opts, ids, label0, plain, disabled, pinNote, cloudNote, clearedNote, map, speaking, voice, sampled1, kept, shown, afterChip, ticks, back };

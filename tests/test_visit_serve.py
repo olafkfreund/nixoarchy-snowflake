@@ -377,7 +377,7 @@ class WireTest(unittest.TestCase):
         self.assertEqual(wire.readings("version", s), {"rev": "abcdef1234", "built": "2026-12-29"})
         none = dict.fromkeys(s)
         for q in wire.QUESTIONS:
-            self.assertEqual(set(wire.readings(q, none).values()), {None})
+            self.assertEqual(set(wire.readings(q, none).values()), set() if q == "built" else {None})     # (a note reads nothing)
 
     def test_bad_readings(self):
         ok = {"failed": {"count": 1, "names": ["a.service"]}, "disk_pct": 9, "uptime_s": 1}
