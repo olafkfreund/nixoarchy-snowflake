@@ -867,6 +867,8 @@ failed services) when you say "system status" or "nixi status", or through a sta
 
 ## Nixi visits
 
+Ask “which machine is free”, “tell razer the build is done” or “tell me when razer is back”. A build note uses a fixed phrase and waits quietly on the other machine until it can be shown. Say “stop waiting for razer” to cancel a return visit. A wait also ends after 24 hours, when visits are switched off or when Nixi restarts.
+
 Say "ask razer what the load is", "is razer ok" or "which version is razer on" (with the name of one of your machines), in
 English, Norwegian or Polish. That machine's Nixi turns up in a small window beside yours, answers in a voice of its own, and
 leaves its numbers behind as a card. The first visit of the day opens with a call; later ones go straight to the answer. A click,

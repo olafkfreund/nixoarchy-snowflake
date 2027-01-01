@@ -14095,9 +14095,20 @@ def visit_names():
 
 def visit_start(r, vid):
     """Ask in the background; the page gets the answer as a `visit` event with this id."""
-    peer = next(p for p in PEERS if p["name"] == r["machine"])
     vid = vid or secrets.token_hex(8)
+    if r.get("q") == "free":
+        return {"free": VISITS.free(vid, PEERS, socket.gethostname().split(".")[0])}
+    peer = next(p for p in PEERS if p["name"] == r["machine"])
     name = visits.shown(peer["name"])
+    if r.get("q") in ("back", "stop"):
+        if r["q"] == "back":
+            result = WATCH.add(peer)
+            if CFG.get("visits_on") is not True:
+                WATCH.cancel()
+        else:
+            WATCH.cancel(peer["name"])
+            result = "stopped"
+        return {"say": lang.t("visit." + result, machine=name)}
     if "cmd" in r:
         VISITS.command(vid, peer, r["cmd"])
     else:
@@ -14122,10 +14133,20 @@ def visit_hold():
     return card_hold().get("hold")
 
 
+def visit_show(ev):
+    seen = visits.visited(ev)
+    if CFG.get("visit_scene") is False:
+        if ev.get("q") != "built" and "lines" not in ev:
+            return
+        seen = {"line": seen["line"]}
+    if ev.get("q") == "built":
+        seen["note"] = True
+    BUS.pub(t="visited", **seen)
+
+
 VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
 VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
-                         lambda: {**look(), "voice": voice_key()}, visit_hold,
-                         lambda ev: BUS.pub(t="visited", **visits.visited(ev)) if CFG.get("visit_scene") is not False else None)
+                         lambda: {**look(), "voice": voice_key()}, visit_hold, visit_show)
 
 
 # ---- commands from another machine (#298): four, each a fixed argument list, never a shell
@@ -14178,8 +14199,20 @@ COMMANDS = visit_commands.Commands(DATA_DIR, VISIT_DESK.allowed, visit_hold, vis
     "suspend": lambda: visit_commands.suspend(_command_run), "restart-nixi": visit_restart})
 VISIT_DESK.commands = COMMANDS
 STOP_HOOKS.insert(0, COMMANDS.dismiss)
-VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
+VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="free" if ev.get("kind") == "free" else "visit", **ev), DATA_DIR / "visits.json",
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
+
+
+def visit_back(peer):
+    if CFG.get("visits_on") is not True:
+        return True
+    vid, name = secrets.token_hex(8), visits.shown(peer["name"])
+    def opened():
+        BUS.pub(t="visit_call", id=vid, machine=peer["name"], name=name, q="ok", call=lang.t("visit.back", machine=name))
+    return VISITS.start(vid, peer, "ok", idle=True, opened=opened)
+
+
+WATCH = visits.Watch(lambda: visit_hold() or VISITS.busy() or ST.lock.locked() or Listen.lock.locked(), visit_back)
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
@@ -15045,6 +15078,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if tts_mode() in ("auto", "piper") and VOICES[upd["voice"]].get("piper"):
                                     fetch_voice(localize(VOICES[upd["voice"]], key=upd["voice"])["piper"])
                             save_config(**upd)
+                            if upd.get("visits_on") is False:
+                                WATCH.cancel()
                         if "language" in upd:
                             _publish_lang_request()      # (#255) the saved language, before the switch starts
                         if mail_changed:
@@ -16095,6 +16130,7 @@ def main():
         pass
     srv.daemon_threads = True
     VISIT_DESK.start()
+    threading.Thread(target=WATCH.run, daemon=True).start()
     threading.Thread(target=plugins.rev_built, daemon=True).start()      # (it can take a second: known before anyone asks)
     print(f"[nixi] http://127.0.0.1:{CFG['port']}/  cwd={ST.cwd}  tts={tts_engine(local=True)}", flush=True)
     try:
@@ -16102,6 +16138,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        WATCH.stop()
+        VISITS.close()
         VISIT_DESK.stop()
         HeardCounts.save()
         BRIDGE.close()

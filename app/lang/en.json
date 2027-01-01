@@ -287,6 +287,19 @@
     "visit.card_built": "Built",
     "visit.card_rev": "Version",
     "visit.card_at": "Read at {time}",
+    "visit.asked_built": "{machine} says the build is done.",
+    "visit.note_ack": "I'll put it on the desk.",
+    "visit.unsure": "I don't know whether {machine} got it.",
+    "visit.old": "{machine} can't do that yet.",
+    "visit.free": "Machine load",
+    "visit.least": "least busy",
+    "visit.winner": "{machine} is the least busy: {cpu} percent.",
+    "visit.incomparable": "I couldn't compare them.",
+    "visit.pending": "Waiting for a reading…",
+    "visit.already": "{machine} is already here.",
+    "visit.waiting": "I'll wait for {machine} for up to 24 hours, until you cancel, switch visits off or restart Nixi.",
+    "visit.stopped": "I've stopped waiting for {machine}.",
+    "visit.back": "{machine} is back.",
     "visit.asked_load": "{machine} asked how busy this machine is.",
     "visit.asked_ok": "{machine} asked if all is well here.",
     "visit.asked_version": "{machine} asked which version runs here.",
@@ -516,6 +529,22 @@
     ],
     "phone_notify_reply": [
       "answer {name} on my phone: {text}"
+    ],
+    "visit_free": [
+      "which machine is free",
+      "which computer is free"
+    ],
+    "visit_built": [
+      "tell {machine} the build is done",
+      "tell {machine} the build has finished"
+    ],
+    "visit_back": [
+      "tell me when {machine} is back",
+      "let me know when {machine} is back"
+    ],
+    "visit_stop": [
+      "stop waiting for {machine}",
+      "cancel the wait for {machine}"
     ],
     "visit_load": [
       "ask {machine} what the load is",

@@ -298,6 +298,13 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 .vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vgau{opacity:0;transition:opacity .12s}
 .vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
 .vz.dark{filter:saturate(.35)}.vz.dark .vroom{opacity:0}
+.freeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.freeGrid .nw{padding:4px;min-width:0;box-shadow:none}
+.freeGrid .best{border-color:var(--nw-acc)}
+.freeGrid .nw-plate{position:static;transform:none;max-width:none;white-space:normal;overflow-wrap:anywhere;text-align:center;padding:2px}
+.freeGrid svg{display:block;width:48px;height:48px;margin:auto}
+.freeGrid .nw-dim{overflow-wrap:anywhere}
+#stg .freeGrid .tmw{grid-template-columns:auto 1fr auto;gap:4px;font-size:var(--fs-s)}
 /* a visit here (#291): the caller looks in for six seconds */
 #stg.visit.small{width:250px;min-height:206px;height:206px}#stg.visit.small.l{left:calc(-260px + var(--stgIn,0px))}
 #stg.visit.small .vg{width:150px;height:150px;margin-left:-75px;top:10px}#stg.visit.small .vsill{height:58px}
@@ -1184,7 +1191,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><div class="t">Plugins</div><div class="h">Things other people made for him. They never download anything; they only use what is on this computer.</div>
         <label class="tg" id="peersRow" hidden style="margin-bottom:8px"><input type="checkbox" id="peersSw"><span class="sw"></span><span class="l">Other machines<small>Let plugins show your other machines' status (load, memory, disks, failed services)</small></span></label>
         <div id="visitRow" hidden style="margin-bottom:8px">
-          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
+          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask about load, failed services, disks and version, or leave a note saying the build is done.</small></span></label>
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
             <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div>
             <div id="visitDid" hidden><div class="h" style="margin:7px 0 3px">Asked to do here</div><div class="h" id="visitDidList"></div></div></div></div>
@@ -3611,6 +3618,8 @@ function onEvent(ev){
   }
   else if(ev.t==='resume') resumeVoice();
   else if(ev.t==='unpause') dropPause();
+  else if(ev.t==='visit_call') visitStart(ev,'');
+  else if(ev.t==='free') freeTold(ev);
   else if(ev.t==='visit') visitTold(ev);
   else if(ev.t==='visited') visitedShow(ev);
   else if(ev.t==='visit_end') visitEnd();
@@ -4035,7 +4044,8 @@ function stageBuild(ev){
   if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
   stgEl.className=look+(stgEl.classList.contains('l')?' l':''); stgEl.style.removeProperty('--nw-acc'); if(wa) stgEl.style.setProperty('--nw-acc',nwAcc(WA_GREEN));
-  if(sky) stageSky(ev,bd,acts,fn);
+  if(ev.kind==='free') freeBuild(bd,ev);
+  else if(sky) stageSky(ev,bd,acts,fn);
   else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
   else if(ev.kind==='mail') stageMail(ev,bd,acts,fn);
@@ -4597,6 +4607,18 @@ function gaugeToggle(name){ gaugeExp=gaugeExp===name?null:name; stgUse=performan
 function gaugeMeterRow(h,m){ const r=hx('div'); r.setAttribute('role','group'); r.dataset.label=m.label;
   r.appendChild(hx('span','tml',m.label)); const bar=hx('span','tmbar'); bar.appendChild(hx('i')); r.appendChild(bar); r.appendChild(hx('span','tmv'));
   const x=hx('div','tmx'); x.appendChild(hx('span','tmt')); const s=hx('span','tms'); s.setAttribute('aria-hidden','true'); x.appendChild(s); r.appendChild(x); gaugeFill(r,h,m); return r; }
+function freeBuild(bd,ev){
+  const grid=hx('div','freeGrid');
+  for(const [i,h] of ev.hosts.entries()){
+    const best=i===ev.best, w=hx('section','nw'+(best?' best':'')), plate=hx('div','nw-plate',h.name);
+    const head=sv('svg',{viewBox:'-125 -150 250 250','aria-hidden':'true'});
+    if(h.look) miniNixi(head,visitLook(h.look),false); else plainMachine(head);
+    w.append(plate,head); for(const m of h.meters||[]) w.append(gaugeMeterRow(h,m));
+    if(h.reason) w.append(hx('div','nw-dim',h.reason));
+    if(best) w.append(hx('strong',null,ev.label)); grid.append(w);
+  }
+  bd.replaceChildren(grid); $('#stgFn').textContent=ev.source||'';
+}
 function stageGauges(ev,bd,acts,fn,reset=true){ if(reset){ gaugeHist={}; gaugeExp=null; } gaugeHistAdd(ev);
   (ev.hosts||[]).forEach((h,i)=>{ const p=hx('section'), st=h.state||'up', one=st==='down'||st==='stale'; p.dataset.host=h.name;
     p.appendChild(hx('span','tmn')); p.appendChild(hx('span','tmol')); p.appendChild(hx('div','tmb')); const rs=hx('div','tmr');
@@ -4676,6 +4698,8 @@ function stageShow(ev){
     const edited=stgEl.querySelector('.mcard textarea');
     if(edited) ev.text=edited.value;
   }
+  if(freeId&&(ev.kind!=='free'||ev.id!==freeId)) visitEnd();
+  if(ev.kind==='free'&&document.body.classList.contains('pnl')) return false;
   if(document.body.classList.contains('pnl')){ stgHeld=ev; return; }
   stgPosted=false; gaugeStop(); if(visit&&ev.kind!=='visit') visitEnd();
   if(hiddenNow||document.body.classList.contains('bar')||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr){ if(stgState!=='closed') stageHide(false); return false; }
@@ -4690,6 +4714,7 @@ function stageShow(ev){
   if(ev.kind==='gauges'&&ev.refresh) gaugeRef={tok:ev.refresh,n:0,failed:0,t:setInterval(gaugeLoop,GAUGE_MS)};
 }
 function stageHide(toTab){
+  if(!toTab&&freeId&&stg?.id===freeId){ freeEnd(); }
   if(stg?.kind==='meeting_note'){ toTab=false; stg=null; $('#stgBd').replaceChildren(); }
   stgTm.forEach(clearTimeout); stgTm=[]; clearInterval(stgTimer); stgTimer=null; gaugeStop(); waPairStop(); if(!toTab){ gaugeHist={}; gaugeExp=null; }
   stgEl.classList.remove('on','go'); hatEl.classList.remove('on'); popEl.classList.remove('on'); wtcEl.classList.remove('on'); stgEl.setAttribute('aria-hidden','true'); stgEl.inert=true; stgTab.inert=!toTab;
@@ -4758,13 +4783,26 @@ const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(
 function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
 function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
 
+let freeId=null, freeCard=false, freePending=null, freeEarly=null;
+function freeEnd(){
+  const id=freeId; freeId=null; post('/api/visit/end',{id}).catch(()=>{});
+}
+function freeTold(ev){
+  if(freeId!==ev.id){
+    if(freePending===ev.id&&(!freeEarly||ev.seq>freeEarly.seq)) freeEarly=ev;
+    return;
+  }
+  if(freeCard){ if(stg?.id!==ev.id||stgState==='closed'||ev.seq<=stg.seq) return; stg={...ev,own:true}; freeBuild($('#stgBd'),ev); }
+  if(ev.say){ freeEnd(); say(ev.say,false); }   // (the last one: the card stays, the request is over)
+}
 function visitStart(q,text){
   if(visitDead.has(q.id)) return; visitEnd();
   const day=(()=>{ try{ return localStorage.getItem(visitKey(q.machine)); }catch(e){ return ''; } })();
-  visit={id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
+  const aside=q.t==='visit_call'&&stgState!=='closed';   // nobody asked just now: the card you have open stays
+  visit={aside,id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
   capShow(); setYou(text); himSet('');
-  if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
-  if(visit.first&&visit.scene) visitLine('me',visit.call);
+  if(!aside&&visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
+  if(q.t==='visit_call'||(visit.first&&visit.scene)) visitLine('me',visit.call);
   visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
 // one sentence. The guest's is written in its window; without one it is a caption with its name
@@ -4785,11 +4823,13 @@ function visitTold(ev){
   if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
-function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) stageShow({t:'stage',...c,own:true}); };
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
-function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
+function visitEnd(done){ visitCut++; freePending=freeEarly=null;
+  if(freeId){ freeEnd(); if(stg?.kind==='free'&&stgState!=='closed') stageHide(false); return true; }
+  const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
   v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id}).catch(()=>{});
   if(!done){ let mine=false; for(const it of [...spkMap.values(),...q,...(curIt?[curIt]:[])]) if(it.vis===v.id){ it.cap=''; it.on=null; mine=true; }
     if(mine||v.talk.some(t=>t.to>performance.now())){ karaDrop(); shush(); } }
@@ -4808,12 +4848,23 @@ const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); re
 const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
 const visitPupil=(s,x)=>clamp(s*10.5+x,s<0?-46:3,s<0?-3:46)-s*10.5;
 // somebody visited this machine: its Nixi looks in for six seconds, without a sound. Words only where no card is drawn, or one is open
-function visitedShow(ev){ const line=String(ev.line);
-  if(!ev.look||visit||stgState!=='closed'||!visitDraws()) return tick(line);
-  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z) return tick(line);
+const visitedQueue=[];
+let visitedTimer=null;
+function visitedShow(ev){
+  if(!ev.note&&!visitedTimer) return visitedDraw(ev);
+  visitedQueue.push(ev); if(!visitedTimer) visitedNext();
+}
+function visitedNext(){
+  if(!visitedQueue.length){ visitedTimer=null; return; }
+  if(hiddenNow||heldNow()){ visitedTimer=setTimeout(visitedNext,1000); return; }
+  const ms=visitedDraw(visitedQueue.shift()); visitedTimer=setTimeout(visitedNext,ms);
+}
+function visitedDraw(ev){ const line=String(ev.line);
+  if(!ev.look||visit||stgState!=='closed'||!visitDraws()){ tick(line); return 3400; }
+  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z){ tick(line); return 3400; }
   stgEl.style.setProperty('--nw-acc',nwAcc(e.look.pupL)); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
   setTimeout(()=>{ const x=visitPupil, dir=stgSide==='r'?-1:1; for(const {s,g} of guestNixi(e.svg,e.look).eyes) g.setAttribute('transform',`translate(${x(s,dir*22).toFixed(1)} 1)`); e.z.classList.add('open','told','lit','up'); },120);
-  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); }
+  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); return 6300; }
 const visitDraw=()=>{ if(visit&&visit.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); };
 REDUCED.addEventListener('change',visitDraw);
 function visitFrame(ts){ const v=visit; if(!v||!v.g){ visitRaf=0; return; } const g=v.g, still=REDUCED.matches, dir=stgSide==='r'?-1:1, who=visitSpeaker(ts), told=v.talk.some(t=>t.who==='guest'&&ts>=t.from);
@@ -5522,7 +5573,12 @@ async function send(text,opts={}){
   const camLive=!look&&free&&info.camera&&camLiveOn();
   const cam=!look&&free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
-    try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()){ if(q.visit) post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); return; } if(q.ask) asked=q.ask;
+    try{ const rid=timing?.id||nextTimingId(); freePending=rid;
+      const q=await (await post('/api/quick',{text,request_id:rid})).json(), early=freePending===rid?freeEarly:null;
+      if(freePending===rid) freePending=freeEarly=null;
+      if(!current()||(q.free&&cut!==visitCut)){ if(q.visit||q.free) post('/api/visit/end',{id:(q.visit||q.free).id}).catch(()=>{}); return; }
+      if(q.free){ freeId=q.free.id; freeCard=stageShow({...q.free,own:true})!==false; if(!freeCard){ capShow(); setYou(text); } if(early) freeTold(early); return; }
+      if(q.ask) asked=q.ask;
       if(q.visit){ if(cut===visitCut) visitStart(q.visit,text); else { visitDead.add(q.visit.id); post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); } return; }
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
