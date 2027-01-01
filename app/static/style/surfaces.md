@@ -12,7 +12,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | Surface | Verdict | Reason | Test |
 |---|---|---|---|
 | `visit` | Fits | The scene the style comes from, with the small window for a visit here | visit_fit |
-| `stg` | Change | The shell of every card: its title becomes the plate, its footer the sill | stages_fit |
+| `stg` | Fits | The shell of every card: its title is the plate, its footer the sill | stages_fit |
 | `gauges` | Fits | Card; one group for each machine, with a meter for each reading | stages_fit |
 | `commands` | Fits | Card; the first Run is the bright button | stages_fit |
 | `facts` | Fits | Card; numbered points, with the source on the sill | stages_fit |
@@ -24,16 +24,16 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `phone_screen` | Fits | Card; what stands on the phone's screen, as text | phone_screen_fit |
 | `weather`, `place`, `video` | Fits | Scene; the sky by day or by night, the sketch of the way, and the thumbnails are the picture | stages_fit |
 | `wa_pair`, `wa_chats`, `wa_thread`, `wa_draft`, `wa_file`, `wa_summary`, `wa_new` | Fits | Card in WhatsApp's green; the bubbles, read marks and the white edge around the QR code stay | stages_fit |
-| `stgTab` | Change | The small shape of a card: the plate alone | stages_fit |
-| `cap`, `wk`, `moreB`, `nixiB` | Change | Captions keep their own contrast floor; corners and sizes get names | caption_fit |
-| `chip`, `phoneDone`, `remChip`, `musChip` | Change | Small shape; the text on the chip can't be read in a light theme | remember_fit |
-| `musCard` | Change | Card in the small shape; the cover stays | react_fit |
-| `ask`, `atts` | Change | Small shape; the grey hint in the empty box is too weak | heard_fit |
-| `menu` | Change | Round buttons that ignore the desktop theme | settings_fit |
-| `guideOffer` | Change | Question in the small shape; it has its own greens and reds | offer_mechanic_fit |
+| `stgTab` | Fits | Small shape; the title of a card that waits | stages_fit |
+| `cap`, `wk`, `moreB`, `nixiB` | Fits | Captions keep the desktop theme and their own contrast floor; the buttons under them are the small shape | caption_fit |
+| `chip`, `phoneDone`, `remChip`, `musChip` | Fits | Small shape; a pill or a round button | remember_fit |
+| `musCard` | Fits | Small shape; the cover is the picture | react_fit |
+| `ask`, `atts` | Fits | Small shape; the arrow that sends is the bright button | heard_fit |
+| `menu` | Fits | Small shape, round; the chosen one is lit | settings_fit |
+| `guideOffer` | Fits | Small shape in amber: it asks | offer_mechanic_fit |
 | `plugCons` | Change | Question in amber, inside Settings. Security work of its own | settings_fit |
 | `plate`, `tabs`, `consentList` | Part | The back of a caption, the tabs of Settings, the list on the picture question | caption_fit, settings_fit, consent_fit |
-| `lock` | Change | Question in the small shape | click_lock_fit |
+| `lock` | Fits | Small shape in amber: it asks | click_lock_fit |
 | `appr` | Change | Question in amber; grey lines can't be read in a light theme. Security work of its own | agent_approve_fit |
 | `consentCard` | Change | Question in amber, for sending pictures. Security work of its own | consent_fit |
 | `pwbox` | Change | Question in the danger colour. Security work of its own | signin_fit |
