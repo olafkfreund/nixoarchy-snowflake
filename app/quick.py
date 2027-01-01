@@ -536,9 +536,12 @@ def visit_phrase(text):
     if not asks and not does:
         return None
     t = " ".join(_norm(text).replace(",", " ").split())
-    for kind, q, names in [("q", q, asks) for q in ("load", "ok", "version")] + [("cmd", c, does) for c in ("lock", "pause", "restart-nixi", "suspend")]:
-        for code in dict.fromkeys((lang.active, "en")):
-            for phrase in lang.load(code).get("phrases", {}).get("visit_" + q, []):
+    for code in dict.fromkeys((lang.active, "en")):
+        phrases = lang.load(code).get("phrases", {})
+        if asks and t in phrases.get("visit_free", []):
+            return {"q": "free"}
+        for kind, q, names in [("q", q, asks) for q in ("load", "ok", "version", "built", "back", "stop")] + [("cmd", c, does) for c in ("lock", "pause", "restart-nixi", "suspend")]:
+            for phrase in phrases.get("visit_" + q, []):
                 m = re.fullmatch(re.escape(phrase).replace(r"\{machine\}", r"(?P<name>[\w .-]{1,40})"), t)
                 name = m and names.get(re.sub(r"[\s-]", "", m["name"]))
                 if name:

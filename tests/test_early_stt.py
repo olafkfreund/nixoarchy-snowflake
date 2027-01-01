@@ -1,5 +1,6 @@
 """#198 step 8: event-scripted Listen replay with the real transcription lock."""
 
+import dataclasses
 import json
 import threading
 from concurrent.futures import Future
@@ -182,6 +183,84 @@ class EarlySTTTest(_ServerEnv):
                 self.assertEqual(result.early, "off")
                 if name == "clean":
                     self.assertEqual(result.transcript_ms, 300)
+
+    def ends(self, said, name="clean", *, then=None, pending=False, heard=None, **cfg):
+        """The frame on which a turn ends when the early text says `said`, known as soon as it is asked for."""
+        self.gates = [(threading.Event(), threading.Event()) for _ in range(3)]
+        self.early, self.events = [], []
+        self.joining.clear()
+        done = []
+
+        def each_frame(_):
+            if len(self.early) > len(done) and not pending:
+                done.append(self.release(len(done), cost=0))
+                if then:
+                    then()
+        self.frame_actions = SimpleNamespace(get=lambda n: lambda: each_frame(n))
+        clip = dataclasses.replace(CLIPS[name], transcript=said)
+        with mock.patch.dict(CLIPS, {name: clip}), mock.patch.dict(self.s.CFG, cfg), \
+                mock.patch.object(self.s, "last_speech_end", heard or (lambda _: False)):
+            result = self.start(name)
+            if pending:
+                self.wait(self.joining, "the end of the turn")
+                self.release(0, cost=0)
+            result.result(timeout=5)
+        return self.mic.frames_read
+
+    def test_the_words_move_the_end_of_the_turn(self):
+        usual = self.ends("check the weather")
+        self.assertEqual(usual, self.ends("check the weather", stt_early="off"))
+        self.assertEqual(self.ends("Next song."), usual - 15)                     # 0.6 seconds of 40 ms frames
+        self.assertEqual(self.ends("Remind me to buy milk and..."), usual + 15)
+        self.assertEqual(self.ends("Remind me to buy milk and", noise_escape=True), usual + 15)
+        self.assertLess(self.ends("check the weather", noise_escape=True), usual)
+
+    def test_a_detector_that_ends_the_turn_waits_longer_too(self):
+        quiet_from = CLIPS["clean"].true_end_frame - 20            # it hears the end long before the level does
+
+        def heard(tail):
+            at = len(tail) / (self.s.RATE * 2) - max(0, self.mic.frames_read - quiet_from) * 0.040
+            return at if at > 0 else None                          # (None: nobody in this last second)
+        usual = self.ends("check the weather", heard=heard)
+        self.assertLess(usual, self.ends("check the weather"))
+        self.assertAlmostEqual(self.ends("buy milk and", heard=heard), usual + 20, delta=1)      # half of 1.6 seconds
+        self.assertEqual(self.ends("next song", heard=heard), self.ends("next song"))       # only the level wait is shorter
+
+    def test_a_text_that_is_late_or_outdated_moves_nothing(self):
+        usual = self.ends("check the weather")
+        self.assertEqual(self.ends("next song", pending=True), usual)
+
+        def switched():
+            self.s.sg += 1
+        self.assertEqual(self.ends("next song", then=switched), usual)
+        with mock.patch.object(self.s, "_stt", self.s._stt):
+            self.assertEqual(self.ends("next song", then=lambda: setattr(self.s, "_stt", (self.new_model, "pl", "cpu"))), usual)
+
+    def test_no_replayed_sentence_is_cut_off_with_early_text(self):
+        baseline = json.loads(Path(__file__).with_name("fixtures").joinpath("turns/baseline.json").read_text())
+        for name, clip in CLIPS.items():
+            if clip.true_end_frame is None:
+                continue
+            with self.subTest(clip=name):
+                end = self.ends(clip.transcript, name)
+                self.assertEqual(end, baseline[name]["end_frame"])
+                self.assertGreaterEqual(end, clip.true_end_frame)
+
+    def test_the_lists_in_three_languages(self):
+        s = self.s
+        for code in s.lang.LANGS:
+            with self.subTest(code=code), mock.patch.object(s.lang, "active", code):
+                for said in s.TURN_DONE[code]:
+                    self.assertTrue(s.quick.matches(said), said)
+                    self.assertEqual(s.turn_hint(said.capitalize() + ".", code), 0.5)
+                    self.assertEqual(s.turn_hint(said + " xyz", code), 1)
+                for word in s.TURN_MORE[code].split():
+                    for end in ("...", "\u2014", " -", ",", "\u2026"):
+                        self.assertEqual(s.turn_hint(f"Xyz {word}{end}", code), 1.5)
+        self.assertEqual(s.turn_hint("What\u2019s on my phone screen?", "en"), 0.5)
+        for said, code in (("next song", "nb"), ("er telefonen låst", "en"), ("buy milk og", "en"), ("", "en"), (None, "en"),
+                           ("lock the screen", "en"), ("pause the music", "en"), ("volume up", "en"), ("find my phone", "en"), ("where's my phone", "en")):
+            self.assertEqual(s.turn_hint(said, code), 1, said)
 
     def test_auto_uses_loaded_gpu(self):
         self.s.CFG["stt_early"] = "auto"

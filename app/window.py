@@ -445,10 +445,11 @@ class NixiWindow:
         # if the page's renderer crashes (GPU drivers…), bring him straight back instead of leaving an empty window
         try:
             v.connect("web-process-terminated", lambda _v, why: (log(f"page renderer stopped ({why}) — reloading"),
-                                                                 GLib.timeout_add(400, lambda: (_v.reload(), False)[1]))[1] and False)
+                                                                 GLib.timeout_add(400, lambda: (self._hand_token(1), _v.reload(), False)[2]))[1] and False)
         except TypeError:
             pass
         self.url = url
+        self.shown = True                        # (the page is told when he is not)
         self._start_page()
         w.add(v)
         w.connect("delete-event", lambda *a: (self.hide(), True)[1])
@@ -462,7 +463,6 @@ class NixiWindow:
         if os.environ.get("NIXI_COMPANION_PARTIAL_REDRAW") != "1":
             v.add_tick_callback(lambda wid, _clock: (wid.queue_draw(), True)[1])
 
-        self.shown = True
         self.mons = None
         if self.hypr.ok() and not self.layer:
             GLib.timeout_add(400, self._hypr_setup)
@@ -1722,6 +1722,9 @@ class NixiWindow:
             src, allow = token_script(tok, urlparse(self.url).port)
             self.ucm.add_script(WebKit2.UserScript.new(src, WebKit2.UserContentInjectedFrames.TOP_FRAME,
                                                        WebKit2.UserScriptInjectionTime.START, allow, None))
+            if not self.shown:                                         # a reload would forget that he is hidden
+                self.ucm.add_script(WebKit2.UserScript.new("window.__nixiHidden=true;", WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                                           WebKit2.UserScriptInjectionTime.START, allow, None))
 
     def _start_page(self):
         self.page_ready = False

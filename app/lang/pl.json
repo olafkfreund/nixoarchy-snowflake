@@ -348,6 +348,19 @@
     "visit.card_built": "Z dnia",
     "visit.card_rev": "Wersja",
     "visit.card_at": "Odczyt: {time}",
+    "visit.asked_built": "{machine} mówi, że kompilacja się skończyła.",
+    "visit.note_ack": "Zostawię wiadomość na biurku.",
+    "visit.unsure": "Nie wiem, czy wiadomość dotarła do {machine}.",
+    "visit.old": "{machine} jeszcze tego nie potrafi.",
+    "visit.free": "Obciążenie komputerów",
+    "visit.least": "najmniej zajęty",
+    "visit.winner": "{machine} jest najmniej zajęty: {cpu} procent.",
+    "visit.incomparable": "Nie udało mi się ich porównać.",
+    "visit.pending": "Czekam na odczyt…",
+    "visit.already": "{machine} już tu jest.",
+    "visit.waiting": "Poczekam na {machine} do 24 godzin, do anulowania, wyłączenia wizyt lub ponownego uruchomienia Nixi.",
+    "visit.stopped": "Już nie czekam na {machine}.",
+    "visit.back": "{machine} wrócił.",
     "visit.asked_load": "{machine} pyta o obciążenie tego komputera.",
     "visit.asked_ok": "{machine} pyta, czy wszystko tu działa.",
     "visit.asked_version": "{machine} pyta, jaka wersja tu działa.",
@@ -573,6 +586,22 @@
     ],
     "phone_notify_reply": [
       "odpowiedz {name} na moim telefonie: {text}"
+    ],
+    "visit_free": [
+      "który komputer jest wolny",
+      "która maszyna jest wolna"
+    ],
+    "visit_built": [
+      "powiedz {machine} że kompilacja się skończyła",
+      "powiedz {machine} że kompilacja jest gotowa"
+    ],
+    "visit_back": [
+      "daj znać kiedy {machine} wróci",
+      "powiedz mi kiedy {machine} wróci"
+    ],
+    "visit_stop": [
+      "przestań czekać na {machine}",
+      "anuluj czekanie na {machine}"
     ],
     "visit_load": [
       "zapytaj {machine} jakie ma obciążenie",

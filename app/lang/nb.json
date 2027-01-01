@@ -287,6 +287,19 @@
     "visit.card_built": "Bygget",
     "visit.card_rev": "Versjon",
     "visit.card_at": "Lest {time}",
+    "visit.asked_built": "{machine} sier at bygget er ferdig.",
+    "visit.note_ack": "Jeg legger beskjeden på skrivebordet.",
+    "visit.unsure": "Jeg vet ikke om {machine} fikk beskjeden.",
+    "visit.old": "{machine} kan ikke gjøre det ennå.",
+    "visit.free": "Belastning på maskinene",
+    "visit.least": "minst opptatt",
+    "visit.winner": "{machine} er minst opptatt: {cpu} prosent.",
+    "visit.incomparable": "Jeg kunne ikke sammenligne dem.",
+    "visit.pending": "Venter på måling…",
+    "visit.already": "{machine} er her allerede.",
+    "visit.waiting": "Jeg venter på {machine} i opptil 24 timer, til du avbryter, slår av besøk eller starter Nixi på nytt.",
+    "visit.stopped": "Jeg har sluttet å vente på {machine}.",
+    "visit.back": "{machine} er tilbake.",
     "visit.asked_load": "{machine} spurte hvor travelt det er her.",
     "visit.asked_ok": "{machine} spurte om alt er i orden her.",
     "visit.asked_version": "{machine} spurte hvilken versjon som kjører her.",
@@ -513,6 +526,22 @@
     ],
     "phone_notify_reply": [
       "svar {name} på telefonen min: {text}"
+    ],
+    "visit_free": [
+      "hvilken maskin er ledig",
+      "hvilken datamaskin er ledig"
+    ],
+    "visit_built": [
+      "si til {machine} at bygget er ferdig",
+      "fortell {machine} at bygget er ferdig"
+    ],
+    "visit_back": [
+      "si fra når {machine} er tilbake",
+      "gi beskjed når {machine} er tilbake"
+    ],
+    "visit_stop": [
+      "slutt å vente på {machine}",
+      "avbryt ventingen på {machine}"
     ],
     "visit_load": [
       "spør {machine} hva lasten er",

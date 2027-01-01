@@ -4,6 +4,9 @@ Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, a
   grants        value of ready.grants: true, "yes", ...; the key absent means ready has no grants field
   ready         more fields for the "ready" line, merged last (ready.signin, #195)
   ready_delay   seconds to wait before "ready"
+  ready_gate    file that must exist before emitting the startup event
+  startup       event replacing "ready" (for example, a fatal)
+  starts        file each process writes its PID to before waiting for readiness
   idle          events emitted right after "ready", before any stdin is read
   turn          events emitted for each "prompt" (default [{"type": "done"}])
   ack           true: answer every message that has an "id" (and "stop") with {type:"ack", of, id, ok:true}
@@ -23,6 +26,7 @@ Run as NIXI_BRIDGE='["python3", "<this file>", "<config.json>"]'. Config keys, a
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -56,9 +60,15 @@ if conf.get("detached"):
     child = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL, start_new_session=True)
     Path(conf["detached"]).write_text(str(child.pid))
 script = [json.loads(line) for line in Path(conf["transcript"]).read_text().splitlines()] if conf.get("transcript") else []
+if conf.get("starts"):
+    with open(conf["starts"], "a") as f:
+        print(os.getpid(), file=f)
+if conf.get("ready_gate"):
+    while not Path(conf["ready_gate"]).exists():
+        time.sleep(0.01)
 time.sleep(conf.get("ready_delay", 0))
-emit(script.pop(0) if script else {"type": "ready", **({"grants": conf["grants"]} if "grants" in conf else {}),
-                                   **conf.get("ready", {})})
+ready = {"type": "ready", **({"grants": conf["grants"]} if "grants" in conf else {}), **conf.get("ready", {})}
+emit(script.pop(0) if script else conf.get("startup", ready))
 for event in conf.get("idle", []):
     emit(event)
 if conf.get("read_stdin", True) is False:
