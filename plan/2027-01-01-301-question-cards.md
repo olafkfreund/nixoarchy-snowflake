@@ -71,3 +71,10 @@ None yet.
 ## Evidence
 
 ## Review triage
+
+- codex-plan r1: 5 findings
+- codex-plan r1 F1 [blocker] the inventory change leaves the cards out of the page test => fixed (25e63e0)
+- codex-plan r1 F2 no test presses the plugin and password buttons => fixed (25e63e0)
+- codex-plan r1 F3 the gallery opens a long command in a window that is too small => fixed (25e63e0)
+- codex-plan r1 F4 three languages and hidden text aren't checked => fixed (25e63e0)
+- codex-plan r1 F5 nothing measures that no button gets smaller => fixed (25e63e0)
