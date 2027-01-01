@@ -370,7 +370,7 @@ body.appr #stg{opacity:.35;pointer-events:none}
 #stg .acts{display:flex;gap:6px;flex-wrap:wrap}
 #stg .mcard pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #stg .mall{display:block;margin:5px 0}#stg .mact{display:flex;gap:8px;margin-top:6px}
-#stgTab{position:absolute;top:96px;left:350px;width:max-content;max-width:150px;z-index:7;padding:6px 12px;font:700 var(--fs-h)/1.35 var(--sans);
+#stgTab{position:absolute;top:96px;left:350px;width:max-content;max-width:150px;z-index:7;padding:7px 13px;font:700 var(--fs-h)/21.6px var(--sans);
   overflow-wrap:anywhere;cursor:pointer;opacity:0;pointer-events:none;transform:translateX(-10px);transition:transform .18s var(--ease),opacity .18s}
 #stgTab span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}   /* two lines, then …: "Missed call from <name>" keeps the name */
 #stgTab.l{left:-160px;transform:translateX(10px)}
@@ -807,7 +807,7 @@ body.calm.mir-agent #mirBar{display:flex} #mirBar span{overflow:hidden;text-over
 #moreB{position:absolute;left:50%;top:398px;transform:translateX(-50%);z-index:8;padding:3px 10px;border-radius:var(--rad-o);font-size:var(--fs-s);cursor:pointer;opacity:0;pointer-events:none;transition:opacity .4s}
 #moreB.on{opacity:1;pointer-events:auto}
 body.hover #moreB,body.pnl #moreB,body.appr #moreB{display:none}
-#nixiB{position:absolute;left:50%;top:424px;transform:translateX(-50%);z-index:8;padding:3px 10px;border:0;border-radius:var(--rad-o);background:var(--nw-frame);color:var(--nw-ink);font-size:var(--fs-s);
+#nixiB{position:absolute;left:50%;top:424px;transform:translateX(-50%);z-index:8;padding:2px 9px;border-radius:var(--rad-o);font-size:var(--fs-s);
   text-decoration:underline;cursor:pointer;display:none}
 body.nixi #nixiB.on{display:block}
 body.hover #nixiB,body.pnl #nixiB,body.appr #nixiB{display:none!important}
@@ -985,7 +985,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <div id="wk"></div>
 <div id="atts"></div>
 <button id="moreB" class="nw-s" type="button" title="read the whole answer">↗ full answer</button>
-<button id="nixiB" type="button" title="continue this in Nixi's card">Open in Nixi</button>
+<button id="nixiB" class="nw-s" type="button" title="continue this in Nixi's card">Open in Nixi</button>
 
 <div id="menu"></div>
 
@@ -5740,8 +5740,8 @@ panelEl.addEventListener('click',async e=>{
       btn.disabled=false;
       if(!info.bridge&&j&&!j.error){ poke('wink',1100); return openPanel('memory'); }
       if(j&&Array.isArray(j.items)) memRows(j.items);      // an app note: show it in the list
-      if(j&&j.added){ st.style.color='#8d8d8d'; st.textContent='Saved.'; if(inp.value.trim()===v) inp.value=''; poke('wink',1100); }
-      else { st.style.color='var(--tred,#e06c75)'; st.textContent=(j&&j.error)||"Couldn't confirm that was saved — try again."; poke('sad',1100); }
+      if(j&&j.added){ st.style.color=''; st.textContent='Saved.'; if(inp.value.trim()===v) inp.value=''; poke('wink',1100); }
+      else { st.style.color='var(--err)'; st.textContent=(j&&j.error)||"Couldn't confirm that was saved — try again."; poke('sad',1100); }
     }
   } else if(panelKind==='actions'){
     if(e.target.closest('#qaEditBtn')){ settings(true,'brain'); return; }
@@ -6579,8 +6579,8 @@ function plugRender(j){
     row.className='tg'; cb.type='checkbox'; cb.checked=!!p.enabled; cb.disabled=!!p.error&&!p.enabled; sw.className='sw'; l.className='l';   // (one that is on can always be switched off)
     l.append(document.createTextNode(p.name+' '+p.version+' · '+p.source));
     const lines=[...p.caps||[]]; if(p.error) lines.unshift("Doesn't load: "+p.error); else if(p.note) lines.unshift(p.note);
-    for(const t of lines){ const s=document.createElement('small'); s.textContent=t; if((p.error||p.note)&&t===lines[0]) s.style.color=p.error?'#e8836f':'#ffd38a'; l.appendChild(s); }
-    if(p.config){ const s=document.createElement('small'), eb=document.createElement('button'); s.textContent='Settings: '+p.config+(p.config_note?' \u00b7 '+p.config_note:''); if(p.config_note) s.style.color='#ffd38a';
+    for(const t of lines){ const s=document.createElement('small'); s.textContent=t; if((p.error||p.note)&&t===lines[0]) s.style.color=p.error?'var(--err)':'var(--text)'; l.appendChild(s); }
+    if(p.config){ const s=document.createElement('small'), eb=document.createElement('button'); s.textContent='Settings: '+p.config+(p.config_note?' \u00b7 '+p.config_note:''); if(p.config_note) s.style.color='var(--text)';
       eb.type='button'; eb.className='btn sm'; eb.textContent='Edit'; eb.addEventListener('click',e=>{ e.preventDefault(); e.stopPropagation(); plugAct({id:p.id,edit_config:true}); }); l.append(s,eb); }
     cb.addEventListener('change',()=>plugAct({id:p.id,enabled:cb.checked}));
     row.append(cb,sw,l); box.appendChild(row); }

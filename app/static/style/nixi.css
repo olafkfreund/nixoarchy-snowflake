@@ -46,4 +46,4 @@
 .nw-b:hover{border-color:var(--nw-acc)}.nw-b:disabled{opacity:.5;cursor:default}
 .nw-b.p{border-color:var(--nw-acc);background:var(--nw-acc);color:var(--nw-room)}
 .nw :focus-visible,.nw-x:focus-visible{outline:2px solid var(--nw-ink);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.nw,.nw *,.nw-s,.nw-s *,[data-nw-s]{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.nw,.nw *,.nw-s,.nw-s *,[data-nw-s],[data-nw-s] *{animation:none!important;transition:none!important}}

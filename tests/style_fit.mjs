@@ -48,7 +48,7 @@ for (const [name, inner, css, want] of [["a good window", "Two highs a day", "",
 await ev("document.getElementById('__s').remove(); return 1");
 
 // the small pieces: where the frame and the accent are on the page, and which accent it has to be
-const SMALL = { chip: "", stgTab: "", phoneDone: "", remChip: "", musChip: "", musCard: "", ask: "", ask__empty: "", atts: " .at", menu: " .mb", moreB: "", guideOffer: " #guideOffer", lock: "" };
+const SMALL = { chip: "", stgTab: "", phoneDone: "", remChip: "", musChip: "", musCard: "", ask: "", ask__empty: "", atts: " .at", menu: " .mb", moreB: "", nixiB: "", chip__work: "", guideOffer: " #guideOffer", lock: "" };
 for (const name of names) {
   // what moves while it opens, not only once it has settled. A fade is fine
   await ev("window.__mv=new Set(); window.__mt=setInterval(()=>{ for(const a of document.getAnimations()) if(a.playState==='running'&&a.transitionProperty!=='opacity'&&a.effect.target.closest("+JSON.stringify(SURFACES[name].box)+")) __mv.add((a.animationName||a.transitionProperty)+' on '+(a.effect.target.id||a.effect.target.className?.baseVal||a.effect.target.className)); },8); return 1");
