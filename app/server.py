@@ -14027,11 +14027,16 @@ def visit_start(r, vid):
             WATCH.cancel(peer["name"])
             result = "stopped"
         return {"say": lang.t("visit." + result, machine=name)}
-    if "cmd" in r:
+    if "why" in r:
+        VISITS.why(vid, peer, r["why"])
+        q = "why_" + r["why"]
+    elif "cmd" in r:
         VISITS.command(vid, peer, r["cmd"])
+        q = r["cmd"]
     else:
         VISITS.start(vid, peer, r["q"])
-    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": r.get("q") or r["cmd"], "call": lang.t("visit.call", machine=name)}}
+        q = r["q"]
+    return {"visit": {"id": vid, "machine": peer["name"], "name": name, "q": q, "call": lang.t("visit.call", machine=name)}}
 
 
 def visit_callers():
@@ -14152,6 +14157,7 @@ WATCH = visits.Watch(lambda: visit_hold() or VISITS.busy() or ST.lock.locked() o
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
+quick.why_names = lambda: [p["name"] for p in PEERS if p.get("visit_port") and p.get("visit_key_file")] if CFG.get("visits_on") is True else []
 
 
 def state_info():
@@ -15003,6 +15009,8 @@ class Handler(BaseHTTPRequestHandler):
                             save_config(**upd)
                             if upd.get("visits_on") is False:
                                 WATCH.cancel()
+                                if VISITS.end(question=True):
+                                    BUS.pub(t="visit_end")
                         if "language" in upd:
                             _publish_lang_request()      # (#255) the saved language, before the switch starts
                         if mail_changed:

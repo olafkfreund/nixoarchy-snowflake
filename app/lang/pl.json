@@ -377,6 +377,18 @@
     "visit.ask_busy": "Jestem w trakcie pracy.",
     "visit.ask_fan": "{machine} pyta, dlaczego wentylator jest głośny.",
     "visit.fan_consent": "Claude otrzyma odczyty i wyśle odpowiedź do {machine}.",
+    "visit.why_title": "Odpowiedź napisana przez Claude na {machine}",
+    "visit.why_asking": "Ktoś musi tu najpierw kliknąć Zezwól.",
+    "visit.why_running": "Claude pisze odpowiedź.",
+    "visit.why_answer": "Odpowiedź jest już zapisana.",
+    "visit.why_refused": "Ktoś na {machine} odmówił.",
+    "visit.why_expired": "Nikt na {machine} nie odpowiedział w ciągu minuty.",
+    "visit.why_withdrawn": "{machine} anulował pytanie.",
+    "visit.why_held": "{machine} nie może teraz przyjąć pytania.",
+    "visit.why_unavailable": "{machine} nie mógł zebrać odczytów lub napisać odpowiedzi.",
+    "visit.why_busy": "{machine} jest zajęty inną prośbą. Spróbuj ponownie za chwilę.",
+    "visit.why_no": "{machine} nie przyjmuje wizyt z tego komputera.",
+    "visit.why_unknown": "Nie wiem, co się stało z pytaniem na {machine}.",
     "visit.ask_hint": "Kliknij Allow lub Deny w ciągu minuty",
     "visit.will_lock": "Zablokuję ekran.",
     "visit.will_pause": "Wstrzymam odtwarzanie.",
@@ -604,6 +616,11 @@
     "visit_stop": [
       "przestań czekać na {machine}",
       "anuluj czekanie na {machine}"
+    ],
+    "visit_why_fan": [
+      "zapytaj {machine} dlaczego wentylator jest głośny",
+      "zapytaj {machine} dlaczego wentylator tak hałasuje",
+      "zapytaj {machine} czemu wentylator jest głośny"
     ],
     "visit_load": [
       "zapytaj {machine} jakie ma obciążenie",

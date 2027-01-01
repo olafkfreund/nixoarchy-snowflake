@@ -31,6 +31,7 @@ class Env(unittest.TestCase):
         self.addCleanup(setattr, lang, "active", lang.active)
         self.enterContext(mock.patch.object(quick, "visit_names", lambda: ["razer", "p620", "home-server"]))
         self.enterContext(mock.patch.object(quick, "command_names", lambda: ["razer", "p620", "home-server"]))
+        self.enterContext(mock.patch.object(quick, "why_names", lambda: ["razer", "home-server"]))
         lang.active = "en"
 
 
@@ -104,6 +105,27 @@ class CommandPhraseTest(Env):
             self.assertEqual(quick.visit_phrase("is razer ok"), {"machine": "razer", "q": "ok"})
         with mock.patch.object(quick, "command_names", lambda: ["p620"]):
             self.assertIsNone(quick.visit_phrase("lock razer"))
+
+
+class WhyPhraseTest(Env):
+    def test_fixed_questions_in_three_languages(self):
+        for code, example in (("en", "ask razer why its fan is loud"), ("nb", "spør razer hvorfor viften bråker"),
+                              ("pl", "zapytaj razer, dlaczego wentylator jest głośny")):
+            with self.subTest(code=code):
+                lang.active = code
+                self.assertEqual(quick.handle(example), {"visit": {"machine": "razer", "why": "fan"}})
+                for phrase in lang.load(code)["phrases"]["visit_why_fan"]:
+                    said = phrase.format(machine="Home Server")
+                    self.assertEqual(quick.handle("Hey Nixi, " + said + "?"), {"visit": {"machine": "home-server", "why": "fan"}})
+                    self.assertIsNone(quick.visit_phrase(said + " tomorrow"))
+                    self.assertIsNone(quick.visit_phrase(phrase.format(machine="p620")))
+
+    def test_every_state_has_its_own_words_in_each_language(self):
+        for code in lang.LANGS:
+            lines = lang.load(code)["lines"]
+            for state in visits.wire.WHY_STATES:
+                with self.subTest(code=code, state=state):
+                    self.assertTrue(lines.get("visit.why_" + state))
 
 
 class SentenceTest(Env):

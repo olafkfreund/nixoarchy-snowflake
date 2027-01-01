@@ -18,6 +18,7 @@ import lang
 import peers
 import plugins
 import visit_wire as wire
+from visit_why import words as why_words
 
 ANSWER_IN, ASK_IN, SHOW_EVERY, KEEP = 0.8, 2.0, 60, 5
 EVERY, COMMAND_IN = 2.0, 120           # how a command stands is asked this often, and for this long at most
@@ -324,6 +325,8 @@ def _post(peer, key_file, path, body, clean):
             r = conn.getresponse()
             if r.status == 400 and body.get("q") == "built":
                 return "old", None
+            if r.status == 404 and path == "/v1/why":
+                return "old", None
             if r.status != 200:
                 return {403: "key", 429: "busy"}.get(r.status, "unreadable"), None
             got = r.read(wire.MAX_REPLY + 1)
@@ -486,7 +489,10 @@ class Asker:
 
     def command(self, vid, peer, cmd):
         """Ask for one of the four commands (#298). Never sent twice; what became of it is asked about until it is known."""
-        return self._begin(vid, self._command, peer, cmd)
+        return self._begin(vid, self._poll, peer, cmd)
+
+    def why(self, vid, peer, q):
+        return self._begin(vid, self._poll, peer, q, lang.active, question=True)
 
     def free(self, vid, peers, local):
         first = {"kind": "free", "id": vid, "seq": 0, "title": lang.t("visit.free"), "label": lang.t("visit.least"),
@@ -548,15 +554,15 @@ class Asker:
             pool.close()
             pool.join()
 
-    def _begin(self, vid, run, *args, idle=False, opened=None):
+    def _begin(self, vid, run, *args, idle=False, opened=None, question=False):
         with self.lock:
             if vid in self.ended or (idle and self.busy()):
                 return False
             self._over()
-            self.current = {"id": vid, "stop": threading.Event()}
+            self.current = {"id": vid, "stop": threading.Event(), "question": question}
             if opened:
                 opened()
-            if run in (self._command, self._compare):
+            if run in (self._poll, self._compare):
                 args = (self.current, *args)
         threading.Thread(target=run, args=args, daemon=True).start()
         return True
@@ -574,19 +580,25 @@ class Asker:
                 threading.Thread(target=self.current["cancel"], daemon=True).start()
         self.current = None
 
-    def _command(self, me, peer, cmd):
+    def _poll(self, me, peer, q, language=None):
         cid = secrets.token_hex(16)
+        if language is None:
+            path, key, clean = "/v1/command", "command_key_file", wire.clean_command_reply
+            body, render, limit = {"cmd": q}, commanded, COMMAND_IN
+        else:
+            path, key, clean = "/v1/why", "visit_key_file", wire.clean_why_reply
+            body, render, limit = {"q": q, "lang": language}, explained, 110
 
-        def post(path, body):
-            return _post(peer, "command_key_file", path, {"id": cid, **body}, wire.clean_command_reply)
+        def post(suffix, data):
+            return _post(peer, key, path + suffix, {"id": cid, **data}, clean)
 
         def cancel():
-            post("/v1/command/status", {"cancel": True})
-        said, lost, state, end, notes = None, 0, None, time.monotonic() + COMMAND_IN, {}
+            post("/status", {"cancel": True})
+        said, lost, end, notes = None, 0, time.monotonic() + limit, {}
 
         def tell(state, more=False):
-            event = commanded({"id": me["id"], "machine": peer["name"], "cmd": cmd, "state": state, "said": said, "guest": "look" in me, "more": more,
-                               **({"look": me["look"]} if "look" in me else {}), **notes})
+            event = render({"id": me["id"], "machine": peer["name"], **body, "state": state, "said": said, "guest": "look" in me, "more": more,
+                            "reply": reply, **({"look": me["look"]} if "look" in me else {}), **notes})
             with self.lock:
                 if not more:                              # over: nothing left to call off
                     me.pop("cancel", None)
@@ -599,15 +611,15 @@ class Asker:
                 if me["stop"].is_set():                   # stopped before anything was sent
                     return
                 me["cancel"] = cancel
-            case, reply = post("/v1/command", {"cmd": cmd, "look": look})
+            case, reply = post("", {**body, "look": look})
         except Exception as e:  # noqa: BLE001
-            print(f"[nixi] command: {type(e).__name__}", file=sys.stderr)
+            print(f"[nixi] {path}: {type(e).__name__}", file=sys.stderr)
             case, reply = "slow", None
         if case == "gone":
             notes["last"] = self._last(peer["name"])
         else:
             self._last(peer["name"], time.time())
-        state = case if reply or case in ("gone", "away", "key", "busy") else None      # None: nobody knows; it may have arrived
+        state = case if reply or case in ("gone", "away", "key", "busy", "old") else None      # None: nobody knows; it may have arrived
         if state == "slow":
             state = None
         while True:
@@ -624,12 +636,12 @@ class Asker:
             else:
                 lost += 1
             # a restart takes a while, and nobody answers during it; otherwise three silent rounds are enough
-            if time.monotonic() > end or lost >= (15 if (said, cmd) == ("running", "restart-nixi") else 3):
+            if time.monotonic() > end or lost >= (15 if (said, q) == ("running", "restart-nixi") else 3):
                 return tell("unknown")
             if me["stop"].wait(EVERY if state else 1.1):
                 cancel()                                  # (again: the first one can have been faster than the command itself)
                 return
-            case, reply = post("/v1/command/status", {"cancel": False})
+            case, reply = post("/status", {"cancel": False})
             state = reply["state"] if reply else state if case == "busy" else None      # (busy without a reply: asked too soon)
             if state in ("away", "slow"):
                 state = None
@@ -656,13 +668,15 @@ class Asker:
         with self.lock:
             return self.current.get("look") if self.current and self.current["id"] == vid else None
 
-    def end(self, vid=None):
+    def end(self, vid=None, *, question=False):
         """End this visit, or whichever runs. An id nobody has seen yet is remembered: the page can end one before it starts."""
         with self.lock:
             if vid is not None:
                 self.ended = [*self.ended, vid][-20:]
-            if self.current and vid in (None, self.current["id"]):
+            if self.current and vid in (None, self.current["id"]) and (not question or self.current["question"]):
                 self._over()
+                return True
+            return False
 
 
 # ---- what is said about it: every sentence is a template of this machine, in its own language
@@ -773,6 +787,23 @@ def commanded(ev, now=None):
            "lines": [{"who": "guest" if guest else "me", "text": lang.t("visit." + k, machine=name)} for k in keys]}
     if guest:
         out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
+    return out
+
+
+def explained(ev):
+    state, name = ev["state"], shown(ev["machine"])
+    out = {"id": ev["id"], "machine": ev["machine"], "name": name, "q": "why_" + ev["q"], "case": state, "more": ev["more"]}
+    if state not in wire.WHY_STATES:
+        return told({**out, "last": ev.get("last")})
+    guest = state in ("asking", "running", "answer") and ev["guest"]
+    out["lines"] = [{"who": "guest" if guest else "me", "text": lang.t("visit.why_" + state, machine=name)}]
+    if guest:
+        out["look"] = {k: v for k, v in ev["look"].items() if k != "voice"}
+    if state == "answer":
+        reply = ev["reply"]
+        at = datetime.datetime.now() - datetime.timedelta(seconds=reply["age_s"])
+        out["card"] = {"kind": "why", "title": lang.t("visit.why_title", machine=name), "text": reply["text"],
+                       "rows": why_words(reply["readings"]), "source": lang.t("visit.card_at", time=at.strftime("%H:%M"))}
     return out
 
 

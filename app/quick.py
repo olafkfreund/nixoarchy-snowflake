@@ -527,21 +527,23 @@ def desk_phrase(text):
 
 visit_names = list          # the machines that can be asked, set by the server (none: these phrases are ordinary speech)
 command_names = list        # ... and those that this one has a key for commands to (#298)
+why_names = list            # fan questions use the visit key, and need a door
 
 
 def visit_phrase(text):
-    """A question or a command for another machine's Nixi (#291, #298) → {"machine", "q" or "cmd"}, or None. The whole sentence, and a machine
+    """A question or a command for another machine's Nixi → {"machine", "q", "cmd" or "why"}, or None. The whole sentence, and a machine
     that is set up for it. Only /api/quick acts on it: the owner's own words in the window."""
-    asks, does = ({re.sub(r"[\s-]", "", n.lower()): n for n in f()} for f in (visit_names, command_names))
-    if not asks and not does:
+    asks, does, explains = ({re.sub(r"[\s-]", "", n.lower()): n for n in f()} for f in (visit_names, command_names, why_names))
+    if not asks and not does and not explains:
         return None
     t = " ".join(_norm(text).replace(",", " ").split())
     for code in dict.fromkeys((lang.active, "en")):
         phrases = lang.load(code).get("phrases", {})
         if asks and t in phrases.get("visit_free", []):
             return {"q": "free"}
-        for kind, q, names in [("q", q, asks) for q in ("load", "ok", "version", "built", "back", "stop")] + [("cmd", c, does) for c in ("lock", "pause", "restart-nixi", "suspend")]:
-            for phrase in phrases.get("visit_" + q, []):
+        for kind, q, names in ([("q", q, asks) for q in ("load", "ok", "version", "built", "back", "stop")]
+                               + [("cmd", c, does) for c in ("lock", "pause", "restart-nixi", "suspend")] + [("why", "fan", explains)]):
+            for phrase in phrases.get(("visit_why_" if kind == "why" else "visit_") + q, []):
                 m = re.fullmatch(re.escape(phrase).replace(r"\{machine\}", r"(?P<name>[\w .-]{1,40})"), t)
                 name = m and names.get(re.sub(r"[\s-]", "", m["name"]))
                 if name:
