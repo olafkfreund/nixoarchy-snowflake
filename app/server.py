@@ -10997,7 +10997,7 @@ def oneshot_bin():
     if _ONESHOT_BIN is ...:
         binary = os.environ["NIXI_CLAUDE"] if "NIXI_CLAUDE" in os.environ else shutil.which("claude")
         try:
-            help_text = subprocess.run([binary, "--help"], capture_output=True, text=True, timeout=5, env=oneshot_env()) if binary else None
+            help_text = subprocess.run([binary, "--help"], capture_output=True, text=True, timeout=5) if binary else None
             _ONESHOT_BIN = binary if help_text and help_text.returncode == 0 and "--safe-mode" in help_text.stdout else None
         except (OSError, subprocess.SubprocessError):
             _ONESHOT_BIN = None

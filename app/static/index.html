@@ -4698,6 +4698,11 @@ function stageText(ev){
   if(ev.kind==='why') return '';
   if(ev.from_phone) return ''; if(ev.kind==='meeting_note'||ev.kind==='visit') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
   return (ev.kind==='commands'&&ev.title?ev.title+'\n':'')+L.join('\n'); }
+const stageBlocked=ev=>hiddenNow||(ev.kind!=='why'&&document.body.classList.contains('bar'))||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr;
+// an answer that cost a click on the other machine waits for a free moment; hiding him drops it
+let whyT=null;
+function whyShow(ev,wait){ clearTimeout(whyT); if(hiddenNow) return;
+  if(stageBlocked(ev)||(wait&&(visit||freeId||stgState==='open'))){ whyT=setTimeout(()=>whyShow(ev,true),500); return; } stageShow(ev); }
 function stageShow(ev){
   if(stg&&stg.card&&stg.card===ev.card&&['wa_draft','wa_file'].includes(ev.kind)){
     const edited=stgEl.querySelector('.mcard textarea');
@@ -4708,7 +4713,7 @@ function stageShow(ev){
   if(document.body.classList.contains('pnl')){ stgHeld=ev; return; }
   stgPosted=false; gaugeStop(); if(visit&&ev.kind!=='visit') visitEnd();
   // The written answer stays behind the notch until the window is expanded.
-  if(hiddenNow||(ev.kind!=='why'&&document.body.classList.contains('bar'))||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr){ if(stgState!=='closed') stageHide(false); return false; }
+  if(stageBlocked(ev)){ if(stgState!=='closed') stageHide(false); return false; }
   stgTm.forEach(clearTimeout); stgTm=[]; clearTimeout(stgOffT);
   stg=ev; stageBuild(ev); stgState='open'; stgRunTok=null; stgUse=stgQuiet=performance.now();
   stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false');
@@ -4832,7 +4837,7 @@ function visitTold(ev){
   if(v.more){ if(!v.why) visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
-function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) stageShow({t:'stage',...c,own:true}); };
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) (c.kind==='why'?whyShow:stageShow)({t:'stage',...c,own:true}); };
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards

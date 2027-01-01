@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -18,6 +19,28 @@ import visits
 
 CID = "a" * 32
 READINGS = {"cpu_pct": 80, "fans": [3210], "programs": [{"name": "build", "pct": 31}]}
+
+
+class FactsTest(unittest.TestCase):
+    """The real reader, which every other test replaces."""
+    def read(self, body):
+        with tempfile.TemporaryDirectory() as d:
+            reader = Path(d) / "reader.py"
+            reader.write_text(body)
+            with mock.patch.object(visit_why, "__file__", str(reader)):
+                start = time.monotonic()
+                return visit_why.facts(), time.monotonic() - start
+
+    def test_this_machine(self):
+        self.assertGreater(visit_why.facts()["mem_pct"], 0)
+
+    def test_a_sensor_that_hangs_keeps_the_last_whole_reading(self):
+        got, took = self.read("import time\nprint('{\"cpu_pct\": 5}\\n{\"cpu_pct\": 7}\\n{\"cpu_', end='', flush=True)\ntime.sleep(30)")
+        self.assertEqual(got, {"cpu_pct": 7})
+        self.assertLess(took, 5)
+
+    def test_a_reader_that_fails(self):
+        self.assertEqual(self.read("raise SystemExit(1)")[0], {})
 
 
 class WhyTest(_ServerEnv):
@@ -89,6 +112,24 @@ class WhyTest(_ServerEnv):
             self.order()
             self.until(lambda: self.w.status("razer", CID)["state"] == "unavailable")
         self.assertFalse(self.events)
+
+    def test_a_watcher_stuck_on_a_sensor_frees_the_place(self):
+        for other in ("question", "command"):
+            with self.subTest(other):
+                gate = threading.Event()
+                self.addCleanup(gate.set)
+                first, second = ("a" if other == "question" else "b") * 32, ("c" if other == "question" else "d") * 32
+                with mock.patch.object(visit_why, "facts", side_effect=lambda: gate.wait(20) and READINGS):
+                    self.assertEqual(self.w.order("p620", "fan", first, "en", {})["state"], "asking")
+                    ask = (lambda: self.w.order("p620", "fan", second, "en", {})["state"]) if other == "question" else (
+                        lambda: self.commands.order("p620", "pause", second, {}, "ask"))
+                    self.assertEqual(self.w.status("p620", first)["state"], "asking")
+                    self.now += 100
+                    self.assertEqual(ask(), "asking")
+                    self.assertEqual(self.w.status("p620", first)["state"], "expired")
+                    gate.set()
+                self.w.dismiss()
+                self.commands.dismiss()
 
     def test_late_click(self):
         card = self.card()

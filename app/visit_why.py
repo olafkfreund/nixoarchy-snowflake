@@ -102,6 +102,14 @@ class Why:
         self.allowed, self.held, self.show, self.run, self.clock = allowed, held, show, run, clock
         self.commands, self.cond, self.available = commands, commands.cond, available
         self.items = {}
+        commands.expire = self._expire
+
+    def _expire(self):
+        """A question past its time makes room, also when its watcher hangs on a sensor. Called with the lock held."""
+        e = self.commands.question
+        late = e and self._late(e)
+        if late:
+            self._finish(e, late)
 
     def order(self, name, q, cid, lang, look):
         with self.cond:
@@ -111,6 +119,7 @@ class Why:
             if cid not in self.items:
                 if not self.allowed(name):
                     return {"state": "no"}
+                self._expire()
                 if self.commands.live or self.commands.question:
                     return {"state": "busy"}
                 now = self.clock()

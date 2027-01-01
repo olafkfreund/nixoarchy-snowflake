@@ -15,6 +15,10 @@ for (const theme of ["dark", "light"]) {
     await ev(`onEvent(${JSON.stringify({ ...question, note })}); return 1`);
     check(await ev("return [$('#apQ').textContent,$('#apCmd').textContent,$('#apHint').textContent,getComputedStyle($('#apCmd')).whiteSpace]"),
           [question.q, note, question.hint, "pre-wrap"], `${theme} ${question.id}: every line in the existing box`);
+    await sleep(400);
+    check(await ev(`const b=$('#apCmd'), r=document.createRange(), n=b.firstChild; b.scrollTop=b.scrollHeight; r.setStart(n,n.length-12); r.setEnd(n,n.length);
+      const last=r.getBoundingClientRect(), box=b.getBoundingClientRect(), card=apEl.getBoundingClientRect(), in_=(x,y)=>x.top>=y.top-1&&x.bottom<=y.bottom+1&&x.left>=y.left-1&&x.right<=y.right+1;
+      return [last.height>0,in_(last,box),in_(box,card),card.bottom<=innerHeight+1,b.scrollWidth<=b.clientWidth]`), [true, true, true, true, true], `${theme} ${question.id}: the last row can be seen`);
     await ev(`approvalGone('${question.id}'); return 1`);
   }
   const command = { ...questions[0], why: undefined, cmd: "lock", id: "cmd", note: "x".repeat(250) };
@@ -52,6 +56,14 @@ for (const theme of ["dark", "light"]) {
     check(await ev(`$('#stgX').click(); return [stgState,$('#stgBd').textContent]`), ["closed", ""], "close removes the answer");
     check(await ev(`return calls.every(([p,b])=>!b?.includes('lock the screen')&&!/\\/api\\/(ask|quick|say|tts|stage\\/act|visit\\/allow)$/.test(p))`),
           true, "the text reaches no route or approval");
+  }
+  for (const [name, on, off] of [["fullscreen", "SIT.fullscreen=true", "SIT.fullscreen=false"], ["another question", "pendingAppr={id:'x'}", "pendingAppr=null"]]) {
+    await ev(`info.visit_scene=false; visitStart({id:'held ${name}',machine:'razer',name:'Razer',q:'why_fan',call:'Razer?'},'question'); ${on};
+      onEvent(${JSON.stringify({ t: "visit", id: "held " + name, q: "why_fan", case: "answer", look: { character: "skull" }, lines: [{ who: "guest", text: say }], card })}); drawLine(); return 1`);
+    await sleep(1500); check(await ev("return [!!visit,stgState]"), [false, "closed"], `${theme} ${name}: nothing is drawn over it`);
+    await ev(`${off}; return 1`); await sleep(900);
+    check(await ev("return [stg?.kind,stgState]"), ["why", "open"], `${theme} ${name}: the answer comes afterwards`);
+    await ev("$('#stgX').click(); return 1");
   }
   await ev(`info.visit_scene=true; visitStart({id:'waiting',machine:'razer',name:'Razer',q:'why_fan',call:'Razer?'},'question');
     onEvent({t:'visit',id:'waiting',q:'why_fan',case:'asking',more:true,lines:[]}); $('#stgX').click(); return 1`);

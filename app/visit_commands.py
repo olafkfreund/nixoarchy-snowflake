@@ -21,7 +21,7 @@ class Commands:
         self.log, self.ids = Path(folder, "visit_commands.json"), Path(folder, "visit_command_ids")
         self.allowed, self.held, self.show, self.do, self.clock = allowed, held, show, do, clock
         self.cond = threading.Condition()
-        self.question = None
+        self.question, self.expire = None, lambda: None     # the other kind of card, and what ends it when its time is over (visit_why)
         self.items, self.used, self.live, self.broken = [], set(), {}, False      # live: what is known of the open one only: deadline, seen, told
         self._recover()
 
@@ -123,6 +123,7 @@ class Commands:
                 return "unknown"
             if not self._use(cid):
                 return "failed"
+            self.expire()
             state = "no" if not self.allowed(name) or cmd not in self.do else "busy" if self.live or self.question else "authorised" if policy == "allow" else "asking"
             e = {"id": cid, "from": name, "cmd": cmd, "state": state, "at": round(time.time())}
             self.items.append(e)
