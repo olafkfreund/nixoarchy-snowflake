@@ -84,6 +84,13 @@ None yet.
 
 ## Evidence
 
+- 1: `python3 -B .github/ci/run_tests.py test_wake_talk.py test_stop_words.py test_turn_replay.py` → 3/3 files passed
+- O1: `tests/test_wake_talk.py`
+- O2: `WAKE_RE` without `^` and with `search` → red at the "mention" row
+- O3: `wake` published twice, and the last half second cut off → red at "one breath"
+- O4: `in_window()` without the test for speaking → red at "answer echo"
+- O5: `test_two_requests_at_different_transcription_speeds` → at 0.5 s both requests are whole; at 2 and 4 s the second loses its last word
+
 ## Review triage
 
 - codex-plan r1: 5 findings
