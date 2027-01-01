@@ -182,7 +182,7 @@ export async function connect(port, url, mode, still = true) {
   await cdp("Page.navigate", { url: url.replace("/#", "/?native=1#") });
   for (let i = 0; i < 60; i++) { await sleep(250); if (await ev("return typeof info==='object'&&!!info&&!!info.look&&typeof onEvent==='function'").catch(() => false)) break; }
   await sleep(1200);
-  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}.vg g:has([data-part^=pup]){transform:none!important}" : ""}body:not(#x)>*:not(.styled){opacity:0!important}`;
+  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}.vg g:has([data-part^=pup]){transform:none!important}" : ""}body:not(#x)>*:not([data-styled]){opacity:0!important}`;
   await ev(`const T=${JSON.stringify(THEMES[mode])}; setInterval(()=>{ nextFidAt=1e15; info.theme=T; info.visit_scene=true; },20); await new Promise(r=>setTimeout(r,60));
     applyLook({...info.look,character:'skull',follow_theme:true}); clearTimeout(chipT); chip.className=''; if(window.setIdle) setIdle('full');
     document.documentElement.style.background='${ROOM[mode]}'; const s=document.createElement('style'); s.textContent=${JSON.stringify(css)}; document.head.append(s); return 1`);
@@ -191,7 +191,7 @@ export async function connect(port, url, mode, still = true) {
     await ev(s.open + "; return 1"); await sleep(120); if (s.after) await ev(s.after + "; return 1");
     if (/stgT?|handset/.test(s.box)) { const w = (await ev(`return ${s.want || "stageWant[0]"}`)) || 420; await view(340 + w); await ev("window.nixiLayout(0,0); return 1"); }
     await sleep(650);
-    await ev(`document.querySelectorAll('.styled').forEach(e=>e.classList.remove('styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.classList.add('styled'); return 1`); await sleep(s.wait || 300);
+    await ev(`document.querySelectorAll('[data-styled]').forEach(e=>e.removeAttribute('data-styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.setAttribute('data-styled',''); return 1`); await sleep(s.wait || 300);
     for (let i = 0; ; i++) { const b = await ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); if (b || i > 9) return b; await sleep(200); } };   // (a busy computer draws it later)
   const close = async name => { await ev((SURFACES[name].close || "stageClose()") + "; return 1"); await sleep(320); };
   return { cdp, ev, view, open, close };
