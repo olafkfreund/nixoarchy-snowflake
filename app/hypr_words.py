@@ -79,6 +79,7 @@ def window(run, what, to=None):
 
     def done():                                              # (a window that has gone still gets an "ok")
         w = next((w for w in _ask(run, "clients") if w.get("address") == target), None)
-        return bool(w) and {"move": (w.get("workspace") or {}).get("id") == int(to or 0), "fullscreen": w.get("fullscreen") == 2, "unfullscreen": w.get("fullscreen") != 2,
+        full = bool(w and (w.get("fullscreen") or 0) & 2)      # (3: maximized too, as in Desk.is_full())
+        return bool(w) and {"move": (w.get("workspace") or {}).get("id") == int(to or 0), "fullscreen": full, "unfullscreen": not full,
                             "float": w.get("floating") is True, "tile": w.get("floating") is False}[what]
     return _do(run, f'hl.dsp.window.{name}({{ window = "address:{target}", {args} }})', "Done.", done)

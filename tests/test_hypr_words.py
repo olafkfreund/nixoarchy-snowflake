@@ -79,13 +79,18 @@ class HyprWordsTest(unittest.TestCase):
                 self.assertEqual(self.sent(said), [want])
 
     def test_done_only_when_it_is(self):
-        for said, after in (("move this window to workspace 4", {"workspace": {"id": 4}}), ("make this window full screen", {"fullscreen": 2}), ("leave full screen", {"fullscreen": 0}),
+        for said, after in (("move this window to workspace 4", {"workspace": {"id": 4}}), ("make this window full screen", {"fullscreen": 2}), ("make this window full screen", {"fullscreen": 3}),
+                            ("leave full screen", {"fullscreen": 0}), ("leave full screen", {"fullscreen": 1}),
                             ("float this window", {"floating": True}), ("tile this window", {"floating": False})):
             with self.subTest(said):
                 self.wins, self.after = copy.deepcopy(WINS), after
                 self.assertEqual(quick.handle(said)["say"], "Done.")
                 self.wins, self.after = copy.deepcopy(WINS), {"address": "0xdead"}       # it closes at that moment, and Hyprland says "ok"
                 self.assertIn("didn't", quick.handle(said)["say"])
+
+    def test_still_full_screen_is_not_done(self):
+        self.after = {"fullscreen": 3}
+        self.assertIn("didn't", quick.handle("leave full screen")["say"])
 
     def test_a_window_that_cannot_be_named(self):
         for wins in ([], WINS[:2], [{"address": '0xb2" }) os.exit(', "class": "x", "focusHistoryID": 2}]):
