@@ -77,6 +77,7 @@ None yet.
 - O2: `run_tests.py test_style_fit.py test_question_cards_fit.py` → passed, both themes; with the line "who asks" made see-through it fails on that line
 - O3: `tests/question_cards_fit.mjs` on the unchanged page → every check of behaviour passed, and its sizes are the ones the test holds now
 - O3: `run_tests.py test_agent_approve_fit.py test_approve_e2e_fit.py test_grant_fit.py test_signin_fit.py test_consent_fit.py test_click_lock_fit.py` → passed, without a changed expectation
+- O3: `run_tests.py test_visit_command_fit.py test_settings_fit.py test_stages_fit.py test_notify_fit.py test_react_fit.py` → passed
 
 ## Review triage
 
