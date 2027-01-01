@@ -6425,7 +6425,7 @@ class Wake:
     stopping = None                          # the thread that ends a task for a spoken or typed "stop"
     stop_lock = threading.Lock()
     box = threading.Lock()                   # take Speaker.cv first when both are needed
-    worker = waiting = None
+    worker, waiting = None, []               # waiting: (seconds of speech, clip)
     clip_gen = follow_gen = 0
 
     @classmethod
@@ -6510,7 +6510,7 @@ class Wake:
     @classmethod
     def _drop(cls):
         cls.clip_gen += 1
-        cls.waiting = None
+        cls.waiting = []
 
     @classmethod
     def drop(cls):
@@ -6670,7 +6670,8 @@ class Wake:
                 return
             clip = (pcm, only, cls.in_window(started), cls.follow_gen, clip_gen, completed)
             if cls.worker is not None:
-                cls.waiting = clip
+                # a short one may be "stop": only longer ones make room for the newest
+                cls.waiting = [w for w in cls.waiting if w[0] < 1.5][-3:] + [(ss, clip)]
             else:
                 cls.worker = threading.Thread(target=cls.work, args=(clip,), daemon=True)
                 try:
@@ -6687,7 +6688,7 @@ class Wake:
             except Exception as e:  # noqa: BLE001
                 print(f"[nixi] wake word stt: {e}", file=sys.stderr)
             with cls.box:
-                clip, cls.waiting = cls.waiting, None
+                clip = cls.waiting.pop(0)[1] if cls.waiting else None
                 if clip is None:
                     cls.worker = None
 

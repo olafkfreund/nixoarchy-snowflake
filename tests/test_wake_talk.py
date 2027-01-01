@@ -43,7 +43,7 @@ class WakeTalkTest(_ServerEnv):
         recorder = threading.current_thread()
         entered, release = threading.Event(), threading.Event()
         done = threading.Event()
-        workers, model_threads = [], []
+        workers, model_threads, missed = [], [], []
         events, transcripts, speech_checks = [], [], []
         wait_for_start = bool((cost or interrupt or after_recording) and not delay_start)
         case = self
@@ -84,7 +84,8 @@ class WakeTalkTest(_ServerEnv):
         def hold_request():
             entered.set()
             if not release.wait(3):
-                raise RuntimeError("recorder did not finish")
+                missed.append("the recorder did not finish")
+                raise RuntimeError(missed[-1])
 
         def sampled_words(pcm):
             return [by_frame.get(pcm[i:i + FRAME_BYTES]) for i in range(0, len(pcm), FRAME_BYTES)]
@@ -161,6 +162,7 @@ class WakeTalkTest(_ServerEnv):
             if W.stopping:
                 W.stopping.join(1)
             stop.assert_not_called()
+        self.assertEqual(missed, [])              # (the worker itself only prints an error)
         self.assertTrue(mic.closed)
         if not close and cut != "cancel":
             self.assertTrue(speech_checks, "the clip never reached the speech check")
@@ -209,12 +211,17 @@ class WakeTalkTest(_ServerEnv):
                 self.assertEqual(feedback, set())
 
     def test_first_clip_and_newest_speech_survive_a_delayed_worker_start(self):
-        first, second, third = "Hey Nixi open the terminal", "Hey Nixi play music", "Hey Nixi show the weather"
+        first, second, third = "Hey Nixi open the terminal", "Hey Nixi play some music", "Hey Nixi show the weather"
         for fail_first in (False, True):
             with self.subTest(fail_first=fail_first):
                 transcripts, actions, _ = self.replay([first, second, third, ""], delay_start=True, fail_first=fail_first)
                 self.assertEqual(transcripts, [first] * (1 if fail_first else 2) + [third, third])
                 self.assertEqual(actions, ([] if fail_first else [wake("open the terminal")]) + [wake("show the weather")])
+
+    def test_a_short_clip_is_never_replaced(self):
+        first, last = "Hey Nixi open the terminal", "Hey Nixi show the weather"
+        transcripts, _, _ = self.replay([first, "stop", "Hey Nixi play some music", last], delay_start=True)
+        self.assertEqual(transcripts, [first, first, "stop", last, last])
 
     def test_finish_hands_over_the_follow_up_and_cancel_drops_it(self):
         phrase = "show the weather"
