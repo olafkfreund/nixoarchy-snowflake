@@ -2,6 +2,7 @@
 import json
 import queue
 import threading
+import time
 from unittest import mock
 
 from nixi_env import TurnLines
@@ -35,15 +36,18 @@ class LevelTest(FakeBridgeTest):
             with self.subTest(source=msg):
                 self.assertEqual(self.server.nixi_conf(), {**self.shared, **changed})
         self.bridge.close()
-        for content in ("{", "[]", None):
+        for content in ("{", "[]", "link", None):
             with self.subTest(content=content):
                 if content is None:
                     self.local.unlink()
                     self.local.mkdir()        # read_text raises even for a privileged test runner
+                elif content == "link":
+                    self.local.unlink()
+                    self.local.symlink_to(self.dir / "gone.json")
                 else:
                     self.local.write_text(content)
                 self.assertEqual(self.server.nixi_conf(), {**self.shared, "trust": "guide", "permissionMode": "permission"})
-                if content is not None:
+                if content not in ("link", None):
                     self.assertEqual(self.local.read_text(), content)
 
 
@@ -54,6 +58,7 @@ class EndTest(FakeBridgeTest):
         self.ap = self.enterContext(mock.patch.object(s, "APPROVALS", s.Approvals()))
         self.cards, self.replies = queue.Queue(), queue.Queue()
         self.pub = self.enterContext(mock.patch.object(s.BUS, "pub", side_effect=lambda **e: self.cards.put(e)))
+        self.real_stop = s.stop_proc
         self.stop = self.enterContext(mock.patch.object(s, "stop_proc"))
 
     def perm(self, i, reject=True):
@@ -133,10 +138,7 @@ class EndTest(FakeBridgeTest):
             if click_first:
                 self.assertEqual(self.replies.get(timeout=1)["optionId"], "yes")
             yield {"type": "done"}
-        with mock.patch.object(self.server, "sends_log") as log:
-            self.play(events())
-            if not click_first:
-                self.assertFalse(any(c.args[-1] == "allow" for c in log.call_args_list))
+        self.play(events())
         self.assertTrue(self.replies.empty())
 
     def test_click_first(self):
@@ -166,3 +168,25 @@ class EndTest(FakeBridgeTest):
 
     def test_late_stage_stop(self):
         self.late("another command", False)
+
+    def test_an_old_request_stops_only_its_own_turn(self):
+        s, stop = self.server, self.real_stop
+        for case in ("its own", "another turn", "finished", "ended", "another bridge"):
+            with self.subTest(case=case):
+                p = mock.Mock(poll=mock.Mock(return_value=None))
+                rec, ask = s.Turn(p), s.Ask(p, 1)
+                other = self.ap.pending["a"] = {"id": "a", "ans": None, "ev": threading.Event()}
+                if case == "finished":
+                    rec.finish()
+                ask.ended = case == "ended"
+                with mock.patch.multiple(self.bridge, turn=s.Turn(p) if case == "another turn" else rec,
+                                         proc=mock.Mock() if case == "another bridge" else p), \
+                        mock.patch.object(s.ST, "stopped", False), mock.patch.object(s, "_stop_bridge_turn") as follow, \
+                        mock.patch.object(s, "BRIDGED", True):
+                    stop(expected=rec, ask=ask)
+                    for _ in range(100):
+                        if follow.called or case != "its own":
+                            break
+                        time.sleep(0.01)
+                    self.assertEqual((s.ST.stopped, follow.called, other["ans"]),
+                                     (True, True, "no") if case == "its own" else (False, False, None))

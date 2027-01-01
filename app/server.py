@@ -167,7 +167,8 @@ def _read_nixi_conf(*, distinguish_broken=False):
         if isinstance(c, dict):
             return c
     except FileNotFoundError:
-        return {}
+        if not NIXI_CONF.is_symlink():           # (a link to a missing file is broken for the bridge too)
+            return {}
     except (OSError, ValueError):
         pass
     return None if distinguish_broken else {}
@@ -9748,6 +9749,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
                     w = ST.send_watch
                 request_id = o.get("id")
                 if type(request_id) not in (str, int) or request_id in asks:
+                    print("[bridge] a permission request without a usable id was skipped", file=sys.stderr)
                     continue
                 ask = asks[request_id] = Ask(p, request_id)
                 threading.Thread(target=approve, args=(o, w, ask), daemon=True).start()
