@@ -189,7 +189,7 @@ export async function connect(port, url, mode, still = true) {
     if (/stgT?|handset/.test(s.box)) { const w = (await ev(`return ${s.want || "stageWant[0]"}`)) || 420; await view(340 + w); await ev("window.nixiLayout(0,0); return 1"); }
     await sleep(650);
     await ev(`document.querySelectorAll('.styled').forEach(e=>e.classList.remove('styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.classList.add('styled'); return 1`); await sleep(s.wait || 300);
-    return ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); };
+    for (let i = 0; ; i++) { const b = await ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); if (b || i > 9) return b; await sleep(200); } };   // (a busy computer draws it later)
   const close = async name => { await ev((SURFACES[name].close || "stageClose()") + "; return 1"); await sleep(320); };
   return { cdp, ev, view, open, close };
 }

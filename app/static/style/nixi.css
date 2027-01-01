@@ -10,7 +10,7 @@
   /* the lit window: always dark, on a light desktop too. --nw-acc is its one accent; the page keeps it at 4.5 to 1 on the frame */
   --nw-acc:#8fb0f0;--nw-frame:#262b38;--nw-edge:#0d1018;--nw-room:#0a0d15;--nw-room2:#141929;--nw-well:#05070c;--nw-sill:#1b2030;--nw-sill2:#10141f;
   --nw-ink:#f2f4fa;--nw-dim:#aeb6c9;--nw-line:#ffffff1f;--nw-btn:#ffffff14;--nw-rad:16px;--nw-shadow:0 14px 34px #000b;--nw-small:0 4px 12px #0009;--nw-shade:#0008;--fs-l:15px;--fs-xl:18px;
-  --rad-o:999px;--ok:#7ec699;--warn:#f2b84b;--spring:cubic-bezier(.2,1.25,.4,1);--dur-in:.34s;--dur-out:.24s}
+  --rad-o:999px;--err:color-mix(in srgb,#d3302f 62%,var(--text));--ok:#7ec699;--warn:#f2b84b;--spring:cubic-bezier(.2,1.25,.4,1);--dur-in:.34s;--dur-out:.24s}
 
 /* frame. A card has a thin one; .scene, for a character or a picture, a thick one */
 .nw{box-sizing:border-box;position:relative;display:flex;flex-direction:column;border:7px solid var(--nw-frame);border-radius:var(--nw-rad);background:var(--nw-room);color:var(--nw-ink);

@@ -92,7 +92,7 @@
    "shadow": 2
   },
   "#set": {
-   "colour": 4,
+   "colour": 1,
    "shadow": 1
   },
   "#stage": {
@@ -102,8 +102,7 @@
    "colour": 1
   },
   "#tabs": {
-   "colour": 2,
-   "shadow": 2
+   "shadow": 1
   },
   "#wk": {
    "colour": 1
@@ -120,14 +119,11 @@
   ".b2": {
    "colour": 1
   },
-  ".btn": {
-   "colour": 3
-  },
   ".ce": {
    "curve": 1
   },
   ".chips": {
-   "colour": 9,
+   "colour": 8,
    "shadow": 2
   },
   ".ctxbar": {
@@ -135,9 +131,8 @@
    "corner": 1
   },
   ".md": {
-   "colour": 4,
-   "corner": 2,
-   "size": 5
+   "corner": 1,
+   "size": 1
   },
   ".ncard": {
    "corner": 2,
@@ -166,37 +161,27 @@
    "size": 1
   },
   ".pn": {
-   "colour": 1,
    "shadow": 1
   },
   ".proj": {
-   "colour": 1,
    "corner": 1,
    "size": 2
   },
   ".qm": {
    "size": 1
   },
-  ".recent": {
-   "colour": 1,
-   "size": 1
-  },
   ".row": {
-   "colour": 1,
    "size": 1
   },
   ".seg": {
-   "colour": 4,
-   "shadow": 2
+   "shadow": 1
   },
   ".skins": {
-   "colour": 2,
    "shadow": 1,
    "corner": 1,
    "size": 1
   },
   ".sug": {
-   "colour": 1,
    "corner": 1,
    "size": 1
   },
@@ -207,25 +192,6 @@
   },
   ".tCursor": {
    "curve": 1
-  },
-  ".tabs": {
-   "colour": 1
-  },
-  ".tapme": {
-   "colour": 1,
-   "size": 1
-  },
-  ".tg": {
-   "colour": 5
-  },
-  ".verr": {
-   "colour": 1
-  },
-  ".voices": {
-   "colour": 1
-  },
-  ".workoutDays": {
-   "colour": 1
   },
   ".zz": {
    "size": 1
@@ -252,8 +218,7 @@
    "size": 1
   },
   "style=": {
-   "colour": 10,
-   "size": 7
+   "size": 1
   }
  }
 }

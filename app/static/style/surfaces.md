@@ -38,8 +38,8 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `consentCard` | Change | Question in amber, for sending pictures. Security work of its own | consent_fit |
 | `pwbox` | Change | Question in the danger colour. Security work of its own | signin_fit |
 | `panel`, `set` | Part | The frames of the panels and of Settings: every tab and panel below shows them | settings_fit |
-| `panel:history`, `panel:memory`, `panel:actions`, `panel:plugins`, `panel:reply` | Change | Panel; follows the desktop theme already, a few raw values are left | test_ui_tokens |
-| `set:look`, `set:voice`, `set:brain`, `set:plugins`, `set:phone`, `set:more` | Change | Panel; the language buttons can't be read in a light theme, and notes have colours in their markup | settings_fit |
+| `panel:history`, `panel:memory`, `panel:actions`, `panel:plugins`, `panel:reply` | Fits | Panel; follows the desktop theme, and what is chosen has the window's accent with dark ink | test_ui_tokens |
+| `set:look`, `set:voice`, `set:brain`, `set:plugins`, `set:phone`, `set:more` | Fits | Panel, as above; the plugin question inside it has its own row | settings_fit |
 | `stage`, `goo`, `flash`, `paint` | Own look | Nixi himself, how he melts into the bar, and his effects | character_fit |
 | `hat`, `pop`, `wtc` | Own look | Things he holds or wears; they are drawings | accessories_fit |
 | `barPill` | Own look | The notch belongs to the edge of the screen; a frame would cost the room for words | visit_fit |
