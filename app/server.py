@@ -333,7 +333,7 @@ DEFAULTS = {
         {"label": "Run the tests", "prompt": "Run this project's tests. Tell me what passed and what failed, and why."},
         {"label": "What's this folder?", "prompt": "Give me a short tour of this folder: what the project is and the important files."},
     ],
-    # mic: leave empty for the system default input. `nixi-companion doctor` lists inputs.
+    # mic: leave empty for automatic: the system's default input, or another one when that is a Bluetooth headset's. `nixi-companion doctor` lists inputs.
     "mic_device": "",
     # optional custom recorder; must write raw s16le, 16 kHz, mono to stdout
     "mic_cmd": "",
@@ -5888,11 +5888,52 @@ def mic_cmds(check=True):
     return cmds
 
 
+_MIC_OTHER = {"off": False, "said": False}
+
+
+def _other_mic():
+    """The mic to use instead of a default that is a Bluetooth headset's (#320): (name, label), ("", "") when none is needed, None when unknown."""
+    if CFG.get("mic_device") or CFG.get("mic_cmd") or _MIC_OTHER["off"]:
+        return "", ""
+    if not shutil.which("pactl"):
+        return None
+
+    def ask(*what):
+        r = subprocess.run(["pactl", *what], capture_output=True, text=True, timeout=3,
+                           env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})      # (it translates "not available", even in JSON)
+        if r.returncode:
+            raise ValueError("pactl failed")
+        return r.stdout
+    try:
+        if not ask("get-default-source").strip().startswith("bluez_"):
+            return "", ""
+        found = []
+        sources = json.loads(ask("-f", "json", "list", "sources"))
+        if not isinstance(sources, list):
+            return None
+        for s in sources:
+            p = s.get("properties") or {}
+            port = next((x.get("availability") for x in s.get("ports") or [] if x.get("name") == s.get("active_port")), "")
+            if (p.get("device.class") == "sound" and p.get("device.bus") != "bluetooth" and not s["name"].startswith("bluez_")
+                    and not s.get("mute") and port != "not available"):
+                found.append((p.get("device.bus") != "usb", s["name"], (s.get("description") or s["name"])[:60]))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return min(found, key=lambda f: f[0])[1:] if found else ("", "")
+
+
+def _other_mic_off(why):
+    """The mic he picked is no good: the default until he is restarted, or he would switch back and forth."""
+    _MIC_OTHER["off"] = True
+    print(f"[nixi] mic: the one used instead of the headset {why}, back to the default", file=sys.stderr)
+
+
 class LinuxMic:
     """A recorder program's output: read(timeout) → bytes (b"" = nothing yet; EOFError if it stopped), close()."""
 
-    def __init__(self, proc, name):
+    def __init__(self, proc, name, other=""):
         self.proc, self.name, self.fd = proc, name, proc.stdout.fileno()
+        self.other = other                       # the mic used instead of a headset's, "" for the usual one
 
     def read(self, timeout):
         r, _, _ = select.select([self.fd], [], [], timeout)
@@ -5913,7 +5954,11 @@ class LinuxMic:
 def open_mic():
     """Start the first recorder that actually produces audio. Returns (mic, name, first_bytes)."""
     errs = []
-    for c in mic_cmds():
+    other, label = _other_mic() or ("", "")
+    usual = mic_cmds()
+    tries = [(c[:-1] + ["--target", other, "-"] if c[0] == "pw-record" else c + [f"--device={other}"], other)
+             for c in usual if other and c[0] in ("parecord", "pw-record")]
+    for c, use in tries + [(c, "") for c in usual]:
         try:
             p = subprocess.Popen(c, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         except OSError as e:
@@ -5922,7 +5967,12 @@ def open_mic():
         r, _, _ = select.select([p.stdout], [], [], 2.5)
         first = os.read(p.stdout.fileno(), 65536) if r else b""
         if first:
-            return LinuxMic(p, c[0]), c[0], first
+            if use and not _MIC_OTHER["said"]:
+                _MIC_OTHER["said"] = True
+                _mic_note(f"Your Bluetooth headset keeps its good sound: I'm listening on {label}.")
+            if other and not use:
+                _other_mic_off("can't be opened")
+            return LinuxMic(p, c[0], use), c[0], first
         kill(p)
         err = (p.stderr.read() or b"").decode(errors="replace").strip().splitlines()
         errs.append(f"{c[0]}: {err[-1] if err else 'no audio came out'}")
@@ -6064,6 +6114,8 @@ class Listen:
         finally:
             completed = time.monotonic()
             mic.close()
+        if mic.other and len(pcm) >= RATE * 2 and not any(pcm):
+            _other_mic_off("sends no sound")
         if peak < 0.0005:
             emit(t="error", text="the mic is completely silent — is the right input selected/unmuted? "
                                  "(`nixi-companion doctor` lists inputs; set mic_device in the config)")
@@ -6622,7 +6674,7 @@ class Wake:
         session_gen = cls.clip_gen
         mic, _name, buf = open_mic()
         mic_target = MIC_TARGET if not CFG.get("mic_cmd") else ""  # shortcut: custom recorders may ignore the device; check them if mic_cmd uses one
-        zero_frames, zero_noted = 0, False
+        zero_frames, zero_noted, mic_at = 0, False, time.monotonic()
         fl = Floor()
         floor, voiced, seg, in_speech, last_voice, started, only = None, 0, bytearray(), False, 0.0, 0.0, False
         pre, n, vad_at, vad_last = bytearray(), 0, 0.0, 0.0
@@ -6638,9 +6690,12 @@ class Wake:
                     return
                 while len(buf) >= FRAME:
                     fr, buf = buf[:FRAME], buf[FRAME:]
-                    if mic_target and not zero_noted:
+                    if (mic_target or mic.other) and not zero_noted:
                         zero_frames = zero_frames + 1 if not any(fr) else 0
                         if zero_frames >= 10 * RATE * 2 // FRAME:
+                            if mic.other:
+                                _other_mic_off("sends no sound")
+                                return
                             _mic_note(f"The mic you chose ({mic_target}) sends no sound.")
                             zero_noted = True
                     s = memoryview(fr).cast("h")
@@ -6692,6 +6747,10 @@ class Wake:
                         if voiced >= 3:
                             in_speech, last_voice, seg, started = True, now, bytearray(pre), now
                             vad_last, only = now, cls.only_words()
+                if time.monotonic() - mic_at > 10 and not in_speech and not voiced and not cls.window_open():
+                    mic_at, now_other = time.monotonic(), _other_mic()       # (after the frames just read: one may start a word) a headset came or went: an open recording would follow it (#320)
+                    if now_other and now_other[0] != mic.other:
+                        return
         finally:
             if cls.follow_on:
                 cls.follow_on = False
@@ -14088,7 +14147,7 @@ def diagnostics():
     except (ImportError, ValueError):
         cuda = False
     add("cuda libraries", "yes" if cuda else "no")
-    add("mic", f"device: {CFG.get('mic_device') or 'system default'}")
+    add("mic", f"device: {CFG.get('mic_device') or 'automatic'}")
     add("mic auto-level", f"{'on' if CFG.get('mic_auto', True) else 'off'}, boost {MicAuto.soft:.1f}x, last voice peak "
                           + ("-" if MicAuto.last_peak is None else f"{MicAuto.last_peak:.3f}"))
     add("settings", ", ".join(f"{k}={CFG.get(k)}" for k in ("trust", "wake_word", "barge_in", "follow_up", "turn_wait", "tts",
