@@ -82,12 +82,16 @@ await ev(`const fetch0=window.fetch;
     try{ action(); if(!saved) throw new Error('the control did not save'); return await saved; }
     finally{ setSetting=save0; }
   };`);
+const elevenOn = async confirm => {              // the switch asks for the window's own click (#277): a real one
+  const [x, y] = await ev(`document.getElementById('elevenConfirm').checked=${confirm};
+    const save0=setSetting; setSetting=(...a)=>{ setSetting=save0; return window.elevenSaved=save0(...a); };
+    const s=document.querySelector('#elevenSw+.sw'); s.scrollIntoView({block:'center'}); const b=s.getBoundingClientRect(); return [b.x+b.width/2,b.y+b.height/2];`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  await ev("for(let i=0;i<100&&!window.elevenSaved;i++) await new Promise(r=>setTimeout(r,20)); await window.elevenSaved; window.elevenSaved=null;");
+};
+await elevenOn(false);
 const unconfirmed = await ev(`
-  const cf = document.getElementById('elevenConfirm');
   const sw = document.getElementById('elevenSw');
-  cf.checked = false;
-  sw.checked = true;
-  await saveFrom(() => sw.dispatchEvent(new Event('change', { bubbles: true })));
   return {
     swChecked: sw.checked,
     elevenOn: !!(info.eleven && info.eleven.on),
@@ -98,12 +102,8 @@ check(!unconfirmed.elevenOn && !unconfirmed.swChecked, "eleven_on turned on with
 check(/confirm/i.test(unconfirmed.err), "400 confirm error not shown under control", unconfirmed.err);
 
 // 3. Confirming and switching on enables eleven_on, loads voices safely with textContent/hx() (zero <img>/<script>).
+await elevenOn(true);
 const confirmed = await ev(`
-  const cf = document.getElementById('elevenConfirm');
-  const sw = document.getElementById('elevenSw');
-  cf.checked = true;
-  sw.checked = true;
-  await saveFrom(() => sw.dispatchEvent(new Event('change', { bubbles: true })));
   const vBox = document.getElementById('elevenVoices');
   const rows = [...vBox.querySelectorAll('.el-v')].map(r => ({
     id: r.dataset.vid,

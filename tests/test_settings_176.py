@@ -15,6 +15,7 @@ KEY = "sk-fake-key-VALUE-12345"
 class VoiceSettingsTest(_ServerEnv):
     def setUp(self):
         s = self.server
+        self.enterContext(mock.patch.dict(s.CLICK, claimed=True, spoiled=False))
         saved = dict(s.CFG)
         self.addCleanup(lambda: (s.CFG.clear(), s.CFG.update(saved)))
         for p in (mock.patch.object(s.quick, "projects", return_value={}),
@@ -31,7 +32,7 @@ class VoiceSettingsTest(_ServerEnv):
     def post(self, body):
         s = self.server
         req = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}/api/settings", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json", "X-Nixi-Token": s.TOKEN})
+                                     headers={"Content-Type": "application/json", "X-Nixi-Token": s.TOKEN, "X-Nixi-Click": s.CLICK_KEY})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.load(r)

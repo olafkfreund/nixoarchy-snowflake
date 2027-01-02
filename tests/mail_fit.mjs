@@ -106,7 +106,7 @@ await sleep(200);
 const [rx, ry] = await ev(`const r=btn('Send').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];`);
 await mouse(rx, ry); await sleep(300);
 eq(await ev(`return [stgEl.querySelector('.mmsg').textContent, !!btn('Send')&&!btn('Send').disabled, sendPosts(), window.__mark]`),
-  ["That needs a click on Send here.", true, 1, 1], "a refused send says it needs a click, keeps Send, and the page does not reload");
+  ["That needs your own click, here in the window.", true, 1, 1], "a refused send says it needs a click, keeps Send, and the page does not reload");
 const [ax, ay] = await ev(`const b=btn('Send'); if(!b) return [0,0]; const r=b.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];`);
 await mouse(ax, ay); await sleep(300);
 eq(await ev(`return [stgEl.querySelector('.mmsg').textContent, !!btn('Send')]`), ["Sent", false], "the next real click sends it");

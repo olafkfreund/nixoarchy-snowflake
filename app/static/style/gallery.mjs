@@ -94,20 +94,25 @@ export const SURFACES = {
   handset: { open: "onEvent({t:'call',id:'c1',gen:1,phase:'ringing',path:'host',who:'Ada Lovelace',number:null,answered_at:null,audio_here:false,muted:false,volume:null,keys:['answer','reject'],note:''})", close: "onEvent({t:'call',id:'c1',gen:2,phase:'ended',path:'host',who:'Ada Lovelace',number:null,answered_at:null,audio_here:false,muted:false,volume:null,keys:[],note:''}); await new Promise(r=>setTimeout(r,2600))", box: "#handset", want: "callWant[0]" },
   panel_history: panel("history"),
   panel_memory: panel("memory"),
+  panel_memory__saved: { ...panel("memory"), open: "info.bridge=true; await openPanel('memory'); window.styleFetch=window.fetch; window.fetch=async()=>new Response('{\"added\":true}'); document.querySelector('#memNew').value='Vim'; document.querySelector('#memAdd').click()", close: "window.fetch=window.styleFetch; info.bridge=false; closePanels()" },
   panel_actions: panel("actions"),
   panel_plugins: panel("plugins"),
   panel_reply: { ...panel("reply"), open: "lastAnswer='## Tides\\n\\nTwo highs a day.\\n\\n```bash\\nnix flake check\\n```'; await openPanel('reply')" },
   set_look: tab("look"),
   set_voice: tab("voice"),
+  set_voice__error: { ...tab("voice"), after: "document.querySelector('#langErr').textContent='The speech model could not be downloaded.'", close: "document.querySelector('#langErr').textContent=''; closePanels()" },
   set_brain: tab("brain"),
   set_plugins: tab("plugins"),
+  set_plugins__rows: { ...tab("plugins"), after: "plugRender({items:[{id:'a',name:'Tides',version:'1.2',source:'folder',error:'plugin.json is not valid',caps:['Reads the web']},{id:'b',name:'Notes',version:'2.0',source:'folder',enabled:true,note:'Waits for a newer Nixi',caps:['Shows a card'],config:'2 values',config_note:'one is missing'}]})", close: "plugRender({items:[]}); closePanels()" },
   set_phone: tab("phone"),
   set_more: tab("more"),
   menu: { open: "menu(true)", close: "menu(false)", box: "#menu", whole: true }   /* its buttons stand around a point */,
+  ask__empty: { open: "showAsk?.(); input.value=''; input.blur()", close: "hideAsk()", box: "#ask" },
   ask: { open: "showAsk?.(); input.value='ask razer what the load is'; input.blur()", close: "input.value=''; hideAsk()", box: "#ask" },
   appr: { open: "onEvent({t:'approve',id:'a1',agent:'codex',tool:'Bash',project:'proj',detail:'nix flake check',say:'Codex wants to run a command',confirm:'click',always:false})", close: "approvalGone('a1')", box: "#appr" },
   appr__grant: { open: "onEvent({t:'grant',id:'g1',scope:'agent-desktop',agent:'Codex',life:'chat',allow:true})", close: "approvalGone('g1')", box: "#appr" },
   cap: { open: "capShow(); setYou('is p620 ok?'); himSet('No failed services. On for 7 days.')", close: "himSet(''); setYou('')", box: "#cap" },
+  chip__work: { open: "chipT=null; busy=true; workT0=performance.now(); workWhat='reading app.py'; workChip()", close: "busy=false; workChip()", box: "#chip" },
   chip: { open: "tick('14:05 P620 asked if all is well here.')", close: "clearTimeout(chipT); chip.className=''", box: "#chip" },
   stg: { ...card({ kind: "facts", title: "Tides", token: "f1", has_prev: true, points: ["Two highs a day"], source: "NOAA" }) },
   meeting_note: meeting({ state: "ready", id: "m1", title: "Project review", text: "We agreed on the date. Ada writes the summary.", choices: [], items: [{ id: 1, text: "Send the summary", source_line: 2 }] }),
@@ -147,7 +152,7 @@ export const SURFACES = {
   wa_summary__long: card({ kind: "wa_summary", card: "wc14", title: LONG, has_prev: true, text: (LONG + ". ").repeat(6), suggested: true, reply: "r1", use_label: "Użyj jako odpowiedzi" }),
   wa_new__long: card({ kind: "wa_new", card: "wc15", title: LONG, has_prev: true, name: LONG, open: "o1", open_label: "Otwórz rozmowę" }),
   wa_new: card({ kind: "wa_new", card: "wc7", title: "New WhatsApp message: open?", name: "Clara Example", open: "o1" }),
-  guideOffer: { open: "capShow(); himSet('I need Mechanic for that.'); showGuideOffer(); guideOfferEl.hidden=false; cap.classList.remove('off')", close: "hideGuideOffer(); himSet('')", box: "#cap", h: 620 },
+  guideOffer: { open: "capShow(); himSet('I need Mechanic for that.'); showGuideOffer(); guideOfferEl.hidden=false; cap.classList.remove('off')", close: "hideGuideOffer(); himSet('')", box: "#plate", h: 620 },
   plugCons: { open: "setEl.classList.add('on'); document.querySelector('#tab-plugins').click(); await new Promise(r=>setTimeout(r,250)); plugConsent({id:'tides',sha256:'0',name:'Tides',what:'Shows the tides.',runs:'tides.py',network:true}); document.querySelector('#plugCons').scrollIntoView()", close: "plugConsent(null); closePanels()", box: "#set", w: 460, h: 560 },
   consentCard: { open: "onEvent({t:'consent',nonce:'n1',receivers:['Codex','A video tool'],new:['A video tool']})", close: "consentLapse(pendingConsent)", box: "#consentCard" },
   pwbox: { open: "askPass({id:'p1'})", close: "pwClose()", box: "#pwbox" },
@@ -181,7 +186,7 @@ export async function connect(port, url, mode, still = true) {
   await cdp("Page.navigate", { url: url.replace("/#", "/?native=1#") });
   for (let i = 0; i < 60; i++) { await sleep(250); if (await ev("return typeof info==='object'&&!!info&&!!info.look&&typeof onEvent==='function'").catch(() => false)) break; }
   await sleep(1200);
-  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}.vg g:has([data-part^=pup]){transform:none!important}" : ""}body:not(#x)>*:not(.styled){opacity:0!important}`;
+  const css = `#stage *,#goo{visibility:hidden!important}*{caret-color:transparent!important;${still ? "transition:none!important" : ""}}${still ? "#code.on{transform:translate(24px,60px)!important}.vg g:has([data-part^=pup]){transform:none!important}" : ""}body:not(#x)>*:not([data-styled]){opacity:0!important}`;
   await ev(`const T=${JSON.stringify(THEMES[mode])}; setInterval(()=>{ nextFidAt=1e15; info.theme=T; info.visit_scene=true; },20); await new Promise(r=>setTimeout(r,60));
     applyLook({...info.look,character:'skull',follow_theme:true}); clearTimeout(chipT); chip.className=''; if(window.setIdle) setIdle('full');
     document.documentElement.style.background='${ROOM[mode]}'; const s=document.createElement('style'); s.textContent=${JSON.stringify(css)}; document.head.append(s); return 1`);
@@ -190,8 +195,8 @@ export async function connect(port, url, mode, still = true) {
     await ev(s.open + "; return 1"); await sleep(120); if (s.after) await ev(s.after + "; return 1");
     if (/stgT?|handset/.test(s.box)) { const w = (await ev(`return ${s.want || "stageWant[0]"}`)) || 420; await view(340 + w); await ev("window.nixiLayout(0,0); return 1"); }
     await sleep(650);
-    await ev(`document.querySelectorAll('.styled').forEach(e=>e.classList.remove('styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.classList.add('styled'); return 1`); await sleep(s.wait || 300);
-    return ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); };
+    await ev(`document.querySelectorAll('[data-styled]').forEach(e=>e.removeAttribute('data-styled')); let e=document.querySelector('${s.box}'); while(e.parentElement!==document.body) e=e.parentElement; e.setAttribute('data-styled',''); return 1`); await sleep(s.wait || 300);
+    for (let i = 0; ; i++) { const b = await ev(`const b=${s.whole ? "{left:24,top:24,width:innerWidth-48,height:innerHeight-58}" : `document.querySelector('${s.box}').getBoundingClientRect()`}, c=getComputedStyle(document.querySelector('${s.box}')); return b.width&&c.visibility!=='hidden'&&+c.opacity>.5?[b.left,b.top,b.width,b.height,innerWidth,innerHeight]:false`); if (b || i > 9) return b; await sleep(200); } };   // (a busy computer draws it later)
   const close = async name => { await ev((SURFACES[name].close || "stageClose()") + "; return 1"); await sleep(320); };
   return { cdp, ev, view, open, close };
 }

@@ -691,7 +691,8 @@ const lastWide = list => [...list].reverse().find(m => m.startsWith("wide:"));
     Object.assign(sitSeen,{rain:true}); Object.assign(sitOn,{rain:true,snow:false,clear:false,partly:false,cloudy:false,windy:false}); },30); return 1`); await sleep(300);
   await ev("agentMark('claude','ask'); return 1");
   const out = await until(v => v > 80);
-  const on = await ev("const a=wxEl.getBoundingClientRect(), b=document.querySelector('#agentMark').getBoundingClientRect(); return [a.left, b.right]");
+  const at = () => ev("const a=wxEl.getBoundingClientRect(), b=document.querySelector('#agentMark').getBoundingClientRect(); return [a.left, b.right]");
+  let on = await at(); for (let i = 0; i < 20 && on[0] < on[1] - 1; i++) { await sleep(100); on = await at(); }   // (the mark still grows into place)
   check(out > 80 && on[0] >= on[1] - 1, "weather: the cloud stands clear of the notification mark", JSON.stringify([out, on]));
   await ev("AM.until=0; AM=null; renderCue(); return 1");
   const back = await until(v => v < 12);

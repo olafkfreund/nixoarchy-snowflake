@@ -47,7 +47,16 @@ const p1 = await ev(`await show(${JSON.stringify(PICK)}); window.__posts.length=
   const rows=[...stgEl.querySelectorAll('.it')]; return {n:rows.length, names:rows.map(r=>r.querySelector('.lb').textContent), btns:rows.map(r=>[...r.querySelectorAll('button')].map(b=>b.textContent))};`);
 eq([p1.n, p1.names, p1.btns], [2, ["Pixel", "Tablet"], [["Ringe"], ["Ringe"]]], "the chooser uses the translated Ring label");
 await ev(`stgEl.querySelectorAll('.it')[1].querySelector('button').click(); await new Promise(r=>setTimeout(r,200)); return 1`);
+eq(await ev(`return window.__posts.length`), 0, "a synthetic Ring click sends nothing");
+await ev(`window.__posts.length=0`);
+await mouse(...await centre("stgEl.querySelectorAll('.it')[1].querySelector('button')"));
+check(await ev(`return !!window.__posts[0]?.click`), "the Ring button sends the click key");
 eq(await ev(`return window.__posts.map(p=>[p.u,p.b])`), [["/api/phone/ring", { id: "d2", what: "ring" }]], "a click on the second Ring posts /api/phone/ring with that device id");
+
+await ev(`await show(${JSON.stringify({...PICK, do:"clip"})}); window.__posts.length=0;`);
+await mouse(...await centre("stgEl.querySelector('.it button')"));
+check(await ev(`return __posts.length===1 && __posts[0].u==='/api/phone/share' && __posts[0].b.what==='clip' && !!__posts[0].click`),
+  "sharing the clipboard uses the click key");
 
 // 2. the draft card: only a trusted pointer click sends, and it carries X-Nixi-Click
 await ev(`await show(${JSON.stringify(DRAFT)}); window.__posts.length=0; return 1`);
