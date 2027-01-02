@@ -941,7 +941,7 @@ check(await waitEv("typeof window.__refuse==='function'"), "the first question i
 if(await ev("return !!window.__refuse")){
   await ev("onEvent({t:'consent',nonce:'replacement',receivers:['Two']}); __refuse(); return 1");
   await sleep(100);
-  check(await ev("return pendingConsent?.nonce==='replacement' && !$('#consentCard .yes').disabled && !$('#consentHint').textContent.includes('your own click')"),
+  check(await ev("return pendingConsent?.nonce==='replacement' && !$('#consentCard .nw-b.p').disabled && !$('#consentHint').textContent.includes('your own click')"),
     "a late refusal leaves the replacement question alone");
 }
 await ev("consentLapse(pendingConsent); window.__expiry=consentWait({nonce:'expires',receivers:['One']}); __advanceClock(CONSENT_TTL_MS-1000); return 1");
@@ -988,19 +988,19 @@ check(await waitEv("__actions.some(a=>a.b.eleven_on && a.b.confirm==='cloud' && 
   JSON.stringify({confirmed,focused,actions:await ev("return __actions")}));
 
 await ev("showTab('plugins'); plugConsent({id:'demo',name:'Demo',sha256:'hash'}); return 1");
-if(await tabFrom('#plugCons button','#plugCons .yes')) await enter();
+if(await tabFrom('#plugCons button','#plugCons .nw-b.p')) await enter();
 await sleep(100);
-check(await ev("return !!$('#plugCons .yes') && __actions.some(a=>a.u.endsWith('/consent') && a.key==='stub-click')"), "refused plugin Allow keeps the question");
-if(await ev("return !!$('#plugCons .yes')")) await clickSel('#plugCons .yes');
+check(await ev("return !!$('#plugCons .nw-b.p') && __actions.some(a=>a.u.endsWith('/consent') && a.key==='stub-click')"), "refused plugin Allow keeps the question");
+if(await ev("return !!$('#plugCons .nw-b.p')")) await clickSel('#plugCons .nw-b.p');
 check(await waitEv("__actions.filter(a=>a.b.sha256==='hash').length===2"), "retry uses the same plugin hash");
 
 await ev("plugConsent({name:'Old plugin',id:'old',sha256:'late-plugin'}); return 1");
-await clickSel('#plugCons .yes');
+await clickSel('#plugCons .nw-b.p');
 check(await waitEv("typeof window.__pluginRefuse==='function'"), "the old plugin request is in flight");
 if(await ev("return !!window.__pluginRefuse")){
   await ev("plugConsent({name:'New plugin',id:'new',sha256:'new'}); __pluginRefuse(); return 1");
   await sleep(100);
-  check(await ev("return $('#plugCons').textContent.includes('New plugin') && !$('#plugCons .yes').disabled && !$('#plugErr').textContent"),
+  check(await ev("return $('#plugCons').textContent.includes('New plugin') && !$('#plugCons .nw-b.p').disabled && !$('#plugErr').textContent"),
     "a late plugin refusal leaves the replacement card alone");
 }
 await ev("settings(false); await openPanel('history'); return 1");

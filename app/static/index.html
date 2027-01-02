@@ -645,49 +645,27 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 .qedit span{flex:1;padding:6px 9px;border-radius:var(--rad);background:var(--panel2);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* "can I run this?" */
-#appr{position:absolute;left:14px;width:312px;top:256px;padding:11px 12px 12px;border-radius:var(--rad-xl);background:#0c0c0cf7;
-  border:1px solid #6b4a10;box-shadow:0 6px 20px #000a,0 0 18px #ffb02a22;z-index:7;
-  opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
-#appr.on{opacity:1;transform:none;pointer-events:auto}
-#plugCons{display:none;margin:8px 0;padding:11px 12px 12px;border-radius:var(--rad-xl);background:#0c0c0cf7;border:1px solid #6b4a10;box-shadow:0 6px 20px #000a,0 0 18px #ffb02a22}
-#plugCons.on{display:block}
-#set #plugCons pre{max-height:none}   /* (#175: the card sits in the scrolling tab, so show all of its text; a nested scroll box hid the first lines) */
+#appr,#consentCard,#pwbox{position:absolute;left:14px;width:312px;top:256px;z-index:7;opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity var(--dur-out) var(--ease),transform var(--dur-out) var(--ease)}
+#consentCard{z-index:22} #pwbox{z-index:23;width:auto;right:14px;margin:0}
+#appr.on,#consentCard.on,#pwbox.on{opacity:1;transform:none;pointer-events:auto;transition:opacity var(--dur-in) var(--ease),transform var(--dur-in) var(--spring)}
+#plugCons{display:none;margin:8px 0}
+#plugCons.on{display:flex}
+/* the question, who asks, and what for. The command scrolls by itself, never the room around it; its text size is the one fitCard() counts with */
+:is(#appr,#consentCard,#pwbox,#plugCons) .nw-room{flex:none;overflow:visible;padding:26px 10px 10px} #plugCons .nw-room{padding-top:12px}
+:is(#appr,#consentCard,#pwbox,#plugCons) .q{margin-bottom:6px;display:flex;gap:6px;align-items:flex-start;font-weight:700;overflow-wrap:anywhere}
+#appr .who{margin:-3px 0 7px 24px;color:var(--nw-dim);font-size:var(--fs);overflow-wrap:anywhere} #appr .who:empty{display:none}
+#appr .nw-code,#plugCons .nw-code{margin:0;padding:7px 8px;font-size:var(--fs-s);max-height:var(--apprMax,60vh);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--nw-dim) transparent;user-select:text;-webkit-user-select:text}
+#set #plugCons .nw-code{max-height:none}   /* (#175: the card sits in the scrolling tab, so show all of its text; a nested scroll box hid the first lines) */
 #plugList .tg{align-items:flex-start} #plugList .tg .sw{flex:none;margin-top:2px}   /* switch in line with the plugin's name, however long the text */
 #plugList .tg .l{min-width:0;overflow-wrap:anywhere} #plugList .tg small{display:block;overflow-wrap:anywhere}
-#appr .q,#plugCons .q{font-size:var(--fs);color:#ffd38a;margin-bottom:6px;display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
-#appr pre,#plugCons pre{margin:0 0 9px;padding:7px 9px;border-radius:var(--rad);background:var(--panel2);border:1px solid var(--line);font:var(--fs-s)/1.4 var(--mono);color:var(--text);
-  max-height:var(--apprMax,60vh);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-#appr .bar,#plugCons .bar{justify-content:flex-end}
-#appr .yes,#plugCons .yes{background:#2f7d4f;border-color:#55c285;color:#fff}
-#appr .hint,#plugCons .hint{flex:1;color:var(--dim);font-size:var(--fs-s)}
-#appr .who{margin:-3px 0 7px 22px;color:var(--dim);font-size:var(--fs-s);overflow-wrap:anywhere} #appr .who:empty{display:none}
+:is(#appr,#consentCard,#pwbox,#plugCons) .nw-sill{padding:8px 10px;justify-content:flex-end} :is(#appr,#consentCard,#pwbox) .hint{flex:1 1 80px} #plugCons .nw-b{margin-right:0} #apTerm{flex:1 0 100%;justify-content:flex-end}
 #appr button{transition:opacity .5s} #appr.arming button{opacity:.45;pointer-events:none}   /* (#224) the buttons wake up; the time check in apHeld() is the guard */
-#consentCard{position:absolute;left:14px;width:312px;top:256px;padding:11px 12px 12px;border-radius:var(--rad-xl);background:#0c0c0cf7;
-  border:1px solid #6b4a10;box-shadow:0 6px 20px #000a,0 0 18px #ffb02a22;z-index:22;box-sizing:border-box;
-  opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
-#consentCard.on{opacity:1;transform:none;pointer-events:auto}
-#consentCard .q{font-size:var(--fs);color:#ffd38a;margin-bottom:6px;display:flex;gap:6px;align-items:flex-start;justify-content:space-between;overflow-wrap:anywhere}
-#consentCard .cx{background:none;border:0;color:var(--dim);font-size:var(--fs-h);line-height:1;padding:2px 4px;border-radius:var(--rad-s);cursor:pointer;flex:none}
-#consentCard .cx:hover,#consentCard .cx:focus-visible{color:var(--text);outline:1px solid var(--hot)}
-#consentList{list-style:none;margin:0 0 8px;padding:7px 9px;border-radius:var(--rad);background:var(--panel2);border:1px solid var(--line);
-  max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
-#consentList .consent-rcv{font-size:var(--fs);line-height:1.35;color:var(--text);display:flex;align-items:center;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
-#consentList .consent-new{font-size:var(--fs-s);padding:1px 6px;border-radius:999px;background:#6b4a10;color:#ffd38a;flex:none}
-#consentNew{margin:0 0 8px;font-size:var(--fs-s);color:#ffd38a;overflow-wrap:anywhere}
-#consentCard .bar{justify-content:flex-end;flex-wrap:wrap}
-#consentCard .yes{background:#2f7d4f;border-color:#55c285;color:#fff}
-#consentCard .hint{flex:1 1 130px;color:var(--dim);font-size:var(--fs-s)}
-#consentCard button:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
-#pwbox{position:absolute;left:14px;right:14px;top:256px;padding:11px 12px 10px;border-radius:var(--rad-xl);background:#0c0c0cf7;margin:0;
-  border:1px solid #7a1414;box-shadow:0 6px 20px #000a,0 0 18px #ff2a2a22;z-index:23;
-  opacity:0;transform:translateY(12px) scale(.95);pointer-events:none;transition:opacity .4s var(--ease),transform .6s var(--ease)}
-#pwbox.on{opacity:1;transform:none;pointer-events:auto}
-#pwbox .q{font-size:var(--fs);color:#ff9b9b;margin-bottom:7px;display:flex;gap:6px;align-items:center}
-#pwbox .pwrow{display:flex;gap:6px}
-#pwbox input{flex:1;min-width:0;background:var(--panel2);border:1px solid #3a1a1a;border-radius:var(--rad);color:var(--text);font:var(--fs-h) var(--mono);padding:6px 9px;outline:0}
-#pwbox input:focus{border-color:#a02828}
-#pwbox .yes{background:#8a1414;border-color:#d04040;color:#fff}
-#pwbox .hint{margin-top:6px;color:var(--dim);font-size:var(--fs-s)}
+#consentList{list-style:none;margin:0;padding:7px 9px;border:1px solid var(--nw-line);border-radius:var(--rad);background:var(--nw-well);max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+#consentList .consent-rcv{line-height:1.35;display:flex;align-items:center;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
+#consentList .consent-new{font-size:var(--fs-s);padding:1px 6px;border:1px solid var(--nw-acc);border-radius:var(--rad-o);color:var(--nw-acc);flex:none}
+#consentCard #consentNew{margin:8px 0 0;font-size:var(--fs);color:var(--nw-ink);overflow-wrap:anywhere}
+#pwbox input{display:block;box-sizing:border-box;width:100%;background:var(--nw-well);border:1px solid var(--nw-line);border-radius:var(--rad);color:var(--nw-ink);font:var(--fs-h) var(--mono);padding:6px 9px;outline:0}
+#pwbox :is(.nw-b,input){min-height:32px} #pwbox input::placeholder{color:var(--nw-dim);opacity:1} #pwbox input:focus{border-color:var(--nw-acc)}
 #pwbox.bad{animation:pwShake .4s}
 @keyframes pwShake{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
 body.pw #cap,body.pw #appr,body.pw #consentCard{opacity:0}
@@ -1190,7 +1168,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
             <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div>
             <div id="visitDid" hidden><div class="h" style="margin:7px 0 3px">Asked to do here</div><div class="h" id="visitDidList"></div></div></div></div>
-        <div id="plugCons"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:var(--err)"></div>
+        <div id="plugCons" class="nw ask"></div><div id="plugList"></div><div class="h" id="plugErr" style="color:var(--err)"></div>
         <div class="bar"><button class="btn" id="plugReload">Reload</button></div></div>
     </div>
     <!-- ================= PHONE ================= -->
@@ -1238,20 +1216,19 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
 <!-- history / memory / quick actions share one panel -->
 <div class="pn" id="panel"><div class="hd"><b id="pTitle"></b><span id="pTools"></span><button class="x" data-close title="Close (Esc)">✕</button></div><div class="bd" id="pBody"></div></div>
 
-<div id="appr"><div class="q">✋ <span id="apQ">Can I run this?</span></div><div class="who" id="apWho"></div><pre id="apCmd"></pre>
-  <div class="bar"><span class="hint" id="apHint">say “yes” or “no”</span><button class="btn sm" data-ans="always" title="don't ask again for this exact command in this chat">always</button><button class="btn sm" data-ans="no">no</button><button class="btn sm yes" data-ans="yes">yes</button><button class="btn sm" data-ans="deny" hidden>Deny</button><button class="btn sm yes" data-ans="allow" hidden>Allow</button><button class="btn sm" data-ans="snot" hidden>Not now</button><button class="btn sm yes" data-ans="sgo" hidden>Show me</button><button class="btn sm" data-ans="saway" hidden>Put it away</button><button class="btn sm yes" data-ans="sdone" hidden>Done</button></div>
-  <div class="bar" id="apTerm" hidden style="margin-top:6px"><button class="btn sm" data-term>Answer in the terminal</button></div></div>
-<div id="consentCard" role="dialog" aria-labelledby="consentQ" aria-hidden="true" inert>
-  <div class="q"><span id="consentQ">Who will receive this picture</span><button type="button" class="cx" data-consent="close" aria-label="Close">✕</button></div>
-  <ul id="consentList"></ul>
-  <div class="h" id="consentNew" hidden></div>
-  <div class="bar"><span class="hint" id="consentHint">Click Yes or No on screen — voice can't confirm</span><button type="button" class="btn sm" data-consent="no">No</button><button type="button" class="btn sm yes" data-consent="yes">Yes</button></div>
+<div id="appr" class="nw ask"><span class="nw-plate">Nixi asks</span><div class="nw-room"><div class="q">✋ <span id="apQ">Can I run this?</span></div><div class="who" id="apWho"></div><pre class="nw-code" id="apCmd"></pre></div>
+  <div class="nw-sill"><span class="hint" id="apHint">say “yes” or “no”</span><button class="nw-b" data-ans="always" title="don't ask again for this exact command in this chat">always</button><button class="nw-b" data-ans="no">no</button><button class="nw-b p" data-ans="yes">yes</button><button class="nw-b" data-ans="deny" hidden>Deny</button><button class="nw-b p" data-ans="allow" hidden>Allow</button><button class="nw-b" data-ans="snot" hidden>Not now</button><button class="nw-b p" data-ans="sgo" hidden>Show me</button><button class="nw-b" data-ans="saway" hidden>Put it away</button><button class="nw-b p" data-ans="sdone" hidden>Done</button>
+    <div class="bar" id="apTerm" hidden><button class="nw-b" data-term>Answer in the terminal</button></div></div></div>
+<div id="consentCard" class="nw ask" role="dialog" aria-labelledby="consentQ" aria-hidden="true" inert><span class="nw-plate">Nixi asks</span><button type="button" class="nw-x" data-consent="close" aria-label="Close">✕</button>
+  <div class="nw-room"><div class="q"><span id="consentQ">Who will receive this picture</span></div>
+    <ul id="consentList"></ul>
+    <div class="h" id="consentNew" hidden></div></div>
+  <div class="nw-sill"><span class="hint" id="consentHint">Click Yes or No on screen — voice can't confirm</span><button type="button" class="nw-b" data-consent="no">No</button><button type="button" class="nw-b p" data-consent="yes">Yes</button></div>
 </div>
 
-<form id="pwbox" autocomplete="off"><div class="q">🔑 <span id="pwQ">He needs root for this</span></div>
-  <div class="pwrow"><input id="pwIn" type="password" spellcheck="false" placeholder="your sudo password" aria-label="sudo password">
-    <button class="btn sm" type="button" data-pw="no">cancel</button><button class="btn sm yes" type="submit">allow</button></div>
-  <div class="hint" id="pwHint">typed straight to sudo — never saved</div></form>
+<form id="pwbox" class="nw danger" autocomplete="off"><span class="nw-plate">sudo password</span><div class="nw-room"><div class="q">🔑 <span id="pwQ">He needs root for this</span></div>
+    <input id="pwIn" type="password" spellcheck="false" placeholder="your sudo password" aria-label="sudo password"></div>
+  <div class="nw-sill"><span class="hint" id="pwHint">typed straight to sudo — never saved</span><button class="nw-b" type="button" data-pw="no">cancel</button><button class="nw-b p" type="submit">allow</button></div></form>
 
 <form id="ask" class="nw-s" autocomplete="off">
   <div id="actionList" role="listbox" aria-label="Nixi actions" hidden></div>
@@ -6677,15 +6654,15 @@ function plugRender(j,late){   // late: an answer for a question that is gone; i
 }
 function plugConsent(c){
   const box=$('#plugCons'); box.replaceChildren(); box.classList.toggle('on',!!c); if(!c) return;
-  const q=document.createElement('div'), pre=document.createElement('pre'), bar=document.createElement('div'), no=document.createElement('button'), yes=document.createElement('button');
-  q.className='q'; q.textContent='\u270b Let '+c.name+' run a program?';
+  const room=document.createElement('div'), q=document.createElement('div'), pre=document.createElement('pre'), bar=document.createElement('div'), no=document.createElement('button'), yes=document.createElement('button');
+  room.className='nw-room'; pre.className='nw-code'; q.className='q'; q.textContent='\u270b Let '+c.name+' run a program?';
   pre.textContent=[c.what,'It runs: '+c.runs,...(c.hint?['Nixi tells the agent: '+c.hint]:[]),c.network?'It can use the internet and your local networks (not this computer\'s own services).':'It cannot use the network.',...(c.videos?['Searches YouTube for news clips (on by default; turn off in its settings)']:[]),...(c.reads||[]).map(r=>r==='system-status'?'It can read your system status (load, memory, disks, network rates, failed services).':'It can read your '+r.replace('-',' ')+'.'),(c.config?'Nixi checks it again if any of its files change. Its settings ('+c.config+') aren\'t checked: change them freely.':'Nixi checks it again if any of its files change.')].join('\n');
-  bar.className='bar'; no.className='btn sm'; no.textContent='Cancel'; yes.className='btn sm yes'; yes.textContent='Allow';
+  bar.className='nw-sill'; no.className='nw-b'; no.textContent='Cancel'; yes.className='nw-b p'; yes.textContent='Allow';
   no.addEventListener('click',()=>plugConsent(null)); yes.addEventListener('click',async e=>{
     const headers=await clicked(e); if(!headers||!yes.isConnected||yes.disabled) return;
     yes.disabled=true; $('#plugErr').textContent=''; await plugAct({consent:true,id:c.id,sha256:c.sha256},headers,yes); yes.disabled=false;
   });
-  bar.append(no,yes); box.append(q,pre,bar);
+  bar.append(no,yes); room.append(q,pre); box.append(room,bar);
 }
 async function plugLoad(){ try{ await tokenReady; plugRender(await (await fetch('/api/companion-plugins',{headers:hdr()})).json()); }catch(e){} }
 async function plugAct(b,headers,button){ try{

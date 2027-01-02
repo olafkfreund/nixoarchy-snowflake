@@ -32,12 +32,12 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | `ask`, `atts` | Fits | Small shape; the arrow that sends is the bright button | heard_fit |
 | `menu` | Fits | Small shape, round; the chosen one is lit | settings_fit |
 | `guideOffer` | Fits | Small shape in amber: it asks | offer_mechanic_fit |
-| `plugCons` | Change | Question in amber, inside Settings. Security work of its own | settings_fit |
+| `plugCons` | Fits | Question window in Settings, without a plate | settings_fit |
 | `plate`, `tabs`, `consentList` | Part | The back of a caption, the tabs of Settings, the list on the picture question | caption_fit, settings_fit, consent_fit |
 | `lock` | Fits | Small shape in amber: it asks | click_lock_fit |
-| `appr` | Change | Question in amber; grey lines can't be read in a light theme. Security work of its own | agent_approve_fit |
-| `consentCard` | Change | Question in amber, for sending pictures. Security work of its own | consent_fit |
-| `pwbox` | Change | Question in the danger colour. Security work of its own | signin_fit |
+| `appr` | Fits | Question window; who asks stays in the room in full, since that line can carry a warning | agent_approve_fit |
+| `consentCard` | Fits | Question window for sending pictures | consent_fit |
+| `pwbox` | Fits | Question window in the danger colour | signin_fit |
 | `panel`, `set` | Part | The frames of the panels and of Settings: every tab and panel below shows them | settings_fit |
 | `panel:history`, `panel:memory`, `panel:actions`, `panel:plugins`, `panel:reply` | Fits | Panel; follows the desktop theme, and what is chosen has the window's accent with dark ink | test_ui_tokens |
 | `set:look`, `set:voice`, `set:brain`, `set:plugins`, `set:phone`, `set:more` | Fits | Panel, as above; the plugin question inside it has its own row | settings_fit |
