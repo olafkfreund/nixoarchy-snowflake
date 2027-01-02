@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_camera as camera
+from test_capture_privacy import Painter
 
 
 class ScreenLook(camera._CamBase):
@@ -33,6 +34,7 @@ class ScreenLook(camera._CamBase):
         self.ran = []
         self.instances = [{"instance": "sigA", "wl_socket": "wayland-9"}]
         self.hyprctl_status = 0
+        self.paint = Painter()
         self.monitor = {"name": "DP-1", "activeWorkspace": {"name": "2"}, "specialWorkspace": {"name": ""}, "solitaryBlockedBy": []}
         self.monitors = [self.monitor]
         self.payload = camera.TINY_JPEG
@@ -52,6 +54,8 @@ class ScreenLook(camera._CamBase):
                 return subprocess.CompletedProcess(argv, self.grim_status, data, b"SECRET_STDERR")
             elif self.hyprctl_status:
                 return subprocess.CompletedProcess(argv, self.hyprctl_status, b"", b"SECRET_STDERR")
+            elif argv[1] in ("getprop", "dispatch", "animations"):
+                return self.paint(argv)
             elif "instances" in argv:
                 data = json.dumps(self.instances).encode()
             elif "activewindow" in argv:
@@ -85,6 +89,7 @@ class ScreenLook(camera._CamBase):
         errors, sent = io.StringIO(), len(self.bridge_prompts())       # (the prompt log is shared: count only this look's)
         with contextlib.redirect_stderr(errors):
             events, response = self.ask(dict(prompt="describe", attach=[dict(kind="look", area=area)]))
+        self.events = events
         self.assertEqual(len(self.captures), grabs)
         self.assertEqual(self.cam_files(), [])
         seen = mock.call(t="saw", kind="look", request_id=None) in self.pub.call_args_list
@@ -160,6 +165,18 @@ class ScreenLook(camera._CamBase):
     def test_sensitive(self):
         self.clients.append(self.client)
         self.look()
+    def test_black(self):
+        self.paint.known = True
+        told = "[A black box in it hides a private window."
+        for private in (False, True):
+            self.clients[:] = [self.client] if private else []
+            self.captures.clear()
+            self.pub.reset_mock()
+            self.look("region", success=True, grabs=1)
+            self.assertEqual(told in str(self.bridge_prompts()[-1]), private)
+            self.assertEqual("I got the picture: a private window is black in it." in str(self.events), private)
+            self.assertNotIn("bitwarden", str(self.events) + str(self.bridge_prompts()[-1]))
+        self.assertEqual(self.paint.on, {"0x1": False})
     def test_late_sensitive(self):
         self.after = lambda: self.clients.append(self.client)
         self.look(grabs=1)

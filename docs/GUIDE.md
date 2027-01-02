@@ -217,10 +217,11 @@ the desk. None of this uses the camera.
 Before a picture leaves your machine for the first time, Nixi shows a card, **Who will receive this picture**. It
 lists each company that would get it. Nothing is captured until you click **Yes**.
 
-In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail, phone content or a recognised sensitive window is visible in the area, or if he cannot determine the area. He also refuses when he can't tell whether the screen is locked, which is always the case on a Hyprland too old to report it. After Hyprland restarts, or with two Hyprland sessions running, restart Nixi from the session you are using.
+In Nixi mode, say “look at this window” or use the screen quick action to share the focused window once. Say “look at this region” to select a rectangle. After receiver consent, the bridge receives one picture and SCR appears for that turn. Nixi deletes the temporary picture and refuses if mail or phone content is visible in the area, or if he cannot determine the area. A recognised private window is black in the picture; he refuses when Hyprland can't do that, when the window you chose is itself the private one, and when a password prompt is open. He also refuses when he can't tell whether the screen is locked, which is always the case on a Hyprland too old to report it. After Hyprland restarts, or with two Hyprland sessions running, restart Nixi from the session you are using.
 
 Outside Nixi mode, a screenshot and `nixi-companion see` get the same check on Hyprland. You may still take one during a
-meeting or with a notification showing; the agent may not. The check reads window classes and titles, so it misses
+meeting or with a notification showing; the agent may not. He tells you and
+the agent that something is black, never what. With a private window open he first waits until nothing moves, about half a second. For a fraction of a second it is also black in a screen you are sharing. The check reads window classes and titles, so it misses
 things, and a private window that opens and closes again while the picture is taken is not noticed. After Hyprland
 restarts, restart Nixi: until then every picture is refused. On other desktops private windows can't be checked: your
 own picture is taken with a note that says so, and the agent's is refused.
@@ -254,8 +255,8 @@ the one that would send.
 - When the receivers change, the card comes back once and marks each new name with **new**. After that Yes, both the
   old and the new receivers are covered.
 - When the agent itself asks for a screenshot (`nixi-companion see`) before you have said yes, it is refused and told
-  to ask you. The card still appears. It is also refused when a private window, mail or phone content would be in the
-  picture, when the screen is locked, in a meeting or a call, and on desktops other than Hyprland.
+  to ask you. The card still appears. A private window is black in the picture. It is also refused when that isn't
+  possible, when mail or phone content would be in the picture, when the screen is locked, in a meeting or a call, and on desktops other than Hyprland.
 
 **See it and take it back.** Settings → Voice → **Who receives what** shows four lines:
 
