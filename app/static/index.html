@@ -256,6 +256,7 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 #stg.nw.slim{width:340px;min-height:0}
 #stg.nw #stgBack{left:4px;right:auto}
 #stg.nw h2{margin:0}
+#stg.nw h2.why-title{position:relative;left:auto;top:auto;transform:none;width:fit-content;margin:0 auto;text-align:center;white-space:normal;overflow-wrap:anywhere}
 #stg.nw .fn{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}#stg.nw .fn:empty,#stg.nw .ul{display:none}
 #stg.nw .acts{margin-left:auto}
 #stg.nw .st{margin-top:4px;font:var(--fs-s)/1.4 var(--mono);color:var(--nw-dim);overflow-wrap:anywhere}#stg.nw .st:empty{display:none}
@@ -4028,10 +4029,12 @@ function stageBuild(ev){
   const ci=press&&ev.items?.length===1&&ev.items[0].ci;
   const look=map||film?'nw scene':sky?'nw scene bare':'nw'+(gau||press?' slim':'');
   mailCardDrop(true); waPairStop(); $('#stgDt').hidden=!press||!!ci; stageShell(ev.kind!=='visit'&&look.startsWith('nw'));
+  $('#stgT').classList.toggle('why-title',ev.kind==='why');
   if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
   stgEl.className=look+(stgEl.classList.contains('l')?' l':''); stgEl.style.removeProperty('--nw-acc'); if(wa) stgEl.style.setProperty('--nw-acc',nwAcc(WA_GREEN));
   if(ev.kind==='free') freeBuild(bd,ev);
+  else if(ev.kind==='why'){ stagePhoneScreen(ev,bd); ev.rows.forEach(r=>bd.appendChild(hx('div','nw-r',r))); fn.textContent=ev.source; }
   else if(sky) stageSky(ev,bd,acts,fn);
   else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
@@ -4681,8 +4684,13 @@ function stagePress(ev,bd,acts,fn){
     bd.appendChild(row); });
   pressAges(); pressWatch(ev.clips,bd,fn); fn.textContent=ev.source||''; if(ev.copy) acts.appendChild(stageBtn('Copy',b=>stageAct('copy',ev.copy,b))); }
 const clipLine=c=>{ const m=[c.channel,c.duration].filter(Boolean).join(', '); return c.title+(m?' \u2014 '+m:''); };
-function stageText(ev){ if(ev.from_phone) return ''; if(ev.kind==='meeting_note'||ev.kind==='visit') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
+function stageText(ev){ if(ev.from_phone) return ''; if(ev.kind==='meeting_note'||ev.kind==='visit'||ev.kind==='why') return ''; if(ev.kind==='mail'||ev.kind.startsWith('phone_')||String(ev.kind||'').startsWith('wa_')) return ''; if(ev.kind==='weather') return ev.empty?(ev.off?'Weather is off \u2014 turn on Weather look in Settings':'No weather reading yet'):'Sky: '+skyWords(ev); if(ev.kind==='calendar') return ev.off?'Calendar is off':ev.unread?'Calendar couldn\u2019t be read':(ev.events||[]).map(e=>e.when+' '+e.title).join('\n')||'Nothing coming up'; if(ev.kind==='status') return ((ev.sessions||[]).map(x=>x.title+': '+x.status).join('\n')||'No herdr sessions running')+'\n'+(!ev.sys_on?'Services not checked':(ev.failed||[]).length?'Failed services: '+ev.failed.join(', ')+((ev.failed_n||0)>ev.failed.length?' +'+(ev.failed_n-ev.failed.length)+' more':''):'No failed services'); if(ev.kind==='day') return (ev.wd+' '+ev.md)+'\n'+(ev.next?'Next: '+ev.next.when+' '+ev.next.title+(ev.next.in!==ev.next.when?' ('+ev.next.in+')':''):ev.cal==='off'?'Calendar not set up':'Nothing else timed today')+(ev.rows||[]).map(r=>'\n'+r.label+': '+(r.st==='off'?'not set up':r.n+(dayState(r.st)?' ('+dayState(r.st)+')':'')+(r.items&&r.items.length?' \u2014 '+r.items.slice(0,2).map(i=>i.title).join('; '):''))).join(''); if(ev.kind==='video') return (ev.title||'Now showing')+'\n'+(ev.items||[]).map((it,i)=>(i+1)+'. '+it.title).join('\n')+'\nSearched YouTube for: '+ev.query; if(ev.kind==='place') return (ev.title||'Trip preview')+'\n'+(ev.unset?'Set '+ev.unset+' in Nixi\u2019s settings':ev.dest); if(ev.kind==='gauges'){ const many=(ev.hosts||[]).length>1; return [ev.title||''].concat(...(ev.hosts||[]).map(h=>{ const st=h.state||'up'; if(st==='down'||st==='stale') return [h.name+': '+gaugeOneText(h)]; return [...(h.meters||[]).map(m=>(many?h.name+' ':'')+m.label+': '+(m.pct==null?(m.text||'\u2014'):Math.round(m.pct)+'%'+(m.text?' \u00b7 '+m.text:''))), ...(h.badges||[]).map(b=>(many?h.name+' ':'')+b.k+': '+b.v), ...(h.lists||[]).map(l=>(many?h.name+' ':'')+l.title+': '+(l.items||[]).join(', '))]; })).join('\n'); } if(ev.kind==='headlines') return [ev.title||'News',...(ev.items||[]).map(it=>it.title+' \u2014 '+it.source+', '+pressAge(it.at)),...(ev.clips&&ev.clips.length?['Watch:',...ev.clips.map(clipLine)]:[]),...(ev.source?[ev.source]:[])].join('\n'); const L=ev.kind==='commands'?(ev.items||[]).map((it,i)=>(i+1)+'. '+it.label+': '+it.cmd):[ev.title||''].concat((ev.points||[]).map(p=>'• '+p),ev.source?['Source: '+ev.source]:[]);
   return (ev.kind==='commands'&&ev.title?ev.title+'\n':'')+L.join('\n'); }
+const stageBlocked=ev=>hiddenNow||(ev.kind!=='why'&&document.body.classList.contains('bar'))||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr;
+// an answer that cost a click on the other machine waits for a free moment; hiding him drops it
+let whyT=null;
+function whyShow(ev,wait){ clearTimeout(whyT); if(hiddenNow) return;
+  if(stageBlocked(ev)||(wait&&(visit||freeId||stgState==='open'))){ whyT=setTimeout(()=>whyShow(ev,true),500); return; } stageShow(ev); }
 function stageShow(ev){
   if(stg&&stg.card&&stg.card===ev.card&&['wa_draft','wa_file'].includes(ev.kind)){
     const edited=stgEl.querySelector('.mcard textarea');
@@ -4692,7 +4700,8 @@ function stageShow(ev){
   if(ev.kind==='free'&&document.body.classList.contains('pnl')) return false;
   if(document.body.classList.contains('pnl')){ stgHeld=ev; return; }
   stgPosted=false; gaugeStop(); if(visit&&ev.kind!=='visit') visitEnd();
-  if(hiddenNow||document.body.classList.contains('bar')||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr){ if(stgState!=='closed') stageHide(false); return false; }
+  // The written answer stays behind the notch until the window is expanded.
+  if(stageBlocked(ev)){ if(stgState!=='closed') stageHide(false); return false; }
   stgTm.forEach(clearTimeout); stgTm=[]; clearTimeout(stgOffT);
   stg=ev; stageBuild(ev); stgState='open'; stgRunTok=null; stgUse=stgQuiet=performance.now();
   stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false');
@@ -4706,6 +4715,7 @@ function stageShow(ev){
 function stageHide(toTab){
   if(!toTab&&freeId&&stg?.id===freeId){ freeEnd(); }
   if(stg?.kind==='meeting_note'){ toTab=false; stg=null; $('#stgBd').replaceChildren(); }
+  if(stg?.kind==='why'&&!toTab){ stg=null; $('#stgBd').replaceChildren(); $('#stgFn').textContent=''; }
   stgTm.forEach(clearTimeout); stgTm=[]; clearInterval(stgTimer); stgTimer=null; gaugeStop(); waPairStop(); if(!toTab){ gaugeHist={}; gaugeExp=null; }
   stgEl.classList.remove('on','go'); hatEl.classList.remove('on'); popEl.classList.remove('on'); wtcEl.classList.remove('on'); stgEl.setAttribute('aria-hidden','true'); stgEl.inert=true; stgTab.inert=!toTab;
   if(!toTab){ stgPosted=false; mailCardDrop(true); }
@@ -4717,7 +4727,7 @@ function stageClose(){ if(stgState==='closed') return; if(stg?.kind==='visit'&&v
 function stageRestore(){ if(stgState!=='tab'||!stg) return; stgState='open'; if(stg.kind==='headlines') pressAges(); stgUse=stgQuiet=performance.now(); stgTab.classList.remove('on'); stgTab.inert=true; stgEl.inert=false; stgEl.setAttribute('aria-hidden','false'); stgSize(800);
   stgTm.push(setTimeout(()=>{ if(!stgOpen()) return; stagePlace(); void stgEl.offsetWidth; stgEl.classList.add('on'); sendRegion(true); stagePost(true); },90)); clearInterval(stgTimer); stgTimer=setInterval(stageTick,1000); }
 function stageTick(){ const now=performance.now(), hov=stgEl.matches(':hover');
-  if(stg?.kind==='visit') return;            // (a visit ends by itself)
+  if(stg?.kind==='visit'||stg?.kind==='why') return;            // (the visitor ends by itself; the answer waits to be closed)
   if(document.body.classList.contains('pnl')){ stgUse=stgQuiet=now; return; }
   if(hov||waVoice) stgUse=now;                // (a voice note playing keeps its card open: hiding it stops the note)
   if(playing||busy||hov||pendingAppr) stgQuiet=now;
@@ -4789,11 +4799,12 @@ function visitStart(q,text){
   if(visitDead.has(q.id)) return; visitEnd();
   const day=(()=>{ try{ return localStorage.getItem(visitKey(q.machine)); }catch(e){ return ''; } })();
   const aside=q.t==='visit_call'&&stgState!=='closed';   // nobody asked just now: the card you have open stays
-  visit={aside,id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
+  visit={aside,id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false,why:q.q==='why_fan'};
   capShow(); setYou(text); himSet('');
   if(!aside&&visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
   if(q.t==='visit_call'||(visit.first&&visit.scene)) visitLine('me',visit.call);
-  visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
+  if(visit.why) visitAt(110000,()=>{ if(!visit.told||visit.more) visitEnd(); });
+  else visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
 // one sentence. The guest's is written in its window; without one it is a caption with its name
 function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
@@ -4803,29 +4814,31 @@ function visitLine(who,text,on){ const v=visit, guest=who==='guest'; v.left++;
 function visitTold(ev){
   if(visitDead.has(ev.id)) return; if(!visit||visit.id!==ev.id){ visitEarly=ev; return; } if(visit.told&&!visit.more) return;
   const again=visit.told, part=visit.part=(visit.part||0)+1; visit.more=ev.more===true;        // (a command is told in parts, #298)
-  const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=ev.card&&ev.card.kind==='gauges'?ev.card:null;
+  const v=visit, answer=ev.case==='answer', lines=Array.isArray(ev.lines)?ev.lines:[]; v.told=true; v.card=['gauges','why'].includes(ev.card?.kind)?ev.card:null;
   if(answer||v.card) try{ localStorage.setItem(visitKey(v.machine),visitDay()); }catch(e){}
-  if(v.scene&&!(again&&(v.g||!answer))){ if(answer){ const L=visitLook(ev.look); stgEl.style.setProperty('--nw-acc',nwAcc(L.pupL)); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
+  const guest=answer||(v.why&&!!ev.look);
+  if(v.scene&&!(again&&(v.g||!guest))){ if(guest){ const L=visitLook(ev.look); stgEl.style.setProperty('--nw-acc',nwAcc(L.pupL)); stgEl.style.setProperty('--vb',L.body); v.g=guestNixi(v.svg,L); visitCls('told lit up'); }
     else if(v.card||ev.case==='away'){ plainMachine(v.svg); visitCls('told lit up'); } else visitCls('told dark');
     const m=visitGauge(v.card); if(m){ v.z.append(m); m.fit(); visitCls('read',v.first?320:60); visitAt(v.first?420:120,m.point); }
     visitDraw(); }
   lines.forEach((l,i)=>visitLine(l.who==='guest'?'guest':'me',String(l.text),dur=>{ if(answer&&!v.more&&i===lines.length-1&&v.z&&!REDUCED.matches) visitCls('lean',Math.min(900,dur*350)); }));
-  if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
+  if(v.more){ if(!v.why) visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
-function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) stageShow({t:'stage',...c,own:true}); };
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) (c.kind==='why'?whyShow:stageShow)({t:'stage',...c,own:true}); };
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
-function visitEnd(done){ visitCut++; freePending=freeEarly=null;
+function visitEnd(done){ if(!done) clearTimeout(whyT); visitCut++; freePending=freeEarly=null;
   if(freeId){ freeEnd(); if(stg?.kind==='free'&&stgState!=='closed') stageHide(false); return true; }
   const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
-  v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id}).catch(()=>{});
+  v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id},v.why?{keepalive:true}:undefined).catch(()=>{});
   if(!done){ let mine=false; for(const it of [...spkMap.values(),...q,...(curIt?[curIt]:[])]) if(it.vis===v.id){ it.cap=''; it.on=null; mine=true; }
     if(mine||v.talk.some(t=>t.to>performance.now())){ karaDrop(); shush(); } }
   if(stg&&stg.kind==='visit'&&stgState!=='closed') stageHide(false);
   if(v.z) setTimeout(()=>v.z.remove(),200);                                          // (once it has faded)
   return true; }
+window.addEventListener('pagehide',()=>{ if(visit?.why) visitEnd(); });
 // #298: what other machines asked this one to do, the newest first; also what was refused
 const DID_CMD={lock:'lock the screen',pause:'pause what is playing','restart-nixi':'restart Nixi',suspend:'go to sleep'},
   DID_STATE={asking:'waiting for a click',authorised:'started',done:'done',failed:"didn't work",sleeping:'sleep was started',refused:'you said no',expired:'nobody answered',held:'nobody could click',withdrawn:'called off',unknown:'not known',busy:'refused, busy',no:'refused, visits are off'};
@@ -5133,7 +5146,8 @@ function grantEvent(ev){ if(typeof ev.id!=='string'||grantIds().has(ev.id)) retu
   grSet(); }
 // #298: another machine asks for one of the four commands. Click-only as a grant is; the server ends it after a minute, or when nobody can see it.
 function visitAsk(ev){ if(typeof ev.id!=='string'||(pendingAppr&&pendingAppr.id===ev.id)||apprQ.some(x=>x.id===ev.id)) return;
-  restore(20000,true); queueApproval({id:ev.id,command:true,tool:'visit',confirm:'click',always:false,say:'',q:String(ev.q||'').slice(0,120),who:String(ev.name||'').slice(0,40),note:String(ev.note||'').slice(0,200),hint:String(ev.hint||'').slice(0,80)}); }
+  const note=String(ev.note||'');
+  restore(20000,true); queueApproval({id:ev.id,command:true,tool:'visit',confirm:'click',always:false,say:'',q:String(ev.q||'').slice(0,120),who:String(ev.name||'').slice(0,40),note:ev.why==='fan'?note:note.slice(0,200),hint:String(ev.hint||'').slice(0,80)}); }
 async function visitAllow(a,ans,trusted,viaPointer){
   const g=ans==='allow'?'allow':ans==='no'||ans==='deny'?'deny':null; if(!g) return;   // 'yes', 'always' and voice never answer it
   if(g==='allow'&&!(trusted===true&&viaPointer===true)){ tick('Allow needs a click',true); return; }

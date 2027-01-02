@@ -316,6 +316,20 @@
     "visit.note_restart-nixi": "Jeg er borte noen sekunder, så er jeg tilbake.",
     "visit.note_suspend": "{machine} kan ikke vekke den igjen. Det gjør du her.",
     "visit.ask_busy": "Jeg holder på med noe.",
+    "visit.ask_fan": "{machine} spør hvorfor viften bråker.",
+    "visit.fan_consent": "Claude får målingene og svarer {machine}.",
+    "visit.why_title": "Skrevet av Claude på {machine}",
+    "visit.why_asking": "Noen må klikke Tillat her først.",
+    "visit.why_running": "Claude skriver svaret.",
+    "visit.why_answer": "Jeg har skrevet det ned.",
+    "visit.why_refused": "Noen på {machine} sa nei.",
+    "visit.why_expired": "Ingen på {machine} svarte innen ett minutt.",
+    "visit.why_withdrawn": "{machine} avbrøt spørsmålet.",
+    "visit.why_held": "{machine} kan ikke ta imot spørsmålet akkurat nå.",
+    "visit.why_unavailable": "{machine} kunne ikke hente målingene eller skrive et svar.",
+    "visit.why_busy": "{machine} er opptatt med en annen forespørsel. Prøv igjen om litt.",
+    "visit.why_no": "{machine} tar ikke imot besøk fra denne maskinen.",
+    "visit.why_unknown": "Jeg vet ikke hva som skjedde med spørsmålet på {machine}.",
     "visit.ask_hint": "Klikk Allow eller Deny innen ett minutt",
     "visit.will_lock": "Jeg låser skjermen.",
     "visit.will_pause": "Jeg setter avspillingen på pause.",
@@ -544,6 +558,11 @@
     "visit_stop": [
       "slutt å vente på {machine}",
       "avbryt ventingen på {machine}"
+    ],
+    "visit_why_fan": [
+      "spør {machine} hvorfor viften bråker",
+      "spør {machine} hvorfor viften bråker så mye",
+      "spør {machine} hvorfor vifta bråker"
     ],
     "visit_load": [
       "spør {machine} hva lasten er",

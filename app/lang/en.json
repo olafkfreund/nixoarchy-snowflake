@@ -316,6 +316,20 @@
     "visit.note_restart-nixi": "I'm gone for a few seconds, then I'm back.",
     "visit.note_suspend": "{machine} can't wake it again. You do that here.",
     "visit.ask_busy": "I'm in the middle of something.",
+    "visit.ask_fan": "{machine} asks why the fan is loud.",
+    "visit.fan_consent": "Claude gets these readings and replies to {machine}.",
+    "visit.why_title": "Written by Claude on {machine}",
+    "visit.why_asking": "Somebody has to click Allow here first.",
+    "visit.why_running": "Claude is writing the answer.",
+    "visit.why_answer": "I've written it down.",
+    "visit.why_refused": "Somebody on {machine} said no.",
+    "visit.why_expired": "Nobody answered on {machine} within a minute.",
+    "visit.why_withdrawn": "{machine} called it off.",
+    "visit.why_held": "{machine} can't take the question right now.",
+    "visit.why_unavailable": "{machine} couldn't get the readings or write an answer.",
+    "visit.why_busy": "{machine} is busy with another request. Try again in a moment.",
+    "visit.why_no": "{machine} isn't taking visits from this machine.",
+    "visit.why_unknown": "I don't know what happened to the question on {machine}.",
     "visit.ask_hint": "Click Allow or Deny within a minute",
     "visit.will_lock": "I'll lock the screen.",
     "visit.will_pause": "I'll pause what is playing.",
@@ -547,6 +561,11 @@
     "visit_stop": [
       "stop waiting for {machine}",
       "cancel the wait for {machine}"
+    ],
+    "visit_why_fan": [
+      "ask {machine} why its fan is loud",
+      "ask {machine} why the fan is loud",
+      "ask {machine} why its fan is so loud"
     ],
     "visit_load": [
       "ask {machine} what the load is",

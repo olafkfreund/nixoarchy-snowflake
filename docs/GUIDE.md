@@ -962,6 +962,21 @@ Good to know:
   could lock the other screen or pause its music. Everything else still needs a click there. Use `ask` for all four, or list
   none, if that is too much.
 
+### Why is the fan loud?
+
+Say “ask razer why its fan is loud”. It uses the existing visit key and needs the newer door and Nixi on the other machine.
+Razer shows processor and memory use, processor and graphics temperatures, fan speeds and up to three busy program names
+with their processor shares. Missing readings are left out. Someone on Razer must click **Allow** before any reading goes
+to Claude. Program arguments, windows, files and user names are never included.
+
+The answer stays in a card with the machine's name, the readings and when they were taken. Nixi says “I've written it down.”
+You can read the answer with **Show the visitor** off. From the notch, expand Nixi to read the card. Stop or close the waiting
+window to call it off. A locked screen, a meeting or switching visits off also ends the request.
+
+Razer needs Claude Code with safe mode. Nixi starts a fresh run with no tools, MCP servers or session history. The machine's
+Claude admin policy still applies, including its hooks. The readings and answer live in memory and are never spoken or saved
+by Nixi.
+
 ## Plugins
 
 Companion plugins live in Nix via `services.nixi.companion.plugins` or in `~/.local/share/nixi-companion/plugins/`. He

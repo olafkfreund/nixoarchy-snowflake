@@ -12,6 +12,7 @@ Every surface has a picture in `gallery.mjs` under its name, except Nixi himself
 | Surface | Verdict | Reason | Test |
 |---|---|---|---|
 | `visit` | Fits | The scene the style comes from, with the small window for a visit here | visit_fit |
+| `why` | Fits | Written answer from the other machine, with readings and their time | visit_why_fit |
 | `stg` | Fits | The shell of every card: its title is the plate, its footer the sill | stages_fit |
 | `free` | Fits | Machine windows with processor and memory meters and the least busy machine named | visit_fit |
 | `gauges` | Fits | Card; one group for each machine, with a meter for each reading | stages_fit |

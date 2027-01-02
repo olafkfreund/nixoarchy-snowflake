@@ -168,6 +168,7 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `phrase:phone_note` | lang/en.json | Phone and calls | tell my phone {text}, send my phone a note: {text} |
 | `phrase:phone_notes` | lang/en.json | Phone and calls | show my phone notifications |
 | `phrase:phone_notify_reply` | lang/en.json | Phone and calls | answer {name} on my phone: {text} |
+| `phrase:visit_why_fan` | lang/en.json | Other machines | ask {machine} why its fan is loud, ask {machine} why the fan is loud, ask {machine} why its fan is so loud |
 | `phrase:visit_free` | lang/en.json | Other machines | which machine is free, which computer is free |
 | `phrase:visit_built` | lang/en.json | Other machines | tell {machine} the build is done, tell {machine} the build has finished |
 | `phrase:visit_back` | lang/en.json | Other machines | tell me when {machine} is back, let me know when {machine} is back |

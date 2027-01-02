@@ -202,6 +202,8 @@ With `peers_on` on (the **Other machines** switch in the Plugins tab), plugins c
 
 Say "ask razer what the load is", "is razer ok" or "which version is razer on". That machine's own Nixi turns up in a lit window beside yours, answers in its own voice, leans out over the frame and hands you the gauge. On its own screen your Nixi looks in for six seconds, without a sound. If nobody is there, the window stays dark and he says when that machine last answered. `visits_on` turns it on; the [guide](GUIDE.md#nixi-visits) has the setup.
 
+Say "ask razer why its fan is loud". Razer shows what Claude would receive and waits for someone there to click **Allow**. The visitor says “I've written it down” and leaves a card with Claude's answer, the readings and their time.
+
 **Asking another machine to do something.** "Ask razer to lock its screen", "pause the music on razer", "restart nixi on razer" or "put razer to sleep". Razer's Nixi turns up, says what it will do, does it and says how it went. Razer's own setup decides which of the four it takes, and whether somebody there has to click Allow first; until then nothing works. Settings on razer lists who asked for what. The [guide](GUIDE.md#asking-another-machine-to-do-something) has the setup and the limits.
 
 ## Speech
