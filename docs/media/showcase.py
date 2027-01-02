@@ -1,6 +1,7 @@
 """Showcase recordings (#238): staged scenes of the real page, in a throwaway home with a headless, GPU-off Chromium.
 
     nix develop .#ci -c python3 docs/media/showcase.py scenes [OUT]
+    nix develop .#ci -c python3 docs/media/showcase.py clip     # the README's clip, docs/media/clip.gif
     python3 docs/media/showcase.py desktop [OUT]      # Nixi on a disposable headless sway desktop
 
 Writes the six character stills README lacks to docs/media/ and the eight scene videos to OUT (default: a new
@@ -26,7 +27,7 @@ SCENES = ["faces", "heynixi", "agents", "day", "quiet", "look", "plugins", "stop
 FRAME_SCENES = ["coldopen", *SCENES, "incontrol", "fullcontrol"]   # revision 2/3: 2x, see-through, frame by frame
 
 
-def scenes(out):
+def scenes(out, only=""):
     for tool in ("chromium", "node", "ffmpeg"):
         if not shutil.which(tool):
             sys.exit(f"needs {tool}: nix develop .#ci -c python3 docs/media/showcase.py scenes")
@@ -48,7 +49,7 @@ def scenes(out):
             {p: {"enabled": True, "sha256": None} for p in ("party-hat-plus", "night-shift")}))
         (home / ".config/nixi-companion/config.json").write_text(json.dumps({"port": port, "update_check": False,
             "wake_word": False, "listen_on_show": False, "barge_in": False, "follow_up": 0, "stt_prewarm": False, "tts": "off"}))
-        frames = os.environ.get("SHOWCASE_FRAMES") == "1"
+        frames = not only and os.environ.get("SHOWCASE_FRAMES") == "1"
         if frames:   # two made-up Omarchy themes the server's real theme hook can read (Nord values from the owner's theme)
             (home / "bin").mkdir()
             for name, pal in (("nord-v2", owner_palette()), ("dusk", DUSK)):
@@ -72,7 +73,7 @@ def scenes(out):
             time.sleep(0.25)
         rtj = json.loads(rt.read_text())
         url = f"http://127.0.0.1:{port}/#t={rtj['token']}"
-        node_env = {**env, "SHOWCASE_FRAMES": "1" if frames else "", "SHOWCASE_PORT": str(port),
+        node_env = {**env, "SHOWCASE_ONLY": only, "SHOWCASE_FRAMES": "1" if frames else "", "SHOWCASE_PORT": str(port),
                     "SHOWCASE_TOOL_TOKEN": rtj["tool_token"], "SHOWCASE_THEME_FILE": str(home / "theme-name")}
         subprocess.run(["node", str(Path(__file__).with_name("showcase.mjs")), str(cdp), url,
                         str(Path(__file__).parent), str(out)], check=True, env=node_env)
@@ -85,8 +86,7 @@ def scenes(out):
             except subprocess.TimeoutExpired:
                 p.kill()
         shutil.rmtree(home, ignore_errors=True)
-    frames = os.environ.get("SHOWCASE_FRAMES") == "1"
-    missing = [s for s in (FRAME_SCENES if frames else SCENES) if not (out / f"{s}.{'webm' if frames else 'mp4'}").exists()]
+    missing = [s for s in ([only] if only else FRAME_SCENES if frames else SCENES) if not (out / f"{s}.{'webm' if frames else 'mp4'}").exists()]
     if missing:
         sys.exit(f"scenes missing: {missing}")
     print("scenes in", out)
@@ -109,6 +109,16 @@ WAYBAR = {"layer": "top", "position": "top", "height": 30, "modules-left": ["swa
           "sway/workspaces": {"persistent-workspaces": {"1": [], "2": [], "3": []}}}
 WAYBAR_CSS = "* { font-family: sans-serif; font-size: 14px; } window#waybar { background: #141a26; color: #c0caf5; }" \
              " #workspaces button { color: #c0caf5; padding: 0 8px; } #workspaces button.focused { background: #2a3350; }"
+
+
+def clip():
+    """The README's clip: one scene, as a GIF (GitHub shows no video file from the repository in a README)."""
+    with tempfile.TemporaryDirectory(prefix="nixi-clip-") as tmp:
+        scenes(Path(tmp), "clip")
+        gif = Path(__file__).with_name("clip.gif")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{tmp}/clip.mp4", "-vf", "fps=10,scale=600:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+                        str(gif)], check=True)
+        print("wrote", gif, f"{gif.stat().st_size / 1e6:.1f} MB")
 
 
 def _tool(attr):
@@ -513,6 +523,8 @@ if __name__ == "__main__":
         out = Path(args[1]) if len(args) > 1 else Path(tempfile.mkdtemp(prefix="nixi-desktop-out-"))
         out.mkdir(parents=True, exist_ok=True)
         desktop(out)
+    elif args[:1] == ["clip"]:
+        clip()
     elif args[:1] == ["scenes"]:
         out = Path(args[1]) if len(args) > 1 else Path(tempfile.mkdtemp(prefix="nixi-scenes-"))
         out.mkdir(parents=True, exist_ok=True)

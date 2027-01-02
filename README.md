@@ -5,6 +5,10 @@
 <p align="center"><b>A snowflake desktop companion for nixarchy.</b><br>
 Say “Hey Nixi” and the agent does the work, under nixi's rules.</p>
 
+<p align="center"><img src="docs/media/clip.gif" width="600" alt="You ask Nixi to run the tests and push a fix. He works, asks if he may push, and a click on yes lets him. Then he asks to control the screen, a click on Allow lets him, and Super+Shift+Esc gives control back to you."></p>
+
+<p align="center"><sub>Made-up names in the real window. <a href="docs/media/promo/promo.mp4">The film, 89 seconds with sound</a></sub></p>
+
 <p align="center">
   <a href="#set-up-step-by-step"><b>Set up</b></a> &nbsp;·&nbsp;
   <a href="#what-stays-on-your-machine-and-what-doesnt"><b>Privacy</b></a> &nbsp;·&nbsp;
@@ -18,13 +22,29 @@ Say “Hey Nixi” and the agent does the work, under nixi's rules.</p>
 Nixi is a small snowflake with a face that floats on your desktop. You talk or type, and he hands your words to the [nixi](https://github.com/olafkfreund/nixi-nixarchy) bridge, which runs the agent.
 Nixi's trust levels decide what the agent may do, not the companion. In **Guide** (the default) the agent explains and changes nothing. In **Mechanic** it may edit, and asks you first.
 
+### Say this
+
+Start with “Hey Nixi”, or type it.
+
+| For | Say | Who does it |
+|---|---|---|
+| A task | “run the tests and push my fix” | the agent |
+| An explanation | “how do I split a window?” | the agent |
+| Your screen | “look at this window” | the agent, with a picture you allow |
+| Stopping | “stop” | Nixi |
+| Music | “next song” | Nixi |
+| A timer | “timer 10 minutes” | Nixi |
+| WhatsApp | “summarise my whatsapp with Sam” | Nixi |
+| Your phone | “ring my phone” | Nixi |
+| Your day | “what's next?” | Nixi |
+| His memory | “remember that I prefer short answers” | Nixi |
+| Another machine | “ask razer what the load is” | Nixi, and the Nixi over there |
+
 With [Nixi visits](docs/GUIDE.md#nixi-visits), compare machine load, leave a build note or ask to hear when a machine returns.
 
-A tour of everything Nixi does: [docs/SHOWCASE.md](docs/SHOWCASE.md)
+WhatsApp, the phone, the calendar and other machines are off until you set them up. Every phrase and feature: [docs/SHOWCASE.md](docs/SHOWCASE.md)
 
 ## See him
-
-<p align="center"><img src="docs/media/idle.gif" width="240" alt="Nixi the snowflake floating and blinking"></p>
 
 <p align="center"><img src="docs/media/char-snowflake.png" width="120" alt="Snowflake"> <img src="docs/media/char-terminal.png" width="120" alt="Terminal"> <img src="docs/media/char-robot.png" width="120" alt="Robot"> <img src="docs/media/char-devil.png" width="120" alt="Devil"> <img src="docs/media/char-einstein.png" width="120" alt="Einstein"> <img src="docs/media/char-skull.png" width="120" alt="Skull"></p>
 
