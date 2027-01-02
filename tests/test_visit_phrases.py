@@ -50,6 +50,20 @@ class PhraseTest(Env):
                             n += 1
         self.assertGreater(n, 200)
 
+    def test_everyday_visits_use_whole_local_sentences(self):
+        for code in lang.LANGS:
+            lang.active = code
+            for q in ("free", "built", "back", "stop"):
+                phrases = lang.load(code)["phrases"]["visit_" + q]
+                self.assertIn(len(phrases), (2, 3))
+                for phrase in phrases:
+                    said = phrase.format(machine="home server")
+                    result = {"q": q} if q == "free" else {"machine": "home-server", "q": q}
+                    self.assertEqual(quick.handle(said), {"visit": result})
+                    self.assertIsNone(quick.visit_phrase(said + " tomorrow"))
+                    with mock.patch.object(quick, "visit_names", list):
+                        self.assertIsNone(quick.visit_phrase(said))
+
     def test_as_people_say_it(self):
         for said in ("ask razer what is the load", "Ask Razer, what is the load?", "Nixi, how busy is razer", "please ask razer what the load is"):
             self.assertEqual(quick.handle(said), {"visit": {"machine": "razer", "q": "load"}}, said)
@@ -173,7 +187,7 @@ class RouteTest(_ServerEnv):
 
         def ask(peer, q, look):
             self.asked.append((peer["name"], q))
-            return {"case": "answer", "look": {"character": "skull", "voice": "british"}, "readings": {"load": LOAD, "ok": OK, "version": VERSION}[q]}
+            return {"case": "answer", "look": {"character": "skull", "voice": "british"}, "readings": {"load": LOAD, "ok": OK, "version": VERSION, "built": {}}[q]}
         for obj, name, new in ((s, "PEERS", [{"name": "razer", "address": "127.0.0.1", "port": 1}]), (s.visits, "ask", ask), (s.BUS, "pub", lambda **e: self.events.append(e)),
                                (s.plugins, "rev_built", lambda: ("abcdef1234", None)), (s.recall, "answer", mock.Mock(return_value=None)), (s.subprocess, "Popen", mock.Mock(side_effect=AssertionError("a process was started")))):
             self.enterContext(mock.patch.object(obj, name, new))
@@ -208,6 +222,52 @@ class RouteTest(_ServerEnv):
         s.recall.answer.assert_not_called()                                    # an old answer never replaces a fresh one
         self.assertEqual(json.dumps([getattr(s.ST, k, None) for k in ("history", "notes", "sid")], default=str), notes)
         self.assertEqual(self.asked, [("razer", "load"), ("razer", "ok"), ("razer", "version")])
+
+    def test_everyday_visits_bypass_memory_and_agent(self):
+        s = self.server
+        history = lambda: json.dumps([getattr(s.ST, k, None) for k in ("history", "notes", "sid")], default=str)
+        before = history()
+        with mock.patch.object(s.WATCH, "probe", return_value=False), mock.patch.object(visits, "collect", return_value=LOAD):
+            for text in ("tell razer the build is done", "which machine is free", "tell me when razer is back", "stop waiting for razer"):
+                self.assertTrue(self.post("/api/quick", text=text)["handled"])
+            for _ in range(100):
+                if any(e.get("say") for e in self.events if e["t"] == "free"):
+                    break
+                time.sleep(0.02)
+            else:
+                self.fail("no comparison result")
+        self.assertEqual(before, history())
+        s.recall.answer.assert_not_called()
+
+    def test_switching_off_forgets_waits_and_a_return_opens_a_normal_visit(self):
+        s, watch = self.server, self.server.WATCH
+        self.addCleanup(watch.cancel)
+        # saving a setting also answers with the page's whole state and starts the listener: neither belongs here
+        self.enterContext(mock.patch.object(s, "state_info", return_value={}))
+        self.enterContext(mock.patch.object(s.Wake, "ensure"))
+        with mock.patch.object(watch, "probe", return_value=False):
+            self.post("/api/quick", text="tell me when razer is back")
+            self.assertIn("razer", watch.entries)
+            self.post("/api/settings", visits_on=False)
+            self.post("/api/settings", visits_on=True)
+            self.assertFalse(watch.entries)
+            self.post("/api/quick", text="tell me when razer is back")
+        with mock.patch.object(watch, "held", return_value=False), mock.patch.object(watch, "probe", return_value=True):
+            watch.entries["razer"]["next"] = 0
+            watch.round()
+        called = next(e for e in self.events if e["t"] == "visit_call")
+        self.assertEqual(called["call"], "Razer is back.")
+        self.assertEqual(self.visit()["id"], called["id"])
+        self.assertEqual(self.asked, [("razer", "ok")])
+        s.recall.answer.assert_not_called()
+
+    def test_a_return_waits_for_a_recording_and_an_answer(self):
+        s = self.server
+        with mock.patch.object(s, "card_hold", return_value={}):
+            self.assertFalse(s.WATCH.held())
+            for lock in (s.ST.lock, s.Listen.lock):
+                with lock:
+                    self.assertTrue(s.WATCH.held())
 
     def test_off_or_unknown_goes_on_to_the_agent(self):
         self.assertEqual(self.post("/api/quick", text="is Anna ok"), {"handled": False})

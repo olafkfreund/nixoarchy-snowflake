@@ -40,6 +40,8 @@ Start with “Hey Nixi”, or type it.
 | His memory | “remember that I prefer short answers” | Nixi |
 | Another machine | “ask razer what the load is” | Nixi, and the Nixi over there |
 
+With [Nixi visits](docs/GUIDE.md#nixi-visits), compare machine load, leave a build note or ask to hear when a machine returns.
+
 WhatsApp, the phone, the calendar and other machines are off until you set them up. Every phrase and feature: [docs/SHOWCASE.md](docs/SHOWCASE.md)
 
 ## See him

@@ -52,7 +52,7 @@ await reload({ name: "reload" });
 check(await ev("return __keys[0]") === 403, "the second key request is refused");
 if (!await waitFor(shown, 3000)) { check(false, "the notice is there after a reload"); process.exit(1); }
 const words = await ev(`return ${BAR}.textContent`);
-check(["approvals", "grants", "sign-in", "phone", "WhatsApp", "mail"].every(w => words.includes(w)) && await ev(`return ${BTN}.textContent`) === "Restart Nixi", "it names what is off and has Restart Nixi", words);
+check(["approvals", "grants", "sign-in", "phone", "WhatsApp", "mail", "plugin", "notification", "root", "trust", "ElevenLabs", "history", "memory"].every(w => words.includes(w)) && await ev(`return ${BTN}.textContent`) === "Restart Nixi", "it names what is off and has Restart Nixi", words);
 await sleep(8000);
 check(await ev(`return ${shown}`), "eight seconds later it is still there");
 

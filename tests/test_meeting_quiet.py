@@ -407,14 +407,7 @@ class MeetingQuietTest(_ServerEnv):
     def test_sorry_mail_and_ring_are_dropped_at_speaker(self):
         s = self.server
         s.Ambient.meeting = True
-        with mock.patch.object(s.FLOOR, "floor_overlaps", return_value=False), \
-                mock.patch.object(s.WaVoice, "overlaps", return_value=False), \
-                mock.patch.multiple(s.Wake, in_window=mock.Mock(return_value=False), speaking=mock.Mock(return_value=False)), \
-                mock.patch.object(s.MicAuto, "learn"), mock.patch.object(s, "speech_seconds", return_value=1), \
-                mock.patch.object(s, "transcribe_pcm", return_value="that wasn't for you"), \
-                mock.patch.object(s.stages, "lang_active", return_value="en"), \
-                mock.patch.object(s.HeardCounts, "mark_not_me", return_value=True), mock.patch.object(s, "stop_proc"):
-            s.Wake.check(b"\0" * 32000, 0)
+        s.Speaker.say("Sorry.", None, None, False, None)
         self.publish.assert_any_call(t="spk_skip", id=None)
         with mock.patch.multiple(s, MAIL_SID=17, _gog=mock.Mock(return_value={"body": "Hello"}),
                                  ollama_summary=mock.Mock(return_value="A summary"),
