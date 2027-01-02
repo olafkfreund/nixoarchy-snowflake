@@ -300,6 +300,9 @@ The examples are English, and each one is a phrase the code recognises. Words in
 
 - **Opening apps and moving between screens:** "open firefox" or "launch the terminal" opens an installed app. "come here" and "move to my focused screen" bring him to the screen you are on. "move to the other screen" and "go to the left screen" move him to another monitor. Opening an app does not work when the sentence names a file, folder, project, repo, "this", "that", "it" or "my".
 - **Locking:** "lock my screen" and "lock the computer now".
+- **Asking for a key:** "which key closes a window?" and "what's the shortcut for full screen?" He looks in your live key list and says the key and its description. If nothing fits, the agent gets the question.
+- **Workspaces:** "go to workspace 3", "next workspace", "previous workspace" and "last workspace" for the one you came from.
+- **Windows:** "move this window to workspace 3", "make this window full screen", "leave full screen", "float this window" and "tile this window". This is the window you used last, never Nixi himself. He doesn't close windows.
 - **Switching project:** "switch to the nixi project", "go to my repo", "work on the docs" and "cd to the api folder". He finds the saved project and switches to it. **Nixi mode:** refused ("Folders are nixi's job here"); nixi picks where its agent works.
 - **Showing a session:** "show me the api session" opens that session.
 - **Remembering a project:** "remember my nixi project is in ~/code/nixi". He saves where the project lives.

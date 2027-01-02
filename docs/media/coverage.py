@@ -90,7 +90,7 @@ def write_inventory(sha):
         for i, l in enumerate(lines[after:], after+1):
             if re.search(pat, l): return i
         return 0
-    SPEECH = [("screen|monitor|come here|over here", "Screens, apps and projects"), ("open|launch", "Screens, apps and projects"),
+    SPEECH = [("workspace|window|shortcut|screen|monitor|come here|over here", "Screens, apps and projects"), ("open|launch", "Screens, apps and projects"),
               ("lock", "Screens, apps and projects"), ("project|switch to|go to", "Screens, apps and projects"),
               ("control|revoke|desktop back|stop the agent", "ai-mirror"),
               ("volume|mute|yourself|your voice|percent|louder|quieter|softer|higher|lower|raise|increase|decrease|\\bby\\b|\\bup\\b|\\bdown\\b", "Volume, music and brightness"),

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+import hypr_words
 import lang
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -619,6 +620,27 @@ def handle(text, device_templates=True):
         return {"mirror": "off"}
     if t in DESK_PHRASES:                   # (before "show me the X session")
         return dict(DESK_PHRASES[t])
+
+    # keys, workspaces and windows, asked of Hyprland (#318): before projects and the volume, which these sentences also touch
+    dry = getattr(_dry, "on", False)
+    m = re.match(r"^(?:which|what)(?:'s| is| are)?(?: the)? (?:keys?|shortcuts?|key ?binds?|key ?bindings?)(?: for| to| that)? (.+)$", t)
+    if m:
+        return {} if dry else hypr_words.key(_run, m[1])      # (no answer: the agent's, and never the mute it asks about)
+    m = re.match(r"^(?:go|switch|jump|move|take me)(?: over)? to workspace (?:number )?([1-9]|10|one|two|three|four|five|six|seven|eight|nine|ten)$", t)
+    if m:
+        return {} if dry else hypr_words.workspace(_run, _num(m[1]))
+    m = re.match(r"^(?:(?:go|switch|jump|move) to )?(?:the )?(next|previous|last) workspace$", t)
+    if m:
+        return {} if dry else hypr_words.workspace(_run, m[1])
+    m = re.match(r"^(?:move|send|put) (?:this|the|my) window (?:to|on) workspace (?:number )?([1-9]|10|one|two|three|four|five|six|seven|eight|nine|ten)$", t)
+    if m:
+        return {} if dry else hypr_words.window(_run, "move", _num(m[1]))
+    m = re.match(r"^(?:make (?:this|the|my) window full ?screen|(leave|exit) full ?screen)$", t)
+    if m:
+        return {} if dry else hypr_words.window(_run, "unfullscreen" if m[1] else "fullscreen")
+    m = re.match(r"^(float|tile) (?:this|the|my) window$", t)
+    if m:
+        return {} if dry else hypr_words.window(_run, m[1])
 
     # running agent sessions (#95): the server resolves the name and talks to herdr
     m = re.match(r"^(?:how is|how's|hows) (?:the |my )?(.+?) session (?:doing|going)$", t)
