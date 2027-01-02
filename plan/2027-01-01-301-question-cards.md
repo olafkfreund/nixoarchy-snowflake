@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 301
 spec: spec/2027-01-01-301-question-cards.md
 tiers:
@@ -17,6 +17,8 @@ files:
   - tests/style_fit.mjs
   - tests/question_cards_fit.mjs
   - tests/test_question_cards_fit.py
+  - tests/test_consent_fit.py     # the buttons by their new class
+  - tests/test_ui_tokens.py       # knows the oval radius
 dependencies: []
 ---
 
@@ -66,7 +68,7 @@ Revert the commit.
 
 ## Deviations
 
-None yet.
+- After merging main: the consent tests of #277 look for the buttons by their new class, and the radius test knows the oval.
 
 ## Evidence
 

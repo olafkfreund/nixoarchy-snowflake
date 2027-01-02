@@ -76,9 +76,9 @@ class PanelTokensTest(unittest.TestCase):
             v = d.get("border-radius")
             if v is None:
                 continue
-            if not all(p in ("0", "50%", "999px") or re.fullmatch(r"var\(--rad(-s|-l|-xl)?\)", p) for p in v.split()):
+            if not all(p in ("0", "50%", "999px") or re.fullmatch(r"var\(--rad(-s|-l|-xl|-o)?\)", p) for p in v.split()):
                 bad.append(f"{parts[0]} border-radius:{v}")
-        self.assertEqual(bad, [], "radii must be var(--rad-s|--rad|--rad-l|--rad-xl), 0, 50% or 999px")
+        self.assertEqual(bad, [], "radii must be var(--rad-s|--rad|--rad-l|--rad-xl|--rad-o), 0, 50% or 999px")
 
     def test_text_tones(self):                      # O2
         for s in TONED:                                 # each named rule is still there and sets a tone, or inherits one
