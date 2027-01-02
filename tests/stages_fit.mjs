@@ -968,7 +968,8 @@ const acts = () => ev("return __acts.slice()");
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>meetClip.push(t)}});
     window.meetButton=t=>[...document.querySelectorAll('#stg button')].find(b=>b.textContent===t);
     meetButton('Meeting notes').click();`);
-  await sleep(350);
+  for(let i=0;i<100&&!await ev("return !!document.querySelector('#stg pre')");i++) await sleep(50);
+  await sleep(350);          // and the card stands still
   check(await ev("return meetCalls.length===1&&meetCalls[0].token==='calendar-token'&&document.querySelector('#stg pre').textContent==='<b>Source</b>'"),"meeting click loads exact source");
   await ev(`meetButton('Prepare draft').click(); document.querySelector('#stg select').value='herdr:beta';
     document.querySelector('#stg textarea').value='Edited example'; meetButton('Review draft').click();`);
