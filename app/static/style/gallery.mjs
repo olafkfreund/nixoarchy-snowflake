@@ -213,7 +213,9 @@ export async function connect(port, url, mode, still = true) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [port, url, out, mode, ...only] = process.argv.slice(2), page = await connect(port, url, mode); let bad = 0;
   for (const name of only.length ? only : Object.keys(SURFACES)) {
-    try { const b = await page.open(name); if (!b) throw new Error("it is not on the screen");
+    try { let b = await page.open(name);
+      if (!b) { await page.close(name); b = await page.open(name); }           // once more: a busy computer can be too late the first time
+      if (!b) throw new Error("it is not on the screen");
       const x = Math.max(0, b[0] - 24), y = Math.max(0, b[1] - 24);
       const r = await page.cdp("Page.captureScreenshot", { format: "png", clip: { x, y, width: Math.min(b[4], b[0] + b[2] + 24) - x, height: Math.min(b[5], b[1] + b[3] + 34) - y, scale: 1 } });
       writeFileSync(`${out}/${name}-${mode}.png`, Buffer.from(r.result.data, "base64"));
