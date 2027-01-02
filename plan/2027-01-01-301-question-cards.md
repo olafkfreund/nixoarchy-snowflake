@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 issue: 301
 spec: spec/2027-01-01-301-question-cards.md
 tiers:
@@ -18,6 +18,8 @@ files:
   - tests/question_cards_fit.mjs
   - tests/test_question_cards_fit.py
   - tests/test_consent_fit.py     # the buttons by their new class
+  - tests/stages_fit.mjs     # two checks that failed by chance in CI
+  - .github/workflows/ci.yml  # the time limit
   - tests/test_ui_tokens.py       # knows the oval radius
 dependencies: []
 ---
@@ -69,6 +71,8 @@ Revert the commit.
 ## Deviations
 
 - After merging main: the consent tests of #277 look for the buttons by their new class, and the radius test knows the oval.
+- `tests/stages_fit.mjs` failed by chance in CI, also on main. The page asks for its state every 30 seconds, and the answer closed the meeting card or brought back the default quick actions in the middle of a check. The test now asks for the state itself at those two places, and answers it.
+- The password field is at least 32 pixels high, like the buttons beside it: its height came from the font, and CI has another one.
 
 ## Evidence
 

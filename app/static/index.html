@@ -665,7 +665,7 @@ select:focus,.pn input[type=text]:focus,.pn textarea:focus{border-color:var(--ed
 #consentList .consent-new{font-size:var(--fs-s);padding:1px 6px;border:1px solid var(--nw-acc);border-radius:var(--rad-o);color:var(--nw-acc);flex:none}
 #consentCard #consentNew{margin:8px 0 0;font-size:var(--fs);color:var(--nw-ink);overflow-wrap:anywhere}
 #pwbox input{display:block;box-sizing:border-box;width:100%;background:var(--nw-well);border:1px solid var(--nw-line);border-radius:var(--rad);color:var(--nw-ink);font:var(--fs-h) var(--mono);padding:6px 9px;outline:0}
-#pwbox .nw-b{min-height:32px} #pwbox input::placeholder{color:var(--nw-dim);opacity:1} #pwbox input:focus{border-color:var(--nw-acc)}
+#pwbox :is(.nw-b,input){min-height:32px} #pwbox input::placeholder{color:var(--nw-dim);opacity:1} #pwbox input:focus{border-color:var(--nw-acc)}
 #pwbox.bad{animation:pwShake .4s}
 @keyframes pwShake{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
 body.pw #cap,body.pw #appr,body.pw #consentCard{opacity:0}
