@@ -163,6 +163,7 @@ def expected(html):
     placed = set(re.findall(r"^#([\w-]+)\{[^}]*position:(?:absolute|fixed)", html.split("<style>", 1)[1].split("</style>", 1)[0], re.M))   # also what scripts add
     cards = {i for i, rule in re.findall(r"^#([\w-]+)\{([^}]*)\}", html.split("<style>", 1)[1].split("</style>", 1)[0], re.M)
              if re.search(r"background:(?!none)", rule) and re.search(r"border-radius|box-shadow", rule)}   # a card inside another surface
+    cards |= set(re.findall(r"<\w+ id=\"([\w-]+)\" class=\"nw(?:-s)?[ \"]", body))   # its look comes from nixi.css
     return kinds | {"facts"} | alone | placed | cards | {"panel:" + p for p in panels} | {"set:" + t for t in re.findall(r"id=\"tab-(\w+)\"", body)}
 
 
