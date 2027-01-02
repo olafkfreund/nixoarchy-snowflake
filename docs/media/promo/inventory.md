@@ -134,6 +134,10 @@ Regenerate after a source change; `coverage.py` fails when the two disagree.
 | `page:STOP_ONLY` | index.html:5592 | Stopping and steering | STOP_ONLY |
 | `server:WAKE_RE` | server.py:6411 | Wake word | WAKE_RE |
 | `server:VOICE_WORDS` | server.py:6172 | Stopping and steering | VOICE_WORDS |
+| `phrase:visit_back` | lang/en.json | Other machines | tell me when {machine} is back, let me know when {machine} is back |
+| `phrase:visit_built` | lang/en.json | Other machines | tell {machine} the build is done, tell {machine} the build has finished |
+| `phrase:visit_free` | lang/en.json | Other machines | which machine is free, which computer is free |
+| `phrase:visit_stop` | lang/en.json | Other machines | stop waiting for {machine}, cancel the wait for {machine} |
 | `phrase:wa_words` | lang/en.json | WhatsApp | WhatsApp, whatsapp, whats app |
 | `phrase:wa_read` | lang/en.json | WhatsApp | read my whatsapp, my whatsapp messages, whatsapp chats |
 | `phrase:wa_open` | lang/en.json | WhatsApp | whats app {name}, whatsapp {name}, open whatsapp with {name} |

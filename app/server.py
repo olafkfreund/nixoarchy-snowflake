@@ -6010,14 +6010,6 @@ class Listen:
                         last_voice = now
                     emit(t="lvl", v=round(min(1.0, max(0.0, (rms - floor) * 12)), 3))
                     if self.mode == "auto":
-                        # #198 noise escape: the last 750 ms is steady (within 6 dB) and at least 10 dB under
-                        # the turn's speech peak, so it is a fan, not a voice. The three numbers are freefall's
-                        # (src/freefall/audio/vad.py:46-49, MIT); the code is ours. Levels here are linear RMS:
-                        # -10 dB is a factor 10^(-10/20), 6 dB a factor 10^(6/20).
-                        if (spoke and len(steady) == steady.maxlen and CFG.get("noise_escape") is True
-                                and max(steady) <= peak * 10 ** -0.5
-                                and max(steady) <= max(min(steady), 1e-6) * 10 ** 0.3):
-                            reason = "done"
                         if spoke and now - vad_at > 0.4:
                             vad_at = now                # loud music keeps the level up: ask the speech detector too
                             tail = bytes(pcm[-RATE * 2:])
@@ -6028,7 +6020,19 @@ class Listen:
                                     early_valid = False
                             elif e is False:
                                 vad_last = now
+                        # the early text counts only when the final transcription would take it too (below)
+                        heard = early_slot.get("model") if early_valid and early_generation == sg else None
+                        hint = turn_hint(early_slot.get("text"), heard[1]) if heard and heard is _stt else 1
+                        # #198 noise escape: the last 750 ms is steady (within 6 dB) and at least 10 dB under
+                        # the turn's speech peak, so it is a fan, not a voice. The three numbers are freefall's
+                        # (src/freefall/audio/vad.py:46-49, MIT); the code is ours. Levels here are linear RMS:
+                        # -10 dB is a factor 10^(-10/20), 6 dB a factor 10^(6/20).
+                        if (spoke and hint <= 1 and len(steady) == steady.maxlen and CFG.get("noise_escape") is True
+                                and max(steady) <= peak * 10 ** -0.5
+                                and max(steady) <= max(min(steady), 1e-6) * 10 ** 0.3):
+                            reason = "done"
                         quiet, vad_quiet = turn_wait()
+                        quiet, vad_quiet = quiet * hint, vad_quiet * max(1, hint)
                         if spoke and (now - last_voice > quiet or now - vad_last > vad_quiet):
                             reason = "done"
                         elif not spoke and now - t0 > 8:
@@ -6226,6 +6230,23 @@ def voice_word(said, lang):
     """"stop", "wait", "hush" or "go" when that is all that was said, else None."""
     m = _voice_words_re(lang).fullmatch((said or "").strip(" .,!?").replace("\u2019", "'").casefold())
     return m and m.lastgroup
+
+
+# #283: what you said so far helps decide when your turn ends. Only commands nobody continues: "lock the screen" and "pause the
+# music" are missing because "on razer" can follow (#298), "volume up" because "by ten" can, "find my phone" because "number" can.
+TURN_DONE = {"en": ("next song", "previous song", "skip this song", "what's on my phone screen", "is my phone locked"),
+             "nb": ("hva står på telefonskjermen", "er telefonen låst"),
+             "pl": ("co jest na ekranie telefonu", "czy telefon jest zablokowany")}
+TURN_MORE = {"en": "and or but because if the a an my your for to of with from", "nb": "og eller men fordi hvis at for til med av fra en et min din",
+             "pl": "i oraz lub albo ale bo że żeby dla do z ze na w od"}
+
+
+def turn_hint(said, code):
+    """How much of the usual pause to wait after these words: 0.5 a complete command, 1.5 a last word that leads on, else 1."""
+    said = re.sub(r"^\W+|\W+$", "", said or "").replace("\u2019", "'").casefold()
+    if said in TURN_DONE.get(code, ()):
+        return 0.5
+    return 1.5 if said and said.split()[-1] in TURN_MORE.get(code, "").split() else 1
 
 
 @lru_cache(maxsize=3)
@@ -6458,6 +6479,9 @@ class Wake:
     paused_until = 0.0                       # "wait" paused his answer: "go on" works until then (#280)
     stopping = None                          # the thread that ends a task for a spoken or typed "stop"
     stop_lock = threading.Lock()
+    box = threading.Lock()                   # take Speaker.cv first when both are needed
+    worker, waiting = None, []               # waiting: (seconds of speech, clip)
+    clip_gen = follow_gen = 0
 
     @classmethod
     def wanted(cls):
@@ -6484,6 +6508,13 @@ class Wake:
         return time.monotonic() < cls.paused_until
 
     @classmethod
+    def pause(cls, on):
+        with cls.box:
+            cls.paused_until = time.monotonic() + 120 if on else 0.0
+            if on:
+                cls._close_follow()
+
+    @classmethod
     def stop_task(cls):
         """stop_all() off the wake loop (it can take ten seconds), one at a time."""
         BUS.pub(t="barge", listen=False, text="")        # first, so it can't cut off "Control is back with you"
@@ -6492,7 +6523,7 @@ class Wake:
             if not (cls.stopping and cls.stopping.is_alive()):
                 cls.stopping = threading.Thread(target=stop_all, daemon=True)
                 cls.stopping.start()
-        cls.paused_until = 0.0
+        cls.pause(False)
 
     @classmethod
     def only_words(cls):
@@ -6503,24 +6534,51 @@ class Wake:
     def talking_until(cls, end, follow=True):
         """He's talking until `end`; the follow-up window opens just before that, so a quick answer isn't lost.
         `follow` false: said unasked, so nobody is expected to answer."""
-        cls.speaking_until = end
-        if not follow or cls.held or cls.paused():
-            cls.follow_from = cls.follow_until = 0.0
-            return
-        cls.follow_from = end - 0.15
-        cls.follow_until = end + float(CFG.get("follow_up") or 0)
+        with cls.box:
+            cls.speaking_until = end
+            cls._close_follow()
+            if follow and not cls.held and not cls.paused():
+                cls.follow_from = end - 0.15
+                cls.follow_until = end + float(CFG.get("follow_up") or 0)
+
+    @classmethod
+    def _close_follow(cls, invalidate=True):
+        cls.follow_from = cls.follow_until = 0.0
+        if invalidate:
+            cls.follow_gen += 1
 
     @classmethod
     def end_follow(cls, how):
         """Close the follow-up window. "finish": take what you've said so far · "cancel": throw it away."""
-        cls.cut = how
-        if how != "finish":
-            cls.follow_until = 0.0
+        with cls.box:
+            cls.cut = how
+            if how != "finish":
+                cls._close_follow()
 
     @classmethod
     def hush(cls):
         """He was cut off: no follow-up window."""
-        cls.speaking_until = cls.follow_until = 0.0
+        with cls.box:
+            cls.speaking_until = 0.0
+            cls._close_follow()
+
+    @classmethod
+    def _drop(cls):
+        cls.clip_gen += 1
+        cls.waiting = []
+
+    @classmethod
+    def drop(cls):
+        with cls.box:
+            cls._drop()
+
+    @classmethod
+    def set_asleep(cls, on):
+        with cls.box:
+            cls.asleep = on
+            if on:
+                cls.paused_until = 0.0
+                cls._drop()
 
     @classmethod
     def ensure(cls):
@@ -6536,6 +6594,7 @@ class Wake:
     @classmethod
     def should_run(cls):
         if cls.closed():
+            cls.drop()
             return False
         if cls.speaking():                       # while he talks: only to catch "stop" / "hey Nixi" (barge-in)
             return bool(CFG.get("barge_in"))
@@ -6560,18 +6619,22 @@ class Wake:
 
     @classmethod
     def session(cls):
+        session_gen = cls.clip_gen
         mic, _name, buf = open_mic()
         mic_target = MIC_TARGET if not CFG.get("mic_cmd") else ""  # shortcut: custom recorders may ignore the device; check them if mic_cmd uses one
         zero_frames, zero_noted = 0, False
         fl = Floor()
         floor, voiced, seg, in_speech, last_voice, started, only = None, 0, bytearray(), False, 0.0, 0.0, False
         pre, n, vad_at, vad_last = bytearray(), 0, 0.0, 0.0
-        cls.cut = None
+        with cls.box:
+            cls.cut = None
         try:
-            while cls.should_run() or (in_speech and not only and not cls.asleep and not Listen.lock.locked()):   # (finish what you started saying)
+            while cls.should_run() or (in_speech and not only and cls.current(session_gen)):   # finish unless the mic closes
                 try:
                     buf += mic.read(0.2)
                 except EOFError:
+                    return
+                if not cls.current(session_gen):
                     return
                 while len(buf) >= FRAME:
                     fr, buf = buf[:FRAME], buf[FRAME:]
@@ -6588,10 +6651,16 @@ class Wake:
                     voiced = min(4, voiced + 1) if rms > thr else max(0, voiced - 1)
                     now = time.monotonic()
                     if cls.cut:                          # clicked (finish now) / Space or Esc (drop it)
-                        how, cls.cut = cls.cut, None
+                        with cls.box:
+                            how, cls.cut = cls.cut, None
+                            follow_gen = cls.follow_gen
                         if in_speech and how == "finish" and len(seg) > RATE * 2 * 0.35:
-                            cls.check(bytes(seg), started, only)
-                        in_speech, seg, cls.follow_until = False, bytearray(), 0.0
+                            cls.hand(bytes(seg), started, only, capture_gen=session_gen)
+                        if how == "finish":
+                            with cls.box:
+                                if cls.follow_gen == follow_gen:
+                                    cls._close_follow(invalidate=False)
+                        in_speech, seg = False, bytearray()
                     # you started talking inside the follow-up window: show him hearing you, ring/eyes move with your voice
                     fol = cls.window_open()               # shown the moment the window opens, so you know when to talk
                     if fol != cls.follow_on:
@@ -6616,7 +6685,7 @@ class Wake:
                         if now - last_voice > quiet or now - vad_last > vad_quiet or len(seg) > RATE * 2 * 12:
                             in_speech = False
                             if len(seg) > RATE * 2 * 0.35:
-                                cls.check(bytes(seg), started, only)
+                                cls.hand(bytes(seg), started, only, capture_gen=session_gen)
                             seg = bytearray()
                     else:
                         pre = (pre + fr)[-FRAME * 8:]
@@ -6634,26 +6703,87 @@ class Wake:
         return not cls.speaking() and not cls.paused() and cls.follow_from <= started < cls.follow_until and not ST.lock.locked()
 
     @classmethod
-    def check(cls, pcm, started, only=False):
-        # started after he finished talking, inside the follow-up window → it's a request, no "hey Nixi" needed
+    def hand(cls, pcm, started, only=False, *, capture_gen=None):
         completed = time.monotonic()
-        follow = cls.in_window(started)
+        # Hiding can invalidate audio already read from the recorder before it reaches this handoff.
+        clip_gen = cls.clip_gen if capture_gen is None else capture_gen
+        if clip_gen != cls.clip_gen:
+            return
         if FLOOR.floor_overlaps(started) or WaVoice.overlaps(started):   # another voice or a voice note was heard: not yours
             return
         if not cls.speaking():                   # (while he talks the mic also hears him: don't tune to his voice)
             MicAuto.learn(pcm)
         try:
             ss = speech_seconds(pcm)
-            if ss < 0.25 or ss < len(pcm) / (RATE * 2) * 0.2:    # music or noise, not talking: don't let Whisper dream up words
-                return
-            text = transcribe_pcm(pcm) if follow else transcribe_pcm(pcm, beam=1, hint={"en": "Hey Nixi.", "nb": "Hei Nixi.", "pl": "Hej Nixi."}[lang.active])
         except Exception as e:  # noqa: BLE001
             print(f"[nixi] wake word stt: {e}", file=sys.stderr)
+            return
+        if ss < 0.25 or ss < len(pcm) / (RATE * 2) * 0.2:    # don't let noise replace a waiting request
+            return
+        with Speaker.cv, cls.box:
+            if not cls._current(clip_gen) or cls.cut == "cancel":
+                return
+            clip = (pcm, only, cls.in_window(started), cls.follow_gen, clip_gen, completed)
+            if cls.worker is not None:
+                # a short one may be "stop": only longer ones make room for the newest
+                cls.waiting = [w for w in cls.waiting if w[0] < 1.5][-3:] + [(ss, clip)]
+            else:
+                cls.worker = threading.Thread(target=cls.work, args=(clip,), daemon=True)
+                try:
+                    cls.worker.start()
+                except RuntimeError:
+                    cls.worker = None
+                    raise
+
+    @classmethod
+    def work(cls, clip):
+        while clip is not None:
+            try:
+                cls.check(*clip)
+            except Exception as e:  # noqa: BLE001
+                print(f"[nixi] wake word stt: {e}", file=sys.stderr)
+            with cls.box:
+                clip = cls.waiting.pop(0)[1] if cls.waiting else None
+                if clip is None:
+                    cls.worker = None
+
+    @classmethod
+    def _current(cls, clip_gen):
+        if clip_gen != cls.clip_gen:
+            return False
+        if cls.closed():
+            cls._drop()
+            return False
+        return True
+
+    @classmethod
+    def current(cls, clip_gen):
+        with cls.box:
+            return cls._current(clip_gen)
+
+    @classmethod
+    def publish(cls, clip_gen, follow_gen=None, **event):
+        with Speaker.cv, cls.box:
+            if not cls._current(clip_gen):
+                return False
+            if follow_gen is not None:
+                if follow_gen != cls.follow_gen or cls.speaking() or cls.paused() or ST.lock.locked():
+                    return False
+                cls._close_follow()
+            BUS.pub(**event)
+            return True
+
+    @classmethod
+    def check(cls, pcm, only, follow, follow_gen, clip_gen, completed):
+        if not cls.current(clip_gen):
+            return
+        text = transcribe_pcm(pcm) if follow else transcribe_pcm(pcm, beam=1, hint={"en": "Hey Nixi.", "nb": "Hei Nixi.", "pl": "Hej Nixi."}[lang.active])
+        if not cls.current(clip_gen):
             return
         transcript_ms = round((time.monotonic() - completed) * 1000)
         phrase = (text or "").strip(" .,!?").replace("\u2019", "'").casefold()
         kind = voice_word(phrase, stages.lang_active()) if CFG.get("barge_in") else None
-        if only and not cls.should_run() or kind and cls.closed():        # changed while transcribing: hidden, a meeting, or nothing left to stop or resume
+        if only and not cls.should_run():        # nothing left to stop or resume
             return
         talking, held = cls.speaking(), cls.controlled()
         if held and kind in ("stop", "wait"):
@@ -6685,13 +6815,15 @@ class Wake:
         media = {True: "on", False: "off", None: "unknown"}[media_playing()]
         m = WAKE_RE.match(text or "")
         if cls.speaking():
-            if m:
-                BUS.pub(t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
+            if m and cls.publish(clip_gen, t="barge", listen=True, text=m.group(2).strip(" .,!?"), path="barge",
+                                 media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
                 cls.hush()
             return
         if m:
             rest = m.group(2).strip(" .,!?")
             if rest and not follow:          # one breath: the wake pass had only the wake hint, so hear the request with the names (#136)
+                if not cls.current(clip_gen):
+                    return
                 try:
                     again = WAKE_RE.match(transcribe_pcm(pcm) or "")
                     transcript_ms = round((time.monotonic() - completed) * 1000)
@@ -6699,14 +6831,17 @@ class Wake:
                     print(f"[nixi] wake word stt: {e}", file=sys.stderr)
                     again = None
                 rest = again and again.group(2).strip(" .,!?") or rest
-                if cls.asleep:               # hidden during that extra pass
+                if not cls.current(clip_gen):
                     return
-            BUS.pub(t="wake", text=rest, path="wake", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
-        elif follow and cls.in_window(started):          # (cancelled while we were transcribing)
+            if cls.publish(clip_gen, t="wake", text=rest, path="wake", media=media,
+                           transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
+                BRIDGE.warm()
+        elif follow:
             said = (text or "").strip(" .,!?")
             if len(said.split()) >= 2 and said.lower() not in NOISE_WORDS:     # (a stray word isn't a request)
-                cls.follow_until = 0.0
-                BUS.pub(t="wake", text=said, follow=True, path="follow", media=media, transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000))
+                if cls.publish(clip_gen, follow_gen, t="wake", text=said, follow=True, path="follow", media=media,
+                               transcript_ms=transcript_ms, elapsed_ms=round((time.monotonic() - completed) * 1000)):
+                    BRIDGE.warm()
 
 
 BRIDGE_KEYS = ("trust", "permissionMode", "agent", "model", "reasoningEffort")
@@ -8946,7 +9081,7 @@ class ForProc(dict):
 
 class Turn:
     """One Nixi-mode turn, from before its prompt is sent until its last event is taken (#267): what Stop ends, and never a
-    later one. `written`: the bridge has its prompt. `stopping`: a Stop follows it up already."""
+    later one. `p` is None during startup. `written`: the bridge has its prompt. `stopping`: a Stop follows it up already."""
 
     def __init__(self, p):
         self.p, self.done, self.lock = p, threading.Event(), threading.Lock()
@@ -8967,13 +9102,18 @@ def desktop_agent_state(value):
 
 
 class Bridge:
-    """One nixi bridge process per conversation (JSON lines in and out). Started on the first prompt."""
+    """One nixi bridge process per conversation (JSON lines in and out)."""
     NOT_PASSED = ("NIXI_COMPANION_TOKEN", "NIXI_COMPANION_PORT", "SUDO_ASKPASS")    # the bridge's agent must never see these
+    READY_TIMEOUT = 30
 
     def __init__(self):
         self.proc = None
         self.turn = None                         # the running Turn; read and set under STOP_LOCK
         self.lock = threading.Lock()
+        self.start_lock = threading.Lock()        # always before self.lock, never under STOP_LOCK
+        self.generation = 0
+        self.warm_lock = threading.Lock()
+        self.warming, self.warm_failed = False, -math.inf
         self.images = None                       # from "ready": True/False; None = a bridge too old to say (#187)
         self.desktop_agents = None
         self.steering = False
@@ -8996,55 +9136,140 @@ class Bridge:
         p = self.proc
         return p is not None and p.poll() is None
 
-    def start(self):
-        if self.alive():
-            return self.proc
-        env = self.env()
-        p = subprocess.Popen(bridge_argv(), cwd=ST.cwd, env=env, stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-                             encoding="utf-8", errors="replace", start_new_session=True)
-        p.nixi_agent = env.get("NIXI_AGENT", "")         # the agent this process runs: it decides who receives a picture (#210)
-        p.desktop_agents_supported = False
-        # per-process state before the proc is published: a Stop, state_info() or a second start() may read it before "ready" (#253)
-        p.level = {}
-        p.caps = {name: False for name in READY_CAPS}
-        p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
-        with self.lock:                                  # (published and retired only under the write lock)
-            self.proc = p
-            self.desktop_agents = None
-        threading.Thread(target=lambda: [print(f"[bridge] {l.rstrip()}", file=sys.stderr) for l in p.stderr],
-                         daemon=True).start()
-        # a prompt sent before the session exists is refused ("ACP session is not ready"): wait for "ready"
-        timer = threading.Timer(30, p.kill)                # (readline, not select: the text pipe buffers lines)
-        timer.start()
+    def ready(self):
+        """Alive and past its "ready": only then does it say what it can do."""
+        return self.alive() and getattr(self.proc, "start_error", None) is None
+
+    def warm(self):
+        def start_early():
+            try:
+                if Desk.locked() is False:
+                    self.start(warm=True)
+            except OSError as e:
+                with self.warm_lock:
+                    self.warm_failed = time.monotonic()
+                print(f"[bridge] {type(e).__name__}", file=sys.stderr)
+            finally:
+                with self.warm_lock:
+                    self.warming = False
+
+        with self.warm_lock:
+            if (not BRIDGED or Wake.asleep or self.alive() or self.warming
+                    or time.monotonic() - self.warm_failed <= 60):
+                return
+            self.warming = True
+        threading.Thread(target=start_early, daemon=True).start()
+
+    def launch_settings(self):
+        cwd, env = ST.cwd, self.env()
+        folder = os.path.normpath(os.path.join(cwd, env.get("NIXI_CWD") or bridge_folder()))
+        lean = env.get("NIXI_LEAN")
+        # what you chose, not the list made from it: that list goes stale by itself, which must not replace a good bridge
+        choice = (cwd, folder, *(env.get(k) for k in ("NIXI_AGENT", "NIXI_MODEL", "NIXI_REASONING_EFFORT")),
+                  lean, lean and (nixi_conf().get("trust"), sorted(CFG.get("connectors") or [])))
+        return cwd, env, choice, bool(lean and "NIXI_LEAN_DENY" not in env)
+
+    def start(self, *, warm=False, keep=None):
+        """`keep`: the bridge this question already asked for a picture; it stays, whatever was chosen since."""
+        with self.start_lock:
+            for _ in range(2):                       # a New during startup retires this attempt
+                if warm and (not BRIDGED or Wake.asleep):
+                    return
+                # no lock for a live bridge: a hung write holds it, and Stop must still end the next turn (#267)
+                generation, p = self.generation, self.proc
+                live = p is not None and p.poll() is None
+                if live and (warm or p.prompted or p is keep):
+                    return p
+                cwd, env, choice, strict = self.launch_settings()
+                if live:
+                    if p.choice == choice and (strict or not p.strict):      # (started before the connectors were known: again)
+                        return p
+                    self.close(only=p)
+                    with self.lock:
+                        generation = self.generation
+                    cwd, env, choice, strict = self.launch_settings()
+                p = subprocess.Popen(bridge_argv(), cwd=cwd, env=env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                                     encoding="utf-8", errors="replace", start_new_session=True)
+                p.nixi_agent = env.get("NIXI_AGENT", "")  # this agent decides who receives a picture (#210)
+                p.choice, p.strict, p.prompted = choice, strict, False
+                p.launcher = threading.get_ident()
+                p.first_event = None
+                p.desktop_agents_supported = False
+                # Stop and state_info() can see the process before "ready" (#253).
+                p.level = {}
+                p.caps = {name: False for name in READY_CAPS}
+                p.q, p.waiters, p.wlock, p.gone = queue.Queue(), {}, threading.Lock(), False
+                p.ready = threading.Event()
+                p.start_error = f'the nixi bridge did not start (no "ready" within {self.READY_TIMEOUT} seconds)'
+                with self.lock:
+                    published = generation == self.generation
+                    if published:
+                        self.proc = p
+                        self.images, self.desktop_agents, self.steering = None, None, False
+                if not published:
+                    self.kill_group(p)
+                    p.stdin.close()
+                    p.stdout.close()
+                    p.stderr.close()
+                    continue
+                threading.Thread(target=self._stderr, args=(p, warm), daemon=True).start()
+                p.reader = threading.Thread(target=self._read_ready, args=(p,), daemon=True)
+                p.reader.start()
+                ready = p.ready.wait(self.READY_TIMEOUT)
+                with self.lock:
+                    if generation != self.generation:
+                        continue
+                    if ready and p.start_error is None:
+                        return p
+                if ready:
+                    self.close(only=p)
+                else:
+                    self.kill_group(p)                # a descendant can hold stdout open after the leader dies
+                raise OSError(p.start_error or "the nixi bridge stopped")
+        raise OSError("the nixi bridge was retired during startup")
+
+    @staticmethod
+    def _stderr(p, warm):
+        for line in p.stderr:
+            if not warm or p.prompted:
+                print(f"[bridge] {line.rstrip()}", file=sys.stderr)
+
+    def _read_ready(self, p):
+        """Read the handshake on the same thread that will read the rest of stdout."""
         try:
             for line in p.stdout:
                 try:
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(o, dict) and o.get("type") == "ready":
+                if not isinstance(o, dict):
+                    continue
+                if o.get("type") == "fatal":
+                    p.start_error = str(o.get("message") or "the nixi bridge stopped")
+                    break
+                if o.get("type") != "ready":
+                    continue
+                with self.lock:
+                    if self.proc is not p:
+                        break
                     self._level(p, o)
                     self.images = o.get("images") if isinstance(o.get("images"), bool) else None
-                    desktop_agents = desktop_agent_state(o.get("desktopAgents"))
-                    p.desktop_agents_supported = desktop_agents is not None
-                    self.refresh_desktop_agents(p, desktop_agents)
+                    self.desktop_agents = desktop_agent_state(o.get("desktopAgents"))
+                    p.desktop_agents_supported = self.desktop_agents is not None
                     self.steering = o.get("steeringSupported") is True and o.get("steeringIdleSafe") is True
                     p.caps = {name: o.get(name) is True for name in READY_CAPS}
-                    p.reader = threading.Thread(target=self._read, args=(p,), daemon=True)
-                    p.reader.start()                     # from here on the reader alone owns p.stdout
-                    return p
-                if isinstance(o, dict) and o.get("type") == "fatal":
-                    self.close()
-                    raise OSError(str(o.get("message") or "the nixi bridge stopped"))
+                    p.start_error = None
+                break
+        except Exception as e:
+            print(f"[bridge] the reader stopped ({type(e).__name__})", file=sys.stderr)
         finally:
-            timer.cancel()
-        self.close()
-        raise OSError("the nixi bridge did not start (no \"ready\" within 30 seconds)")
+            p.ready.set()                                # start() owns cleanup if readiness failed
+        if p.start_error is None:
+            self._read(p)
 
     def _read(self, p):
-        """The one reader of p.stdout from "ready" to EOF (#253). It never blocks, never starts a bridge, never takes ST.lock;
-        it logs only types, part names and exception class names."""
+        """The one reader of p.stdout after readiness (#253). It never starts a bridge or takes ST.lock."""
         try:
             for line in p.stdout:
                 try:                                 # one bad line (not JSON, unhashable keys, a raising handler) is skipped
@@ -9052,6 +9277,11 @@ class Bridge:
                     if not isinstance(o, dict):
                         continue
                     ty = o.get("type")
+                    if isinstance(ty, str) and (timing := p.first_event) is not None:
+                        p.first_event = None
+                        started, origin = timing
+                        ms = round((time.monotonic() - started) * 1000)
+                        print(f"[bridge] first event after {ms} ms ({origin})", file=sys.stderr)
                     if ty == "fatal":
                         p.q.put(o)
                         self._wake(p, o)
@@ -9121,9 +9351,13 @@ class Bridge:
         with self.lock:
             if getattr(obj, "proc", None) is not None and obj.proc is not self.proc:
                 return False                             # (meant for a process that is no longer the live one)
+            if getattr(self.proc, "start_error", None) is not None:
+                return False                             # the session can't accept input before "ready"
             if getattr(obj, "ok", None) is not None and not obj.ok():
                 return None
             try:
+                if obj.get("type") == "prompt":
+                    self.proc.prompted = True        # (before the write: one that hangs is in use too)
                 self.proc.stdin.write(json.dumps(obj) + "\n")
                 self.proc.stdin.flush()
                 return True
@@ -9140,10 +9374,13 @@ class Bridge:
             if only is not None and self.proc is not only:
                 stale = True                         # (a newer bridge was published since the check above)
             else:
+                self.generation += 1
                 p, self.proc, self.images = self.proc, None, None
                 self.desktop_agents = None
                 self.steering = False
                 if p:
+                    if hasattr(p, "ready"):
+                        p.ready.set()
                     try:
                         if p.poll() is None:
                             p.stdin.write('{"type":"close"}\n')
@@ -9589,13 +9826,36 @@ def show_agent(session, pane, turn):
 def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     """One turn through nixi's bridge; the events are mapped as in the plan. Returns "done". A picture goes only to
     `expect`, the bridge whose "ready" said it can see pictures (#187)."""
+    started, previous = time.monotonic(), BRIDGE.proc
     with WATCH_LOCK:
         my_turn = TURN
+    rec = Turn(None)
+    with STOP_LOCK:
+        BRIDGE.turn = rec
     try:
-        p = BRIDGE.start()
-    except OSError as e:
-        emit(t="error", text="bridge unavailable" if look else f"Couldn't start the nixi bridge: {e}")
-        return "done"
+        try:
+            p, error = BRIDGE.start(keep=expect), None
+        except OSError as e:
+            p, error = None, e
+        with STOP_LOCK:
+            stopped = ST.stopped
+            if not stopped:
+                rec.p = p
+        if stopped:
+            emit(t="stopped")
+            return "done"
+        if error is not None:
+            emit(t="error", text="bridge unavailable" if look else f"Couldn't start the nixi bridge: {error}")
+            return "done"
+        launched = p is not previous and getattr(p, "launcher", None) == threading.get_ident()
+        origin = "started for this question" if launched else "already running"
+        return _run_bridge_turn(prompt, emit, images, expect, rid, look, rec, my_turn, (started, origin))
+    finally:
+        rec.finish()
+
+
+def _run_bridge_turn(prompt, emit, images, expect, rid, look, rec, my_turn, timing):
+    p = rec.p
     emit(t="steering", on=BRIDGE.steering)
     if images and (p is not expect or BRIDGE.images is not True):
         emit(t="error", text="the nixi bridge restarted — ask me to look again")
@@ -9674,6 +9934,7 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
             refused.append("stopped")
         else:
             rec.written = True
+            p.first_event = timing                       # even a reply handled entirely by the reader counts
         return rec.written
     msg.ok = ok
     stale = []                                           # an idle line left over (a stopped turn's late done) must not end this turn
@@ -9685,10 +9946,9 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
     for o in stale:
         if o is None or o.get("type") == "fatal":        # (the bridge's end and its fatal still count)
             p.q.put(o)
-    rec = Turn(p)
-    with STOP_LOCK:                                      # before the send: a prompt can wait for the write lock, and Stop ends that too
-        BRIDGE.turn, stopped = rec, ST.stopped
-    if stopped or not BRIDGE.send(msg):                  # (stopped already: that Stop had no turn to follow up, so don't wait for the lock)
+    if ST.stopped or not BRIDGE.send(msg):               # a stopped prompt must never wait for the write lock
+        if rec.written:
+            p.first_event = None
         rec.finish()
         if "consent" in refused:
             consent_refuse(emit, p)
@@ -9785,7 +10045,6 @@ def run_bridge(prompt, emit, images=None, expect=None, rid=None, look=False):
         BRIDGE.close(only=p)
         return "done"
     finally:
-        rec.finish()
         for ask in asks.values():
             APPROVALS.end(ask)
         with STEER_LOCK:
@@ -13332,7 +13591,7 @@ def bridge_desktop_agents(enabled):
         return "still working on the last one", 409
     try:
         p = BRIDGE.proc
-        if not BRIDGED or p is None or p.poll() is not None:
+        if not BRIDGED or p is None or not BRIDGE.ready():
             return "Nixi isn't running", 409
         if not p.desktop_agents_supported:
             return "Please update Nixi to change desktop agents.", 409
@@ -13948,9 +14207,20 @@ def visit_names():
 
 def visit_start(r, vid):
     """Ask in the background; the page gets the answer as a `visit` event with this id."""
-    peer = next(p for p in PEERS if p["name"] == r["machine"])
     vid = vid or secrets.token_hex(8)
+    if r.get("q") == "free":
+        return {"free": VISITS.free(vid, PEERS, socket.gethostname().split(".")[0])}
+    peer = next(p for p in PEERS if p["name"] == r["machine"])
     name = visits.shown(peer["name"])
+    if r.get("q") in ("back", "stop"):
+        if r["q"] == "back":
+            result = WATCH.add(peer)
+            if CFG.get("visits_on") is not True:
+                WATCH.cancel()
+        else:
+            WATCH.cancel(peer["name"])
+            result = "stopped"
+        return {"say": lang.t("visit." + result, machine=name)}
     if "cmd" in r:
         VISITS.command(vid, peer, r["cmd"])
     else:
@@ -13975,10 +14245,20 @@ def visit_hold():
     return card_hold().get("hold")
 
 
+def visit_show(ev):
+    seen = visits.visited(ev)
+    if CFG.get("visit_scene") is False:
+        if ev.get("q") != "built" and "lines" not in ev:
+            return
+        seen = {"line": seen["line"]}
+    if ev.get("q") == "built":
+        seen["note"] = True
+    BUS.pub(t="visited", **seen)
+
+
 VISIT_DIR = Path(os.environ.get("NIXI_VISIT_DIR") or "/run/nixi-visit")
 VISIT_DESK = visits.Desk(VISIT_DIR, lambda name: CFG.get("visits_on") is True and name not in visits_off(),
-                         lambda: {**look(), "voice": voice_key()}, visit_hold,
-                         lambda ev: BUS.pub(t="visited", **visits.visited(ev)) if CFG.get("visit_scene") is not False else None)
+                         lambda: {**look(), "voice": voice_key()}, visit_hold, visit_show)
 
 
 # ---- commands from another machine (#298): four, each a fixed argument list, never a shell
@@ -14031,8 +14311,20 @@ COMMANDS = visit_commands.Commands(DATA_DIR, VISIT_DESK.allowed, visit_hold, vis
     "suspend": lambda: visit_commands.suspend(_command_run), "restart-nixi": visit_restart})
 VISIT_DESK.commands = COMMANDS
 STOP_HOOKS.insert(0, COMMANDS.dismiss)
-VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="visit", **ev), DATA_DIR / "visits.json",
+VISITS = visits.Asker(lambda: {**look(), "voice": voice_key()}, lambda ev: BUS.pub(t="free" if ev.get("kind") == "free" else "visit", **ev), DATA_DIR / "visits.json",
                       lambda ev: visits.told(ev, plugins.rev_built()[0] if ev["q"] == "version" else None))
+
+
+def visit_back(peer):
+    if CFG.get("visits_on") is not True:
+        return True
+    vid, name = secrets.token_hex(8), visits.shown(peer["name"])
+    def opened():
+        BUS.pub(t="visit_call", id=vid, machine=peer["name"], name=name, q="ok", call=lang.t("visit.back", machine=name))
+    return VISITS.start(vid, peer, "ok", idle=True, opened=opened)
+
+
+WATCH = visits.Watch(lambda: visit_hold() or VISITS.busy() or ST.lock.locked() or Listen.lock.locked(), visit_back)
 STOP_HOOKS.append(lambda: (VISITS.end(), BUS.pub(t="visit_end")))
 quick.visit_names = lambda: visit_names() if CFG.get("visits_on") is True else []
 quick.command_names = lambda: [p["name"] for p in PEERS if p.get("command_key_file")] if CFG.get("visits_on") is True else []
@@ -14445,6 +14737,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/companion-plugins", "/api/companion-plugins/reload", "/api/companion-plugins/consent"):      # (window token only: not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if p.endswith("/consent") and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 return self._json(plugins_act({"reload": True} if p.endswith("/reload") else {**b, "consent": True} if p.endswith("/consent") else {**b, "consent": False}))
             if p == "/api/location":
                 return self._json(location_act(json.loads(self._body() or b"{}")))
@@ -14529,11 +14823,10 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.end_follow("cancel")                # a normal recording takes over from the follow-up window
                 return self.listen()
             if p == "/api/sleep":                  # hidden = fully off: mic closed, no "hey Nixi", no voice
-                Wake.asleep = bool(json.loads(self._body() or b"{}").get("on"))
-                if Wake.asleep:
-                    Wake.paused_until = 0.0
+                Wake.set_asleep(bool(json.loads(self._body() or b"{}").get("on")))
                 if not Wake.asleep:
                     Ambient.poke()                       # shown again: look at the calendar now
+                    BRIDGE.warm()
                 if Wake.asleep:
                     VISITS.end()
                     Speaker.stop()
@@ -14557,6 +14850,8 @@ class Handler(BaseHTTPRequestHandler):
                     i = b.get("i")
                     if type(i) is not int or not 0 <= i <= 2:
                         return self._json({"error": "bad request"}, 400)
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     with Inbox.alock:                      # compare and pop at once: an update can't be consumed by a stale click
                         act = Inbox.acts.get(key)
                         live = bool(act) and act[0] == b.get("rev") and i < len(act[1]) and time.monotonic() - act[2] <= 30
@@ -14696,6 +14991,9 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self._body() or b"{}")
                 if not isinstance(b, dict):
                     return self._json({"error": "settings must be an object"}, 400)
+                if (b.get("root") or b.get("trust") == "trust" or
+                        (b.get("eleven_on") is True and b.get("confirm") == "cloud")) and not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 if "desktop_agents" in b:
                     enabled = b["desktop_agents"]
                     if len(b) != 1 or not isinstance(enabled, list) or any(name not in DESKTOP_AGENTS for name in enabled):
@@ -14818,6 +15116,10 @@ class Handler(BaseHTTPRequestHandler):
                 am = b.get("agent_voice_mute")
                 if isinstance(am, list) and all(x in AGENT_NAMES for x in am):
                     upd["agent_voice_mute"] = list(dict.fromkeys(am))
+                agent_voice = b.get("agent_voice", {})
+                if not isinstance(agent_voice, dict) or any(a not in AGENT_NAMES or not isinstance(on, bool)
+                                                            for a, on in agent_voice.items()):
+                    return self._json({"error": "agent_voice needs agent names and boolean values"}, 400)
                 ns = b.get("notify_speak")
                 if isinstance(ns, list) and len(ns) <= 6 and all(x in NOTIFY_CATS for x in ns):
                     upd["notify_speak"] = list(dict.fromkeys(ns))
@@ -14863,13 +15165,21 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"error": "phone_screen_name needs a serial and a name of letters, digits, spaces, ' . -"}, 400)
                     name_set = (serial, name)
                     upd["phone_screen_names"] = None              # the marker: a name-only request reaches the save
-                if upd:
+                if upd or agent_voice:
                     peers_changed = "peers_on" in upd and upd["peers_on"] != (CFG.get("peers_on") is True)
                     cut_cloud = ("tts" in upd and upd["tts"] != CFG.get("tts") and "elevenlabs" in (upd["tts"], CFG.get("tts"))) or (upd.get("eleven_on") is False and CFG.get("eleven_on") is True)
                     was_phone = CFG.get("phone_on") is True
                     was_wa = CFG.get("whatsapp_on") is True
                     with _switch_lock:
                         with _config_lock:
+                            if agent_voice:
+                                muted_agents = dict.fromkeys(upd.get("agent_voice_mute", CFG.get("agent_voice_mute") or []))
+                                for agent, on in agent_voice.items():
+                                    if on:
+                                        muted_agents.pop(agent, None)
+                                    else:
+                                        muted_agents[agent] = None
+                                upd["agent_voice_mute"] = list(muted_agents)
                             if name_set:                         # read, check and write under one lock: no lost names
                                 serial, name = name_set
                                 names = phone_screen_saved_names()
@@ -14885,6 +15195,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if tts_mode() in ("auto", "piper") and VOICES[upd["voice"]].get("piper"):
                                     fetch_voice(localize(VOICES[upd["voice"]], key=upd["voice"])["piper"])
                             save_config(**upd)
+                            if upd.get("visits_on") is False:
+                                WATCH.cancel()
                         if "language" in upd:
                             _publish_lang_request()      # (#255) the saved language, before the switch starts
                         if mail_changed:
@@ -14926,6 +15238,10 @@ class Handler(BaseHTTPRequestHandler):
                 Wake.ensure()
                 return self._json(state_info())
             if p == "/api/events":
+                b = json.loads(self._body() or b"{}")
+                if isinstance(b, dict) and b.get("hidden") is True:
+                    Wake.asleep = True                   # this server is newer than the hiding: the page says it again (#282)
+                BRIDGE.warm()
                 return self.events()
             if p == "/api/music":
                 request = json.loads(self._body() or b"{}")
@@ -14994,6 +15310,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in ("/api/phone/ring", "/api/phone/share"):      # the chooser card's buttons: the window's token only (not in TOOL_PATHS)
                 b = json.loads(self._body() or b"{}")
                 b = b if isinstance(b, dict) else {}
+                if not self._click():
+                    return self._json({"ok": False, "need_click": True}, 403)
                 what = "ring" if p.endswith("ring") else b.get("what")
                 return self._json(phone_pick_act(b.get("id"), what) if what in ("ring", "clip", "shot") else {"ok": False, "say": lang.t("phone.failed")})
             if p == "/api/phone/screen":                       # Settings → Phone opened: one status probe (#242)
@@ -15105,7 +15423,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False}, 403)
                 r = desk_request(action)                 # (never starts a bridge)
                 if r is None:
-                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.alive()
+                    r = {"ok": False, "say": "Please update Nixi to show the agent desktop." if BRIDGED and BRIDGE.ready()
                          else "No agent is running."}
                 return self._json(r)
             if p == "/api/signin":                   # a sign-in card's button: a real click only; never /api/grant (#195)
@@ -15146,9 +15464,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/pause":                    # "wait" paused his answer, or the pause is over (#280): the window's token only
                 b = json.loads(self._body() or b"{}")
                 on = isinstance(b, dict) and b.get("on") is True
-                Wake.paused_until = time.monotonic() + 120 if on else 0.0
-                if on:
-                    Wake.follow_from = Wake.follow_until = 0.0
+                Wake.pause(on)
                 return self._json({"ok": True})
             if p == "/api/word":                     # a typed "stop" or "go on": the same as said aloud (#280), the window's token only
                 b = json.loads(self._body() or b"{}")
@@ -15167,6 +15483,8 @@ class Handler(BaseHTTPRequestHandler):
                         withdraw()
                     elif b.get("deny"):
                         consent_deny(b["deny"])
+                    elif not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     elif not consent_yes(b.get("nonce")):
                         return self._json({"ok": False, "error": "that question is no longer open"}, 403)
                 except OSError:
@@ -15290,6 +15608,8 @@ class Handler(BaseHTTPRequestHandler):
                     n = mem_del(ident=b.get("id"), match=b.get("match"))
                     return self._json({"removed": n, "items": mem_load()})
                 if op == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     mem_save([])
                 return self._json({"items": mem_load()})
             if p == "/api/history":
@@ -15297,6 +15617,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "off in nixi mode"}, 403)
                 b = json.loads(self._body() or b"{}")
                 if b.get("op") == "clear":
+                    if not self._click():
+                        return self._json({"ok": False, "need_click": True}, 403)
                     HIST_PATH.unlink(missing_ok=True)
                 return self._json({"items": hist_load(int(b.get("limit") or 60))})
             if p == "/api/resume":
@@ -15931,6 +16253,7 @@ def main():
         pass
     srv.daemon_threads = True
     VISIT_DESK.start()
+    threading.Thread(target=WATCH.run, daemon=True).start()
     threading.Thread(target=plugins.rev_built, daemon=True).start()      # (it can take a second: known before anyone asks)
     print(f"[nixi] http://127.0.0.1:{CFG['port']}/  cwd={ST.cwd}  tts={tts_engine(local=True)}", flush=True)
     try:
@@ -15938,6 +16261,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        WATCH.stop()
+        VISITS.close()
         VISIT_DESK.stop()
         HeardCounts.save()
         BRIDGE.close()

@@ -43,6 +43,8 @@
     "session.send_needs_claude": "Sending to sessions works with Claude as nixi's agent for now.",
     "session.bad_id": "I can't use that session's id.",
     "session.send_say": "I'll ask to send '{text}' to {title} — check the card.",
+    "page.need_click": "That needs your own click, here in the window.",
+    "page.click_locked": "Until Nixi restarts, clicks are off for approvals, grants, sign-in, phone, WhatsApp and mail, picture and plugin consent, notification buttons, enabling root, trust or ElevenLabs, and clearing history or memory. This happens after the page reloads or when something else asks for Nixi's click key.",
     "page.control_back": "Control is back with you.",
     "page.live_on": "Okay, I'm watching. Say “stop watching” when you're done.",
     "page.live_nixi_off": "I can't watch your screen in Nixi mode. Describe what's on screen and I can help.",
@@ -287,6 +289,19 @@
     "visit.card_built": "Built",
     "visit.card_rev": "Version",
     "visit.card_at": "Read at {time}",
+    "visit.asked_built": "{machine} says the build is done.",
+    "visit.note_ack": "I'll put it on the desk.",
+    "visit.unsure": "I don't know whether {machine} got it.",
+    "visit.old": "{machine} can't do that yet.",
+    "visit.free": "Machine load",
+    "visit.least": "least busy",
+    "visit.winner": "{machine} is the least busy: {cpu} percent.",
+    "visit.incomparable": "I couldn't compare them.",
+    "visit.pending": "Waiting for a reading…",
+    "visit.already": "{machine} is already here.",
+    "visit.waiting": "I'll wait for {machine} for up to 24 hours, until you cancel, switch visits off or restart Nixi.",
+    "visit.stopped": "I've stopped waiting for {machine}.",
+    "visit.back": "{machine} is back.",
     "visit.asked_load": "{machine} asked how busy this machine is.",
     "visit.asked_ok": "{machine} asked if all is well here.",
     "visit.asked_version": "{machine} asked which version runs here.",
@@ -516,6 +531,22 @@
     ],
     "phone_notify_reply": [
       "answer {name} on my phone: {text}"
+    ],
+    "visit_free": [
+      "which machine is free",
+      "which computer is free"
+    ],
+    "visit_built": [
+      "tell {machine} the build is done",
+      "tell {machine} the build has finished"
+    ],
+    "visit_back": [
+      "tell me when {machine} is back",
+      "let me know when {machine} is back"
+    ],
+    "visit_stop": [
+      "stop waiting for {machine}",
+      "cancel the wait for {machine}"
     ],
     "visit_load": [
       "ask {machine} what the load is",

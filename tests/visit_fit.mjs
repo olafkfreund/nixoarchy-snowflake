@@ -26,16 +26,17 @@ await ev(`window.log=[]; const real=window.fetch.bind(window), vq=[]; let run=fa
   const go=async()=>{ if(run) return; run=true; while(vq.length){ const x=vq.shift(); if(x.epoch<sayEpoch) continue; const d=secs(x.text); onEvent({t:'spk',id:x.id,at:30,dur:d,step:40,level:Array(Math.ceil(d*25)).fill(80)});
     for(let i=0;i<d*1000+60&&x.epoch>=sayEpoch;i+=20) await new Promise(r=>setTimeout(r,20)); } run=false; onEvent({t:'spk_done'}); };
   window.fetch=async(u,o)=>{ const p=new URL(u,location.href).pathname; let b={}; try{ b=JSON.parse(o.body); }catch(e){} const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s});
-    if(p==='/api/say'){ log.push({say:b.text,visit:b.visit}); if(window.noVoice) setTimeout(()=>onEvent({t:'spk_skip',id:b.id}),20); else { vq.push(b); setTimeout(go,30); } return J({ok:true}); }
+    if(p==='/api/say'){ log.push({say:b.text,visit:b.visit}); if(window.holdSpeech) window.heldSpeech=b;
+      else if(window.noVoice) setTimeout(()=>onEvent({t:'spk_skip',id:b.id}),20); else { vq.push(b); setTimeout(go,30); } return J({ok:true}); }
     if(p==='/api/tts'){ log.push({say:b.text,visit:b.visit}); return window.noVoice?new Response(null,{status:204}):new Response(wav(Math.round(secs(b.text)*8000)),{status:200,headers:{'X-Nixi-Engine':'kokoro'}}); }
-    if(p==='/api/say/stop'){ vq.length=0; return J({ok:true}); }
+    if(p==='/api/say/stop'){ log.push({stop:b.epoch}); window.heldSpeech=null; vq.length=0; return J({ok:true}); }
     if(p==='/api/visit/end'){ log.push({end:b.id}); return J({ok:true}); }
     if(p==='/api/word'){ return J({}); }
     if(p==='/api/quick'&&/razer/.test(b.text)){ window.rid=b.request_id; if(window.quickWait) await quickWait; return J({handled:true,visit:{id:b.request_id,machine:'razer',name:'Razer',q:'load',call:'Razer?'}}); }
     if(p==='/api/quick') return J({handled:true,say:'Something else.'});
     if(/\\/api\\/(ask|stop|stage)/.test(p)){ log.push({other:p,b}); return J({ok:true}); }
     return real(u,o); };
-  setInterval(()=>{ nextFidAt=1e15; info.voice_native=${how === "native"}; info.tts='kokoro'; info.visit_scene=window.sceneOff?false:true; },10); if(window.setIdle) setIdle('full'); muted=false; ac().resume(); return 1`);
+  setInterval(()=>{ nextFidAt=1e15; info.voice_native=${how === "native"}&&!window.voiceFlipped; info.tts='kokoro'; info.visit_scene=window.sceneOff?false:true; },10); if(window.setIdle) setIdle('full'); muted=false; ac().resume(); return 1`);
 await sleep(60);
 const LOOK = { character: "skull", body: "#8a1f2b", pupL: "#ff8a4c", pupR: "#ff8a4c", whiteL: "#ffe9d6", whiteR: "#ffe9d6", skin: "none" };
 const TEXT = "37 percent processor use, and 13 of 47 gigabytes of memory are free.";
@@ -46,6 +47,34 @@ const reset = async (first = false) => { await ev(`visitEnd(); visitDead.clear()
   document.body.classList.remove('bar','calm'); ${first ? "localStorage.removeItem('nixi.visit.razer')" : "localStorage.setItem('nixi.visit.razer',visitDay())"}; return 1`); await sleep(230); };
 const ask = async (first, e = ANSWER) => { await reset(first); await ev("send('ask razer what the load is'); return 1"); await until("visit"); if (e) await ev(told(e) + "return 1"); };
 const state = () => ev(`return {visit:!!visit,raf:visitRaf,stg:stgState==='closed'?null:stg.kind,cap:himEl.textContent,win:!!document.querySelector('.vz'),said:log.filter(x=>x.say).map(x=>[x.say,!!x.visit]),ends:log.filter(x=>x.end).length,other:log.filter(x=>x.other).map(x=>x.other+' '+(x.b.act||'')),playing}`);
+
+// A returning machine opens a visit without a quick response.
+await reset(); await ev("onEvent({t:'visit_call',id:'back',machine:'razer',name:'Razer',q:'ok',call:'Razer is back.'}); return 1");
+check(await ev("return visit?.id==='back'"), "the return visit opens");
+await reset(); await ev(`stageShow({t:'stage',...${JSON.stringify(CARD)},title:'Mine',own:true}); onEvent({t:'visit_call',id:'aside',machine:'razer',name:'Razer',q:'ok',call:'Razer is back.'}); return 1`);
+await ev(told(ANSWER, "'aside'") + "return 1"); check(await until("!visit", 9000) && await ev("return stgState!=='closed'&&stg.title==='Mine'"), "a return nobody asked for just now leaves the open card alone");
+
+// Two comparison snapshots arrive before the quick response. A late one cannot reopen a closed card.
+await reset();
+await ev(`const hosts=Array.from({length:6},(_,i)=>({name:'a-long-machine-name-'+i,case:'answer',look:{},meters:[{label:'CPU',pct:i},{label:'Memory',pct:42}]}));
+  const real=window.fetch; window.fetch=async(u,o)=>{ if(new URL(u,location.href).pathname!=='/api/quick') return real(u,o);
+    window.fetch=real; const id=JSON.parse(o.body).request_id; window.freeEvent={id,kind:'free',title:'Machines',hosts,best:0,label:'least busy'};
+    onEvent({t:'free',...freeEvent,seq:2}); onEvent({t:'free',...freeEvent,seq:1});
+    return new Response(JSON.stringify({handled:true,free:{...freeEvent,seq:0}})); }; send('which machine is free'); return 1`);
+check(await until("stg?.kind==='free'&&stg.seq===2",1500), "comparison draws the newest early snapshot");
+check(await ev("return stgEl.querySelectorAll('.nw-plate').length>=6&&stgEl.textContent.includes('least busy')"), "six named windows and a labelled winner");
+await ev("stageClose(); onEvent({t:'free',...freeEvent,seq:3,say:'late result'}); return 1");
+check(await ev("return stgState==='closed'&&!log.some(x=>x.say==='late result')"), "closed comparison stays silent");
+const compare = `const real=window.fetch; window.fetch=async(u,o)=>{ if(new URL(u,location.href).pathname!=='/api/quick') return real(u,o);
+    window.fetch=real; const id=JSON.parse(o.body).request_id; window.freeEvent={id,kind:'free',title:'Machines',hosts:[{name:'razer',case:'answer',meters:[]}],label:'least busy'};
+    return new Response(JSON.stringify({handled:true,free:{...freeEvent,seq:0}})); }; send('which machine is free');`;
+const last = "onEvent({t:'free',...freeEvent,seq:1,best:0,say:'Razer is the least busy.'}); return 1";
+await reset(); await ev(compare + "return 1"); await until("freeId"); await ev(last);
+check(await ev("return !freeId&&stg?.kind==='free'&&stgState==='open'") && (await state()).ends > 0, "the last reading ends the request and keeps the card");
+for (const mode of ["bar", "calm"]) {
+  await reset(); await ev(`document.body.classList.add('${mode}');` + compare + "return 1"); await until("freeId"); await ev(last);
+  check(await until("/least busy/.test(himEl.textContent)||log.some(x=>x.say==='Razer is the least busy.')") && !(await state()).stg, `${mode}: the comparison is said without a card`, await state());
+}
 
 // ---- the first visit of the day
 for (const [pos, ox] of Object.entries({ "left edge": w => 0, middle: w => w / 2, "right edge": w => w })) {
@@ -97,6 +126,22 @@ for (const [name, js] of Object.entries(ENDS)) {
 await ask(false, { case: "away", lines: [{ who: "me", text: TEXT }, { who: "me", text: "SECOND" }] }); await until("visit.talk.length"); await sleep(150);
 await ev("onEvent({t:'barge',pause:true}); return 1"); await sleep(420);
 check(!/SECOND/.test((await state()).cap) && await ev("return !PAUSED"), "wait drops what your Nixi had left to say", await state());
+
+if (how === "native") for (const word of ["wait", "stop"]) for (const scheduled of [false, true]) {
+  await ask(false, null);
+  await ev("window.holdSpeech=true; window.heldSpeech=null;" + told(ANSWER) + "return 1");
+  check(await until("window.heldSpeech"), `${word}: the server accepted the sentence`);
+  const { ready, epoch } = await ev(`const {id,epoch}=heldSpeech;
+    if(${scheduled}) onEvent({t:'spk',id,at:60000,dur:1});
+    const ready=${scheduled}? !spkMap.has(id)&&visit.talk.some(t=>t.from>performance.now()) : spkMap.has(id);
+    window.voiceFlipped=true; info.voice_native=false;
+    onEvent({t:'barge',pause:${word === "wait"}}); return {ready,epoch};`);
+  const label = `${word} after changing voice, ${scheduled ? "scheduled by spk" : "waiting for spk"}`;
+  check(ready, `${label}: sentence in the expected state`);
+  check(await until(`log.some(x=>x.stop>${epoch})`), `${label}: sends /api/say/stop`);
+  check(await ev("return !window.heldSpeech&&!visit&&!playing&&!spkMap.size"), `${label}: nothing left to speak`);
+  await ev("window.holdSpeech=false; window.voiceFlipped=false; return 1");
+}
 
 // ---- order of events
 await ask(false, null); await ev(`document.querySelector('.vw').click(); ${told(ANSWER)} return 1`); await sleep(400);
@@ -153,6 +198,12 @@ await reset(); await ev("onEvent({t:'stage',...(" + JSON.stringify(CARD) + ")});
 check((await state()).stg === "gauges" && await chip() === VISITED.line, "an open card stays; the visit is a line", await state());
 await reset(); await ev("chip.className=''; onEvent({t:'visited',line:'14:05 P620 asked if all is well here. +1'}); return 1"); await sleep(200);
 check((await state()).stg === null && /^14:05 P620.*\+1$/.test(await chip()), "what was kept during a hold is one line");
+
+// Released notes and the kept-visit line arrive in the same event-loop turn.
+await reset(); await ev("onEvent({t:'visited',note:true,line:'First build is done.'}); onEvent({t:'visited',note:true,line:'Second build is done.'}); onEvent({t:'visited',line:'An ordinary visit.'}); return 1");
+check(await chip() === "First build is done.", "the first released note stays readable");
+check(await until("chip.textContent==='Second build is done.'",4500), "the second released note has its own turn");
+check(await until("chip.textContent==='An ordinary visit.'",4500), "the kept-visit line follows both notes");
 
 // ---- the style's own rules (#301): long words, a dark accent, the keyboard
 { const LONG = "Drei Dienste sind ausgefallen: datensicherung-taeglich.service, zertifikatserneuerung.service und benutzerverzeichnis-synchronisierung.service. Der Rechner ist seit siebzehn Tagen eingeschaltet, und die Festplatte ist zu dreiundneunzig Prozent belegt. Ende.";

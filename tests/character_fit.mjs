@@ -65,7 +65,7 @@ if (mode === "pixels") {
     const f0=window.fetch.bind(window); window.fetch=(u,o)=>String(u).includes('/api/click-key')?Promise.resolve(new Response('{}',{status:403})):f0(u,o);   /* #179: a used server must not be spoiled (its note draws in the bar) */
     window.__raf=[]; window.requestAnimationFrame=cb=>{ window.__raf.push(cb); return window.__raf.length; };
     document.addEventListener('DOMContentLoaded',()=>{ const s=document.createElement('style');
-      s.textContent='*,*::before,*::after{transition:none!important;animation:none!important}#fx,#fxBack,#flash,#orbBack,#orbFront,#paint,#micBars,#lock{display:none!important}'; document.head.append(s); }); })();`;
+      s.textContent='*:not(#x#y),*:not(#x#y)::before,*:not(#x#y)::after{transition:none!important;animation:none!important}#chip,#fx,#fxBack,#flash,#orbBack,#orbFront,#paint,#micBars,#lock{display:none!important}'; document.head.append(s); }); })();`;
   const STATES = {
     idle: "transientUntil=0;",
     happy: "poke('happy',1e12);",
@@ -98,6 +98,7 @@ if (mode === "pixels") {
     await tab.ev(`info.look={...LOOK,character:${JSON.stringify(pixelId)}}; renderSettings(); settings(true,'look'); return 1`);
     await sleep(300);
     const tile = await tab.ev(`const el=document.querySelector('#characterGrid [data-character=${JSON.stringify(pixelId)}]'); if(!el) throw Error('missing tile');
+      Object.assign(el.style,{background:'#222',color:'#ddd',borderColor:'#444',boxShadow:'none'});   // the theme's colours may change: this compares the drawing (style_fit checks the rest)
       el.scrollIntoView({block:'center'}); const grid=$('#characterGrid'), y=el.getBoundingClientRect().y;
       grid.style.position='relative'; grid.style.top=(Math.round(y)-y)+'px';   // whole pixel: text above the grid may move it, and a fraction changes the tile's antialiasing (#223)
       const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};`);

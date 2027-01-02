@@ -48,6 +48,8 @@ export const SURFACES = {
   commands__long: card({ kind: "commands", trust: "guide", has_prev: true, title: LONG, items: [1, 2, 3, 4].map(i => ({ label: LONG, cmd: "nix run github:example/" + "a-very-long-name-".repeat(6) + i + " -- --all", token: "t" + i })) }),
   facts: card({ kind: "facts", title: "Tides", token: "f1", points: ["Two highs a day", "Two lows a day", "Springs at new moon"], source: "NOAA" }),
   facts__long: card({ kind: "facts", title: LONG, has_prev: true, token: "f1", points: [1, 2, 3, 4, 5].map(i => i + ". " + LONG), source: LONG }),
+  free: { ...card({kind:"free", title:"Machine load", source:"Read at 14:05", label:"least busy", best:0, hosts:[{name:"razer", look:SKULL, meters:METERS.slice(0,2)}, {name:"p620", reason:"Waiting for a reading…"}]}), new:true },
+  free__long: { ...card({kind:"free", title:"Machine load", source:"Read at 14:05", label:"least busy", best:0, hosts:Array.from({length:6},(_,i)=>({name:i?"desktop-with-a-long-host-name-"+i:"razer", look:i%2?null:SKULL, meters:METERS.slice(0,2)}))}), new:true },
   gauges: card({ kind: "gauges", title: "System status", source: "p620", live: true, token: "c1", refresh: "r1", hosts: [HOST] }),
   gauges__long: card({ kind: "gauges", title: LONG, has_prev: true, source: LONG, live: true, token: "c1", refresh: "r1", hosts: [
     { ...HOST, badges: [{ k: "gen", v: "412" }, { k: "rev", v: "\u2260 f00baa1", tone: "warn" }], meters: [{ label: "Arbeitsspeicherauslastung", pct: 100, tone: "bad", text: "nur noch 120 MB von 64 GB frei" }, { label: "NET\u2193", pct: null, text: "1.2 kB/s" }, { label: "CPU", pct: 71, tone: "warn", text: "22 of 32 threads busy" }], lists: [{ title: "Failed", items: ["benutzerverzeichnis-synchronisierung-taeglich.service"], tone: "bad" }] },

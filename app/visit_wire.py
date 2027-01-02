@@ -3,7 +3,7 @@ Standard library only: the door runs this without the companion."""
 import datetime
 import re
 
-QUESTIONS = ("load", "ok", "version")
+QUESTIONS = ("load", "ok", "version", "built")
 STATES = ("answer", "busy", "no", "away", "slow")
 CHARACTERS = ("snowflake", "terminal", "robot", "devil", "einstein", "skull",
               "moth", "deep-sea-diver", "pocket-storm", "porcelain-ghost", "ember", "wax-seal")
@@ -40,6 +40,8 @@ def _num(v, top, whole=False):
 
 def readings(q, status):
     """The few readings question q needs, out of a system_status() (this machine's, or one read from nixi-status)."""
+    if q == "built":
+        return {}
     if q == "load":
         mem = status.get("mem")
         out = {"cpu_pct": status.get("cpu_pct"), "mem": mem and {k: mem[k] for k in ("total", "available")}}
@@ -55,7 +57,7 @@ def readings(q, status):
 
 def clean_readings(q, value):
     """The readings, or ValueError: exactly the fields of question q, each a sane value or null."""
-    fields = {"load": {"cpu_pct", "mem"}, "ok": {"failed", "disk_pct", "uptime_s"}, "version": {"rev", "built"}}[q]
+    fields = {"built": set(), "load": {"cpu_pct", "mem"}, "ok": {"failed", "disk_pct", "uptime_s"}, "version": {"rev", "built"}}[q]
     if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("fields")
     if q == "load":
@@ -74,7 +76,7 @@ def clean_readings(q, value):
             names = failed["names"]
             if not isinstance(names, list) or len(names) > min(3, failed["count"]) or not all(isinstance(n, str) and _UNIT.fullmatch(n) for n in names):
                 raise ValueError("names")
-    else:
+    elif q == "version":
         for key, form in (("rev", _REV), ("built", _DAY)):
             if value[key] is not None and not (isinstance(value[key], str) and form.fullmatch(value[key])):
                 raise ValueError(key)

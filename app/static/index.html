@@ -297,6 +297,13 @@ body.bar #guideOffer,body.hover #guideOffer,body.peek #guideOffer,body.calm #gui
 .vz.shut .vg,.vz.shut .vsill,.vz.shut .vt,.vz.shut .vplate,.vz.shut .vgau{opacity:0;transition:opacity .12s}
 .vz:not(.open) .vsill,.vz:not(.open) .vplate{opacity:0}.vsill,.vplate{transition:opacity .16s .16s}
 .vz.dark{filter:saturate(.35)}.vz.dark .vroom{opacity:0}
+.freeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.freeGrid .nw{padding:4px;min-width:0;box-shadow:none}
+.freeGrid .best{border-color:var(--nw-acc)}
+.freeGrid .nw-plate{position:static;transform:none;max-width:none;white-space:normal;overflow-wrap:anywhere;text-align:center;padding:2px}
+.freeGrid svg{display:block;width:48px;height:48px;margin:auto}
+.freeGrid .nw-dim{overflow-wrap:anywhere}
+#stg .freeGrid .tmw{grid-template-columns:auto 1fr auto;gap:4px;font-size:var(--fs-s)}
 /* a visit here (#291): the caller looks in for six seconds */
 #stg.visit.small{width:250px;min-height:206px;height:206px}#stg.visit.small.l{left:calc(-260px + var(--stgIn,0px))}
 #stg.visit.small .vg{width:150px;height:150px;margin-left:-75px;top:10px}#stg.visit.small .vsill{height:58px}
@@ -594,6 +601,8 @@ body.gooing #menu:not(.on) .mb{transform:translate(0,0) scale(.1);transition:tra
 .opt b{display:block;font-size:var(--fs)} .opt small{color:var(--dim);font-size:var(--fs-s);line-height:1.3}
 .tg{display:flex;gap:10px;align-items:center;cursor:pointer;color:var(--text);line-height:1.35;padding:2px 0}
 .tg input{display:none}
+#rootSw,#elevenSw,#elevenConfirm{display:block;position:absolute;opacity:0;width:1px;height:1px}
+.tg input:focus-visible+.sw{outline:2px solid var(--hot);outline-offset:2px}
 .tg .sw{flex:none;width:34px;height:20px;border-radius:var(--rad);background:var(--line);border:1px solid var(--line);position:relative;transition:background .3s}
 .tg .sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:transform .35s var(--ease),background .3s}
 .tg input:checked+.sw{background:var(--nw-acc);border-color:var(--hot)}
@@ -1155,7 +1164,7 @@ body.term #chip.work{opacity:0}          /* the terminal already says what he's 
       <div class="row"><div class="t">Plugins</div><div class="h">Things other people made for him. They never download anything; they only use what is on this computer.</div>
         <label class="tg" id="peersRow" hidden style="margin-bottom:8px"><input type="checkbox" id="peersSw"><span class="sw"></span><span class="l">Other machines<small>Let plugins show your other machines' status (load, memory, disks, failed services)</small></span></label>
         <div id="visitRow" hidden style="margin-bottom:8px">
-          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask this one: load, failed services, disks and version. Only those numbers and how each Nixi looks are sent.</small></span></label>
+          <label class="tg"><input type="checkbox" id="visitsSw"><span class="sw"></span><span class="l">Nixi visits<small>Ask another machine's Nixi, for example “ask razer what the load is”, and let the machines below ask about load, failed services, disks and version, or leave a note saying the build is done.</small></span></label>
           <div id="visitMore"><label class="tg"><input type="checkbox" id="visitSceneSw"><span class="sw"></span><span class="l">Show the visitor<small>Off: only the words and the numbers.</small></span></label>
             <div id="visitWho"><div class="h" style="margin:7px 0 3px">May ask this machine</div><div id="visitList"></div></div>
             <div id="visitDid" hidden><div class="h" style="margin:7px 0 3px">Asked to do here</div><div class="h" id="visitDidList"></div></div></div></div>
@@ -1262,12 +1271,18 @@ function staleToken(){                       // the server restarted with a new 
 const CLICKKEY=(()=>{ let k='';
   const ready=tokenReady.then(async()=>{ if(!TOKEN) return; try{ const r=await fetch('/api/click-key',{method:'POST',headers:hdr({'Content-Type':'application/json'}),body:'{}'}); const j=await r.json(); if(r.ok) k=String(j.key||''); else if(j.locked) lockShow(); }catch(e){} });   // (not post(): its 403 means "taken", not a stale token)
   return {ready:ready.catch(()=>{}),hdr:()=>k?{'X-Nixi-Click':k}:{}}; })();
+async function clicked(ev){
+  if(!ev?.isTrusted) return null;
+  await CLICKKEY.ready;
+  return hdr({'Content-Type':'application/json',...CLICKKEY.hdr()});
+}
+const clickMessage=()=>pageLine('page.need_click','That needs your own click, here in the window.');
 const native=msg=>{ try{ window.webkit.messageHandlers.nixiui.postMessage(msg); return true; }catch(e){ return false; } };
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 let workAmt=0, workRot=0, workWhat='', workT0=0;
-let busy=false, toolMood=null, muted=false, info={}, lastActive=performance.now(), hiddenNow=false;
+let busy=false, toolMood=null, muted=false, info={}, lastActive=performance.now(), hiddenNow=!!window.__nixiHidden;   // (the window says so when it reloads a hidden page)
 let transient=null, transientUntil=0, errorUntil=0;
 let rec=null, transcribing=false, micRaw=0, follow=false, hearRaw=0;   // follow: the no-"hey Nixi" window after he talks
 try{ muted=localStorage.getItem('nixi.muted')==='1'; }catch(e){}
@@ -3180,6 +3195,7 @@ function ac(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContex
 // When the server can play audio itself (info.voice_native), his voice doesn't go through this page at all — see
 // Speaker in server.py. We just say what to speak; the server tells us when each sentence actually starts.
 const spkMap=new Map(); let mailHearN=0, spkSeq=-Math.floor(Math.random()*2**52)-1e9, spkLv=[], spkGuard=0, sayChain=Promise.resolve(), sayEpoch=0;   // sayEpoch: bumped when you cut him off
+let nativeOut=false;   // spk can take a sentence out of spkMap before it starts playing
 /* "wait" pauses his answer and "go on" continues it (#280). voiceQ: what his voice was given and has not finished; start and
    dur are set once a piece plays. Another agent's words (strict) and what he says unasked (follow false: mail, calls) are never kept. */
 let voiceQ=[], PAUSED=null, RESUMED=null, pauseReq=Promise.resolve();
@@ -3366,7 +3382,8 @@ function spkLevel(ts){ for(const L of spkLv){ if(ts>=L.t0&&ts<L.t0+L.level.lengt
 function quietCheck(){ if(!srcs.length&&!q.length&&pumpGen!==gen&&playing){ playing=false; setSpkEngine(''); speaking(false); floorPage(false); } }
 // shush: stop talking. Anything he hadn't said yet still lands on screen (mute mid-answer, or you cut in)
 function shush(){ gen++; sayEpoch++; voiceQ=[]; const rest=q.splice(0), pend=curIt; curIt=null; karaFlush();
-  if(info.voice_native&&(spkMap.size||playing||mailHearN)){ const stop=post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); sayChain=sayChain.then(()=>stop);   // (what is said next must not be wiped by it)
+  if(nativeOut||spkMap.size||mailHearN||(info.voice_native&&playing)){ nativeOut=false;
+    const stop=post('/api/say/stop',{epoch:sayEpoch}).catch(()=>{}); sayChain=sayChain.then(()=>stop);   // (what is said next must not be wiped by it)
     for(const it of spkMap.values()) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing); spkMap.clear(); spkLv=[]; }
   if(pend&&pend.cap) karaNow(pend.cap,pend.fresh,true,pend.timing); for(const it of rest) if(it.cap) karaNow(it.cap,it.fresh,true,it.timing);
   for(const x of srcs) try{ x.stop(); }catch(e){} srcs=[]; nextAt=0; pumpGen=-1; if(playing) speaking(false); playing=false; setSpkEngine(''); floorPage(false); }
@@ -3403,7 +3420,7 @@ async function readSSE(res,handle){
 // one long-lived stream for things the server starts: "hey Nixi", approval questions
 async function events(){
   for(;;){
-    try{ const r=await post('/api/events'); if(r.ok) await readSSE(r,onEvent); }catch(e){}
+    try{ const r=await post('/api/events',{hidden:hiddenNow}); if(r.ok) await readSSE(r,onEvent); }catch(e){}
     await sleep(2000);
   }
 }
@@ -3579,6 +3596,8 @@ function onEvent(ev){
   }
   else if(ev.t==='resume') resumeVoice();
   else if(ev.t==='unpause') dropPause();
+  else if(ev.t==='visit_call') visitStart(ev,'');
+  else if(ev.t==='free') freeTold(ev);
   else if(ev.t==='visit') visitTold(ev);
   else if(ev.t==='visited') visitedShow(ev);
   else if(ev.t==='visit_end') visitEnd();
@@ -3588,14 +3607,15 @@ function onEvent(ev){
   else if(ev.t==='remind'){ if(hiddenNow) native('show'); restore(12000,false); if(info.hover) comeBack(); sfx('remind'); poke('excited',1800); say(ev.text); tick('⏰ '+ev.text); }
   // ids from 1e9 are the server's mail summaries (#210): track them so mute and a click stop them
   else if(ev.t==='spk'){ const it=spkMap.get(ev.id)||(ev.id>=1e9?{cap:''}:null); if(!it) return; spkMap.delete(ev.id); spkGuard=performance.now()+ev.at+ev.dur*1000;
-    playing=true; setSpkEngine(ev.engine||'');
+    nativeOut=true; playing=true; setSpkEngine(ev.engine||'');
     if(it.v){ it.v.start=performance.now()+ev.at; it.v.dur=ev.dur; it.v.words=ev.words; }
     const t0=performance.now()+ev.at, epoch=sayEpoch, generation=ttsGen;
     audioTiming(it.timing,ev.at,()=>epoch===sayEpoch&&(ev.engine!=='elevenlabs'||generation===ttsGen));
     if(ev.level) spkLv.push({t0,level:ev.level,step:ev.step||40}); if(spkLv.length>12) spkLv.shift();
     if(it.cap) capSpeak(it.cap,ev.dur,it.fresh,t0,ev.words,1,it.timing); if(it.on) it.on(ev.at,ev.dur); }
   else if(ev.t==='spk_skip'){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); quietNative(); }
-  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); } quietNative(); }
+  else if(ev.t==='spk_done'){ if(ev.id!=null){ const it=spkMap.get(ev.id); spkMap.delete(ev.id); if(it) voiceDrop(it.v); if(it&&it.cap) karaNow(it.cap,it.fresh,false,it.timing); if(it&&it.on) it.on(0,0); }
+    else nativeOut=false; quietNative(); }
   else if(ev.t==='tts_gen'){ cutTtsGen(ev.gen); }
   else if(ev.t==='note'){ tick(ev.text); }
   else if(ev.t==='phone_cap') phoneCap(ev.text);
@@ -3912,8 +3932,17 @@ function cardEl(ev,row){ const c=ev.card, el=(t,cls,x)=>{ const e=document.creat
   if(/^[0-9a-f]{16}$/.test(c.image||'')){ const im=el('img','nci'); im.alt=''; im.onload=()=>sendRegion(true); im.src='/api/nimage/'+c.image; im.onerror=()=>{ im.remove(); sendRegion(true); }; d.appendChild(im); }
   if(c.buttons.length&&typeof c.rev==='string'){ const bs=el('div','ncb');
     c.buttons.slice(0,3).forEach((label,i)=>{ const b=el('button','',String(label)); b.type='button'; b.tabIndex=-1;   // (click only: nothing else can press one)
-      b.addEventListener('click',e=>{ e.stopPropagation(); if(notifyRow!==row) return; notifyClear();
-        post('/api/notify/act',{key:ev.key,how:'action',i,rev:c.rev}).then(r=>r.json()).then(j=>{ if(!j||j.ok!==true) tick('That notification has gone.'); }).catch(()=>tick('That notification has gone.')); });
+      b.addEventListener('click',async e=>{ e.stopPropagation();
+        if(!e.pointerType) return;
+        const headers=await clicked(e); if(!headers||notifyRow!==row||row.answering) return;
+        row.answering=true;
+        try{ const j=await (await post('/api/notify/act',{key:ev.key,how:'action',i,rev:c.rev},{headers})).json();
+          if(notifyRow!==row) return;
+          if(j.need_click){ tick(clickMessage(),true); return; }
+          notifyClear(); if(!j.ok) tick('That notification has gone.');
+        }catch(err){ if(notifyRow===row){ notifyClear(); tick('That notification has gone.'); } }
+        finally{ row.answering=false; }
+      });
       bs.appendChild(b); }); d.appendChild(bs); }
   return d; }
 function notifySeen(key){ post('/api/notify/seen',{key}).catch(()=>{}); }
@@ -3990,7 +4019,7 @@ function stagePlace(){ stgEl.style.setProperty('--stgIn','0px'); if(stgState==='
   stgSide=R>=need?'r':L>=need?'l':R>=L?'r':'l';
   for(const e of [stgEl,stgTab,popEl,wtcEl]) e.classList.toggle('l',stgSide==='l');
   if(stgState==='open'){ const w=stgEl.offsetWidth, r=stgSide==='r', s=340+L+R<w?(r?350+L:400-L):Math.max(0,Math.min(r?10+w-R:400-L,r?350+L:740+R-w)); stgEl.style.setProperty('--stgIn',s+'px'); } }
-function stageBtn(label,fn,dis){ const b=hx('button','sb nw-b',label); b.type='button'; b.disabled=!!dis; b.addEventListener('click',e=>{ e.stopPropagation(); stgUse=performance.now(); fn(b); }); return b; }
+function stageBtn(label,fn,dis){ const b=hx('button','sb nw-b',label); b.type='button'; b.disabled=!!dis; b.addEventListener('click',e=>{ e.stopPropagation(); stgUse=performance.now(); fn(b,e); }); return b; }
 const bright=b=>{ b.classList.add('p'); return b; };   // the one button that matters
 const stageShell=nw=>{ for(const [q,c] of [['#stgT','nw-plate'],['#stgBd','nw-room'],['#stg footer','nw-sill'],['#stgX','nw-x'],['#stgBack','nw-x']]) $(q).classList.toggle(c,nw); };   // the shared parts (style/nixi.css); off for a card with its old look
 function stageBuild(ev){
@@ -4002,7 +4031,8 @@ function stageBuild(ev){
   if(ev.kind==='visit') return visitBuild(bd,ev);
   $('#stgT').textContent=String(ev.title||(board?'On the board':map?'Trip preview':film?'Now showing':sky?'Sky':cal?'Coming up':stat?'Sessions':dy?'Your day':ev.kind==='mail'?'Mail':press?'News':ev.kind==='wa_pair'?pageLine('wa.pair_title','Pair WhatsApp'):ev.kind==='wa_chats'?pageLine('wa.chats_title','WhatsApp chats'):ev.kind==='wa_draft'?pageLine('wa.draft_title','WhatsApp reply'):ev.kind==='wa_file'?pageLine('wa.file_title','Send file on WhatsApp'):ev.kind==='wa_summary'?pageLine('wa.summary_title','WhatsApp summary'):ev.kind==='wa_new'?pageLine('wa.new_title','New WhatsApp message: open?'):wa?pageLine('wa.title','WhatsApp'):''));
   stgEl.className=look+(stgEl.classList.contains('l')?' l':''); stgEl.style.removeProperty('--nw-acc'); if(wa) stgEl.style.setProperty('--nw-acc',nwAcc(WA_GREEN));
-  if(sky) stageSky(ev,bd,acts,fn);
+  if(ev.kind==='free') freeBuild(bd,ev);
+  else if(sky) stageSky(ev,bd,acts,fn);
   else if(ev.kind==='meeting_note') meetingView(ev,bd,fn);
   else if(dy) stageDay(ev,bd,acts,fn);
   else if(ev.kind==='mail') stageMail(ev,bd,acts,fn);
@@ -4056,9 +4086,12 @@ function stagePhone(ev,bd,acts,fn){
   const msg=hx('div','vm');
   (ev.devices||[]).forEach(d=>{ const row=hx('div','it nw-r'), tx=hx('div','tx'), ab=hx('div','ab');
     tx.appendChild(hx('b','lb',d.name));
-    ab.appendChild(stageBtn(ev.do==='ring'?ev.ring_label:ev.send_label,b=>{ b.disabled=true;
-      post(ev.do==='note'||ev.do==='when_done'?'/api/phone/pick':ev.do==='ring'?'/api/phone/ring':'/api/phone/share',
-        ev.do==='note'||ev.do==='when_done'?{token:d.pick}:{id:d.id,what:ev.do}).then(x=>x.json()).then(j=>{ msg.textContent=j.say||j.error||''; }).catch(()=>{ msg.textContent=ev.error_label; }).finally(()=>{ b.disabled=false; }); }));
+    ab.appendChild(stageBtn(ev.do==='ring'?ev.ring_label:ev.send_label,async(b,e)=>{
+      const pick=ev.do==='note'||ev.do==='when_done', headers=pick?null:await clicked(e);
+      if(!pick&&!headers) return;
+      b.disabled=true;
+      post(pick?'/api/phone/pick':ev.do==='ring'?'/api/phone/ring':'/api/phone/share',
+        pick?{token:d.pick}:{id:d.id,what:ev.do},pick?undefined:{headers}).then(x=>x.json()).then(j=>{ msg.textContent=j.need_click?clickMessage():j.say||j.error||''; }).catch(()=>{ msg.textContent=ev.error_label; }).finally(()=>{ b.disabled=false; }); }));
     row.appendChild(tx); row.appendChild(ab); bd.appendChild(row); });
   bd.appendChild(msg); }
 function phoneOpenDraft(ev,token,fn){ post('/api/phone/draft',{token}).then(r=>r.json()).then(j=>{ if(!j.ok) fn.textContent=ev.draft_gone||''; }).catch(()=>{ fn.textContent=ev.draft_error||''; }); }
@@ -4363,7 +4396,7 @@ function mailReview(card,rev,msg,d){ rev.textContent='';
   if(d.reply_to_differs) rev.appendChild(hx('div','mwarn','Replies go to '+(d.to||[])[0]+', not the sender '+d.from));
   rev.appendChild(hx('pre','mbody nw-code',d.body));
   const act=hx('div','mact'), send=hx('button','sb nw-b p','Send'); send.type='button';
-  const mailSent=r=>{ if(r&&r.need_click){ send.disabled=false; msg.textContent='That needs a click on Send here.'; return; }
+  const mailSent=r=>{ if(r&&r.need_click){ send.disabled=false; msg.textContent=clickMessage(); return; }
     act.remove(); if(r&&(r.sent||r.unknown)) card.draft=null;
     msg.textContent=r&&r.sent?(r.other_thread?'Sent, but Gmail put it in a different thread':'Sent'):r&&r.unknown?"I don't know if it was sent, check Sent in Gmail":(r&&r.error)||'That reply is gone, review it again'; };
   send.addEventListener('click',e=>{ e.stopPropagation();
@@ -4564,6 +4597,18 @@ function gaugeToggle(name){ gaugeExp=gaugeExp===name?null:name; stgUse=performan
 function gaugeMeterRow(h,m){ const r=hx('div'); r.setAttribute('role','group'); r.dataset.label=m.label;
   r.appendChild(hx('span','tml',m.label)); const bar=hx('span','tmbar'); bar.appendChild(hx('i')); r.appendChild(bar); r.appendChild(hx('span','tmv'));
   const x=hx('div','tmx'); x.appendChild(hx('span','tmt')); const s=hx('span','tms'); s.setAttribute('aria-hidden','true'); x.appendChild(s); r.appendChild(x); gaugeFill(r,h,m); return r; }
+function freeBuild(bd,ev){
+  const grid=hx('div','freeGrid');
+  for(const [i,h] of ev.hosts.entries()){
+    const best=i===ev.best, w=hx('section','nw'+(best?' best':'')), plate=hx('div','nw-plate',h.name);
+    const head=sv('svg',{viewBox:'-125 -150 250 250','aria-hidden':'true'});
+    if(h.look) miniNixi(head,visitLook(h.look),false); else plainMachine(head);
+    w.append(plate,head); for(const m of h.meters||[]) w.append(gaugeMeterRow(h,m));
+    if(h.reason) w.append(hx('div','nw-dim',h.reason));
+    if(best) w.append(hx('strong',null,ev.label)); grid.append(w);
+  }
+  bd.replaceChildren(grid); $('#stgFn').textContent=ev.source||'';
+}
 function stageGauges(ev,bd,acts,fn,reset=true){ if(reset){ gaugeHist={}; gaugeExp=null; } gaugeHistAdd(ev);
   (ev.hosts||[]).forEach((h,i)=>{ const p=hx('section'), st=h.state||'up', one=st==='down'||st==='stale'; p.dataset.host=h.name;
     p.appendChild(hx('span','tmn')); p.appendChild(hx('span','tmol')); p.appendChild(hx('div','tmb')); const rs=hx('div','tmr');
@@ -4643,6 +4688,8 @@ function stageShow(ev){
     const edited=stgEl.querySelector('.mcard textarea');
     if(edited) ev.text=edited.value;
   }
+  if(freeId&&(ev.kind!=='free'||ev.id!==freeId)) visitEnd();
+  if(ev.kind==='free'&&document.body.classList.contains('pnl')) return false;
   if(document.body.classList.contains('pnl')){ stgHeld=ev; return; }
   stgPosted=false; gaugeStop(); if(visit&&ev.kind!=='visit') visitEnd();
   if(hiddenNow||document.body.classList.contains('bar')||document.body.classList.contains('calm')||info.hover||SIT.fullscreen||SIT.locked||rec||pendingAppr){ if(stgState!=='closed') stageHide(false); return false; }
@@ -4657,6 +4704,7 @@ function stageShow(ev){
   if(ev.kind==='gauges'&&ev.refresh) gaugeRef={tok:ev.refresh,n:0,failed:0,t:setInterval(gaugeLoop,GAUGE_MS)};
 }
 function stageHide(toTab){
+  if(!toTab&&freeId&&stg?.id===freeId){ freeEnd(); }
   if(stg?.kind==='meeting_note'){ toTab=false; stg=null; $('#stgBd').replaceChildren(); }
   stgTm.forEach(clearTimeout); stgTm=[]; clearInterval(stgTimer); stgTimer=null; gaugeStop(); waPairStop(); if(!toTab){ gaugeHist={}; gaugeExp=null; }
   stgEl.classList.remove('on','go'); hatEl.classList.remove('on'); popEl.classList.remove('on'); wtcEl.classList.remove('on'); stgEl.setAttribute('aria-hidden','true'); stgEl.inert=true; stgTab.inert=!toTab;
@@ -4725,13 +4773,26 @@ const visitCls=(c,ms=0)=>{ const v=visit; visitAt(ms,()=>v.z&&v.z.classList.add(
 function visitAt(ms,f){ const v=visit; v.tm.push(setTimeout(()=>{ if(visit===v) f(); },ms)); }
 function visitSay(text){ const t=visit&&visit.text; if(!t) return; t.textContent=text; t.classList.toggle('long',text.length>110); }
 
+let freeId=null, freeCard=false, freePending=null, freeEarly=null;
+function freeEnd(){
+  const id=freeId; freeId=null; post('/api/visit/end',{id}).catch(()=>{});
+}
+function freeTold(ev){
+  if(freeId!==ev.id){
+    if(freePending===ev.id&&(!freeEarly||ev.seq>freeEarly.seq)) freeEarly=ev;
+    return;
+  }
+  if(freeCard){ if(stg?.id!==ev.id||stgState==='closed'||ev.seq<=stg.seq) return; stg={...ev,own:true}; freeBuild($('#stgBd'),ev); }
+  if(ev.say){ freeEnd(); say(ev.say,false); }   // (the last one: the card stays, the request is over)
+}
 function visitStart(q,text){
   if(visitDead.has(q.id)) return; visitEnd();
   const day=(()=>{ try{ return localStorage.getItem(visitKey(q.machine)); }catch(e){ return ''; } })();
-  visit={id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
+  const aside=q.t==='visit_call'&&stgState!=='closed';   // nobody asked just now: the card you have open stays
+  visit={aside,id:q.id,machine:q.machine,name:String(q.name),call:String(q.call),first:day!==visitDay(),tm:[],talk:[],left:0,scene:false};
   capShow(); setYou(text); himSet('');
-  if(visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
-  if(visit.first&&visit.scene) visitLine('me',visit.call);
+  if(!aside&&visitDraws()){ visit.scene=true; stageShow({t:'stage',kind:'visit',title:visit.name}); visit.scene=stgState==='open'&&stg&&stg.kind==='visit'; }
+  if(q.t==='visit_call'||(visit.first&&visit.scene)) visitLine('me',visit.call);
   visitAt(Object.hasOwn(DID_CMD,q.q)?20000:12000,()=>{ if(!visit.told) visitEnd(); });   // (the server answers within three seconds; for a command it asks again, up to twelve)
   if(visitEarly&&visitEarly.id===visit.id){ const e=visitEarly; visitEarly=null; visitTold(e); } }
 // one sentence. The guest's is written in its window; without one it is a caption with its name
@@ -4752,11 +4813,13 @@ function visitTold(ev){
   if(v.more){ visitAt(75000,()=>{ if(v.part===part) visitEnd(); }); return; }          // (somebody may have to click there: a minute)
   v.watch=setInterval(()=>{ if(visit!==v){ clearInterval(v.watch); return; } if(v.left<=0&&!playing&&performance.now()>(v.hold||0)){ clearInterval(v.watch); visitDone(); } },120); }
 // the answer is given: hand over the gauge, fold the window shut, and leave the card
-function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow) stageShow({t:'stage',...c,own:true}); };
+function visitDone(){ const v=visit, still=REDUCED.matches, finish=()=>{ const c=v.card; visitEnd(true); if(c&&!hiddenNow&&!(v.aside&&stgState!=='closed')) stageShow({t:'stage',...c,own:true}); };
   if(!v.scene) return finish(); v.over=true; v.z.classList.remove('lean'); if(still) return visitAt(500,finish);
   visitCls('give bye',v.card?120:0); visitCls('shut',v.card?620:500); visitAt(v.card?880:760,finish); }
 // end it: a click, stop, wait, a new question, hiding, mute, a meeting. Nothing of it is said, written or shown afterwards
-function visitEnd(done){ visitCut++; const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
+function visitEnd(done){ visitCut++; freePending=freeEarly=null;
+  if(freeId){ freeEnd(); if(stg?.kind==='free'&&stgState!=='closed') stageHide(false); return true; }
+  const v=visit; if(!v) return false; visit=null; visitDead.add(v.id); if(visitDead.size>40) visitDead.delete(visitDead.values().next().value);
   v.tm.forEach(clearTimeout); clearInterval(v.watch); cancelAnimationFrame(visitRaf); visitRaf=0; post('/api/visit/end',{id:v.id}).catch(()=>{});
   if(!done){ let mine=false; for(const it of [...spkMap.values(),...q,...(curIt?[curIt]:[])]) if(it.vis===v.id){ it.cap=''; it.on=null; mine=true; }
     if(mine||v.talk.some(t=>t.to>performance.now())){ karaDrop(); shush(); } }
@@ -4775,12 +4838,23 @@ const visitSpeaker=n=>{ const t=visit&&visit.talk.find(t=>n>=t.from&&n<t.to); re
 const visitGaze=n=>visit&&visit.scene?[(stgSide==='r'?1:-1)*(visitSpeaker(n)==='me'||visit.told?6.8:5.6),visit.over?3:.4]:null;
 const visitPupil=(s,x)=>clamp(s*10.5+x,s<0?-46:3,s<0?-3:46)-s*10.5;
 // somebody visited this machine: its Nixi looks in for six seconds, without a sound. Words only where no card is drawn, or one is open
-function visitedShow(ev){ const line=String(ev.line);
-  if(!ev.look||visit||stgState!=='closed'||!visitDraws()) return tick(line);
-  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z) return tick(line);
+const visitedQueue=[];
+let visitedTimer=null;
+function visitedShow(ev){
+  if(!ev.note&&!visitedTimer) return visitedDraw(ev);
+  visitedQueue.push(ev); if(!visitedTimer) visitedNext();
+}
+function visitedNext(){
+  if(!visitedQueue.length){ visitedTimer=null; return; }
+  if(hiddenNow||heldNow()){ visitedTimer=setTimeout(visitedNext,1000); return; }
+  const ms=visitedDraw(visitedQueue.shift()); visitedTimer=setTimeout(visitedNext,ms);
+}
+function visitedDraw(ev){ const line=String(ev.line);
+  if(!ev.look||visit||stgState!=='closed'||!visitDraws()){ tick(line); return 3400; }
+  const e={t:'stage',kind:'visit',title:ev.name,name:String(ev.name),look:visitLook(ev.look),own:true}; stageShow(e); if(stg!==e||!e.z){ tick(line); return 3400; }
   stgEl.style.setProperty('--nw-acc',nwAcc(e.look.pupL)); stgEl.style.setProperty('--vb',e.look.body); e.text.textContent=line;
   setTimeout(()=>{ const x=visitPupil, dir=stgSide==='r'?-1:1; for(const {s,g} of guestNixi(e.svg,e.look).eyes) g.setAttribute('transform',`translate(${x(s,dir*22).toFixed(1)} 1)`); e.z.classList.add('open','told','lit','up'); },120);
-  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); }
+  setTimeout(()=>{ if(stg===e&&stgState==='open'){ e.z.classList.add('shut'); setTimeout(()=>{ if(stg===e&&stgState==='open') stageHide(false); },240); } },6000); return 6300; }
 const visitDraw=()=>{ if(visit&&visit.g&&!visitRaf) visitRaf=requestAnimationFrame(visitFrame); };
 REDUCED.addEventListener('change',visitDraw);
 function visitFrame(ts){ const v=visit; if(!v||!v.g){ visitRaf=0; return; } const g=v.g, still=REDUCED.matches, dir=stgSide==='r'?-1:1, who=visitSpeaker(ts), told=v.talk.some(t=>t.who==='guest'&&ts>=t.from);
@@ -4869,7 +4943,7 @@ chip.addEventListener('click',()=>{ if(!chip.classList.contains('act')) return; 
 let lockEl=null, lockBtn=null, lockMsg=null, lockT=null, lockAsk=false;
 function lockShow(){ if(lockEl) return;
   lockEl=hx('div'); lockEl.id='lock'; lockEl.className='nw-s ask'; lockEl.setAttribute('role','status');
-  lockEl.appendChild(hx('div',null,"Actions that need your click are off until Nixi restarts: approvals, grants and sign-in, phone, WhatsApp and mail. This happens after the page reloads or when something else asks for Nixi's click key."));
+  lockEl.appendChild(hx('div',null,pageLine('page.click_locked',"Until Nixi restarts, clicks are off for approvals, grants, sign-in, phone, WhatsApp and mail, picture and plugin consent, notification buttons, enabling root, trust or ElevenLabs, and clearing history or memory. This happens after the page reloads or when something else asks for Nixi's click key.")));
   lockMsg=hx('div','lm'); lockBtn=hx('button','sb','Restart Nixi'); lockBtn.type='button';
   lockBtn.addEventListener('click',e=>{ e.stopPropagation();
     if(!e.isTrusted||!['mouse','pen','touch'].includes(e.pointerType)) return;
@@ -5319,7 +5393,8 @@ function consentWait(raw){
   return new Promise(resolve=>{ c.held.push(resolve); });
 }
 function consentLapse(c){
-  if(!c||pendingConsent!==c||c.answering) return;
+  if(!c||pendingConsent!==c) return;
+  if(c.answering){ c.expired=true; return; }   // a yes is on its way: the server's answer decides
   clearTimeout(c.timer); pendingConsent=null;
   consentRemember(c.nonce,'no');
   consentCloseDom(c.prevFocus);
@@ -5327,29 +5402,35 @@ function consentLapse(c){
   consentDeclinedNote();
   for(const res of held) res('no');
 }
-async function consentAnswer(ans){
+async function consentAnswer(ans,ev){
   const c=pendingConsent; if(!c||c.answering) return;
-  c.answering=true; clearTimeout(c.timer);
+  const headers=ans==='yes'?await clicked(ev):null;
+  if((ans==='yes'&&!headers)||pendingConsent!==c||c.answering) return;
+  c.answering=true;
   for(const b of consentEl.querySelectorAll('button')) b.disabled=true;
   if(ans==='yes'){
     let ok=false, errMsg='';
     try{
-      const r=await post('/api/consent',{nonce:c.nonce},{signal:AbortSignal.timeout(10000)});   // a stalled yes counts as no
+      const r=await post('/api/consent',{nonce:c.nonce},{headers,signal:AbortSignal.timeout(10000)});   // a stalled yes counts as no
       const j=await r.json().catch(()=>({}));
+      if(j.need_click&&pendingConsent===c&&!c.expired){ c.answering=false; $('#consentHint').textContent=clickMessage();
+        for(const b of consentEl.querySelectorAll('button')) b.disabled=false; return; }
       ok=r.ok&&j.ok!==false&&!j.error;
       if(!ok) errMsg=j.error||'';
     }catch(e){ ok=false; }
-    if(pendingConsent===c) pendingConsent=null;
+    const shown=pendingConsent===c;   // false: a newer question replaced this card while the yes was in flight: keep it
+    if(!shown&&!ok) return;
+    clearTimeout(c.timer); if(shown) pendingConsent=null;
     const outcome=ok?'yes':'no';
     consentRemember(c.nonce,outcome);
-    if(!pendingConsent) consentCloseDom(c.prevFocus);   // a newer question replaced this card while the yes was in flight: keep it
+    if(shown) consentCloseDom(c.prevFocus);
     const held=c.held.splice(0);
     if(!ok){ if(errMsg) tick(errMsg,true); consentDeclinedNote(); }
     else { poke('joy',800); if(setEl.classList.contains('on')) consentLoad(); }
     for(const res of held) res(outcome);
     return;
   }
-  if(pendingConsent===c) pendingConsent=null;
+  clearTimeout(c.timer); pendingConsent=null;
   consentRemember(c.nonce,'no');
   consentCloseDom(c.prevFocus);
   post('/api/consent',{deny:c.nonce}).catch(()=>{});
@@ -5359,7 +5440,7 @@ async function consentAnswer(ans){
 }
 consentEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-consent]'); if(!b) return;
-  consentAnswer(b.dataset.consent==='yes'?'yes':'no');
+  consentAnswer(b.dataset.consent==='yes'?'yes':'no',e);
 });
 consentEl.addEventListener('keydown',e=>{
   if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); consentAnswer('no'); }
@@ -5489,7 +5570,12 @@ async function send(text,opts={}){
   const camLive=!look&&free&&info.camera&&camLiveOn();
   const cam=!look&&free&&((opts.attach||[]).some(a=>a&&a.kind==='camera')||camLive||(info.camera&&(lookCam(text,opts.follow)||LOOK_THIS.test(text))));
   if(!atts.length && !cam && text && !opts.claude && !opts.action){
-    try{ const q=await (await post('/api/quick',{text,request_id:timing?.id})).json(); if(!current()){ if(q.visit) post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); return; } if(q.ask) asked=q.ask;
+    try{ const rid=timing?.id||nextTimingId(); freePending=rid;
+      const q=await (await post('/api/quick',{text,request_id:rid})).json(), early=freePending===rid?freeEarly:null;
+      if(freePending===rid) freePending=freeEarly=null;
+      if(!current()||(q.free&&cut!==visitCut)){ if(q.visit||q.free) post('/api/visit/end',{id:(q.visit||q.free).id}).catch(()=>{}); return; }
+      if(q.free){ freeId=q.free.id; freeCard=stageShow({...q.free,own:true})!==false; if(!freeCard){ capShow(); setYou(text); } if(early) freeTold(early); return; }
+      if(q.ask) asked=q.ask;
       if(q.visit){ if(cut===visitCut) visitStart(q.visit,text); else { visitDead.add(q.visit.id); post('/api/visit/end',{id:q.visit.id}).catch(()=>{}); } return; }
       if(q.handled){ if(q.opened) rxPlay('open'); capShow(); setYou(text); replyLocal(q.say); poke(q.mood||'happy',1300); if(q.sfx) sfx(q.sfx); if(q.monitor) native('monitor:'+q.monitor); if(q.state){ info=q.state; showInfo(); } return; } }catch(e){} }
   if(!current()) return;
@@ -5699,7 +5785,9 @@ panelEl.addEventListener('click',async e=>{
   const body=$('#pBody');
   if(panelKind==='reply'){ const c=e.target.closest('[data-copy]'); if(c) return copy(body._code[+c.dataset.copy]||''); if(e.target.closest('#copyAll')) return copy(lastAnswer); return; }
   if(panelKind==='history'){
-    if(e.target.closest('#hClear')){ await post('/api/history',{op:'clear'}); return openPanel('history'); }
+    if(e.target.closest('#hClear')){ const headers=await clicked(e); if(!headers) return;
+      const j=await (await post('/api/history',{op:'clear'},{headers})).json(); if(j.need_click) return tick(clickMessage(),true);
+      return openPanel('history'); }
     const it=e.target.closest('.item'); if(!it) return; const h=body._items[+it.dataset.i]; const b=e.target.closest('[data-h]');
     if(!b){ it.classList.toggle('open'); return; }
     if(b.dataset.h==='copy'){ try{ await navigator.clipboard.writeText(h.him||''); tick('copied'); }catch(err){ tick("couldn't copy",true); } }
@@ -5966,6 +6054,7 @@ const sttId=id=>(info.lang_active==='nb'||info.lang_active==='pl')?(STT_MULTI[id
 const hasGpu=()=>Boolean(info.gpu||info.cuda||/\b(cuda|gpu)\b/i.test([info.whisper_device,info.stt_device,info.device,info.stt?.device,info.whisper?.device,typeof info.stt==='string'?info.stt:'',typeof info.whisper==='string'?info.whisper:''].join(' ')));
 const langHintText=()=>hasGpu()?'First switch downloads a speech model (≈150 MB for base, ≈480 MB for small — use small only with a GPU) and voice.':'First switch downloads a speech model (≈150 MB for base) and voice.';
 function syncLangUI(){
+  if(lockEl&&info.lines?.['page.click_locked']) lockEl.firstElementChild.textContent=info.lines['page.click_locked'];
   const lh=$('#langHint'); if(lh) lh.textContent=langHintText();
   const lc=$('#langChips'); if(lc){ lc.replaceChildren();
     const curL=info.language||info.lang_active||'en';
@@ -6399,12 +6488,11 @@ function renderSettings(){
       }
     }
   }
-  const am=info.agent_voice_mute||[];
-  const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,agentClaudeSw:!am.includes('claude'),agentCodexSw:!am.includes('codex'),agentAgySw:!am.includes('agy'),autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
+  const sw={rootSw:info.root,speakSw:!muted&&info.tts_choice!=='off',wakeSw:info.wake_word,autoSw:info.autostart,listenShowSw:info.listen_on_show,hoverSw:info.hover,
     followSw:!!info.follow_focus,asideSw:info.step_aside!==false,stagesSw:info.answer_stages!==false,ambSysSw:info.ambient_system!==false,meetingaiSw:!!info.meetingai_on,camSw:!!info.camera,ambCalSw:!!info.ambient_calendar,ambWxSw:!!info.ambient_weather,proactiveSw:!!info.proactive,newsWatchSw:!!info.news_watch,reactSw:!!info.reactions,takeoverSw:!!info.notifications_takeover,detailsSw:!!info.notify_details,nsoundSw:info.notify_sound!==false,lookMeetSw:!!info.look_meeting,lookMusicSw:!!info.look_music,lookBeatSw:!!info.look_beat,musicOnlineLyricsSw:info.music_online_lyrics===true,speakSubjSw:!!info.notify_speak_subject,lookFsSw:!!info.look_fullscreen,reactLoadSw:!!info.react_load,reactBreakSw:!!info.react_break,reactWelcomeSw:!!info.react_welcome,lookCodingSw:!!info.look_coding,lookNightSw:!!info.look_night,lookWeatherSw:!!info.look_weather,lookPartySw:!!info.look_party,reactQuipsSw:!!info.react_quips,clickSw:info.click_through,notifySw:info.notify_done,popupSw:info.popup_done,codeSw:info.code_panel!==false,bargeSw:info.barge_in,sfxSw:info.sfx,linkSw:curLook().link,themeSw:curLook().follow_theme!==false,rndSw:curLook().random,
     updSw:info.update_check!==false,peersSw:!!info.peers_on,visitsSw:!!info.visits_on,visitSceneSw:info.visit_scene!==false,agentApproveSw:!!info.agent_approvals,fullSw:info.full_text,compactSw:info.auto_compact!==false,leanSw:info.lean!==false,nixiLeanSw:info.nixi_lean===true,noiseEscapeSw:!!info.noise_escape};
   { const c=$('#costIn'); if(c&&document.activeElement!==c){ c.value=info.max_cost_usd||0; costLbl(); } }
-  renderAgents(); renderUpdate(); renderPtt();
+  renderAgentSwitches(); renderAgents(); renderUpdate(); renderPtt();
   renderMail(); renderPhone(); renderConn(); renderConsentSettings();
   for(const k in sw){ const e=document.getElementById(k); if(e) e.checked=!!sw[k]; }
   { const da=info.desktop_agents, row=$('#desktopAgentsRow');
@@ -6549,7 +6637,7 @@ async function loadMics(){
 // ---- Location (nixarchy-location does the writing; the page only asks)
 let loc=null, locAt=0, locTm={}, locSug={home:[],work:[]}, locIdx={home:-1,work:-1}, locGen={home:0,work:0};   // locGen: an answer only counts if nothing was typed, picked or dismissed since it was asked for
 // Settings → Plugins (#149): every field goes in as text; nothing from a plugin is ever parsed as markup
-function plugRender(j){
+function plugRender(j,late){   // late: an answer for a question that is gone; it leaves the one on screen alone
   const box=$('#plugList'); box.replaceChildren(); $('#plugErr').textContent=j.error||'';
   for(const p of j.items||[]){
     const row=document.createElement('label'), cb=document.createElement('input'), sw=document.createElement('span'), l=document.createElement('span');
@@ -6562,7 +6650,7 @@ function plugRender(j){
     cb.addEventListener('change',()=>plugAct({id:p.id,enabled:cb.checked}));
     row.append(cb,sw,l); box.appendChild(row); }
   if(!(j.items||[]).length){ const h=document.createElement('div'); h.className='h'; h.textContent='No plugins installed.'; box.appendChild(h); }
-  plugConsent(j.needs_consent);
+  if(!late) plugConsent(j.needs_consent);
 }
 function plugConsent(c){
   const box=$('#plugCons'); box.replaceChildren(); box.classList.toggle('on',!!c); if(!c) return;
@@ -6570,11 +6658,18 @@ function plugConsent(c){
   room.className='nw-room'; pre.className='nw-code'; q.className='q'; q.textContent='\u270b Let '+c.name+' run a program?';
   pre.textContent=[c.what,'It runs: '+c.runs,...(c.hint?['Nixi tells the agent: '+c.hint]:[]),c.network?'It can use the internet and your local networks (not this computer\'s own services).':'It cannot use the network.',...(c.videos?['Searches YouTube for news clips (on by default; turn off in its settings)']:[]),...(c.reads||[]).map(r=>r==='system-status'?'It can read your system status (load, memory, disks, network rates, failed services).':'It can read your '+r.replace('-',' ')+'.'),(c.config?'Nixi checks it again if any of its files change. Its settings ('+c.config+') aren\'t checked: change them freely.':'Nixi checks it again if any of its files change.')].join('\n');
   bar.className='nw-sill'; no.className='nw-b'; no.textContent='Cancel'; yes.className='nw-b p'; yes.textContent='Allow';
-  no.addEventListener('click',()=>plugConsent(null)); yes.addEventListener('click',()=>plugAct({consent:true,id:c.id,sha256:c.sha256}));
+  no.addEventListener('click',()=>plugConsent(null)); yes.addEventListener('click',async e=>{
+    const headers=await clicked(e); if(!headers||!yes.isConnected||yes.disabled) return;
+    yes.disabled=true; $('#plugErr').textContent=''; await plugAct({consent:true,id:c.id,sha256:c.sha256},headers,yes); yes.disabled=false;
+  });
   bar.append(no,yes); room.append(q,pre); box.append(room,bar);
 }
 async function plugLoad(){ try{ await tokenReady; plugRender(await (await fetch('/api/companion-plugins',{headers:hdr()})).json()); }catch(e){} }
-async function plugAct(b){ try{ plugRender(await (await post(b.reload?'/api/companion-plugins/reload':b.consent?'/api/companion-plugins/consent':'/api/companion-plugins',b)).json()); await refresh(); lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); }catch(e){ $('#plugErr').textContent='Couldn\u2019t reach Nixi'; } }
+async function plugAct(b,headers,button){ try{
+    const j=await (await post(b.reload?'/api/companion-plugins/reload':b.consent?'/api/companion-plugins/consent':'/api/companion-plugins',b,headers?{headers}:undefined)).json();
+    const late=!!button&&!button.isConnected; if(late&&j.need_click) return;
+    if(j.need_click){ $('#plugErr').textContent=clickMessage(); return; }
+    plugRender(j,late); await refresh(); lookShown=''; syncLook(); if(setEl.classList.contains('on')) renderSettings(); }catch(e){ $('#plugErr').textContent='Couldn\u2019t reach Nixi'; } }
 $('#plugReload').addEventListener('click',()=>plugAct({reload:true}));
 $('#waPair').addEventListener('click',e=>{ e.stopPropagation(); const b=e.currentTarget, m=$('#waMsg'); b.disabled=true;
   waPost('/api/wa/pair',{}).then(r=>r.json()).then(j=>{ if(m){ m.textContent=(j&&(j.say||j.error))||(!j||!j.ok?pageLine('wa.unavailable',"WhatsApp isn't available right now."):''); m.hidden=!m.textContent; } }).catch(()=>{ if(m){ m.textContent=pageLine('wa.unavailable',"WhatsApp isn't available right now."); m.hidden=false; } }).finally(()=>{ b.disabled=false; }); });
@@ -6646,20 +6741,38 @@ async function previewEleven(vid,btn){
     ec.addEventListener('pointerleave',clearWhy); ec.addEventListener('focusout',clearWhy);
   }
 }
-async function setSetting(b,errSel){
+async function setSetting(b,errSel,ev,refreshOnError=false){
   const errEl=errSel?$(errSel):('language' in b)?$('#langErr'):('whisper_model' in b)?$('#sttErr'):('tts' in b||'voice' in b)?$('#voiceErr'):('eleven_on' in b||'eleven_voice' in b||'eleven_daily_chars' in b||'tts_fallback' in b)?$('#elevenErr'):null;
   if(errEl) errEl.textContent='';
   try{
-    const r=await post('/api/settings',b), j=await r.json().catch(()=>({}));
+    const needs=b.root||b.trust==='trust'||(b.eleven_on===true&&b.confirm==='cloud');
+    const headers=needs?await clicked(ev):null;
+    if(needs&&!headers){ renderSettings(); return false; }
+    const r=await post('/api/settings',b,headers?{headers}:undefined), j=await r.json().catch(()=>({}));
     if(!r.ok){
-      if(errEl) errEl.textContent=j.error||r.statusText; else tick('settings: '+(j.error||r.statusText),true);
+      const msg=j.need_click?clickMessage():j.error||r.statusText;
+      if(errEl) errEl.textContent=msg; else tick(j.need_click?msg:'settings: '+msg,true);
       await refresh(); if(setEl.classList.contains('on')) renderSettings();
       return false;
     }
     if(typeof j.gen==='number'&&j.gen>ttsGen) cutTtsGen(j.gen);
     info=j; showInfo(); if(setEl.classList.contains('on')) renderSettings();
     return true;
-  }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true); return false; }
+  }catch(e){ if(errEl) errEl.textContent=e.message; else tick('settings: '+e.message,true);
+    if(refreshOnError) await refresh(); return false; }
+}
+const agWish=new Map(); let agSave=Promise.resolve();
+function renderAgentSwitches(){
+  const am=info.agent_voice_mute||[];
+  for(const sw of $$('#agentRow input[data-agent]')) sw.checked=agWish.get(sw.dataset.agent)?.on??!am.includes(sw.dataset.agent);
+}
+function saveAgentVoice(ag,on){
+  const wish={on}; agWish.set(ag,wish);
+  agSave=agSave.then(async()=>{
+    await setSetting({agent_voice:{[ag]:on}},null,null,true);
+    if(agWish.get(ag)===wish) agWish.delete(ag);
+    renderAgentSwitches();
+  });
 }
 // one desktop-agent save at a time: the server refuses an overlapping one (409), so a quick second toggle waits and sends the latest list (#250)
 let daSaving=false, daQueued=null;
@@ -6686,6 +6799,13 @@ async function applyLookPreset(name,button){
 }
 setEl.addEventListener('click',e=>{
   if(e.target.closest('[data-close]')) return settings(false);
+  const id=e.target.id, on=e.target.checked;
+  const sw=e.target.closest('label')?.control;
+  if(!e.isTrusted&&sw?.matches('#rootSw,#elevenSw')&&(e.target===sw?on:!sw.checked)){
+    e.preventDefault(); return;   // a label activates its checkbox with a second click
+  }
+  if(id==='rootSw') setSetting(on?{root:true}:{root:false,trust:'ask'},null,e).then(ok=>{ if(!ok) return; tick(on?'root mode ON — he can run anything (I\'ll ask for your sudo password)':'root mode off',on); poke(on?'scared':'happy',900); });
+  if(id==='elevenSw'){ const cf=$('#elevenConfirm'); return setSetting(on?{eleven_on:true,...(cf&&cf.checked?{confirm:'cloud'}:{})}:{eleven_on:false},'#elevenErr',e); }
   const preset=e.target.closest('[data-look-preset]');
   if(preset){ lookPresetChoice=preset.dataset.lookPreset; return renderLookPresets(); }
   if(e.target.id==='lookPresetApply') return applyLookPreset(lookPresetChoice,e.target);
@@ -6739,7 +6859,7 @@ setEl.addEventListener('click',e=>{
   if(bp) setSetting({pupil_style:bp.dataset.ps}).then(()=>{ idlePu=null; idleSwapAt=performance.now()+12000; popPupils(); });
   if(bi) setSetting({idle_mode:bi.dataset.idle});
   if(bs) setSetting({whisper_model:bs.dataset.stt},'#sttErr').then(ok=>{ if(ok) tick('speech recognition: '+bs.textContent+' (loading…)'); });
-  if(bt){ const tr=bt.dataset.trust; setSetting({trust:tr}).then(()=>{ poke(tr==='trust'?'excited':tr==='readonly'?'curious':'wink',1000);
+  if(bt){ const tr=bt.dataset.trust; setSetting({trust:tr},null,e).then(ok=>{ if(!ok) return; poke(tr==='trust'?'excited':tr==='readonly'?'curious':'wink',1000);
     tick({ask:"I'll ask before running anything",trust:"okay — I'll just do it",readonly:"looking only, no touching"}[tr]); }); }
   if(bpd) post('/api/projects',{op:'del',name:bpd.dataset.pdel}).then(()=>refresh()).then(renderSettings);
   if(e.target.closest('#projAdd')){ const n=$('#projName').value.trim(), p=$('#projPath').value.trim(); if(!n||!p) return tick('give it a name and a folder',true);
@@ -6768,10 +6888,8 @@ setEl.addEventListener('change',e=>{
     if(e.target.value) m[c]=e.target.value; else delete m[c];
     return setSetting({voice_by_character:m}).then(ok=>{ if(!ok) return; const vv=(info.voices||[]).find(x=>x.id===e.target.value);
       if(vv&&!vv.ready) tick('downloading that voice… using another one till it lands'); voiceSample(); }); }
-  if(ag){ const l=(info.agent_voice_mute||[]).filter(x=>x!==ag), m=on?l:[...l,ag]; info.agent_voice_mute=m; return setSetting({agent_voice_mute:m}); }
-  if(id==='rootSw') setSetting(on?{root:true}:{root:false,trust:'ask'}).then(()=>{ tick(on?'root mode ON — he can run anything (I\'ll ask for your sudo password)':'root mode off',on); poke(on?'scared':'happy',900); });
+  if(ag) return saveAgentVoice(ag,on);
   if(id==='speakSw'){ if(on&&info.tts_choice==='off') setSetting({tts:'auto'},'#voiceErr'); if(on===muted) toggleMute(); }
-  if(id==='elevenSw'){ const cf=$('#elevenConfirm'); return setSetting(on?{eleven_on:true,...(cf&&cf.checked?{confirm:'cloud'}:{})}:{eleven_on:false},'#elevenErr'); }
   if(id==='elevenCap') return setSetting({eleven_daily_chars:Number(e.target.value)},'#elevenErr');
   if(id==='autoSw') setSetting({autostart:on}).then(()=>tick(on?'I’ll start when you log in':'won’t start at login'));
   if(id==='listenShowSw') setSetting({listen_on_show:on});
@@ -7275,6 +7393,7 @@ addEventListener('keydown',e=>{ wake(); lastUser=performance.now();
   if(e.ctrlKey&&k==='m'){ e.preventDefault(); return toggleMute(); }
   if(e.ctrlKey&&k==='h'){ e.preventDefault(); return openPanel('history'); }
   if(e.ctrlKey&&k===','){ e.preventDefault(); return settings(true); }
+  if(e.key==='Enter'&&e.target.closest('#plugCons button,#trustOpts button,#hClear')) return;
   if(e.key==='Enter'&&!askOn){ e.preventDefault(); return showAsk(); }
   if(e.key==='/'&&!e.isComposing&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&document.activeElement!==input&&!pwReq){
     e.preventDefault(); return openActions();

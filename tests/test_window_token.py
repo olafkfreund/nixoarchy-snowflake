@@ -57,7 +57,7 @@ class WindowToken(unittest.TestCase):
         self.m = mock.MagicMock()
         self.w = window.NixiWindow.__new__(window.NixiWindow)
         self.w.view, self.w.ucm, self.w.url = self.m.view, self.m.ucm, URL
-        self.w.actions_pending = False
+        self.w.actions_pending, self.w.shown = False, True
         window.GLib.timeout_add.side_effect = lambda ms, fn, *a: fn(*a) and 0
         p = mock.patch.object(window.NixiWindow, "_token", return_value="tok", create=True)
         p.start()
@@ -96,6 +96,27 @@ class WindowToken(unittest.TestCase):
         self.w._start_page()
         self.callback()
         self.assert_handed()
+
+    def test_a_new_window_opens_its_page_and_hands_over_again_after_a_crash(self):
+        with mock.patch.object(window, "Hypr", create=True), mock.patch.multiple(window.NixiWindow, _map=mock.DEFAULT, _load_xpos=mock.DEFAULT, _apply_zoom=mock.DEFAULT):
+            win = window.NixiWindow(URL)
+        connected = dict(c[0] for c in win.view.connect.call_args_list)
+        self.assertEqual(win.view.load_uri.call_args[0], (URL,))
+        win.shown = False
+        window.WebKit2.UserScript.new.reset_mock()
+        with mock.patch.object(window, "log"):
+            connected["web-process-terminated"](win.view, "crash")
+        self.assertIn("window.__nixiHidden=true;", [c[0][0] for c in window.WebKit2.UserScript.new.call_args_list])
+        win.view.reload.assert_called_once()
+
+    def test_a_hidden_window_tells_the_reloaded_page(self):
+        for shown in (True, False):
+            with self.subTest(shown=shown):
+                window.WebKit2.UserScript.new.reset_mock()
+                self.w.shown = shown
+                self.w._on_msg(None, mock.Mock(**{"get_js_value.return_value.to_string.return_value": "reauth"}))
+                scripts = [c[0][0] for c in window.WebKit2.UserScript.new.call_args_list]
+                self.assertEqual("window.__nixiHidden=true;" in scripts, not shown)
 
     def test_load_failed_retries(self):
         self.w._start_page()

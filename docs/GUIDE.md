@@ -14,6 +14,8 @@ New here? Start with the <a href="../README.md">README</a>.</p>
 > modes (see [Notes for one app](#notes-for-one-app)). Plugins still work, but you add them in Nix with `services.nixi.companion.plugins` (see
 > [Plugins](#plugins)).
 > WhatsApp summaries use a tool-less, session-free Claude CLI call in Nixi mode too.
+> When Nixi is visible and your screen is unlocked, opening the window or saying “Hey Nixi” can start the bridge early
+> so your first question gets a faster reply.
 > Light mode and its connectors work in Nixi mode: see [Connectors in Light mode](#connectors-in-light-mode).
 
 ## Talking to it
@@ -86,6 +88,8 @@ Settings → Voice change how soon:
   can be ready sooner when the turn ends. If you carry on talking, that early text is thrown away and the whole recording is
   transcribed as before. `auto` (the default) turns it on only with an NVIDIA GPU; `on` forces it, which on a CPU
   can make a turn slower, because a thrown-away run must finish first; `off` never does it.
+  The early text also helps decide when you are done: after a complete command such as "next song" he waits about half as
+  long, and after a word that leads on, such as "and" or "for", half as long again.
 - **End turn in steady background noise** (`noise_escape`, off by default): with a fan or a hum in the room, the
   level never drops to quiet and he waits longer than he should. With this on, he ends the turn when the last
   three quarters of a second were steady and clearly quieter than your voice. The risk: a pause of about 0.76
@@ -580,8 +584,8 @@ UserPromptSubmit                      … attention --from codex --hook  (timeou
 - **Click only.** A yes needs a real click on the card: Y, Enter and the voice never approve, and there is no "always".
   No or Esc denies. Nixi's own send and herdr-write cards need the same click. So does Send on a mail reply.
 - **When clicks are off.** After Nixi's page reloads (a crash does that), or when a second page or program asks for his
-  click key, everything that needs a click stays off until he restarts: approvals, grants and sign-in, phone, WhatsApp
-  and mail. A notice says so and has a **Restart Nixi** button. It asks first if a task is running, because the restart
+  click key, the [actions that need a click](CLICKS.md) stay off until he restarts.
+  A notice lists them and has a **Restart Nixi** button. It asks first if a task is running, because the restart
   ends it, and it starts the installed Nixi. If you run him from a checkout or as a `systemd-run` unit, restart him from a
   terminal instead. The notice is hidden while he is in the notch, in hover or calm mode, or peeking from the edge.
 - **Sends reach every herdr session.** By voice or typed, a send finds the agent in any running herdr session. After
@@ -862,6 +866,8 @@ failed services) when you say "system status" or "nixi status", or through a sta
 3. Open Settings → **Plugins** and turn on **Other machines** (`peers_on`). The switch only shows when `peers` is set.
 
 ## Nixi visits
+
+Ask “which machine is free”, “tell razer the build is done” or “tell me when razer is back”. A build note uses a fixed phrase and waits quietly on the other machine until it can be shown. Say “stop waiting for razer” to cancel a return visit. A wait also ends after 24 hours, when visits are switched off or when Nixi restarts.
 
 Say "ask razer what the load is", "is razer ok" or "which version is razer on" (with the name of one of your machines), in
 English, Norwegian or Polish. That machine's Nixi turns up in a small window beside yours, answers in a voice of its own, and
