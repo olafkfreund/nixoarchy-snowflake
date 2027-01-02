@@ -84,6 +84,41 @@ await ev(`window.__said=[]; const say0=say; say=(m,...a)=>{ __said.push(String(m
     if(/\\/api\\/(notify|approve|quick|capture|consent)/.test(s)) return new Response('{}');
     return f0(u,o); }; return 1`);
 
+// the README's clip (#285, SHOWCASE_ONLY=clip): you ask, he asks first, he does it, you take control back. Every beat checks the page before the next one
+if (process.env.SHOWCASE_ONLY === "clip") {
+  await view(W, 560); await sleep(800);   // the new size reaches the page first: the first frame gives the clip its shape
+  await ev(`window.nixiLayout(0,0); setCharacter('snowflake'); muted=true; info.bridge=false; info.code_panel=true;
+    const s=document.createElement('style'); s.textContent=`+"`"+`#clip{position:fixed;left:372px;top:0;bottom:0;right:28px;display:flex;flex-direction:column;padding-top:130px;box-sizing:border-box;gap:14px;font:600 var(--fs)/1.4 var(--sans);color:var(--dim)}
+      #clip b{font-size:calc(var(--fs-l)*1.8);line-height:1.2;color:var(--nw-ink)} #clip i{font-style:normal;font-size:calc(var(--fs-l)*1.2);color:var(--nw-acc)} #clip kbd{align-self:flex-start;padding:9px 15px;border:1px solid var(--line);border-bottom-width:4px;border-radius:var(--rad-s);background:var(--panel2);color:var(--text);font:700 calc(var(--fs-l)*1.1) var(--sans)}
+      #ptr{position:fixed;z-index:99;left:690px;top:520px;width:24px;height:24px;transition:left .9s cubic-bezier(.3,0,.2,1),top .9s cubic-bezier(.3,0,.2,1);pointer-events:none}`+"`"+`; document.head.append(s);
+    document.body.insertAdjacentHTML('beforeend','<div id="clip"></div><svg id="ptr" viewBox="0 0 24 24"><path d="M3 2l7 19 3-8 8-3z" fill="var(--nw-ink)" stroke="var(--panel)" stroke-width="1.5"/></svg>');
+    window.__sent=[]; const f3=window.fetch; window.fetch=async(u,o)=>{ const s=String(u); if(/\\/api\\/(approve\\/answer|agent-grant|grant)/.test(s)){ __sent.push([s.replace(/^.*\\/api\\//,''),JSON.parse(o.body)]); return new Response('{"ok":true}'); } return f3(u,o); };
+    window.step=(head,say,key)=>{ const c=document.getElementById('clip'); c.replaceChildren(); for(const [t,x] of [['b',head],['i',say],['kbd',key]]) if(x){ const e=document.createElement(t); e.textContent=x; c.append(e); } }; return 1`);
+  const step = (...a) => ev(`step(${a.map(x => JSON.stringify(x || "")).join(",")}); return 1`);
+  const click = async sel => { await need(`return !!pendingAppr && !apEl.classList.contains('arming')`, "buttons awake"); const [x, y] = await ev(`const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), p=document.getElementById('ptr'); p.style.left=b.left+b.width/2+'px'; p.style.top=b.top+b.height/2+'px'; return [b.left+b.width/2,b.top+b.height/2]`);
+    await sleep(1500); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); await sleep(350); };
+  const sentIs = (want, what) => need(`return JSON.stringify(__sent)===${JSON.stringify(JSON.stringify(want))}`, what);
+  const tool = (id, command, description) => ev(`CP.tool({t:'tool',id:'${id}',name:'Bash',input:{command:${JSON.stringify(command)},description:${JSON.stringify(description)}}}); return 1`);
+  const did = id => ev(`CP.result({id:'${id}',text:'ok',is_error:false}); return 1`);
+  await record("clip", 25000, async () => {
+    await step("You ask.", "“Hey Nixi, run the tests and push my fix.”"); await ev("poke('listening',2200); return 1"); await sleep(2600);
+    await step("He works.", ""); await ev("busy=true; return 1"); await tool("c1", "pytest", "run the tests"); await sleep(1500); await did("c1"); await tool("c2", "git commit -m 'Fix the date parser'", "commit the fix");
+    await need("return [...document.querySelectorAll('#code .trail div')].some(d=>d.textContent==='✓run the tests')", "the trail"); await sleep(1500); await did("c2"); await ev("busy=false; CP.done(); return 1");
+    await step("He asks first.", "“The tests pass. Can I push it?”");
+    await ev("onEvent({t:'approve',id:'a1',tool:'Bash',project:'sample-app',detail:'git push origin fix/date-parser',say:'',confirm:'click',always:false}); return 1"); await need("return !!pendingAppr && apEl.textContent.includes('git push')", "the question"); await sleep(1300);
+    await click('#appr [data-ans="yes"]'); await sentIs([["approve/answer", { id: "a1", ans: "yes" }]], "your yes"); await need("return !pendingAppr", "the card goes");
+    await step("He does it.", "“Done. Your fix is pushed.”"); await ev("__sent.length=0; poke('joy',1800); return 1"); await sleep(2700);
+    await step("He can use your screen, when you let him.", "“Nixi, fill in this form for me.”");
+    await ev("onEvent({t:'grant',id:'g1',scope:'foreground',agent:'Nixi',life:'task',allow:true}); return 1"); await need("return !!pendingAppr && apEl.textContent.includes('control your screen')", "the grant"); await sleep(1100);
+    await click('#appr [data-ans="allow"]'); await sentIs([["grant", { id: "g1", answer: "allow" }]], "your permission"); await need("return !pendingAppr", "the card goes");
+    await ev("onEvent({t:'grants',agentDesktop:false,foreground:true,pending:null}); mirSet({owner:'agent',watching:false}); document.getElementById('ptr').style.opacity=0; himSet(''); return 1"); await need("return document.body.classList.contains('mir-agent')", "the red mark"); await step("He works on your screen.", "A red mark shows it."); await sleep(2600);
+    await step("You take over, any time.", "", "Super + Shift + Esc"); await sleep(1300);
+    await ev("onEvent({t:'stop_all',ok:true,say:'Control is back with you.',failed:[]}); onEvent({t:'grants',agentDesktop:false,foreground:false,pending:null}); return 1");   // (the page itself must take the red mark away)
+    await need("return !document.body.classList.contains('mir-agent') && __said.includes('Control is back with you.')", "control is back"); await step("You take over, any time.", "“Control is back with you.”", "Super + Shift + Esc"); await ev("poke('happy',2500); return 1");
+  });
+  process.exit(0);
+}
+
 // stills: the six characters with no picture yet (the first six are made by capture.mjs)
 const ALL = await ev("return Object.keys(CHARACTERS)");
 if (ALL.length !== 12) { console.error(`expected 12 characters, found ${ALL.length}`); process.exit(1); }

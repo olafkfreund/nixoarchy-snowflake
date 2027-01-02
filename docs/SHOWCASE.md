@@ -461,7 +461,7 @@ Settings are in Nixi's own window, in tabs such as Voice, Look, Camera, Plugins,
 | `noise_escape` | `false` | Ends the turn when only steady noise, such as a fan, is left after you spoke. |
 | `ptt_hotkey` | `"Ctrl+Alt+Space"` | The hold-to-talk key. |
 | `mic_auto` | `true` | Boosts a quiet voice and undoes clipping, so he hears you well. |
-| `mic_device` | `""` | The microphone. Empty means the system default. `nixi-companion doctor` lists them. |
+| `mic_device` | `""` | The microphone. Empty is automatic: the system's default, but not a Bluetooth headset's when there is another. `nixi-companion doctor` lists them. |
 | `mic_cmd` | `""` | Your own recorder. It must write raw s16le, 16 kHz, mono to stdout. |
 
 ### Speech to text
