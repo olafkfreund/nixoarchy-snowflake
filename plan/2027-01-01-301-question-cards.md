@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 issue: 301
 spec: spec/2027-01-01-301-question-cards.md
 tiers:
