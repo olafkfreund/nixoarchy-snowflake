@@ -409,7 +409,7 @@ class NoteTest(_ServerEnv):
 
     def test_page_and_window_token_routes(self):
         page = (REPO_ROOT / "app/static/index.html").read_text()
-        self.assertLess(page.index('<div id="chip"></div>'), page.index('<button id="phoneDone"'))
+        self.assertLess(page.index('<div id="chip"'), page.index('<button id="phoneDone"'))
         self.assertIn("'/api/phone/pick'", page)
         self.assertIn("'/api/phone/when-done'", page)
         self.assertNotIn("/api/phone/pick", self.s.TOOL_PATHS)

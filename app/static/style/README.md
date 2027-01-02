@@ -22,7 +22,7 @@ In the room: `nw-big` for one large line, `nw-r` for rows, `nw-n` for a number i
 - **Scene** (`nw scene`): somebody or something to look at, with one sentence on the sill. A character may lean out of the frame once.
 - **Card** (`nw`): rows, readings, messages or commands. This is the usual one.
 - **Question** (`nw ask`, or `nw danger`): Nixi needs an answer. The plate says who asks and the button says what will happen.
-- **Small shape**: a chip, a tab or a notice. The same colours and corners, without a room.
+- **Small shape** (`.nw-s`, or `data-nw-s` where the page replaces the class): a chip, a tab, a notice or a button beside him. The same colours and corners, without a room. `.nw-s.ask` is amber.
 - **Panel**: Settings, History and Notes. They follow the desktop theme with `--panel`, `--text` and `--dim`, and use the same sizes and corners.
 
 Windows are dark on a light desktop too. So there is one set of colours to read, and the light in the room works.
