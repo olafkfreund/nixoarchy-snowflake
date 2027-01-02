@@ -640,13 +640,15 @@ const acts = () => ev("return __acts.slice()");
   check(await ev("return youEl.textContent==='Earlier question' && himEl.textContent==='Earlier answer' && __sends.length===0"), 'old stream cannot replace resumed caption or send');
   await reset();
 
-  await ev("info.quick_actions=[{label:'Screen task',prompt:'Describe the display?',attach:'screen'}]; openPanel('actions'); return 1");
-  i=await begin('auto'); await ev("__delayCapture=true; document.querySelector('#pBody [data-qa]').click(); return 1");
+  const quick = "info.quick_actions=[{label:'Screen task',prompt:'Describe the display?',attach:'screen'}]; ";
+  await ev(quick + "openPanel('actions'); return 1");
+  i=await begin('auto'); await ev("await refresh()");          // (every 30 seconds: it brings the server's own list)
+  await ev(quick + "__delayCapture=true; document.querySelector('#pBody [data-qa]').click(); return 1");
   check(await poll('!!__captureResolve'), 'Quick action waits for capture');
   await frame(i,{t:'text',text:'old voice question?'}); await close(i);
   await ev("__captureResolve(); __delayCapture=false; return 1");
   check(await poll("__sends.length===1"), 'Quick action sends after capture');
-  check(await ev("return __sends.length===1 && __sends[0][0]==='Describe the display?'"), 'Quick action sends only its prompt');
+  check(await ev("return __sends.length===1 && __sends[0][0]==='Describe the display?'"), 'Quick action sends only its prompt', JSON.stringify(await ev("return __sends")));
   await poll("__posts.some(x=>x[0]==='/api/ask')"); await poll('!busy'); await reset();
 
   i=await begin('auto'); await ev("__captureResolve=null; __delayCapture=true; document.querySelector('#menu [data-a=look]').click(); return 1");
@@ -964,12 +966,15 @@ const acts = () => ev("return __acts.slice()");
     window.meetCalls=[]; window.meetClip=[]; window.meetFetch=window.fetch;
     window.fetch=(u,o)=>{ if(u==='/api/meeting/note'){ meetCalls.push(JSON.parse(o.body));
       return Promise.resolve(new Response(JSON.stringify({state:'ready',id:'m2',title:'Fixture sync',text:'<b>Source</b>',
-        items:[{id:'a7',text:'Draft example',source_line:4}],sessions:['alpha','beta']}))); } return meetFetch(u,o); };
+        items:[{id:'a7',text:'Draft example',source_line:4}],sessions:['alpha','beta']}))); }
+      // the server here has MeetingAI off, and a note closes when its answer says so
+      if(u==='/api/state') return meetFetch(u,o).then(r=>r.json()).then(j=>new Response(JSON.stringify({...j,meetingai_on:true,ambient_calendar:true})));
+      return meetFetch(u,o); };
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>meetClip.push(t)}});
     window.meetButton=t=>[...document.querySelectorAll('#stg button')].find(b=>b.textContent===t);
     meetButton('Meeting notes').click();`);
-  for(let i=0;i<100&&!await ev("return !!document.querySelector('#stg pre')");i++) await sleep(50);
-  await sleep(350);          // and the card stands still
+  await ev("await refresh()");      // (the page does this every 30 seconds)
+  await sleep(350);
   check(await ev("return meetCalls.length===1&&meetCalls[0].token==='calendar-token'&&document.querySelector('#stg pre').textContent==='<b>Source</b>'"),"meeting click loads exact source");
   await ev(`meetButton('Prepare draft').click(); document.querySelector('#stg select').value='herdr:beta';
     document.querySelector('#stg textarea').value='Edited example'; meetButton('Review draft').click();`);
